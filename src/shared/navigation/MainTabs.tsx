@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
+import historyAnimation from '@/assets/animation/history.json';
 
 import AnimatedTabIcon from './AnimatedTabIcon';
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
@@ -57,7 +58,7 @@ export default function MainTabs() {
           tabBarIcon: ({ focused, size }) => (
             <AnimatedTabIcon
               focused={focused}
-              size={size * 1.2}
+              size={size * 1.3}
               icon={
                 Icons.HomeIcon as React.ComponentType<{
                   width: number;
@@ -109,7 +110,7 @@ export default function MainTabs() {
           tabBarIcon: ({ focused, size }) => (
             <AnimatedTabIcon
               focused={focused}
-              size={size * 1.1}
+              size={size * 2}
               icon={
                 Icons.ClockIcon as React.ComponentType<{
                   width: number;
@@ -123,6 +124,8 @@ export default function MainTabs() {
                 }>
               }
               style={iconStyle}
+              lottieSource={historyAnimation}
+              useLottie={true}
             />
           ),
         }}

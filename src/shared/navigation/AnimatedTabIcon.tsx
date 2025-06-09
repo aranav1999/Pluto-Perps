@@ -82,6 +82,18 @@ function AnimatedTabIcon({
             {
               keypath: "**",
               color: COLORS.brandPrimary,
+            },
+            {
+              keypath: "*.**.Fill 1",
+              color: COLORS.brandPrimary,
+            },
+            {
+              keypath: "*.**.Stroke 1",
+              color: COLORS.brandPrimary,
+            },
+            {
+              keypath: "*.**.Stroke 2",
+              color: COLORS.brandPrimary,
             }
           ] : undefined}
         />
