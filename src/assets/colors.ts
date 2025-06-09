@@ -1,0 +1,39 @@
+const COLORS = {
+  // Primary palette
+  white: '#FFFFFF',
+  black: '#000000',
+
+  // Grays
+  greyLight: '#F6F7F9',
+  greyMid: '#B7B7B7',
+  greyDark: '#999999',
+  greyBorder: '#EDEFF3',
+  greyBorderdark: '#E5E5E5',
+  lightGrey: '#1E3A4B',
+
+  // Branding & special use - Updated with cosmic-teal palette
+  brandPrimary: '#3AC1E1', // Primary Accent - cosmic teal
+  brandPurple: '#275E75', // Midtone Teal
+  brandPurpleBg: '#1B4A5A', // Midtone Blue
+  brandBlue: '#89EAF6', // Secondary Accent - light teal
+  brandPink: '#89EAF6', // Secondary Accent - light teal
+  brandGreen: '#1B4A5A', // Midtone Blue (avoiding greenish)
+  errorRed: '#89EAF6', // Secondary Accent - light teal
+
+  // Other usage
+  textDark: '#061017', // Neutral Dark - primary text
+  textHint: '#ADADAD',
+  textLight: '#1E3A4B', // Neutral Light - secondary text
+  cyan: '#89EAF6', // Secondary Accent - light teal
+
+  // DarkBackground colors - Updated with cosmic-teal palette
+  background: '#0c101a', // Primary Background
+  lightBackground: '#0D1F2C', // Secondary Background
+  lighterBackground: '#14303E', // Tertiary Background
+  darkerBackground: '#061017', // Neutral Dark
+  accessoryDarkColor: '#1E3A4B', // Neutral Light
+  borderDarkColor: 'rgba(255, 255, 255, 0.1)',
+  textDarkColor: '#061017', // Neutral Dark
+};
+
+export default COLORS;

@@ -1,0 +1,354 @@
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { HELIUS_API_KEY, BIRDEYE_API_KEY } from '@env';
+import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
+import { processAssetItems } from '@/modules/data-module/hooks/useFetchTokens';
+
+// Types for Helius portfolio data
+export interface AssetItem {
+  id: string;
+  symbol?: string;
+  name?: string;
+  image?: string;
+  assetType?: 'token' | 'nft' | 'cnft';
+  token_info?: {
+    balance: string;
+    decimals: number;
+    symbol: string;
+    token_program?: string;
+    price_info?: {
+      price_per_token?: number;
+      total_price?: number;
+    };
+  };
+  [key: string]: any;
+}
+
+export interface HeliusPortfolioData {
+  items: AssetItem[];
+  nativeBalance?: {
+    lamports: number;
+  };
+  total: number;
+  limit: number;
+  page: number;
+  error?: string;
+}
+
+// Types for Birdeye portfolio data
+export interface BirdeyeToken {
+  address: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  logoURI?: string;
+  balance: string;
+  balanceInUSD: number;
+  priceInUSD: number;
+  change24h?: number;
+  change24hPercent?: number;
+}
+
+export interface BirdeyePortfolioData {
+  totalValueInUSD: number;
+  tokens: BirdeyeToken[];
+}
+
+// Main portfolio state interface
+export interface PortfolioState {
+  // Helius data
+  heliusData: HeliusPortfolioData;
+  heliusLoading: boolean;
+  heliusError: string | null;
+  
+  // Birdeye data
+  birdeyeData: BirdeyePortfolioData;
+  birdeyeLoading: boolean;
+  birdeyeError: string | null;
+  
+  // Token visibility
+  hiddenTokens: string[];
+  
+  // Computed values
+  totalPortfolioValue: number;
+  solBalance: number;
+  solPrice: number;
+  
+  // Meta
+  lastUpdated: number | null;
+  isInitialized: boolean;
+}
+
+const initialState: PortfolioState = {
+  heliusData: {
+    items: [],
+    total: 0,
+    limit: 0,
+    page: 1,
+  },
+  heliusLoading: false,
+  heliusError: null,
+  
+  birdeyeData: {
+    totalValueInUSD: 0,
+    tokens: [],
+  },
+  birdeyeLoading: false,
+  birdeyeError: null,
+  
+  hiddenTokens: [],
+  
+  totalPortfolioValue: 0,
+  solBalance: 0,
+  solPrice: 150, // Default fallback price
+  
+  lastUpdated: null,
+  isInitialized: false,
+};
+
+const SOL_DECIMAL = 1000000000; // 1 SOL = 10^9 lamports
+
+// Async thunk to fetch portfolio data from Helius
+export const fetchHeliusPortfolio = createAsyncThunk(
+  'portfolio/fetchHeliusPortfolio',
+  async (walletAddress: string, thunkAPI) => {
+    try {
+      const result = await fetchUserAssets(walletAddress);
+      const processedItems = processAssetItems(result.items);
+      
+      return {
+        items: processedItems,
+        nativeBalance: result.nativeBalance,
+        total: result.total,
+        limit: result.limit,
+        page: result.page,
+      };
+    } catch (error: any) {
+      return thunkAPI.rejectWithValue(error.message || 'Failed to fetch Helius portfolio');
+    }
+  }
+);
+
+// Async thunk to fetch portfolio data from Birdeye
+export const fetchBirdeyePortfolio = createAsyncThunk(
+  'portfolio/fetchBirdeyePortfolio',
+  async (walletAddress: string, thunkAPI) => {
+    try {
+      if (!BIRDEYE_API_KEY) {
+        throw new Error('Birdeye API key not configured');
+      }
+
+      const url = `https://public-api.birdeye.so/v1/wallet/token_list?wallet=${walletAddress}&chain=solana`;
+      console.log('🐦 Fetching Birdeye portfolio:', url);
+      
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'X-API-KEY': BIRDEYE_API_KEY,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('🐦 Birdeye API Response Status:', response.status);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('🐦 Birdeye API Error Response:', errorText);
+        throw new Error(`Birdeye API error: ${response.status} ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      console.log('🐦 Birdeye API Response Data:', JSON.stringify(data, null, 2));
+      
+      // Check if the response indicates success
+      if (data.success === false) {
+        throw new Error(`Birdeye API error: ${data.message || 'Unknown error'}`);
+      }
+
+      // Handle Birdeye API response structure
+      let tokens = [];
+      let totalValue = 0;
+
+      if (data.data) {
+        // Birdeye API structure: data.data.items and data.data.totalUsd
+        totalValue = data.data.totalUsd || 0;
+        tokens = data.data.items || [];
+      } else if (Array.isArray(data)) {
+        // If data is directly an array of tokens
+        tokens = data;
+      } else if (data.items) {
+        // If items are at the top level
+        tokens = data.items;
+        totalValue = data.totalUsd || 0;
+      }
+
+      const processedTokens = tokens.map((item: any) => ({
+        address: item.address || item.mint || item.token_address,
+        symbol: item.symbol || item.token_symbol || 'UNKNOWN',
+        name: item.name || item.token_name || item.symbol || 'Unknown Token',
+        decimals: item.decimals || 9,
+        logoURI: item.logoURI || item.icon || item.image,
+        balance: item.uiAmount ? item.uiAmount.toString() : (item.balance || '0'), // Use uiAmount for proper formatting
+        balanceInUSD: item.valueUsd || item.usd_value || item.value_usd || 0,
+        priceInUSD: item.priceUsd || item.price || item.price_usd || 0,
+        change24h: item.change24h || item.price_change_24h || 0,
+        change24hPercent: item.change24hPercent || item.price_change_percentage_24h || 0,
+      }));
+
+      console.log('🐦 Processed Birdeye tokens:', processedTokens.length, 'tokens');
+
+      return {
+        totalValueInUSD: totalValue,
+        tokens: processedTokens,
+      };
+    } catch (error: any) {
+      console.error('🐦 Birdeye portfolio fetch error:', error);
+      return thunkAPI.rejectWithValue(error.message || 'Failed to fetch Birdeye portfolio');
+    }
+  }
+);
+
+// Async thunk to fetch SOL price (can be expanded to use multiple sources)
+export const fetchSolPrice = createAsyncThunk(
+  'portfolio/fetchSolPrice',
+  async (_, thunkAPI) => {
+    try {
+      // Using CoinGecko's free API to get SOL price
+      const response = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd');
+      const data = await response.json();
+      
+      if (data.solana?.usd) {
+        return data.solana.usd;
+      }
+      
+      throw new Error('Failed to get SOL price');
+    } catch (error: any) {
+      console.warn('Failed to fetch SOL price, using fallback:', error.message);
+      return 150; // Fallback price
+    }
+  }
+);
+
+// Async thunk to fetch all portfolio data
+export const fetchAllPortfolioData = createAsyncThunk(
+  'portfolio/fetchAllPortfolioData',
+  async (walletAddress: string, thunkAPI) => {
+    const dispatch = thunkAPI.dispatch as any;
+    
+    // Fetch all data in parallel
+    const promises = [
+      dispatch(fetchHeliusPortfolio(walletAddress)),
+      dispatch(fetchBirdeyePortfolio(walletAddress)),
+      dispatch(fetchSolPrice()),
+    ];
+    
+    await Promise.allSettled(promises);
+    
+    return walletAddress;
+  }
+);
+
+const portfolioSlice = createSlice({
+  name: 'portfolio',
+  initialState,
+  reducers: {
+    clearPortfolioData: (state) => {
+      state.heliusData = initialState.heliusData;
+      state.birdeyeData = initialState.birdeyeData;
+      state.totalPortfolioValue = 0;
+      state.solBalance = 0;
+      state.lastUpdated = null;
+      state.isInitialized = false;
+    },
+    toggleTokenVisibility: (state, action: PayloadAction<string>) => {
+      const tokenAddress = action.payload;
+      const index = state.hiddenTokens.indexOf(tokenAddress);
+      if (index > -1) {
+        state.hiddenTokens.splice(index, 1);
+      } else {
+        state.hiddenTokens.push(tokenAddress);
+      }
+    },
+    setTokenVisibility: (state, action: PayloadAction<{ tokenAddress: string; hidden: boolean }>) => {
+      const { tokenAddress, hidden } = action.payload;
+      const index = state.hiddenTokens.indexOf(tokenAddress);
+      if (hidden && index === -1) {
+        state.hiddenTokens.push(tokenAddress);
+      } else if (!hidden && index > -1) {
+        state.hiddenTokens.splice(index, 1);
+      }
+    },
+    updateComputedValues: (state) => {
+      // Calculate SOL balance from Helius data
+      const nativeBalanceLamports = state.heliusData.nativeBalance?.lamports || 0;
+      state.solBalance = nativeBalanceLamports > 0 ? (nativeBalanceLamports / SOL_DECIMAL) : 0;
+      
+      // Calculate token values from Helius data
+      const tokens = state.heliusData.items?.filter(item => item.assetType === 'token') || [];
+      const tokensValue = tokens.reduce((total, token) => {
+        const tokenBalance = token.token_info ? 
+          parseFloat((parseInt(token.token_info.balance) / Math.pow(10, token.token_info.decimals)).toFixed(token.token_info.decimals)) : 0;
+        const tokenPrice = token.token_info?.price_info?.price_per_token || 0;
+        return total + (tokenBalance * tokenPrice);
+      }, 0);
+      
+      // Add SOL value
+      const solValue = state.solBalance * state.solPrice;
+      state.totalPortfolioValue = tokensValue + solValue;
+      
+      // If we have Birdeye data, we could also use that for total value comparison
+      // state.totalPortfolioValue = Math.max(state.totalPortfolioValue, state.birdeyeData.totalValueInUSD);
+    },
+  },
+  extraReducers: (builder) => {
+    // Helius portfolio
+    builder
+      .addCase(fetchHeliusPortfolio.pending, (state) => {
+        state.heliusLoading = true;
+        state.heliusError = null;
+      })
+      .addCase(fetchHeliusPortfolio.fulfilled, (state, action) => {
+        state.heliusLoading = false;
+        state.heliusData = action.payload;
+        state.lastUpdated = Date.now();
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      })
+      .addCase(fetchHeliusPortfolio.rejected, (state, action) => {
+        state.heliusLoading = false;
+        state.heliusError = action.payload as string;
+      });
+
+    // Birdeye portfolio
+    builder
+      .addCase(fetchBirdeyePortfolio.pending, (state) => {
+        state.birdeyeLoading = true;
+        state.birdeyeError = null;
+      })
+      .addCase(fetchBirdeyePortfolio.fulfilled, (state, action) => {
+        state.birdeyeLoading = false;
+        state.birdeyeData = action.payload;
+        state.lastUpdated = Date.now();
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      })
+      .addCase(fetchBirdeyePortfolio.rejected, (state, action) => {
+        state.birdeyeLoading = false;
+        state.birdeyeError = action.payload as string;
+      });
+
+    // SOL price
+    builder
+      .addCase(fetchSolPrice.fulfilled, (state, action) => {
+        state.solPrice = action.payload;
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      });
+
+    // All portfolio data
+    builder
+      .addCase(fetchAllPortfolioData.fulfilled, (state, action) => {
+        state.isInitialized = true;
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      });
+  },
+});
+
+export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, updateComputedValues } = portfolioSlice.actions;
+export default portfolioSlice.reducer; 

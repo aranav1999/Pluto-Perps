@@ -1,0 +1,338 @@
+import React, { useCallback, useState, useEffect, useRef } from 'react';
+import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { AppHeader } from '@/core/shared-ui';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { fetchAllPortfolioData, toggleTokenVisibility } from '@/shared/state/portfolio/reducer';
+import Icons from '@/assets/svgs';
+import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
+import { styles } from './HomeScreen.styles';
+import { ManageTokensDrawer } from './ManageTokensDrawer';
+
+const PlutoImage2 = require('@/assets/images/pluto-bag.png');
+
+// Helper function to format prices with appropriate decimal places
+const formatPrice = (price: number): string => {
+  if (price >= 1) {
+    return price.toFixed(2);
+  } else if (price >= 0.01) {
+    return price.toFixed(4);
+  } else if (price >= 0.0001) {
+    return price.toFixed(6);
+  } else {
+    return price.toExponential(2);
+  }
+};
+
+// Helper function to format token amounts
+const formatTokenAmount = (amount: string | number, decimals?: number): string => {
+  const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+  if (isNaN(num)) return '0';
+  
+  if (num >= 1000000) {
+    return (num / 1000000).toFixed(2) + 'M';
+  } else if (num >= 1000) {
+    return (num / 1000).toFixed(2) + 'K';
+  } else if (num >= 1) {
+    return num.toFixed(2);
+  } else {
+    return num.toFixed(6);
+  }
+};
+
+// Helper function to format USD values
+const formatUsdValue = (value: number): string => {
+  if (value >= 1000) {
+    return value.toFixed(0);
+  } else if (value >= 1) {
+    return value.toFixed(2);
+  } else {
+    return value.toFixed(3);
+  }
+};
+
+export default function HomeScreen() {
+  const dispatch = useAppDispatch();
+  const walletAddress = useAppSelector((state) => state.auth.address);
+  const username = useAppSelector((state) => state.auth.username);
+  
+  // State for manage tokens drawer
+  const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
+  
+  // Animation value for 3D transform effect
+  const screenAnimation = useRef(new Animated.Value(0)).current;
+  
+  // Animate screen when drawer opens/closes
+  useEffect(() => {
+    Animated.spring(screenAnimation, {
+      toValue: isManageTokensVisible ? 1 : 0,
+      useNativeDriver: true,
+      tension: 100,
+      friction: 10,
+    }).start();
+  }, [isManageTokensVisible, screenAnimation]);
+  
+  // Transform styles for 3D effect
+  const screenTransformStyle = {
+    transform: [
+      {
+        scale: screenAnimation.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 0.9],
+        }),
+      },
+      {
+        translateY: screenAnimation.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, -30],
+        }),
+      },
+    ],
+    borderRadius: screenAnimation.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, 20],
+    }),
+  };
+
+  // Get portfolio data from Redux state
+  const portfolioState = useAppSelector((state) => state.portfolio);
+  const {
+    heliusData,
+    birdeyeData,
+    hiddenTokens,
+    heliusLoading,
+    birdeyeLoading,
+    heliusError,
+    birdeyeError,
+    totalPortfolioValue,
+    solBalance,
+    solPrice,
+    isInitialized
+  } = portfolioState;
+
+  // Get tokens from Helius data
+  const tokens = heliusData.items?.filter((item: any) => item.assetType === 'token') || [];
+  
+  // Filter visible tokens based on hiddenTokens
+  const visibleBirdeyeTokens = birdeyeData.tokens?.filter(
+    (token: any) => token && typeof token === 'object' && !hiddenTokens.includes(token.address)
+  ) || [];
+  
+  // Loading state - show loading if either API is loading and we don't have initialized data
+  const loading = (heliusLoading || birdeyeLoading) && !isInitialized;
+  
+  // Error state - show error only if both APIs failed
+  const error = heliusError && birdeyeError;
+  
+  // Calculate SOL value
+  const solValue = solBalance * solPrice;
+  
+  // Use Birdeye total if available, otherwise fall back to computed value
+  const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
+  
+  // Get the first token (usually SOL) for main balance display
+  const mainToken = tokens.find((token: any) => token.symbol === 'SOL') || tokens[0];
+  const mainTokenBalance = mainToken?.token_info ? 
+    parseFloat((parseInt(mainToken.token_info.balance) / Math.pow(10, mainToken.token_info.decimals)).toFixed(6)) : solBalance;
+  const mainTokenValue = mainToken?.token_info?.price_info?.total_price || solValue;
+
+  // Pull to refresh handler
+  const onRefresh = useCallback(() => {
+    if (walletAddress) {
+      dispatch(fetchAllPortfolioData(walletAddress));
+    }
+  }, [dispatch, walletAddress]);
+  
+  // Toggle token visibility using Redux
+  const handleToggleToken = useCallback((tokenAddress: string) => {
+    dispatch(toggleTokenVisibility(tokenAddress));
+  }, [dispatch]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
+        <SafeAreaView style={styles.container}>
+          {/* Background Image with Fade Effect */}
+          <View style={styles.backgroundContainer}>
+            <ImageBackground
+              source={PlutoImage2}
+              style={styles.backgroundImage}
+              imageStyle={styles.backgroundImageStyle}
+            >
+              <LinearGradient
+                colors={[
+                  'transparent',
+                  'transparent',
+                  'rgba(12, 16, 26, 0.1)', 
+                  'rgba(12, 16, 26, 0.25)',
+                  'rgba(12, 16, 26, 0.45)',
+                  'rgba(12, 16, 26, 0.65)',
+                  'rgba(12, 16, 26, 0.8)',
+                  'rgba(12, 16, 26, 0.92)',
+                  COLORS.background,
+                  COLORS.background
+                ]}
+                locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
+                style={styles.gradientOverlay}
+              />
+            </ImageBackground>
+            
+            {/* Additional bottom fade for stronger effect */}
+            <LinearGradient
+              colors={[
+                'transparent', 
+                'rgba(12, 16, 26, 0.3)',
+                'rgba(12, 16, 26, 0.7)',
+                'rgba(12, 16, 26, 0.9)',
+                COLORS.background
+              ]}
+              locations={[0, 0.3, 0.6, 0.85, 1]}
+              style={styles.bottomFade}
+            />
+          </View>
+
+          <AppHeader title="Home" showBackButton={false} />
+
+          <ScrollView 
+            style={styles.content} 
+            contentContainerStyle={styles.scrollContainer}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={loading}
+                onRefresh={onRefresh}
+                tintColor={COLORS.white}
+                colors={[COLORS.brandPrimary]}
+              />
+            }
+          >
+            {/* Net Worth Section */}
+            <View style={styles.netWorthSection}>
+              <Text style={styles.netWorthLabel}>Net Worth</Text>
+              {loading ? (
+                <ActivityIndicator size="small" color={COLORS.white} style={{ marginVertical: 16 }} />
+              ) : (
+                <Text style={styles.netWorthValue}>
+                  ${displayTotalValue.toFixed(2)}
+                </Text>
+              )}
+              
+              <TouchableOpacity style={styles.depositButton}>
+                <Icons.SolanaDot width={16} height={16} color={COLORS.white} />
+                <Text style={styles.depositButtonText}>Deposit</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Holdings Value Section */}
+            <View style={styles.holdingsSection}>
+              <View style={styles.holdingsHeader}>
+                <Text style={styles.holdingsTitle}>Holdings Value</Text>
+                <Text style={styles.tokensCount}>
+                  {loading ? 'Loading...' : `${visibleBirdeyeTokens.length} Tokens`}
+                </Text>
+              </View>
+              
+              <View style={styles.holdingsValue}>
+                {loading ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Text style={styles.holdingsAmount}>
+                      ${displayTotalValue.toFixed(2)}
+                    </Text>
+                    <Text style={styles.holdingsChange}>-$0.01</Text>
+                    <Text style={styles.holdingsPercentage}>-0.01%</Text>
+                  </>
+                )}
+              </View>
+            </View>
+
+            {/* Additional Tokens from Birdeye */}
+            {visibleBirdeyeTokens.length > 0 && (
+              <View style={styles.additionalTokensSection}>
+                <Text style={styles.additionalTokensTitle}>All Holdings</Text>
+                
+                {visibleBirdeyeTokens.map((token, index) => (
+                  <View key={token.address || index} style={styles.tokenItem}>
+                    <View style={styles.tokenLeft}>
+                      <View style={styles.tokenIconContainer}>
+                        {token.logoURI ? (
+                          <Image 
+                            source={{ uri: token.logoURI }} 
+                            style={styles.tokenIcon}
+                            onError={() => console.log('Failed to load token image:', token.logoURI)}
+                          />
+                        ) : (
+                          <View style={styles.tokenIconPlaceholder}>
+                            <Text style={styles.tokenIconText}>
+                              {(token.symbol && typeof token.symbol === 'string') ? token.symbol.charAt(0).toUpperCase() : '?'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      
+                      <View style={styles.tokenInfo}>
+                        <View style={styles.tokenNameRow}>
+                          <Text style={styles.tokenName}>
+                            {token.name || token.symbol || 'Unknown Token'}
+                          </Text>
+                        </View>
+                        <View style={styles.tokenPriceRow}>
+                          <Text style={styles.tokenPrice}>
+                            ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
+                          </Text>
+                          {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
+                            <Text style={[
+                              styles.tokenChange,
+                              token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
+                            ]}>
+                              {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    </View>
+                    
+                    <View style={styles.tokenRight}>
+                      <Text style={styles.tokenValue}>
+                        ${token.balanceInUSD ? formatUsdValue(token.balanceInUSD) : '0.000'}
+                      </Text>
+                      <Text style={styles.tokenAmount}>
+                        {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Manage Tokens Button */}
+            <TouchableOpacity 
+              style={styles.manageTokensButton}
+              onPress={() => setIsManageTokensVisible(true)}
+            >
+              <View style={styles.manageTokensIcon}>
+                <View style={styles.listIcon}>
+                  <View style={styles.listLine} />
+                  <View style={styles.listLine} />
+                  <View style={styles.listLine} />
+                </View>
+              </View>
+              <Text style={styles.manageTokensText}>Manage tokens</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </SafeAreaView>
+      </Animated.View>
+
+      {/* Manage Tokens Drawer */}
+      <ManageTokensDrawer
+        visible={isManageTokensVisible}
+        onClose={() => setIsManageTokensVisible(false)}
+        tokens={birdeyeData.tokens || []}
+        hiddenTokens={new Set(hiddenTokens)}
+        onToggleToken={handleToggleToken}
+      />
+    </View>
+  );
+}
