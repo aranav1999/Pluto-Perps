@@ -6,6 +6,7 @@ import { View } from 'react-native';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import homeAnimation from '@/assets/animation/home.json';
 
 import AnimatedTabIcon from './AnimatedTabIcon';
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
@@ -70,6 +71,8 @@ export default function MainTabs() {
                 }>
               }
               style={iconStyle}
+              lottieSource={homeAnimation}
+              useLottie={true}
             />
           ),
         }}
