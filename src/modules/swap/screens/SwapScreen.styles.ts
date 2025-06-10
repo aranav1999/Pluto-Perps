@@ -9,10 +9,25 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  contentContainer: {
+  mainContainer: {
     flex: 1,
-    paddingBottom: 60, // Safe area for bottom navigation
-    paddingTop: 60, // Account for transparent header
+    position: 'relative',
+  },
+  scrollViewContainer: {
+    flex: 1,
+    marginBottom: 320, // Reserve space for fixed swap button (60px) + keypad (260px)
+  },
+  contentContainer: {
+    flexGrow: 1, // Changed from flex: 1 to work with ScrollView contentContainerStyle
+    paddingBottom: 320, // Space for keypad and swap button
+    paddingTop: 60, // Reduced top padding
+    paddingHorizontal: 20,
+    minHeight: '100%', // Ensure content takes full height when not scrolling
+  },
+  scrollableContent: {
+    paddingTop: 60, // Reduced top padding
+    paddingHorizontal: 20,
+    paddingBottom: 40, // Extra padding at bottom for content spacing
   },
   header: {
     flexDirection: 'row',
@@ -69,8 +84,7 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.md,
   },
   swapContainer: {
-    marginHorizontal: 20,
-    marginBottom: 16,
+    marginBottom: 20,
     backgroundColor: COLORS.lightBackground,
     borderRadius: 16,
     padding: 16,
@@ -125,7 +139,7 @@ export const styles = StyleSheet.create({
     color: COLORS.greyMid,
     fontSize: TYPOGRAPHY.size.xs,
   },
-  swapButton: {
+  swapIcon: {
     position: 'absolute',
     alignSelf: 'center',
     borderRadius: 24,
@@ -136,7 +150,6 @@ export const styles = StyleSheet.create({
     borderColor: COLORS.lightBackground,
     elevation: 5,
     top: '50%',
-    marginTop: -16, // Half of height to center
   },
   receiveContainer: {
     flexDirection: 'row',
@@ -156,31 +169,55 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    paddingTop: 10,
-    paddingHorizontal: 10,
+    paddingTop: 15,
+    paddingHorizontal: 15,
     borderTopWidth: 1,
     borderColor: COLORS.borderDarkColor,
     position: 'absolute',
-    bottom: 130, // Position above swap button with gap
+    bottom: 60, // Position at bottom
     left: 0,
     right: 0,
   },
   keypadRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 10, // Reduced from 20
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    alignItems: 'center',
   },
   keypadButton: {
-    width: (width - 80) / 3, // Smaller buttons
-    height: 50, // Reduced from 60
+    width: (width - 120) / 4, // Adjusted for 4 buttons including action button
+    height: 45,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 25,
+    borderRadius: 22,
   },
   keypadButtonText: {
     color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.xxl, // Reduced from xxl
+    fontSize: TYPOGRAPHY.size.xxl,
     fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  keypadActionButton: {
+    width: (width - 120) / 4,
+    height: 45,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    backgroundColor: COLORS.brandPrimary + '20',
+    borderWidth: 1,
+    borderColor: COLORS.brandPrimary,
+  },
+  keypadActionButtonText: {
+    color: COLORS.brandPrimary,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+  },
+  keypadActionButtonDisabled: {
+    backgroundColor: COLORS.greyDark + '20',
+    borderColor: COLORS.greyDark,
+    opacity: 0.5,
+  },
+  keypadActionButtonTextDisabled: {
+    color: COLORS.greyDark,
   },
   deleteButton: {
     justifyContent: 'center',
@@ -189,24 +226,36 @@ export const styles = StyleSheet.create({
   swapActionButton: {
     backgroundColor: COLORS.white,
     marginHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 30,
+    paddingVertical: 18,
+    borderRadius: 20,
     alignItems: 'center',
-    marginBottom: 70,
+    marginBottom: 20,
     position: 'absolute',
-    bottom: 0,
+    bottom: 280, // Position above keypad with proper gap
     left: 0,
     right: 0,
     shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  swapActionButtonDisabled: {
+    backgroundColor: COLORS.greyDark,
+    borderColor: COLORS.greyDark,
+    shadowOpacity: 0.1, // Reduced shadow for disabled state
+    elevation: 2, // Reduced elevation for disabled state
   },
   swapActionButtonText: {
     color: COLORS.background,
     fontSize: TYPOGRAPHY.size.lg,
     fontWeight: String(TYPOGRAPHY.bold) as any,
+    letterSpacing: 0.5,
+  },
+  swapActionButtonTextDisabled: {
+    color: COLORS.background,
   },
   maxButtonContainer: {
     alignSelf: 'flex-end',
@@ -225,8 +274,8 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 8,
-    paddingHorizontal: 20,
+    marginVertical: 12,
+    paddingHorizontal: 0,
   },
   statusText: {
     color: COLORS.brandPrimary,
@@ -234,17 +283,20 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
   },
   errorContainer: {
-    marginVertical: 8,
+    marginVertical: 12,
     paddingHorizontal: 16,
     backgroundColor: `${COLORS.errorRed}20`,
     paddingVertical: 8,
     borderRadius: 8,
-    marginHorizontal: 20,
+    marginHorizontal: 0,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.errorRed,
   },
   errorText: {
     color: COLORS.errorRed,
     fontSize: TYPOGRAPHY.size.sm,
     textAlign: 'center',
+    fontWeight: String(TYPOGRAPHY.medium) as any,
   },
   swapInfoContainer: {
     marginHorizontal: 20,
@@ -370,5 +422,86 @@ export const styles = StyleSheet.create({
     bottom: 0,
     height: 50,
     zIndex: -2,
+  },
+  // Swap Details Dropdown styles
+  swapDetailsDropdownContainer: {
+    marginTop: 12,
+    backgroundColor: COLORS.lightBackground,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    overflow: 'hidden',
+  },
+  dropdownToggle: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: COLORS.lightBackground,
+  },
+  dropdownToggleText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  dropdownContent: {
+    overflow: 'hidden',
+    backgroundColor: COLORS.lightBackground,
+  },
+  dropdownInnerContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  swapDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor + '30',
+  },
+  swapDetailLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.regular) as any,
+  },
+  swapDetailValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: 8,
+  },
+  // Insufficient Balance Warning Styles
+  insufficientBalanceContainer: {
+    marginTop: 12,
+    marginHorizontal: 0,
+    backgroundColor: `${COLORS.errorRed}15`,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.errorRed + '40',
+    overflow: 'hidden',
+  },
+  insufficientBalanceContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    gap: 10,
+  },
+  insufficientBalanceTextContainer: {
+    flex: 1,
+  },
+  insufficientBalanceTitle: {
+    color: COLORS.errorRed,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    marginBottom: 2,
+  },
+  insufficientBalanceText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xs,
+    lineHeight: 16,
   },
 }); 

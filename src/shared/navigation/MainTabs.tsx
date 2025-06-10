@@ -241,6 +241,7 @@ export default function MainTabs() {
           </BlurView>
         ),
       }}
+      backBehavior="none" // Disable back navigation behavior
     >
       <Tab.Screen
         name="Home"
