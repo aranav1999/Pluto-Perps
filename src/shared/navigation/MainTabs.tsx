@@ -28,6 +28,9 @@ const iconStyle = {
 // Animation trigger counter for search icon
 let searchAnimationTrigger = 0;
 
+// Animation trigger counter for swap icon
+let swapAnimationTrigger = 0;
+
 // Animated Search Icon Component
 const AnimatedSearchIcon = ({ focused, size }: { focused: boolean; size: number }) => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
@@ -120,6 +123,98 @@ const AnimatedSearchIcon = ({ focused, size }: { focused: boolean; size: number 
   );
 };
 
+// Animated Swap Icon Component
+const AnimatedSwapIcon = ({ focused, size }: { focused: boolean; size: number }) => {
+  const rotateAnim = useRef(new Animated.Value(0)).current;
+  const baseScale = useRef(new Animated.Value(focused ? 1 : 0)).current;
+  const [animationKey, setAnimationKey] = useState(0);
+
+  // Base scale animation for focus state (like other tab icons)
+  useEffect(() => {
+    Animated.timing(baseScale, {
+      toValue: focused ? 1 : 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [focused, baseScale]);
+
+  // Function to trigger animation
+  const triggerAnimation = () => {
+    // Reset animation values
+    rotateAnim.setValue(0);
+
+    // Create the 180-degree flip animation
+    Animated.timing(rotateAnim, {
+      toValue: 1,
+      duration: 600,
+      easing: Easing.out(Easing.back(1.2)),
+      useNativeDriver: true,
+    }).start(() => {
+      // Reset values after animation
+      rotateAnim.setValue(0);
+    });
+  };
+
+  // Listen for external animation triggers (from tab press)
+  useEffect(() => {
+    if (animationKey > 0) {
+      triggerAnimation();
+    }
+  }, [animationKey]);
+
+  // Set up global trigger function
+  useEffect(() => {
+    const checkForTrigger = () => {
+      if (swapAnimationTrigger > animationKey) {
+        setAnimationKey(swapAnimationTrigger);
+      }
+    };
+
+    const interval = setInterval(checkForTrigger, 50);
+    return () => clearInterval(interval);
+  }, [animationKey]);
+
+  // Also trigger on initial focus
+  useEffect(() => {
+    if (focused) {
+      triggerAnimation();
+    }
+  }, [focused]);
+
+  // Create interpolations
+  const rotation = rotateAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+
+  const baseSizeScale = baseScale.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.15],
+  });
+
+  const IconComponent = focused ? Icons.SwapNavIconSelected : Icons.SwapNavIcon;
+
+  return (
+    <Animated.View
+      style={[
+        focused ? iconStyle : null,
+        {
+          transform: [
+            { scale: baseSizeScale },
+            { rotate: rotation },
+          ],
+        },
+      ]}
+    >
+      <IconComponent
+        width={size}
+        height={size}
+        color={focused ? COLORS.brandPrimary : COLORS.greyMid}
+      />
+    </Animated.View>
+  );
+};
+
 export default function MainTabs() {
   return (
     <Tab.Navigator
@@ -179,24 +274,14 @@ export default function MainTabs() {
         component={SwapScreen}
         options={{
           tabBarIcon: ({ focused, size }) => (
-            <AnimatedTabIcon
-              focused={focused}
-              size={size * 1}
-              icon={
-                Icons.SwapNavIcon as React.ComponentType<{
-                  width: number;
-                  height: number;
-                }>
-              }
-              iconSelected={
-                Icons.SwapNavIconSelected as React.ComponentType<{
-                  width: number;
-                  height: number;
-                }>
-              }
-              style={iconStyle}
-            />
+            <AnimatedSwapIcon focused={focused} size={size} />
           ),
+        }}
+        listeners={{
+          tabPress: () => {
+            // Increment the trigger counter to force animation
+            swapAnimationTrigger++;
+          },
         }}
       />
       <Tab.Screen
