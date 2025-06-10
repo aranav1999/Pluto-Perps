@@ -8,10 +8,16 @@ export interface TrendingToken {
   address: string;
   name: string;
   symbol: string;
+  decimals: number;
   logoURI?: string;
   price: number;
   priceChange24h?: number;
   rank?: number;
+  liquidity?: number;
+  volume24hUSD?: number;
+  volume24hChangePercent?: number;
+  fdv?: number;
+  marketcap?: number;
 }
 
 export interface SearchTokensState {
@@ -83,10 +89,16 @@ export const fetchTrendingTokens = createAsyncThunk(
           address: token.address,
           name: token.name,
           symbol: token.symbol,
+          decimals: token.decimals,
           logoURI: token.logoURI,
           price: token.price,
           priceChange24h: token.price24hChangePercent,
           rank: token.rank,
+          liquidity: token.liquidity,
+          volume24hUSD: token.volume24hUSD,
+          volume24hChangePercent: token.volume24hChangePercent,
+          fdv: token.fdv,
+          marketcap: token.marketcap,
         }));
         
         return formattedTokens;

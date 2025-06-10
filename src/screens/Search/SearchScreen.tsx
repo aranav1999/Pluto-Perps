@@ -179,12 +179,14 @@ export default function SearchScreen() {
       symbol: token.symbol,
       logoURI: token.logoURI,
       price: token.price || 0, // Ensure price is always a number
-      priceChange24h: token.priceChange24h
+      priceChange24h: token.priceChange24h,
+      liquidity: isTrendingToken(token) ? token.liquidity : token.liquidity,
+      marketCap: isTrendingToken(token) ? token.marketcap : token.marketCap,
     };
   };
 
   // Token item component
-  const TokenItem = React.memo(({ item, onPress }: { item: DisplayToken; onPress: (token: DisplayToken) => void }) => {
+  const TokenItem = React.memo(({ item, index, onPress }: { item: DisplayToken; index: number; onPress: (token: DisplayToken) => void }) => {
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
@@ -196,37 +198,30 @@ export default function SearchScreen() {
       setIsLoading(true);
     }, [item.logoURI]);
 
-    // Get price change for display
-    const priceChange = isTrendingToken(item) ? item.priceChange24h : item.priceChange24h;
-    const price = isTrendingToken(item) ? item.price : item.price;
+    // Get liquidity and market cap for display
+    const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
+    const marketCap = isTrendingToken(item) ? item.marketcap : item.marketCap;
 
-    const priceChangeColor =
-      !priceChange ? COLORS.greyMid :
-        priceChange >= 0 ? '#4CAF50' : COLORS.errorRed;
+    // Format large numbers with K, M, B suffixes
+    const formatLargeNumber = (value?: number) => {
+      if (!value || value <= 0) return 'N/A';
 
-    const formattedPrice = price && price > 0
-      ? (price < 0.01 ? price.toFixed(8) : price.toFixed(2))
-      : 'N/A';
-
-    const formattedPriceChange = priceChange
-      ? `${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(2)}%`
-      : 'N/A';
-
-    // Get rank display (medal or number) - only for trending tokens
-    const getRankDisplay = (rank?: number) => {
-      if (!rank) return null;
-
-      switch (rank) {
-        case 1:
-          return <Text style={styles.medalEmoji}>🥇</Text>;
-        case 2:
-          return <Text style={styles.medalEmoji}>🥈</Text>;
-        case 3:
-          return <Text style={styles.medalEmoji}>🥉</Text>;
-        default:
-          return <Text style={styles.rankNumber}>{rank}</Text>;
+      if (value >= 1e9) {
+        return `$${(value / 1e9).toFixed(1)}B`;
+      } else if (value >= 1e6) {
+        return `$${(value / 1e6).toFixed(1)}M`;
+      } else if (value >= 1e3) {
+        return `$${(value / 1e3).toFixed(1)}K`;
+      } else {
+        return `$${value.toFixed(0)}`;
       }
     };
+
+    const formattedLiquidity = formatLargeNumber(liquidity);
+    const formattedMarketCap = formatLargeNumber(marketCap);
+
+    // Get ranking - use rank from trending token or index + 1
+    const ranking = isTrendingToken(item) && item.rank ? item.rank : index + 1;
 
     const getValidImageUri = (uri?: string) => {
       if (!uri) return null;
@@ -251,86 +246,84 @@ export default function SearchScreen() {
 
     return (
       <TouchableOpacity
-        style={styles.tokenItem}
+        style={styles.tokenRow}
         onPress={() => onPress(item)}
         activeOpacity={0.7}
       >
-        {/* Rank Display - only for trending tokens */}
-        {isTrendingToken(item) && (
-          <View style={styles.rankContainer}>
-            {getRankDisplay(item.rank)}
-          </View>
-        )}
-
-        {/* Token Logo */}
-        <View style={styles.tokenLogoContainer}>
-          {validImageUri && !imageError ? (
-            <>
-              {isLoading && (
-                <View style={[styles.tokenLogoPlaceholder, { position: 'absolute', zIndex: 1 }]}>
-                  <ActivityIndicator size="small" color={COLORS.greyMid} />
-                </View>
-              )}
-
-              <Image
-                source={{
-                  uri: validImageUri,
-                  ...(Platform.OS === 'android' && {
-                    cache: 'force-cache',
-                    headers: {
-                      'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                    },
-                  }),
-                }}
-                style={[
-                  styles.tokenLogo,
-                  (!imageLoaded || isLoading) && { opacity: 0 }
-                ]}
-                onLoad={handleImageLoad}
-                onError={handleImageError}
-                onLoadStart={() => setIsLoading(true)}
-                onLoadEnd={() => setIsLoading(false)}
-                resizeMode="cover"
-                {...(Platform.OS === 'android' && {
-                  fadeDuration: 0,
-                  progressiveRenderingEnabled: true,
-                  borderRadius: 23,
-                  timeout: 10000,
-                })}
-              />
-            </>
-          ) : (
-            <View style={styles.tokenLogoPlaceholder}>
-              <Text style={styles.tokenLogoText}>
-                {item.symbol?.[0]?.toUpperCase() || '?'}
-              </Text>
-            </View>
-          )}
+        {/* Ranking Column */}
+        <View style={styles.rankingColumn}>
+          <Text style={styles.rankingText}>{ranking}</Text>
         </View>
 
-        {/* Token Info */}
-        <View style={styles.tokenInfo}>
-          <Text style={styles.tokenSymbol}>{item.symbol}</Text>
-          <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
+        {/* Token Info Column */}
+        <View style={styles.tokenInfoColumn}>
+          <View style={styles.tokenLogoContainer}>
+            {validImageUri && !imageError ? (
+              <>
+                {isLoading && (
+                  <View style={[styles.tokenLogoPlaceholder, { position: 'absolute', zIndex: 1 }]}>
+                    <ActivityIndicator size="small" color={COLORS.greyMid} />
+                  </View>
+                )}
+
+                <Image
+                  source={{
+                    uri: validImageUri,
+                    ...(Platform.OS === 'android' && {
+                      cache: 'force-cache',
+                      headers: {
+                        'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                      },
+                    }),
+                  }}
+                  style={[
+                    styles.tokenLogo,
+                    (!imageLoaded || isLoading) && { opacity: 0 }
+                  ]}
+                  onLoad={handleImageLoad}
+                  onError={handleImageError}
+                  onLoadStart={() => setIsLoading(true)}
+                  onLoadEnd={() => setIsLoading(false)}
+                  resizeMode="cover"
+                  {...(Platform.OS === 'android' && {
+                    fadeDuration: 0,
+                    progressiveRenderingEnabled: true,
+                    borderRadius: 16,
+                    timeout: 10000,
+                  })}
+                />
+              </>
+            ) : (
+              <View style={styles.tokenLogoPlaceholder}>
+                <Text style={styles.tokenLogoText}>
+                  {item.symbol?.[0]?.toUpperCase() || '?'}
+                </Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.tokenDetails}>
+            <Text style={styles.tokenSymbol}>{item.symbol}</Text>
+            <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
+          </View>
         </View>
 
-        {/* Token Price Info */}
-        {price && price > 0 && (
-          <View style={styles.tokenPriceContainer}>
-            <Text style={styles.tokenPrice}>${formattedPrice}</Text>
-            <Text style={[styles.tokenPriceChange, { color: priceChangeColor }]}>
-              {formattedPriceChange}
-            </Text>
-          </View>
-        )}
+        {/* Liquidity Column */}
+        <View style={styles.liquidityColumn}>
+          <Text style={styles.liquidityText}>{formattedLiquidity}</Text>
+        </View>
+
+        {/* Market Cap Column */}
+        <View style={styles.marketCapColumn}>
+          <Text style={styles.marketCapText}>{formattedMarketCap}</Text>
+        </View>
       </TouchableOpacity>
     );
   });
 
   TokenItem.displayName = 'TokenItem';
 
-  const renderTokenItem = ({ item }: { item: DisplayToken }) => {
-    return <TokenItem item={item} onPress={handleTokenPress} />;
+  const renderTokenItem = ({ item, index }: { item: DisplayToken; index: number }) => {
+    return <TokenItem item={item} index={index} onPress={handleTokenPress} />;
   };
 
   const renderEmptyState = () => {
@@ -532,20 +525,42 @@ export default function SearchScreen() {
           </Animated.View>
         )}
 
+        {/* Table Header */}
+        {filteredTokens.length > 0 && (
+          <View style={styles.tableHeader}>
+            <View style={styles.rankingColumn}>
+              <Text style={styles.tableHeaderText}>#</Text>
+            </View>
+            <View style={[styles.tokenInfoColumn, { paddingRight: 0 }]}>
+              <Text style={styles.tableHeaderText}>Token</Text>
+            </View>
+            <View style={styles.liquidityColumn}>
+              <Text style={styles.tableHeaderText}>Liq.</Text>
+            </View>
+            <View style={styles.marketCapColumn}>
+              <Text style={styles.tableHeaderText}>M.Cap</Text>
+            </View>
+          </View>
+        )}
+
         {/* Token List */}
         {filteredTokens.length > 0 ? (
-          <FlatList
-            data={filteredTokens}
-            renderItem={renderTokenItem}
-            keyExtractor={(item) => item.address}
-            contentContainerStyle={styles.listContainer}
-            showsVerticalScrollIndicator={false}
-            removeClippedSubviews={Platform.OS === 'android'}
-            maxToRenderPerBatch={15}
-            updateCellsBatchingPeriod={50}
-            initialNumToRender={10}
-            windowSize={21}
-          />
+          <View style={styles.tableContainer}>
+            <FlatList
+              data={filteredTokens}
+              renderItem={renderTokenItem}
+              keyExtractor={(item) => item.address}
+              contentContainerStyle={styles.listContainer}
+              showsVerticalScrollIndicator={false}
+              removeClippedSubviews={Platform.OS === 'android'}
+              maxToRenderPerBatch={15}
+              updateCellsBatchingPeriod={50}
+              initialNumToRender={10}
+              windowSize={21}
+              ItemSeparatorComponent={null}
+              style={styles.tableList}
+            />
+          </View>
         ) : (
           renderEmptyState()
         )}
@@ -656,92 +671,115 @@ const styles = StyleSheet.create({
     color: COLORS.greyMid,
     textAlign: 'center',
   },
-  // Token Item Styles
-  tokenItem: {
+  // Table Styles
+  tableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: width < 375 ? 10 : 12,
-    paddingHorizontal: width < 375 ? 12 : 16,
-    marginVertical: width < 375 ? 4 : 6,
-    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
     backgroundColor: COLORS.lighterBackground,
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 3,
+    borderRadius: 12,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
   },
-  rankContainer: {
-    width: width < 375 ? 26 : 30,
+  tableHeaderText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.greyMid,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  // Token Row Styles
+  tokenRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: width < 375 ? 6 : 8,
+    paddingVertical: 16,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor,
   },
-  medalEmoji: {
-    fontSize: width < 375 ? 18 : 20,
+  rankingColumn: {
+    flex: 0.3,
+    alignItems: 'center',
+    paddingRight: 4,
+    minWidth: 25,
   },
-  rankNumber: {
-    fontSize: width < 375 ? TYPOGRAPHY.size.sm : TYPOGRAPHY.size.md,
+  rankingText: {
+    fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.greyMid,
   },
+  tokenInfoColumn: {
+    flex: 3.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 0,
+  },
   tokenLogoContainer: {
-    width: width < 375 ? 40 : 46,
-    height: width < 375 ? 40 : 46,
-    borderRadius: width < 375 ? 20 : 23,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: COLORS.darkerBackground,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    flexShrink: 0,
   },
   tokenLogo: {
-    width: width < 375 ? 40 : 46,
-    height: width < 375 ? 40 : 46,
-    borderRadius: width < 375 ? 20 : 23,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
   },
   tokenLogoPlaceholder: {
-    width: width < 375 ? 40 : 46,
-    height: width < 375 ? 40 : 46,
-    borderRadius: width < 375 ? 20 : 23,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: COLORS.darkerBackground,
     justifyContent: 'center',
     alignItems: 'center',
   },
   tokenLogoText: {
-    fontSize: width < 375 ? TYPOGRAPHY.size.md : TYPOGRAPHY.size.lg,
+    fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.greyMid,
   },
-  tokenInfo: {
-    marginLeft: width < 375 ? 12 : 16,
+  tokenDetails: {
+    marginLeft: 12,
     flex: 1,
+    minWidth: 0,
   },
   tokenSymbol: {
-    fontSize: width < 375 ? TYPOGRAPHY.size.sm : TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
+    marginBottom: 2,
   },
   tokenName: {
     fontSize: TYPOGRAPHY.size.xs,
     color: COLORS.greyMid,
-    marginTop: 2,
+    fontWeight: TYPOGRAPHY.weights.medium,
   },
-  tokenPriceContainer: {
+  liquidityColumn: {
+    flex: 0.65,
     alignItems: 'flex-end',
-    marginRight: width < 375 ? 6 : 8,
+    paddingRight: 2,
+    minWidth: 60,
   },
-  tokenPrice: {
-    fontSize: width < 375 ? TYPOGRAPHY.size.sm : TYPOGRAPHY.size.md,
+  liquidityText: {
+    fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.white,
   },
-  tokenPriceChange: {
-    fontSize: TYPOGRAPHY.size.xs,
-    marginTop: 2,
+  marketCapColumn: {
+    flex: 0.65,
+    alignItems: 'flex-end',
+    minWidth: 60,
+  },
+  marketCapText: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.white,
   },
   searchStatus: {
     flexDirection: 'row',
@@ -790,7 +828,7 @@ const styles = StyleSheet.create({
     transform: [{ skewX: '-15deg' }],
   },
   trendingContent: {
-    padding: 16,
+    padding: 10,
     zIndex: 1,
   },
   trendingHeader: {
@@ -839,5 +877,11 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     color: COLORS.greyMid,
     fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  tableContainer: {
+    flex: 1,
+  },
+  tableList: {
+    flex: 1,
   },
 }); 
