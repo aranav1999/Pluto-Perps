@@ -78,24 +78,24 @@ function AnimatedTabIcon({
           loop={false}
           autoPlay={false}
           resizeMode="contain"
-          colorFilters={focused ? [
+          colorFilters={[
             {
               keypath: "**",
-              color: COLORS.brandPrimary,
+              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
             },
             {
               keypath: "*.**.Fill 1",
-              color: COLORS.brandPrimary,
+              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
             },
             {
               keypath: "*.**.Stroke 1",
-              color: COLORS.brandPrimary,
+              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
             },
             {
               keypath: "*.**.Stroke 2",
-              color: COLORS.brandPrimary,
+              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
             }
-          ] : undefined}
+          ]}
         />
       </Animated.View>
     );

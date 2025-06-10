@@ -4,19 +4,31 @@ import transactionReducer from './transaction/reducer';
 import notificationReducer from './notification/reducer';
 import profileReducer from './profile/reducer';
 import portfolioReducer from './portfolio/reducer';
+import tokenDetailsReducer from './tokenDetails/reducer';
 
 // Redux persist imports
 import { persistStore, persistReducer } from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { combineReducers } from 'redux';
 
-// Configure Redux Persist for auth reducer
+// Configure Redux Persist for auth state
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  // Only persist the auth state to keep login info
+  // Only persist auth state (login info) - portfolio handled separately
   whitelist: ['auth'],
 };
+
+// Configure persistence for portfolio state - only persist token visibility preferences
+const portfolioPersistConfig = {
+  key: 'portfolio',
+  storage: AsyncStorage,
+  // Only persist the hiddenTokens array, not the dynamic data
+  whitelist: ['hiddenTokens'],
+};
+
+// Apply persistence to portfolio reducer
+const persistedPortfolioReducer = persistReducer(portfolioPersistConfig, portfolioReducer);
 
 // Combine all reducers
 const rootReducer = combineReducers({
@@ -24,7 +36,8 @@ const rootReducer = combineReducers({
   transaction: transactionReducer,
   notification: notificationReducer,
   profile: profileReducer,
-  portfolio: portfolioReducer,
+  portfolio: persistedPortfolioReducer,
+  tokenDetails: tokenDetailsReducer,
 });
 
 // Create persisted reducer (only for auth)
@@ -41,7 +54,7 @@ export const store = configureStore({
         // Ignore specific Redux paths that might contain large data
         ignoredPaths: ['profile.actions.data'],
         // Ignore Redux persist actions
-        ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE'],
+        ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE', 'persist/REGISTER'],
       },
       // Increase immutability check threshold
       immutableCheck: {

@@ -25,6 +25,7 @@ const COLORS = {
   textHint: '#ADADAD',
   textLight: '#1E3A4B', // Neutral Light - secondary text
   cyan: '#89EAF6', // Secondary Accent - light teal
+  tabIconInactive: '#b6b6b8', // Inactive tab icon color
 
   // DarkBackground colors - Updated with cosmic-teal palette
   background: '#0c101a', // Primary Background

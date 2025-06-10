@@ -120,7 +120,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       <View style={styles.centerSpacer} />
       
       {/* Right: Default icons or custom component */}
-      {rightComponent || (showDefaultRightIcons && (
+      {/* {rightComponent || (showDefaultRightIcons && (
         <View style={styles.rightContainer}>
           <TouchableOpacity 
             style={styles.iconButton}
@@ -129,7 +129,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
             <Icons.walletIcon width={35} height={35} color={COLORS.white} />
           </TouchableOpacity>
         </View>
-      )) || <View style={styles.rightPlaceholder} />}
+      )) || <View style={styles.rightPlaceholder} />} */}
     </View>
   );
 };

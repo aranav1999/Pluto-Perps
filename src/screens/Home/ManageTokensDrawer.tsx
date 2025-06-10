@@ -16,6 +16,7 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import { styles } from './ManageTokensDrawer.styles';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -37,143 +38,6 @@ interface ManageTokensDrawerProps {
   onToggleToken: (tokenAddress: string) => void;
 }
 
-// Inline styles to fix import issue
-const styles = {
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0)',
-    justifyContent: 'flex-end' as const,
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  },
-  drawer: {
-    backgroundColor: COLORS.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    height: screenHeight * 0.88, // Increased size
-    position: 'absolute' as const,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: -4,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 20,
-  },
-  container: {
-    flex: 1,
-  },
-  handleBar: {
-    width: 40,
-    height: 4,
-    backgroundColor: COLORS.greyMid,
-    borderRadius: 2,
-    alignSelf: 'center' as const,
-    marginTop: 12,
-    marginBottom: 24,
-    opacity: 0.6,
-  },
-  header: {
-    paddingHorizontal: 24,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
-  },
-  title: {
-    fontSize: TYPOGRAPHY.size.xxl,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-    textAlign: 'center' as const,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    textAlign: 'center' as const,
-    opacity: 0.8,
-  },
-  tokenList: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 8,
-  },
-  tokenItem: {
-    flexDirection: 'row' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'center' as const,
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
-    backgroundColor: 'transparent',
-  },
-  tokenLeft: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    flex: 1,
-  },
-  tokenIconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    marginRight: 16,
-  },
-  tokenIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  tokenIconPlaceholder: {
-    width: '100%' as const,
-    height: '100%' as const,
-    borderRadius: 22,
-    backgroundColor: COLORS.brandPurpleBg,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-  },
-  tokenIconText: {
-    color: COLORS.brandPrimary,
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.bold,
-  },
-  tokenInfo: {
-    flex: 1,
-  },
-  tokenNameRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: 8,
-    marginBottom: 4,
-  },
-  tokenName: {
-    fontSize: TYPOGRAPHY.size.md,
-    color: COLORS.white,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    flex: 1,
-  },
-  tokenSymbol: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.brandPrimary,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    backgroundColor: COLORS.brandPurpleBg,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  tokenBalance: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    marginTop: 2,
-  },
-};
-
 export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
   visible,
   onClose,
@@ -186,69 +50,107 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
   const scrollViewRef = useRef<ScrollView>(null);
   const [isScrolledToTop, setIsScrolledToTop] = useState(true);
 
-  // Animation for drawer
+  // Improved animation for smoother drawer motion
   useEffect(() => {
     if (visible) {
-      // Fade in backdrop
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
+      // Reset animation values to ensure consistent starting position
+      slideAnim.setValue(screenHeight);
+      backdropOpacity.setValue(0);
       
-      // Slide up drawer
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 10,
-      }).start();
-    } else {
-      // Fade out backdrop
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
-      
-      // Slide down drawer
-      Animated.spring(slideAnim, {
-        toValue: screenHeight,
-        useNativeDriver: true,
-        tension: 80,
-        friction: 8,
-      }).start();
-    }
-  }, [visible, slideAnim, backdropOpacity]);
-
-  // Pan responder for swipe to close - works on header area always, scroll area only when at top
-  const panResponder = PanResponder.create({
-    onMoveShouldSetPanResponder: (evt, gestureState) => {
-      const { pageY } = evt.nativeEvent;
-      const drawerTopY = screenHeight * 0.12; // Top of drawer
-      const headerHeight = 100; // Header area height
-      
-      // Allow drag on header area always, or on scroll area when at top
-      return (gestureState.dy > 0) && 
-             ((pageY < drawerTopY + headerHeight) || isScrolledToTop);
-    },
-    onPanResponderMove: (_, gestureState) => {
-      if (gestureState.dy > 0) {
-        slideAnim.setValue(gestureState.dy);
-      }
-    },
-    onPanResponderRelease: (_, gestureState) => {
-      if (gestureState.dy > 100 || gestureState.vy > 0.3) {
-        onClose();
-      } else {
+      // Small delay to ensure reset is complete
+      setTimeout(() => {
+        // Fade in backdrop with easing
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }).start();
+        
+        // Slide up drawer with smooth, slower spring configuration
         Animated.spring(slideAnim, {
           toValue: 0,
           useNativeDriver: true,
-          tension: 65,
-          friction: 10,
+          tension: 40,
+          friction: 7,
+        }).start();
+      }, 50);
+    } else {
+      // Start both animations simultaneously for smooth closing
+      Animated.parallel([
+        // Fade out backdrop slowly
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: 500,
+          useNativeDriver: true,
+        }),
+        // Slide down drawer with very smooth spring
+        Animated.spring(slideAnim, {
+          toValue: screenHeight,
+          useNativeDriver: true,
+          tension: 35,
+          friction: 8,
+        })
+      ]).start(() => {
+        // Reset to initial position after animation completes
+        slideAnim.setValue(screenHeight);
+        backdropOpacity.setValue(0);
+      });
+    }
+  }, [visible, slideAnim, backdropOpacity]);
+
+  // Drag-to-close implementation that works with ScrollView
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: (evt) => {
+      // Only capture gestures in the header area initially
+      const { pageY } = evt.nativeEvent;
+      const drawerTopY = screenHeight * 0.12;
+      const headerHeight = 120;
+      return pageY < drawerTopY + headerHeight;
+    },
+    onMoveShouldSetPanResponder: (evt, gestureState) => {
+      const { pageY } = evt.nativeEvent;
+      const drawerTopY = screenHeight * 0.12;
+      const headerHeight = 120;
+      const isInHeaderArea = pageY < drawerTopY + headerHeight;
+      
+      // Always capture in header area when dragging down
+      if (isInHeaderArea && gestureState.dy > 5) {
+        return true;
+      }
+      
+      // In scroll area, only capture if at top and dragging down
+      if (!isInHeaderArea && isScrolledToTop && gestureState.dy > 5) {
+        return Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
+      }
+      
+      return false;
+    },
+    onPanResponderGrant: () => {
+      // Successfully captured the gesture
+    },
+    onPanResponderMove: (_, gestureState) => {
+      if (gestureState.dy > 0) {
+        // Apply drag with resistance
+        const dragValue = gestureState.dy * 0.85;
+        slideAnim.setValue(dragValue);
+      }
+    },
+    onPanResponderRelease: (_, gestureState) => {
+      const shouldClose = gestureState.dy > 70 || gestureState.vy > 0.25;
+      
+      if (shouldClose) {
+        onClose();
+      } else {
+        // Spring back to original position
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          useNativeDriver: true,
+          tension: 35,
+          friction: 7,
         }).start();
       }
     },
+    onPanResponderTerminationRequest: () => false,
   });
 
   const handleScroll = (event: any) => {
@@ -313,6 +215,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
               showsVerticalScrollIndicator={false}
               onScroll={handleScroll}
               scrollEventThrottle={16}
+              bounces={false}
             >
               {tokens.filter(token => token && typeof token === 'object').map((token, index) => {
                 // Ensure we have safe values for all text fields
@@ -344,9 +247,6 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
                         <View style={styles.tokenNameRow}>
                           <Text style={styles.tokenName} numberOfLines={1}>
                             {safeName}
-                          </Text>
-                          <Text style={styles.tokenSymbol}>
-                            {safeSymbol}
                           </Text>
                         </View>
                         <Text style={styles.tokenBalance}>

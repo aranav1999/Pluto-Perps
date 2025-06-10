@@ -9,6 +9,8 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
+import OptimizedTokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/OptimizedTokenDetailsDrawer';
+import { useOpenTokenDetails } from '@/shared/hooks/useTokenDetails';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -56,22 +58,27 @@ export default function HomeScreen() {
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const username = useAppSelector((state) => state.auth.username);
+  const openTokenDetails = useOpenTokenDetails();
   
   // State for manage tokens drawer
   const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
   
+  // Get token details drawer state for background animation
+  const isTokenDetailsVisible = useAppSelector((state) => state.tokenDetails.isDrawerVisible);
+  
   // Animation value for 3D transform effect
   const screenAnimation = useRef(new Animated.Value(0)).current;
   
-  // Animate screen when drawer opens/closes
+  // Animate screen when any drawer opens/closes
   useEffect(() => {
+    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible;
     Animated.spring(screenAnimation, {
-      toValue: isManageTokensVisible ? 1 : 0,
+      toValue: shouldAnimate ? 1 : 0,
       useNativeDriver: true,
-      tension: 100,
-      friction: 10,
+      tension: 50,
+      friction: 8,
     }).start();
-  }, [isManageTokensVisible, screenAnimation]);
+  }, [isManageTokensVisible, isTokenDetailsVisible, screenAnimation]);
   
   // Transform styles for 3D effect
   const screenTransformStyle = {
@@ -79,19 +86,19 @@ export default function HomeScreen() {
       {
         scale: screenAnimation.interpolate({
           inputRange: [0, 1],
-          outputRange: [1, 0.9],
+          outputRange: [1, 0.95],
         }),
       },
       {
         translateY: screenAnimation.interpolate({
           inputRange: [0, 1],
-          outputRange: [0, -30],
+          outputRange: [0, -20],
         }),
       },
     ],
     borderRadius: screenAnimation.interpolate({
       inputRange: [0, 1],
-      outputRange: [0, 20],
+      outputRange: [0, 16],
     }),
   };
 
@@ -143,6 +150,14 @@ export default function HomeScreen() {
       dispatch(fetchAllPortfolioData(walletAddress));
     }
   }, [dispatch, walletAddress]);
+  
+  // Auto-fetch portfolio data on component mount and wallet change
+  useEffect(() => {
+    if (walletAddress && !isInitialized) {
+      console.log('🚀 Auto-fetching portfolio data for wallet:', walletAddress);
+      dispatch(fetchAllPortfolioData(walletAddress));
+    }
+  }, [dispatch, walletAddress, isInitialized]);
   
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
@@ -254,7 +269,12 @@ export default function HomeScreen() {
                 <Text style={styles.additionalTokensTitle}>All Holdings</Text>
                 
                 {visibleBirdeyeTokens.map((token, index) => (
-                  <View key={token.address || index} style={styles.tokenItem}>
+                  <TouchableOpacity 
+                    key={token.address || index} 
+                    style={styles.tokenItem}
+                    onPress={() => openTokenDetails(token.address)}
+                    activeOpacity={0.7}
+                  >
                     <View style={styles.tokenLeft}>
                       <View style={styles.tokenIconContainer}>
                         {token.logoURI ? (
@@ -302,7 +322,7 @@ export default function HomeScreen() {
                         {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
                       </Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 ))}
               </View>
             )}
@@ -333,6 +353,9 @@ export default function HomeScreen() {
         hiddenTokens={new Set(hiddenTokens)}
         onToggleToken={handleToggleToken}
       />
+
+      {/* Optimized Token Details Drawer */}
+      <OptimizedTokenDetailsDrawer />
     </View>
   );
 }

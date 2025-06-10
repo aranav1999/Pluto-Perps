@@ -9,7 +9,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>Solana App Kit</string>
+    <string>Pluto Wallet</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -29,14 +29,14 @@
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>solanaappkit</string>
-          <string>com.sendai.solanaappkit</string>
+          <string>plutowallet</string>
+          <string>com.sendai.plutowallet</string>
         </array>
       </dict>
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>exp+solana-app-kit</string>
+          <string>exp+pluto-wallet</string>
         </array>
       </dict>
     </array>

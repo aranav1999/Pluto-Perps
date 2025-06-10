@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { REHYDRATE } from 'redux-persist';
 import { HELIUS_API_KEY, BIRDEYE_API_KEY } from '@env';
 import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
 import { processAssetItems } from '@/modules/data-module/hooks/useFetchTokens';
@@ -258,6 +259,7 @@ const portfolioSlice = createSlice({
       state.solBalance = 0;
       state.lastUpdated = null;
       state.isInitialized = false;
+      // Don't clear hiddenTokens as they should persist
     },
     toggleTokenVisibility: (state, action: PayloadAction<string>) => {
       const tokenAddress = action.payload;
@@ -276,6 +278,9 @@ const portfolioSlice = createSlice({
       } else if (!hidden && index > -1) {
         state.hiddenTokens.splice(index, 1);
       }
+    },
+    resetTokenVisibility: (state) => {
+      state.hiddenTokens = [];
     },
     updateComputedValues: (state) => {
       // Calculate SOL balance from Helius data
@@ -347,8 +352,16 @@ const portfolioSlice = createSlice({
         state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
       });
+
+    // Handle Redux Persist rehydration
+    builder
+      .addCase(REHYDRATE, (state, action: any) => {
+        if (action.payload?.portfolio?.hiddenTokens) {
+          state.hiddenTokens = action.payload.portfolio.hiddenTokens;
+        }
+      });
   },
 });
 
-export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, updateComputedValues } = portfolioSlice.actions;
+export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, resetTokenVisibility, updateComputedValues } = portfolioSlice.actions;
 export default portfolioSlice.reducer; 
