@@ -13,6 +13,7 @@ import {
   Animated,
   Dimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -223,6 +224,40 @@ export default function SearchScreen() {
     // Get ranking - use rank from trending token or index + 1
     const ranking = isTrendingToken(item) && item.rank ? item.rank : index + 1;
 
+    // Medal configurations for top 3
+    const getMedalConfig = (rank: number) => {
+      switch (rank) {
+        case 1:
+          return {
+            color: '#FFD700', // Gold
+            gradientColors: ['rgba(255, 215, 0, 0.15)', 'rgba(255, 215, 0, 0.08)', 'rgba(255, 215, 0, 0.02)', 'transparent'] as const,
+            borderColor: 'rgba(255, 215, 0, 0.15)',
+            icon: '👑',
+            shadow: 'rgba(255, 215, 0, 0.2)',
+          };
+        case 2:
+          return {
+            color: '#C0C0C0', // Silver
+            gradientColors: ['rgba(192, 192, 192, 0.15)', 'rgba(192, 192, 192, 0.08)', 'rgba(192, 192, 192, 0.02)', 'transparent'] as const,
+            borderColor: 'rgba(192, 192, 192, 0.15)',
+            icon: '🥈',
+            shadow: 'rgba(192, 192, 192, 0.2)',
+          };
+        case 3:
+          return {
+            color: '#CD7F32', // Bronze
+            gradientColors: ['rgba(205, 127, 50, 0.15)', 'rgba(205, 127, 50, 0.08)', 'rgba(205, 127, 50, 0.02)', 'transparent'] as const,
+            borderColor: 'rgba(205, 127, 50, 0.15)',
+            icon: '🥉',
+            shadow: 'rgba(205, 127, 50, 0.2)',
+          };
+        default:
+          return null;
+      }
+    };
+
+    const medalConfig = getMedalConfig(ranking);
+
     const getValidImageUri = (uri?: string) => {
       if (!uri) return null;
       if (uri.startsWith('http://')) {
@@ -246,18 +281,55 @@ export default function SearchScreen() {
 
     return (
       <TouchableOpacity
-        style={styles.tokenRow}
+        style={[
+          styles.tokenRow,
+          medalConfig && {
+            borderLeftWidth: 2,
+            borderLeftColor: medalConfig.borderColor,
+            shadowColor: medalConfig.shadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.3,
+            shadowRadius: 2,
+            elevation: 2,
+            overflow: 'hidden',
+          }
+        ]}
         onPress={() => onPress(item)}
         activeOpacity={0.7}
       >
+        {/* Gradient Background for Medal Tokens */}
+        {medalConfig && (
+          <LinearGradient
+            colors={medalConfig.gradientColors}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.gradientBackground}
+          />
+        )}
+
         {/* Ranking Column */}
         <View style={styles.rankingColumn}>
-          <Text style={styles.rankingText}>{ranking}</Text>
+          {medalConfig ? (
+            <View style={[styles.medalContainer, { borderColor: medalConfig.borderColor }]}>
+              <Text style={styles.medalIcon}>{medalConfig.icon}</Text>
+              <Text style={[styles.rankingText, { color: medalConfig.color, fontWeight: '700' }]}>
+                {ranking}
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.rankingText}>{ranking}</Text>
+          )}
         </View>
 
         {/* Token Info Column */}
         <View style={styles.tokenInfoColumn}>
-          <View style={styles.tokenLogoContainer}>
+          <View style={[
+            styles.tokenLogoContainer,
+            medalConfig && {
+              borderWidth: 1.5,
+              borderColor: medalConfig.borderColor,
+            }
+          ]}>
             {validImageUri && !imageError ? (
               <>
                 {isLoading && (
@@ -302,19 +374,34 @@ export default function SearchScreen() {
             )}
           </View>
           <View style={styles.tokenDetails}>
-            <Text style={styles.tokenSymbol}>{item.symbol}</Text>
+            <Text style={[
+              styles.tokenSymbol,
+              medalConfig && { color: medalConfig.color }
+            ]}>
+              {item.symbol}
+            </Text>
             <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
           </View>
         </View>
 
         {/* Liquidity Column */}
         <View style={styles.liquidityColumn}>
-          <Text style={styles.liquidityText}>{formattedLiquidity}</Text>
+          <Text style={[
+            styles.liquidityText,
+            medalConfig && { color: medalConfig.color }
+          ]}>
+            {formattedLiquidity}
+          </Text>
         </View>
 
         {/* Market Cap Column */}
         <View style={styles.marketCapColumn}>
-          <Text style={styles.marketCapText}>{formattedMarketCap}</Text>
+          <Text style={[
+            styles.marketCapText,
+            medalConfig && { color: medalConfig.color }
+          ]}>
+            {formattedMarketCap}
+          </Text>
         </View>
       </TouchableOpacity>
     );
@@ -585,7 +672,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   searchContainer: {
     paddingVertical: 16,
@@ -676,7 +763,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
-    paddingHorizontal: 4,
+    paddingLeft: 2,
+    paddingRight: 10,
     backgroundColor: COLORS.lighterBackground,
     borderRadius: 12,
     marginBottom: 12,
@@ -695,20 +783,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 16,
-    paddingHorizontal: 4,
+    paddingLeft: 2,
+    paddingRight: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderDarkColor,
+    borderRadius: 8,
+    marginBottom: 2,
+    position: 'relative',
+  },
+  gradientBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 0,
   },
   rankingColumn: {
     flex: 0.3,
     alignItems: 'center',
     paddingRight: 4,
     minWidth: 25,
+    zIndex: 1,
   },
   rankingText: {
     fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.greyMid,
+  },
+  medalContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    minWidth: 24,
+  },
+  medalIcon: {
+    fontSize: 10,
+    marginBottom: 1,
   },
   tokenInfoColumn: {
     flex: 3.2,
