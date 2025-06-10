@@ -1,0 +1,229 @@
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { BIRDEYE_API_KEY } from '@env';
+import { searchTokens as apiSearchTokens, TokenSearchParams } from '@/modules/data-module/services/tokenService';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+
+// Token type for trending tokens (simplified from BirdEye API)
+export interface TrendingToken {
+  address: string;
+  name: string;
+  symbol: string;
+  logoURI?: string;
+  price: number;
+  priceChange24h?: number;
+  rank?: number;
+}
+
+export interface SearchTokensState {
+  // Trending tokens from BirdEye API
+  trendingTokens: TrendingToken[];
+  trendingLoading: boolean;
+  trendingError: string | null;
+  
+  // Search results from API
+  searchResults: TokenInfo[];
+  searchLoading: boolean;
+  searchError: string | null;
+  searchQuery: string;
+  
+  // Combined filtered results (trending + search)
+  filteredTokens: (TrendingToken | TokenInfo)[];
+  
+  // Search state
+  isSearchingApi: boolean; // True when searching via API
+  hasSearched: boolean; // True when user has started searching
+}
+
+const initialState: SearchTokensState = {
+  trendingTokens: [],
+  trendingLoading: false,
+  trendingError: null,
+  
+  searchResults: [],
+  searchLoading: false,
+  searchError: null,
+  searchQuery: '',
+  
+  filteredTokens: [],
+  isSearchingApi: false,
+  hasSearched: false,
+};
+
+// Async thunk for fetching trending tokens
+export const fetchTrendingTokens = createAsyncThunk(
+  'searchTokens/fetchTrending',
+  async (_, { rejectWithValue }) => {
+    try {
+      if (!BIRDEYE_API_KEY) {
+        throw new Error('BIRDEYE_API_KEY not configured');
+      }
+      
+      const response = await fetch(
+        'https://public-api.birdeye.so/defi/token_trending?sort_by=rank&sort_type=asc&offset=0&limit=20',
+        {
+          method: 'GET',
+          headers: {
+            'accept': 'application/json',
+            'x-chain': 'solana',
+            'X-API-KEY': BIRDEYE_API_KEY,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`API Error: ${response.status} ${response.statusText} - ${errorText}`);
+      }
+
+      const data = await response.json();
+      
+      if (data.success && data.data?.tokens) {
+        const formattedTokens: TrendingToken[] = data.data.tokens.map((token: any) => ({
+          address: token.address,
+          name: token.name,
+          symbol: token.symbol,
+          logoURI: token.logoURI,
+          price: token.price,
+          priceChange24h: token.price24hChangePercent,
+          rank: token.rank,
+        }));
+        
+        return formattedTokens;
+      } else {
+        throw new Error('Invalid API response format');
+      }
+    } catch (error: any) {
+      return rejectWithValue(error.message || 'Failed to fetch trending tokens');
+    }
+  }
+);
+
+// Async thunk for searching tokens via API
+export const searchTokensApi = createAsyncThunk(
+  'searchTokens/searchApi',
+  async (query: string, { rejectWithValue }) => {
+    try {
+      if (!query.trim()) {
+        return [];
+      }
+      
+      const params: TokenSearchParams = {
+        keyword: query,
+        sort_by: 'volume_24h_usd',
+        sort_type: 'desc',
+        offset: 0,
+        limit: 20
+      };
+      
+      const result = await apiSearchTokens(params);
+      
+      // Filter out tokens with invalid properties
+      const validTokens = result.filter(token => 
+        token && 
+        token.address && 
+        token.symbol !== null && token.symbol !== undefined &&
+        token.name !== null && token.name !== undefined &&
+        token.decimals !== null && token.decimals !== undefined
+      );
+      
+      return validTokens;
+    } catch (error: any) {
+      return rejectWithValue(error.message || 'Failed to search tokens');
+    }
+  }
+);
+
+const searchTokensSlice = createSlice({
+  name: 'searchTokens',
+  initialState,
+  reducers: {
+    setSearchQuery: (state, action: PayloadAction<string>) => {
+      state.searchQuery = action.payload;
+      state.hasSearched = action.payload.trim().length > 0;
+      
+      // Filter trending tokens locally first
+      if (action.payload.trim() === '') {
+        state.filteredTokens = state.trendingTokens;
+        state.isSearchingApi = false;
+      } else {
+        const query = action.payload.toLowerCase();
+        const filtered = state.trendingTokens.filter(token =>
+          token.name.toLowerCase().includes(query) ||
+          token.symbol.toLowerCase().includes(query)
+        );
+        
+        state.filteredTokens = filtered;
+        
+        // If no local results found, we'll trigger API search
+        state.isSearchingApi = filtered.length === 0;
+      }
+    },
+    
+    clearSearch: (state) => {
+      state.searchQuery = '';
+      state.hasSearched = false;
+      state.isSearchingApi = false;
+      state.searchResults = [];
+      state.searchError = null;
+      state.filteredTokens = state.trendingTokens;
+    },
+    
+    resetSearchState: (state) => {
+      state.searchResults = [];
+      state.searchLoading = false;
+      state.searchError = null;
+      state.searchQuery = '';
+      state.filteredTokens = state.trendingTokens;
+      state.isSearchingApi = false;
+      state.hasSearched = false;
+    },
+  },
+  extraReducers: (builder) => {
+    // Trending tokens
+    builder
+      .addCase(fetchTrendingTokens.pending, (state) => {
+        state.trendingLoading = true;
+        state.trendingError = null;
+      })
+      .addCase(fetchTrendingTokens.fulfilled, (state, action) => {
+        state.trendingLoading = false;
+        state.trendingTokens = action.payload;
+        // If no search query, show trending tokens
+        if (!state.hasSearched) {
+          state.filteredTokens = action.payload;
+        }
+      })
+      .addCase(fetchTrendingTokens.rejected, (state, action) => {
+        state.trendingLoading = false;
+        state.trendingError = action.payload as string;
+      })
+      
+      // API search
+      .addCase(searchTokensApi.pending, (state) => {
+        state.searchLoading = true;
+        state.searchError = null;
+      })
+      .addCase(searchTokensApi.fulfilled, (state, action) => {
+        state.searchLoading = false;
+        state.searchResults = action.payload;
+        
+        // Update filtered tokens with search results
+        if (state.isSearchingApi) {
+          state.filteredTokens = action.payload;
+        }
+      })
+      .addCase(searchTokensApi.rejected, (state, action) => {
+        state.searchLoading = false;
+        state.searchError = action.payload as string;
+        
+        // Keep local filtered results if API search fails
+        if (state.isSearchingApi) {
+          state.filteredTokens = [];
+        }
+      });
+  },
+});
+
+export const { setSearchQuery, clearSearch, resetSearchState } = searchTokensSlice.actions;
+export default searchTokensSlice.reducer; 
