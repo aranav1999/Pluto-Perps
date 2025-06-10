@@ -258,6 +258,9 @@ export default function SearchScreen() {
 
     const medalConfig = getMedalConfig(ranking);
 
+    // Disable medal effects for search results (only show for trending tokens when not searching)
+    const shouldShowMedal = medalConfig && !searchQuery.trim() && !hasSearched;
+
     const getValidImageUri = (uri?: string) => {
       if (!uri) return null;
       if (uri.startsWith('http://')) {
@@ -283,7 +286,7 @@ export default function SearchScreen() {
       <TouchableOpacity
         style={[
           styles.tokenRow,
-          medalConfig && {
+          shouldShowMedal && {
             borderLeftWidth: 2,
             borderLeftColor: medalConfig.borderColor,
             shadowColor: medalConfig.shadow,
@@ -298,7 +301,7 @@ export default function SearchScreen() {
         activeOpacity={0.7}
       >
         {/* Gradient Background for Medal Tokens */}
-        {medalConfig && (
+        {shouldShowMedal && (
           <LinearGradient
             colors={medalConfig.gradientColors}
             start={{ x: 0, y: 0 }}
@@ -309,7 +312,7 @@ export default function SearchScreen() {
 
         {/* Ranking Column */}
         <View style={styles.rankingColumn}>
-          {medalConfig ? (
+          {shouldShowMedal ? (
             <View style={[styles.medalContainer, { borderColor: medalConfig.borderColor }]}>
               <Text style={styles.medalIcon}>{medalConfig.icon}</Text>
               <Text style={[styles.rankingText, { color: medalConfig.color, fontWeight: '700' }]}>
@@ -325,7 +328,7 @@ export default function SearchScreen() {
         <View style={styles.tokenInfoColumn}>
           <View style={[
             styles.tokenLogoContainer,
-            medalConfig && {
+            shouldShowMedal && {
               borderWidth: 1.5,
               borderColor: medalConfig.borderColor,
             }
@@ -376,7 +379,7 @@ export default function SearchScreen() {
           <View style={styles.tokenDetails}>
             <Text style={[
               styles.tokenSymbol,
-              medalConfig && { color: medalConfig.color }
+              shouldShowMedal && { color: medalConfig.color }
             ]}>
               {item.symbol}
             </Text>
@@ -388,7 +391,7 @@ export default function SearchScreen() {
         <View style={styles.liquidityColumn}>
           <Text style={[
             styles.liquidityText,
-            medalConfig && { color: medalConfig.color }
+            shouldShowMedal && { color: medalConfig.color }
           ]}>
             {formattedLiquidity}
           </Text>
@@ -398,7 +401,7 @@ export default function SearchScreen() {
         <View style={styles.marketCapColumn}>
           <Text style={[
             styles.marketCapText,
-            medalConfig && { color: medalConfig.color }
+            shouldShowMedal && { color: medalConfig.color }
           ]}>
             {formattedMarketCap}
           </Text>
@@ -482,17 +485,15 @@ export default function SearchScreen() {
 
     if (hasLocalResults) {
       return (
-        <View style={styles.searchStatus}>
-          <Text style={styles.searchStatusText}>
-            Found {filteredTokens.length} trending token{filteredTokens.length === 1 ? '' : 's'}
-          </Text>
-        </View>
+        <Text style={styles.searchStatusText}>
+          Found {filteredTokens.length} trending token{filteredTokens.length === 1 ? '' : 's'}
+        </Text>
       );
     }
 
     if (isSearchingApi && searchLoading) {
       return (
-        <View style={styles.searchStatus}>
+        <View style={styles.searchStatusInline}>
           <ActivityIndicator size="small" color={COLORS.brandPrimary} style={{ marginRight: 8 }} />
           <Text style={styles.searchStatusText}>
             Searching all tokens...
@@ -503,11 +504,9 @@ export default function SearchScreen() {
 
     if (isSearchingApi && !searchLoading && searchResults.length > 0) {
       return (
-        <View style={styles.searchStatus}>
-          <Text style={styles.searchStatusText}>
-            Found {searchResults.length} token{searchResults.length === 1 ? '' : 's'} from search
-          </Text>
-        </View>
+        <Text style={styles.searchStatusText}>
+          Found {searchResults.length} token{searchResults.length === 1 ? '' : 's'} from search
+        </Text>
       );
     }
 
@@ -525,7 +524,7 @@ export default function SearchScreen() {
             <Icons.MagnifyingGlass width={20} height={20} color={COLORS.greyMid} style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search tokens by name or symbol..."
+              placeholder="Search by name, symbol or CA..."
               placeholderTextColor={COLORS.greyMid}
               value={searchQuery}
               onChangeText={handleSearchChange}
@@ -546,22 +545,21 @@ export default function SearchScreen() {
 
         {/* Trending Tokens Section Header */}
         {!searchQuery.trim() && !trendingLoading && !trendingError && trendingTokens.length > 0 && (
-          <Animated.View
-            style={[
-              styles.trendingSection,
-              {
-                backgroundColor: bgShimmerAnim.interpolate({
-                  inputRange: [0, 0.5, 1],
-                  outputRange: [
-                    'rgba(255, 107, 53, 0.05)',
-                    'rgba(255, 107, 53, 0.08)',
-                    'rgba(255, 107, 53, 0.05)'
-                  ],
-                }),
-              }
-            ]}
-          >
-            {/* Shimmer overlay */}
+          <Animated.View style={styles.trendingSection}>
+            {/* Clean Gradient Background */}
+            <LinearGradient
+              colors={[
+                'rgba(255, 107, 53, 0.08)',
+                'rgba(255, 107, 53, 0.04)',
+                'rgba(255, 107, 53, 0.02)',
+                'transparent'
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.trendingGradientBg}
+            />
+
+            {/* Subtle Shimmer overlay */}
             <Animated.View
               style={[
                 styles.shimmerOverlay,
@@ -577,6 +575,7 @@ export default function SearchScreen() {
                 },
               ]}
             />
+
             <View style={styles.trendingContent}>
               <View style={styles.trendingHeader}>
                 <View style={styles.trendingTitleContainer}>
@@ -586,28 +585,14 @@ export default function SearchScreen() {
                       { transform: [{ scale: pulseAnim }] }
                     ]}
                   >
-                    <Icons.RocketIcon width={24} height={24} color="#FF6B35" />
+                    <Icons.RocketIcon width={20} height={20} color="#FF6B35" />
                   </Animated.View>
                   <Text style={styles.trendingTitle}>Trending Now</Text>
                 </View>
-                <Animated.View
-                  style={[
-                    styles.trendingBadge,
-                    {
-                      opacity: shimmerAnim.interpolate({
-                        inputRange: [0, 0.5, 1],
-                        outputRange: [0.7, 1, 0.7],
-                      }),
-                    }
-                  ]}
-                >
-                  <View style={styles.badgeContent}>
-                    <Icons.Target width={12} height={12} color={COLORS.white} />
-                    <Text style={styles.trendingBadgeText}>Hot</Text>
-                  </View>
-                </Animated.View>
               </View>
-              <Text style={styles.trendingSubtitle}>Top performing tokens in the last 24h</Text>
+              <Text style={styles.trendingSubtitle}>
+                Top performing tokens in the last 24h
+              </Text>
             </View>
           </Animated.View>
         )}
@@ -896,20 +881,16 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.white,
   },
-  searchStatus: {
+  searchStatusInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 8,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    marginBottom: 8,
   },
   searchStatusText: {
-    fontSize: TYPOGRAPHY.size.sm,
+    fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.medium,
     color: COLORS.greyMid,
+    marginBottom: 8,
   },
   retryButton: {
     padding: 12,
@@ -924,11 +905,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   trendingSection: {
-    marginBottom: 16,
+    marginBottom: 12,
     paddingHorizontal: 4,
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 107, 53, 0.2)',
+    borderColor: 'rgba(255, 107, 53, 0.15)',
     overflow: 'hidden',
     position: 'relative',
   },
@@ -939,11 +920,11 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     width: width * 0.3,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
     transform: [{ skewX: '-15deg' }],
   },
   trendingContent: {
-    padding: 10,
+    padding: 12,
     zIndex: 1,
   },
   trendingHeader: {
@@ -957,36 +938,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   trendingIconContainer: {
-    marginRight: 10,
-    padding: 2,
+    marginRight: 8,
   },
   trendingTitle: {
-    fontSize: TYPOGRAPHY.size.lg,
+    fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
-  },
-  trendingBadge: {
-    backgroundColor: '#FF6B35',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    shadowColor: '#FF6B35',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  badgeContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  trendingBadgeText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
   },
   trendingSubtitle: {
     fontSize: TYPOGRAPHY.size.sm,
@@ -998,5 +955,13 @@ const styles = StyleSheet.create({
   },
   tableList: {
     flex: 1,
+  },
+  trendingGradientBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 0,
   },
 }); 
