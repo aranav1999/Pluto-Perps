@@ -3,16 +3,28 @@ import {
   SERVER_URL,
   CLUSTER,
   HELIUS_RPC_CLUSTER,
+  JUPITER_ULTRA_REFERRAL_ACCOUNT,
   // Other env values (e.g. PRIVY_APP_ID, etc.) can be imported as needed.
 } from '@env';
 
 export const ENDPOINTS = {
   // Use the SERVER_URL from env
   serverBase: SERVER_URL,
-  // Jupiter endpoints – these default values can be overridden by changing SERVER_URL if needed.
+  // Jupiter Ultra API endpoints - client-side only
   jupiter: {
+    // Legacy v1 endpoints (keeping for backward compatibility)
     quote: 'https://api.jup.ag/swap/v1/quote',
     swap: SERVER_URL + '/api/jupiter/swap',
+    // Ultra API endpoints
+    ultra: {
+      order: 'https://lite-api.jup.ag/ultra/v1/order',
+      execute: 'https://lite-api.jup.ag/ultra/v1/execute',
+      balances: 'https://lite-api.jup.ag/ultra/v1/balances',
+      shield: 'https://lite-api.jup.ag/ultra/v1/shield',
+    },
+    // Token and price endpoints
+    tokens: 'https://api.jup.ag/tokens/v1',
+    price: 'https://price.jup.ag/v4/price',
   },
   // Raydium endpoints
   raydium: {
@@ -42,6 +54,13 @@ export const PUBLIC_KEYS = {
     'DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL',
     '3AVi9Tg9Uo68tJfuvoKvqKNWKc5wPdSSdeBnizKZ6jT',
   ],
+};
+
+export const JUPITER_CONFIG = {
+  // Referral account from environment
+  referralAccount: JUPITER_ULTRA_REFERRAL_ACCOUNT,
+  // 0.5% referral fee in basis points (50 bps)
+  referralFeeBps: 50,
 };
 
 export const DEFAULT_IMAGES: Record<string, any> = {

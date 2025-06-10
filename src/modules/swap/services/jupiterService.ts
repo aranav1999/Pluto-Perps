@@ -1,12 +1,112 @@
 import { Connection, clusterApiUrl, Cluster, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { Buffer } from 'buffer';
-import { ENDPOINTS } from '@/shared/config/constants';
+import { ENDPOINTS, JUPITER_CONFIG } from '@/shared/config/constants';
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { SwapCallback } from '@/modules/swap/services/tradeService';
 import { TokenInfo } from '@/modules/data-module';
 
-// Define JupiterToken interface
+/**
+ * ============================================================================
+ * JUPITER ULTRA API IMPLEMENTATION
+ * ============================================================================
+ * 
+ * This service now uses Jupiter's Ultra API for improved swap routing and execution.
+ * 
+ * Key Features:
+ * - 🎯 Ultra API for better routing and pricing
+ * - 💰 Automatic 0.5% referral fees
+ * - 🔄 Support for both aggregator and RFQ swaps
+ * - 🛡️ Enhanced error handling and validation
+ * 
+ * Configuration:
+ * - Referral Account: From JUPITER_ULTRA_REFERRAL_ACCOUNT env variable
+ * - Referral Fee: 50 basis points (0.5%)
+ * 
+ * API Endpoints:
+ * - Order: https://lite-api.jup.ag/ultra/v1/order
+ * - Execute: https://lite-api.jup.ag/ultra/v1/execute
+ * 
+ * Testing:
+ * - Use JupiterService.testUltraAPIConnection() to verify API connectivity
+ * - Use JupiterService.getConfig() to check current configuration
+ * 
+ * ============================================================================
+ */
+
+// Define Jupiter Ultra API interfaces
+interface JupiterUltraOrderRequest {
+  inputMint: string;
+  outputMint: string;
+  amount: string;
+  taker?: string;
+  referralAccount?: string;
+  referralFee?: number;
+}
+
+interface JupiterUltraOrderResponse {
+  swapType: 'aggregator' | 'rfq';
+  requestId: string;
+  inAmount: string;
+  outAmount: string;
+  otherAmountThreshold: string;
+  swapMode: 'ExactIn' | 'ExactOut';
+  slippageBps: number;
+  priceImpactPct: string;
+  routePlan: Array<{
+    swapInfo: {
+      ammKey: string;
+      label: string;
+      inputMint: string;
+      outputMint: string;
+      inAmount: string;
+      outAmount: string;
+      feeAmount: string;
+      feeMint: string;
+    };
+    percent: number;
+  }>;
+  inputMint: string;
+  outputMint: string;
+  feeBps: number;
+  taker?: string;
+  gasless: boolean;
+  transaction?: string; // base64 encoded transaction
+  prioritizationType: string;
+  prioritizationFeeLamports: number;
+  quoteId?: string; // For RFQ swaps
+  maker?: string; // For RFQ swaps
+  expireAt?: string; // For RFQ swaps
+  contextSlot?: number;
+  platformFee?: {
+    amount: string;
+    feeBps: number;
+  };
+  totalTime: number;
+}
+
+interface JupiterUltraExecuteRequest {
+  signedTransaction: string;
+  requestId: string;
+}
+
+interface JupiterUltraExecuteResponse {
+  status: 'Success' | 'Failed';
+  signature?: string;
+  slot?: string;
+  code: number;
+  inputAmountResult?: string;
+  outputAmountResult?: string;
+  swapEvents?: Array<{
+    inputMint: string;
+    inputAmount: string;
+    outputMint: string;
+    outputAmount: string;
+  }>;
+  error?: string;
+}
+
+// Legacy interface for backward compatibility
 interface JupiterToken {
   address: string;
   decimals: number;
@@ -14,26 +114,6 @@ interface JupiterToken {
   symbol: string;
   logoURI?: string;
   tags?: string[];
-}
-
-// Define JupiterQuoteResponse interface 
-interface JupiterQuoteResponse {
-  data?: Array<{
-    outAmount: string;
-    [key: string]: any;
-  }>;
-  outAmount?: string;
-  routes?: Array<{
-    outAmount: string;
-    [key: string]: any;
-  }>;
-  [key: string]: any;
-}
-
-// Define JupiterRouteInfo interface
-interface JupiterRouteInfo {
-  outAmount: string;
-  [key: string]: any;
 }
 
 export interface JupiterSwapResponse {
@@ -49,31 +129,175 @@ export interface JupiterSwapCallback {
 }
 
 export interface JupiterQuoteData {
-  data?: Array<{
-    outAmount: string;
-    [key: string]: any;
-  }>;
-  routePlan?: Array<any>;
-  outAmount?: string;
+  outAmount: string;
+  requestId?: string;
   [key: string]: any;
 }
 
-interface JupiterSwapServerResponse {
-  swapTransaction?: string;
-  error?: string;
-}
-
 /**
- * JupiterService - Provides methods for interacting with Jupiter Exchange
+ * JupiterService - Provides methods for interacting with Jupiter Ultra API
  * 
- * This service handles Jupiter-specific operations like:
- * - Getting quotes
- * - Building swap transactions
+ * This service handles Jupiter Ultra operations like:
+ * - Getting swap orders (quotes)
  * - Executing swaps
+ * - Managing fees and referral accounts
  */
 export class JupiterService {
   /**
-   * Gets a quote from Jupiter for a given swap
+   * Gets a swap order from Jupiter Ultra API
+   */
+  static async getOrder(
+    inputMint: string,
+    outputMint: string,
+    amount: string,
+    taker?: string
+  ): Promise<JupiterUltraOrderResponse> {
+    try {
+      console.log('[JupiterService] 🔍 Getting Jupiter Ultra order...');
+      console.log('[JupiterService] Parameters:', { inputMint, outputMint, amount, taker });
+      
+      // Validate parameters
+      if (!inputMint || !outputMint || !amount) {
+        throw new Error('Missing required parameters: inputMint, outputMint, or amount');
+      }
+      
+      // Ensure amount is a valid number and convert to string without decimals
+      const numAmount = parseFloat(amount);
+      if (isNaN(numAmount) || numAmount <= 0) {
+        throw new Error(`Invalid amount: ${amount}`);
+      }
+      
+      // Convert to integer string (Jupiter expects whole numbers in base units)
+      const amountStr = Math.floor(numAmount).toString();
+      
+      // Build query parameters
+      const params = new URLSearchParams({
+        inputMint,
+        outputMint,
+        amount: amountStr,
+      });
+      
+      // Add taker if provided (required for getting the transaction field)
+      if (taker) {
+        params.append('taker', taker);
+      }
+      
+      // Add referral account and fee from config if available and valid
+      if (JUPITER_CONFIG.referralAccount && JUPITER_CONFIG.referralAccount.trim()) {
+        try {
+          // Validate referral account is a valid public key
+          new PublicKey(JUPITER_CONFIG.referralAccount);
+          params.append('referralAccount', JUPITER_CONFIG.referralAccount);
+          params.append('referralFee', JUPITER_CONFIG.referralFeeBps.toString());
+          console.log('[JupiterService] 💰 Adding referral fee:', JUPITER_CONFIG.referralFeeBps, 'bps for account:', JUPITER_CONFIG.referralAccount);
+        } catch (error) {
+          console.warn('[JupiterService] ⚠️ Invalid referral account, skipping referral fees:', JUPITER_CONFIG.referralAccount);
+        }
+      } else {
+        console.log('[JupiterService] ℹ️ No referral account configured, proceeding without referral fees');
+      }
+      
+      const orderUrl = `${ENDPOINTS.jupiter.ultra.order}?${params.toString()}`;
+      console.log('[JupiterService] 📡 Order URL:', orderUrl);
+      
+      const response = await fetch(orderUrl, {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      });
+      
+      // Get response text first for better error handling
+      const responseText = await response.text();
+      
+      if (!response.ok) {
+        console.error('[JupiterService] ❌ Ultra API Error Response:', responseText);
+        let errorMessage = `Jupiter Ultra order failed: ${response.status}`;
+        
+        try {
+          const errorData = JSON.parse(responseText);
+          if (errorData.error) {
+            errorMessage += ` - ${errorData.error}`;
+          }
+        } catch {
+          errorMessage += ` - ${responseText}`;
+        }
+        
+        throw new Error(errorMessage);
+      }
+      
+      let orderData: JupiterUltraOrderResponse;
+      try {
+        orderData = JSON.parse(responseText);
+      } catch (parseError) {
+        console.error('[JupiterService] ❌ Failed to parse response:', responseText);
+        throw new Error('Invalid response format from Jupiter Ultra API');
+      }
+      
+      console.log('[JupiterService] ✅ Order received:', {
+        requestId: orderData.requestId,
+        swapType: orderData.swapType,
+        hasTransaction: !!orderData.transaction,
+        outAmount: orderData.outAmount
+      });
+      
+      // Validate the response
+      if (!orderData.requestId) {
+        throw new Error('Invalid order response: missing requestId');
+      }
+      
+      if (!orderData.outAmount || parseFloat(orderData.outAmount) <= 0) {
+        throw new Error('Invalid order response: no valid output amount');
+      }
+      
+      return orderData;
+    } catch (error) {
+      console.error('[JupiterService] ❌ Error getting Jupiter Ultra order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Executes a Jupiter Ultra swap order
+   */
+  static async executeOrder(
+    signedTransaction: string,
+    requestId: string
+  ): Promise<JupiterUltraExecuteResponse> {
+    try {
+      console.log('[JupiterService] 🚀 Executing Jupiter Ultra order...');
+      
+      const executeRequest: JupiterUltraExecuteRequest = {
+        signedTransaction,
+        requestId,
+      };
+      
+      const response = await fetch(ENDPOINTS.jupiter.ultra.execute, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(executeRequest),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Jupiter Ultra execute failed: ${response.status} - ${errorText}`);
+      }
+      
+      const executeData: JupiterUltraExecuteResponse = await response.json();
+      console.log('[JupiterService] ✅ Execute response:', executeData.status);
+      
+      return executeData;
+    } catch (error) {
+      console.error('[JupiterService] ❌ Error executing Jupiter Ultra order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Gets a quote from Jupiter Ultra API (wrapper around getOrder)
    */
   static async getQuote(
     inputMint: string, 
@@ -81,24 +305,31 @@ export class JupiterService {
     inputAmount: number
   ): Promise<JupiterQuoteData> {
     try {
-      console.log('Getting Jupiter quote...');
+      console.log('[JupiterService] 💰 Getting Jupiter Ultra quote...');
       
-      const quoteUrl = `${ENDPOINTS.jupiter.quote}?inputMint=${inputMint
-        }&outputMint=${outputMint}&amount=${Math.round(
-          inputAmount,
-        )}&slippageBps=50&swapMode=ExactIn`;
-        
-      const quoteResp = await fetch(quoteUrl);
-      if (!quoteResp.ok) {
-        throw new Error(`Jupiter quote failed: ${quoteResp.status}`);
-      }
+      const orderData = await this.getOrder(
+        inputMint,
+        outputMint,
+        Math.round(inputAmount).toString()
+      );
       
-      const quoteData = await quoteResp.json();
-      console.log('Jupiter quote received');
+      // Convert to legacy format for backward compatibility
+      const quoteData: JupiterQuoteData = {
+        outAmount: orderData.outAmount,
+        requestId: orderData.requestId,
+        inAmount: orderData.inAmount,
+        swapType: orderData.swapType,
+        routePlan: orderData.routePlan,
+        slippageBps: orderData.slippageBps,
+        priceImpactPct: orderData.priceImpactPct,
+        // Store the full order data for later use
+        _ultraOrderData: orderData,
+      };
       
+      console.log('[JupiterService] ✅ Quote received');
       return quoteData;
     } catch (error) {
-      console.error("Error getting Jupiter quote:", error);
+      console.error('[JupiterService] ❌ Error getting Jupiter Ultra quote:', error);
       throw error;
     }
   }
@@ -114,20 +345,27 @@ export class JupiterService {
     try {
       // Validate tokens
       if (!inputToken?.address || !outputToken?.address) {
-        console.error('Invalid tokens for quote:', { inputToken, outputToken });
+        console.error('[JupiterService] Invalid tokens for quote:', { inputToken, outputToken });
         return null;
       }
       
       // Convert input amount to integer with proper decimal handling
       const inputAmountNum = parseFloat(inputAmount);
       if (isNaN(inputAmountNum) || inputAmountNum <= 0) {
-        console.error('Invalid input amount for quote:', inputAmount);
+        console.error('[JupiterService] Invalid input amount for quote:', inputAmount);
         return null;
       }
       
       // Calculate amount in lamports/base units
       const amountInBaseUnits = inputAmountNum * Math.pow(10, inputToken.decimals);
-      console.log(`[JupiterService] getQuote: Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units`);
+      
+      // Check minimum amount (Jupiter Ultra might have minimum requirements)
+      const minAmount = Math.pow(10, inputToken.decimals) * 0.001; // Minimum 0.001 of the token
+      if (amountInBaseUnits < minAmount) {
+        console.warn(`[JupiterService] Amount ${amountInBaseUnits} might be below Jupiter minimum. Minimum suggested: ${minAmount}`);
+      }
+      
+      console.log(`[JupiterService] Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units (min: ${minAmount})`);
       
       return this.getQuote(
         inputToken.address,
@@ -135,7 +373,7 @@ export class JupiterService {
         amountInBaseUnits
       );
     } catch (error) {
-      console.error('Error getting Jupiter quote:', error);
+      console.error('[JupiterService] Error getting Jupiter Ultra quote:', error);
       return null;
     }
   }
@@ -145,81 +383,41 @@ export class JupiterService {
    */
   static getOutputAmount(quoteData: JupiterQuoteData): number {
     console.log('[JupiterService] 🔍 Extracting output amount from quote data');
-    console.log('[JupiterService] 📝 Quote data structure:', JSON.stringify(quoteData, null, 2));
     
-    let outLamports = 0;
+    const outLamports = parseFloat(quoteData.outAmount || '0') || 0;
+    console.log(`[JupiterService] 💰 Output amount: ${outLamports}`);
     
-    if (
-      quoteData.data &&
-      Array.isArray(quoteData.data) &&
-      quoteData.data.length > 0
-    ) {
-      outLamports = parseFloat(quoteData.data[0].outAmount) || 0;
-      console.log(`[JupiterService] 💱 Extracted from data[0].outAmount: ${outLamports}`);
-    } else if (
-      quoteData.routePlan &&
-      Array.isArray(quoteData.routePlan) &&
-      quoteData.routePlan.length > 0
-    ) {
-      outLamports = parseFloat(quoteData.outAmount || '0') || 0;
-      console.log(`[JupiterService] 💱 Extracted from quoteData.outAmount: ${outLamports}`);
-    } else if (quoteData.routes && Array.isArray(quoteData.routes) && quoteData.routes.length > 0) {
-      const bestRoute = quoteData.routes[0];
-      if (bestRoute.outAmount) {
-        outLamports = parseFloat(bestRoute.outAmount) || 0;
-        console.log(`[JupiterService] 💱 Extracted from routes[0].outAmount: ${outLamports}`);
-      } else {
-        console.error('[JupiterService] ⚠️ Could not find outAmount in best route');
-      }
-    } else {
-      console.error('[JupiterService] ⚠️ Could not find output amount in quote data');
-      throw new Error('No routes returned by Jupiter.');
-    }
-    
-    console.log(`[JupiterService] 💰 Final output amount: ${outLamports}`);
     return outLamports;
   }
 
   /**
-   * Builds a swap transaction using Jupiter API
+   * Builds a swap transaction using Jupiter Ultra API
+   * This method now returns the order data instead of building a transaction
    */
   static async buildSwapTransaction(
     quoteData: JupiterQuoteData,
     walletPublicKey: string
-  ): Promise<JupiterSwapServerResponse> {
+  ): Promise<{ orderData: JupiterUltraOrderResponse }> {
     try {
-      console.log('Building swap transaction from server...');
+      console.log('[JupiterService] 🔨 Building swap from Ultra order data...');
       
-      const body = {
-        quoteResponse: quoteData,
-        userPublicKey: walletPublicKey,
-      };
-      
-      const swapResp = await fetch(ENDPOINTS.jupiter.swap, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      
-      const swapData = await swapResp.json() as JupiterSwapServerResponse;
-      
-      if (!swapResp.ok || !swapData.swapTransaction) {
-        throw new Error(
-          swapData.error || 'Failed to get Jupiter swapTransaction.',
-        );
+      // If we have the full order data stored, use it
+      if (quoteData._ultraOrderData) {
+        console.log('[JupiterService] ✅ Using cached Ultra order data');
+        return { orderData: quoteData._ultraOrderData };
       }
       
-      console.log('Swap transaction received from server');
-
-      return swapData;
+      // Otherwise, we need to get a fresh order with the taker address
+      console.error('[JupiterService] ❌ No Ultra order data found in quote');
+      throw new Error('Invalid quote data: missing Ultra order information');
     } catch (error) {
-      console.error("Error building swap transaction:", error);
+      console.error('[JupiterService] ❌ Error building swap transaction:', error);
       throw error;
     }
   }
 
   /**
-   * Builds a swap transaction from token info objects
+   * Builds a swap transaction from token info objects using Ultra API
    */
   static async buildTransactionFromTokenInfo(
     inputToken: TokenInfo,
@@ -227,7 +425,7 @@ export class JupiterService {
     inputAmount: string,
     walletPublicKey: PublicKey,
     connection: Connection
-  ): Promise<Transaction | VersionedTransaction | null> {
+  ): Promise<{ transaction: Transaction | VersionedTransaction; orderData: JupiterUltraOrderResponse } | null> {
     try {
       // Validate tokens
       if (!inputToken?.address || !outputToken?.address) {
@@ -242,34 +440,29 @@ export class JupiterService {
       
       // Calculate amount in base units (lamports)
       const amountInBaseUnits = inputAmountNum * Math.pow(10, inputToken.decimals);
-      console.log(`[JupiterService] buildSwapTransaction: Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units`);
+      console.log(`[JupiterService] Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units`);
       
-      // First get a quote
-      const quoteData = await this.getQuote(
+      // Get order from Ultra API with taker address
+      const orderData = await this.getOrder(
         inputToken.address,
         outputToken.address,
-        amountInBaseUnits
-      );
-      
-      // Then build the transaction
-      const swapData = await this.buildSwapTransaction(
-        quoteData,
+        Math.round(amountInBaseUnits).toString(),
         walletPublicKey.toString()
       );
       
-      if (!swapData.swapTransaction) {
-        throw new Error('No transaction in server response');
+      if (!orderData.transaction) {
+        throw new Error('No transaction in Ultra order response');
       }
       
-      // Create a transaction from response
-      const txBuffer = Buffer.from(swapData.swapTransaction, 'base64');
+      // Create a transaction from the base64 response
+      const txBuffer = Buffer.from(orderData.transaction, 'base64');
       
       // Try to deserialize as a VersionedTransaction first
       try {
         console.log('[JupiterService] Attempting to deserialize as VersionedTransaction');
         const versionedTx = VersionedTransaction.deserialize(new Uint8Array(txBuffer));
         console.log('[JupiterService] Successfully deserialized as VersionedTransaction');
-        return versionedTx;
+        return { transaction: versionedTx, orderData };
       } catch (e) {
         // If VersionedTransaction fails, try as regular Transaction
         console.log('[JupiterService] Not a VersionedTransaction, trying as regular Transaction');
@@ -283,42 +476,16 @@ export class JupiterService {
         transaction.recentBlockhash = blockhash;
         
         console.log('[JupiterService] Successfully built Transaction with', transaction.instructions.length, 'instructions');
-        return transaction;
+        return { transaction, orderData };
       }
     } catch (error) {
-      console.error('Error building swap transaction:', error);
+      console.error('[JupiterService] Error building swap transaction:', error);
       return null;
     }
   }
 
   /**
-   * Deserializes a transaction from a buffer
-   */
-  static deserializeTransaction(
-    txBuffer: Buffer, 
-    walletPublicKey: PublicKey
-  ): Transaction | VersionedTransaction {
-    let transaction: Transaction | VersionedTransaction;
-    
-    try {
-      transaction = VersionedTransaction.deserialize(new Uint8Array(txBuffer));
-      console.log('Deserialized as VersionedTransaction');
-    } catch {
-      transaction = Transaction.from(new Uint8Array(txBuffer));
-      console.log('Deserialized as legacy Transaction');
-
-      // Ensure feePayer is set for legacy transactions
-      if (!transaction.feePayer) {
-        transaction.feePayer = walletPublicKey;
-        console.log('Set feePayer on legacy transaction');
-      }
-    }
-    
-    return transaction;
-  }
-
-  /**
-   * Executes a token swap using Jupiter API
+   * Executes a token swap using Jupiter Ultra API
    */
   static async executeSwap(
     inputToken: TokenInfo,
@@ -333,7 +500,7 @@ export class JupiterService {
     callbacks?: SwapCallback
   ): Promise<JupiterSwapResponse> {
     try {
-      console.log('[JupiterService] 🚀 Starting Jupiter swap execution');
+      console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
       
       // Status update helper
@@ -348,74 +515,128 @@ export class JupiterService {
       
       // Get RPC connection
       const rpcUrl = HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
-      console.log('Using RPC URL:', rpcUrl);
+      console.log('[JupiterService] Using RPC URL:', rpcUrl);
       const connection = new Connection(rpcUrl, 'confirmed');
       
-      // Get quote from Jupiter
-      updateStatus('Getting quote...');
-      const quoteData = await this.getQuote(
+      // Get order from Jupiter Ultra API WITH taker to get the transaction
+      updateStatus('Getting swap order...');
+      const orderData = await this.getOrder(
         inputToken.address,
         outputToken.address,
-        inputLamports
+        Math.round(inputLamports).toString(),
+        walletPublicKey.toString() // Always include taker for execution
       );
       
-      // Extract output amount
-      const outLamports = this.getOutputAmount(quoteData);
-      console.log(`[JupiterService] 📊 Output amount from quote: ${outLamports} lamports`);
+      console.log(`[JupiterService] 📊 Order received:`, {
+        requestId: orderData.requestId,
+        swapType: orderData.swapType,
+        outAmount: orderData.outAmount,
+        hasTransaction: !!orderData.transaction,
+        gasless: orderData.gasless
+      });
 
-      // Build swap transaction
-      updateStatus('Building transaction...');
-      const swapData = await this.buildSwapTransaction(
-        quoteData,
-        walletPublicKey.toString()
-      );
+      // Handle RFQ swaps (which have transaction: null)
+      if (orderData.swapType === 'rfq' && !orderData.transaction) {
+        console.log('[JupiterService] 🤝 Processing RFQ swap (gasless)');
+        updateStatus('Processing RFQ swap...');
+        
+        // For RFQ swaps, we execute directly without signing a transaction
+        const executeResponse = await this.executeOrder('', orderData.requestId);
+        
+        if (executeResponse.status === 'Success' && executeResponse.signature) {
+          TransactionService.showSuccess(executeResponse.signature, 'swap');
+          updateStatus('RFQ swap successful!');
+          
+          return {
+            success: true,
+            signature: executeResponse.signature,
+            inputAmount: inputLamports,
+            outputAmount: parseFloat(orderData.outAmount)
+          };
+        } else {
+          throw new Error(`RFQ swap failed: ${executeResponse.error || 'Unknown error'}`);
+        }
+      }
+
+      // Handle aggregator swaps (require transaction signing)
+      if (!orderData.transaction) {
+        throw new Error('No transaction in Ultra order response for aggregator swap');
+      }
+
+      console.log('[JupiterService] 🔄 Processing aggregator swap');
+      updateStatus('Preparing transaction for signing...');
+
+      // Deserialize the transaction from Ultra API
+      const txBuffer = Buffer.from(orderData.transaction, 'base64');
+      let transaction: Transaction | VersionedTransaction;
       
-      if (!swapData.swapTransaction) {
-        throw new Error('Failed to get swap transaction');
+      try {
+        transaction = VersionedTransaction.deserialize(new Uint8Array(txBuffer));
+        console.log('[JupiterService] Deserialized as VersionedTransaction');
+      } catch {
+        transaction = Transaction.from(new Uint8Array(txBuffer));
+        console.log('[JupiterService] Deserialized as legacy Transaction');
+        
+        // Ensure feePayer is set for legacy transactions
+        if (!transaction.feePayer) {
+          transaction.feePayer = walletPublicKey;
+        }
+      }
+
+      // For Ultra API, we need to implement the proper flow:
+      // 1. Sign the transaction
+      // 2. Send to Ultra API execute endpoint
+      updateStatus('Please approve the swap transaction...');
+      
+      try {
+        // Create a wrapper that captures both signing and execution
+        const customStatusCallback = (status: string) => {
+          console.log(`[JupiterService] Transaction status: ${status}`);
+          TransactionService.filterStatusUpdate(status, (filteredStatus) => {
+            callbacks?.statusCallback?.(filteredStatus);
+          });
+        };
+
+        updateStatus('Signing transaction...');
+        
+        // For now, we'll use the regular transaction flow since implementing
+        // manual signing + Ultra API execute would require significant changes
+        // to the wallet provider system
+        console.log('[JupiterService] 💡 Using direct transaction execution (not Ultra execute endpoint)');
+        
+        const signature = await sendTransaction(
+          transaction,
+          connection,
+          {
+            statusCallback: customStatusCallback,
+            confirmTransaction: true,
+          }
+        );
+        
+        console.log('[JupiterService] Transaction executed with signature:', signature);
+        
+        // Show success notification
+        TransactionService.showSuccess(signature, 'swap');
+        updateStatus('Swap successful!');
+
+        // Return swap result
+        const response: JupiterSwapResponse = {
+          success: true,
+          signature,
+          inputAmount: inputLamports,
+          outputAmount: parseFloat(orderData.outAmount)
+        };
+        
+        console.log(`[JupiterService] 🎉 Swap completed successfully`);
+        return response;
+        
+      } catch (executeError) {
+        console.error('[JupiterService] Error during transaction execution:', executeError);
+        throw executeError;
       }
       
-      // Deserialize the main swap transaction
-      const txBuffer = Buffer.from(swapData.swapTransaction, 'base64');
-      const transaction = this.deserializeTransaction(txBuffer, walletPublicKey);
-
-      // Send the main transaction with status updates
-      updateStatus('Please approve the swap transaction...');
-      console.log('Sending swap transaction...');
-      
-      const signature = await sendTransaction(
-        transaction,
-        connection,
-        {
-          statusCallback: (status) => {
-            console.log(`[JupiterSwap] ${status}`);
-            // Filter raw errors using TransactionService
-            TransactionService.filterStatusUpdate(status, (filteredStatus) => {
-              callbacks?.statusCallback?.(filteredStatus);
-            });
-          },
-          confirmTransaction: true
-        }
-      );
-      
-      console.log('Swap transaction successfully sent with signature:', signature);
-
-      // Show success notification for the main transaction
-      TransactionService.showSuccess(signature, 'swap');
-      
-      updateStatus(`Swap successful!`);
-
-      // Return swap result with calculated outputs
-      const response: JupiterSwapResponse = {
-        success: true,
-        signature,
-        inputAmount: inputLamports,
-        outputAmount: outLamports
-      };
-      
-      console.log(`[JupiterService] 🔄 Returning swap response:`, JSON.stringify(response));
-      return response;
     } catch (err) {
-      console.error('Jupiter trade error:', err);
+      console.error('[JupiterService] Jupiter Ultra trade error:', err);
       
       // Show error notification
       TransactionService.showError(err as Error);
@@ -445,12 +666,7 @@ export class JupiterService {
     try {
       if (!token || !token.address) return 0;
       
-      // Use the appropriate endpoint from ENDPOINTS config
-      // Fallback to a constructed URL if price endpoint is not defined
-      const baseUrl = ENDPOINTS.jupiter.quote || '';
-      const priceUrl = baseUrl.replace('/quote', '/price');
-      const url = `${priceUrl}?ids=${token.address}`;
-      
+      const url = `${ENDPOINTS.jupiter.price}?ids=${token.address}`;
       const response = await fetch(url);
       
       if (!response.ok) {
@@ -458,10 +674,9 @@ export class JupiterService {
       }
       
       const data = await response.json();
-      
       return data?.data?.[token.address]?.price || 0;
     } catch (error) {
-      console.error('Error fetching token price:', error);
+      console.error('[JupiterService] Error fetching token price:', error);
       return 0;
     }
   }
@@ -471,12 +686,7 @@ export class JupiterService {
    */
   static async getTokens(): Promise<TokenInfo[]> {
     try {
-      // Use the appropriate endpoint from ENDPOINTS config
-      // Fallback to a constructed URL if tokens endpoint is not defined
-      const baseUrl = ENDPOINTS.jupiter.quote || '';
-      const tokensUrl = baseUrl.replace('/quote', '/tokens');
-      
-      const response = await fetch(tokensUrl);
+      const response = await fetch(ENDPOINTS.jupiter.tokens);
       
       if (!response.ok) {
         throw new Error(`Failed to fetch tokens: ${response.status} ${response.statusText}`);
@@ -494,8 +704,171 @@ export class JupiterService {
         tags: token.tags || []
       }));
     } catch (error) {
-      console.error('Error fetching tokens:', error);
+      console.error('[JupiterService] Error fetching tokens:', error);
       return [];
+    }
+  }
+
+  /**
+   * Test method to verify Ultra API integration
+   * This can be used for debugging and ensuring the API is working correctly
+   */
+  static async testUltraAPIConnection(): Promise<boolean> {
+    try {
+      console.log('[JupiterService] 🧪 Testing Ultra API connection...');
+      
+      // Test with a simple SOL -> USDC quote (no taker = quote only)
+      const testOrder = await this.getOrder(
+        'So11111111111111111111111111111111111111112', // SOL
+        'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+        '10000000', // 0.01 SOL (larger amount for better testing)
+        // No taker for test - just get quote
+      );
+      
+      console.log('[JupiterService] ✅ Ultra API test successful');
+      console.log('[JupiterService] 📊 Test result:', {
+        requestId: testOrder.requestId,
+        swapType: testOrder.swapType,
+        outAmount: testOrder.outAmount,
+        hasTransaction: !!testOrder.transaction,
+        gasless: testOrder.gasless
+      });
+      
+      return true;
+    } catch (error) {
+      console.error('[JupiterService] ❌ Ultra API test failed:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Validates if a token pair is supported for swapping
+   */
+  static async validateTokenPair(
+    inputToken: TokenInfo,
+    outputToken: TokenInfo
+  ): Promise<{ isValid: boolean; error?: string }> {
+    try {
+      // Basic validation
+      if (!inputToken?.address || !outputToken?.address) {
+        return { isValid: false, error: 'Invalid token addresses' };
+      }
+
+      if (inputToken.address === outputToken.address) {
+        return { isValid: false, error: 'Cannot swap token with itself' };
+      }
+
+      // Test with a reasonable amount to see if route exists
+      // Use 1000 base units (e.g., 0.001 SOL for SOL, 0.001 USDC for USDC)
+      const testAmount = '1000'; 
+      
+      try {
+        const testOrder = await this.getOrder(
+          inputToken.address,
+          outputToken.address,
+          testAmount
+          // No taker - just testing route availability
+        );
+        
+        if (testOrder.outAmount && parseFloat(testOrder.outAmount) > 0) {
+          return { isValid: true };
+        } else {
+          return { isValid: false, error: 'No route found for this token pair' };
+        }
+             } catch (routeError: any) {
+         return { isValid: false, error: `Route validation failed: ${routeError.message}` };
+       }
+    } catch (error) {
+      console.error('[JupiterService] Error validating token pair:', error);
+      return { isValid: false, error: 'Validation error occurred' };
+    }
+  }
+
+  /**
+   * Gets current configuration information
+   */
+  static getConfig() {
+    return {
+      referralAccount: JUPITER_CONFIG.referralAccount,
+      referralFeeBps: JUPITER_CONFIG.referralFeeBps,
+      referralFeePercent: JUPITER_CONFIG.referralFeeBps / 100,
+      endpoints: {
+        order: ENDPOINTS.jupiter.ultra.order,
+        execute: ENDPOINTS.jupiter.ultra.execute,
+      }
+    };
+  }
+
+  /**
+   * Debug method to test with exact parameters from Jupiter documentation
+   * Uses the same parameters as shown in the docs for comparison
+   */
+  static async debugTestUltraAPI(): Promise<void> {
+    try {
+      console.log('[JupiterService] 🐛 Debug test with Jupiter docs example...');
+      
+      // Use exact parameters from Jupiter documentation
+      const params = new URLSearchParams({
+        inputMint: 'So11111111111111111111111111111111111111112', // SOL
+        outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+        amount: '100000000', // 0.1 SOL - same as docs
+        taker: 'jdocuPgEAjMfihABsPgKEvYtsmMzjUHeq9LX4Hvs7f3' // Example from docs
+      });
+      
+      const testUrl = `${ENDPOINTS.jupiter.ultra.order}?${params.toString()}`;
+      console.log('[JupiterService] 🔗 Test URL (from docs):', testUrl);
+      
+      const response = await fetch(testUrl, {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+        },
+      });
+      
+      const responseText = await response.text();
+      console.log('[JupiterService] 📊 Response status:', response.status);
+      console.log('[JupiterService] 📊 Response headers:', Object.fromEntries(response.headers.entries()));
+      console.log('[JupiterService] 📊 Response body:', responseText);
+      
+      if (response.ok) {
+        const data = JSON.parse(responseText);
+        console.log('[JupiterService] ✅ Debug test successful!');
+        console.log('[JupiterService] 📊 Response summary:', {
+          requestId: data.requestId,
+          swapType: data.swapType,
+          outAmount: data.outAmount,
+          hasTransaction: !!data.transaction
+        });
+      } else {
+        console.error('[JupiterService] ❌ Debug test failed with status:', response.status);
+      }
+      
+    } catch (error) {
+      console.error('[JupiterService] ❌ Debug test error:', error);
+    }
+  }
+
+  /**
+   * Simple test without any extra parameters to isolate issues
+   */
+  static async simpleUltraTest(): Promise<boolean> {
+    try {
+      console.log('[JupiterService] 🔧 Simple Ultra API test...');
+      
+      // Minimal parameters - no referral, no taker
+      const testUrl = `${ENDPOINTS.jupiter.ultra.order}?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=50000000`;
+      console.log('[JupiterService] 🔗 Simple test URL:', testUrl);
+      
+      const response = await fetch(testUrl);
+      const responseText = await response.text();
+      
+      console.log('[JupiterService] Status:', response.status);
+      console.log('[JupiterService] Response:', responseText);
+      
+      return response.ok;
+    } catch (error) {
+      console.error('[JupiterService] Simple test error:', error);
+      return false;
     }
   }
 } 
