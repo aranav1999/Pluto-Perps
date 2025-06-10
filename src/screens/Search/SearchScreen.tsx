@@ -56,6 +56,9 @@ export default function SearchScreen() {
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const bgShimmerAnim = useRef(new Animated.Value(0)).current;
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Fade in animation on component mount
@@ -66,6 +69,55 @@ export default function SearchScreen() {
       useNativeDriver: true,
     }).start();
   }, [fadeAnim]);
+
+  // Trending section animations
+  useEffect(() => {
+    if (!searchQuery.trim() && trendingTokens.length > 0) {
+      // Pulse animation for the trending icon
+      const pulseAnimation = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, {
+            toValue: 1.2,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnim, {
+            toValue: 1,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      // Shimmer animation for the badge
+      const shimmerAnimation = Animated.loop(
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 2000,
+          useNativeDriver: true,
+        })
+      );
+
+      // Background shimmer animation
+      const bgShimmerAnimation = Animated.loop(
+        Animated.timing(bgShimmerAnim, {
+          toValue: 1,
+          duration: 3000,
+          useNativeDriver: false, // Using false because we're animating background position
+        })
+      );
+
+      pulseAnimation.start();
+      shimmerAnimation.start();
+      bgShimmerAnimation.start();
+
+      return () => {
+        pulseAnimation.stop();
+        shimmerAnimation.stop();
+        bgShimmerAnimation.stop();
+      };
+    }
+  }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
   // Fetch trending tokens on component mount
   useEffect(() => {
@@ -412,6 +464,74 @@ export default function SearchScreen() {
         {/* Search Status */}
         {renderSearchStatus()}
 
+        {/* Trending Tokens Section Header */}
+        {!searchQuery.trim() && !trendingLoading && !trendingError && trendingTokens.length > 0 && (
+          <Animated.View
+            style={[
+              styles.trendingSection,
+              {
+                backgroundColor: bgShimmerAnim.interpolate({
+                  inputRange: [0, 0.5, 1],
+                  outputRange: [
+                    'rgba(255, 107, 53, 0.05)',
+                    'rgba(255, 107, 53, 0.08)',
+                    'rgba(255, 107, 53, 0.05)'
+                  ],
+                }),
+              }
+            ]}
+          >
+            {/* Shimmer overlay */}
+            <Animated.View
+              style={[
+                styles.shimmerOverlay,
+                {
+                  transform: [
+                    {
+                      translateX: bgShimmerAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [-width, width],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+            <View style={styles.trendingContent}>
+              <View style={styles.trendingHeader}>
+                <View style={styles.trendingTitleContainer}>
+                  <Animated.View
+                    style={[
+                      styles.trendingIconContainer,
+                      { transform: [{ scale: pulseAnim }] }
+                    ]}
+                  >
+                    <Icons.RocketIcon width={24} height={24} color="#FF6B35" />
+                  </Animated.View>
+                  <Text style={styles.trendingTitle}>Trending Now</Text>
+                </View>
+                <Animated.View
+                  style={[
+                    styles.trendingBadge,
+                    {
+                      opacity: shimmerAnim.interpolate({
+                        inputRange: [0, 0.5, 1],
+                        outputRange: [0.7, 1, 0.7],
+                      }),
+                    }
+                  ]}
+                >
+                  <View style={styles.badgeContent}>
+                    <Icons.Target width={12} height={12} color={COLORS.white} />
+                    <Text style={styles.trendingBadgeText}>Hot</Text>
+                  </View>
+                </Animated.View>
+              </View>
+              <Text style={styles.trendingSubtitle}>Top performing tokens in the last 24h</Text>
+            </View>
+          </Animated.View>
+        )}
+
         {/* Token List */}
         {filteredTokens.length > 0 ? (
           <FlatList
@@ -421,15 +541,10 @@ export default function SearchScreen() {
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
             removeClippedSubviews={Platform.OS === 'android'}
-            maxToRenderPerBatch={10}
+            maxToRenderPerBatch={15}
             updateCellsBatchingPeriod={50}
-            initialNumToRender={8}
-            windowSize={10}
-            getItemLayout={(data, index) => ({
-              length: width < 375 ? 72 : 82,
-              offset: (width < 375 ? 72 : 82) * index,
-              index,
-            })}
+            initialNumToRender={10}
+            windowSize={21}
           />
         ) : (
           renderEmptyState()
@@ -654,5 +769,75 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.white,
     textAlign: 'center',
+  },
+  trendingSection: {
+    marginBottom: 16,
+    paddingHorizontal: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 53, 0.2)',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  shimmerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: width * 0.3,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    transform: [{ skewX: '-15deg' }],
+  },
+  trendingContent: {
+    padding: 16,
+    zIndex: 1,
+  },
+  trendingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  trendingTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  trendingIconContainer: {
+    marginRight: 10,
+    padding: 2,
+  },
+  trendingTitle: {
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
+  },
+  trendingBadge: {
+    backgroundColor: '#FF6B35',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    shadowColor: '#FF6B35',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  badgeContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  trendingBadgeText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  trendingSubtitle: {
+    fontSize: TYPOGRAPHY.size.sm,
+    color: COLORS.greyMid,
+    fontWeight: TYPOGRAPHY.weights.medium,
   },
 }); 
