@@ -1,6 +1,9 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert } from 'react-native';
+import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert, Vibration, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { fetchAllPortfolioData, toggleTokenVisibility } from '@/shared/state/portfolio/reducer';
@@ -14,8 +17,11 @@ import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { useFundSolanaWallet } from '@privy-io/expo';
+import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
+
+type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 
 // Helper function to format prices with appropriate decimal places
 const formatPrice = (price: number): string => {
@@ -59,6 +65,7 @@ const formatUsdValue = (value: number): string => {
 
 export default function HomeScreen() {
   const dispatch = useAppDispatch();
+  const navigation = useNavigation<HomeScreenNavigationProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const username = useAppSelector((state) => state.auth.username);
 
@@ -264,6 +271,256 @@ export default function HomeScreen() {
     }, 300);
   }, []);
 
+  // SwipeableTokenItem component
+  const SwipeableTokenItem = React.memo(({ token, index, isLast }: { token: any; index: number; isLast: boolean }) => {
+    // Swipe gesture state
+    const translateX = useRef(new Animated.Value(0)).current;
+    const quickSellOpacity = useRef(new Animated.Value(0)).current;
+    const quickSellScale = useRef(new Animated.Value(0.8)).current;
+    const [isSwipeActive, setIsSwipeActive] = useState(false);
+    const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
+
+    const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
+    const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
+
+    // Handle swipe gesture
+    const onGestureEvent = Animated.event(
+      [{ nativeEvent: { translationX: translateX } }],
+      {
+        useNativeDriver: false,
+        listener: (event: any) => {
+          const { translationX: tx } = event.nativeEvent;
+
+          // Only allow left swipe (negative values)
+          if (tx > 0) {
+            translateX.setValue(0);
+            return;
+          }
+
+          // Clamp the translation to prevent over-swiping
+          const clampedTx = Math.max(tx, -120);
+          translateX.setValue(clampedTx);
+
+          // Show quick sell button when past activation threshold
+          if (clampedTx <= ACTIVATION_THRESHOLD && !isSwipeActive) {
+            setIsSwipeActive(true);
+            Animated.parallel([
+              Animated.timing(quickSellOpacity, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+              }),
+              Animated.spring(quickSellScale, {
+                toValue: 1,
+                tension: 100,
+                friction: 8,
+                useNativeDriver: true,
+              }),
+            ]).start();
+          } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
+            setIsSwipeActive(false);
+            Animated.parallel([
+              Animated.timing(quickSellOpacity, {
+                toValue: 0,
+                duration: 150,
+                useNativeDriver: true,
+              }),
+              Animated.spring(quickSellScale, {
+                toValue: 0.8,
+                tension: 100,
+                friction: 8,
+                useNativeDriver: true,
+              }),
+            ]).start();
+          }
+
+          // Trigger vibration when reaching threshold
+          if (clampedTx <= SWIPE_THRESHOLD && !hasTriggeredVibration) {
+            setHasTriggeredVibration(true);
+            if (Platform.OS === 'ios') {
+              Vibration.vibrate();
+            } else {
+              Vibration.vibrate(50);
+            }
+          } else if (clampedTx > SWIPE_THRESHOLD) {
+            setHasTriggeredVibration(false);
+          }
+        }
+      }
+    );
+
+    const onHandlerStateChange = (event: any) => {
+      if (event.nativeEvent.oldState === State.ACTIVE) {
+        const { translationX: tx } = event.nativeEvent;
+
+        // If swiped past threshold, navigate to swap screen
+        if (tx <= SWIPE_THRESHOLD) {
+          // Navigate to SwapScreen with this token as input (quick sell)
+          navigation.navigate('SwapScreen', {
+            inputToken: {
+              address: token.address,
+              symbol: token.symbol,
+              name: token.name || token.symbol,
+              logoURI: token.logoURI,
+            },
+            showBackButton: true,
+            shouldInitialize: true,
+          });
+
+          // Reset the swipe state
+          setIsSwipeActive(false);
+          setHasTriggeredVibration(false);
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration: 300,
+            useNativeDriver: false,
+          }).start();
+          Animated.parallel([
+            Animated.timing(quickSellOpacity, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickSellScale, {
+              toValue: 0.8,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        } else {
+          // Spring back to original position
+          setIsSwipeActive(false);
+          setHasTriggeredVibration(false);
+          Animated.spring(translateX, {
+            toValue: 0,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: false,
+          }).start();
+          Animated.parallel([
+            Animated.timing(quickSellOpacity, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickSellScale, {
+              toValue: 0.8,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+      }
+    };
+
+    return (
+      <View style={styles.tokenRowContainer}>
+        {/* Quick Sell Button - Only shows in the revealed area */}
+        <Animated.View
+          style={[
+            styles.quickSellButton,
+            {
+              opacity: quickSellOpacity,
+              transform: [{ scale: quickSellScale }],
+            }
+          ]}
+        >
+          <View style={styles.quickSellContainer}>
+            <LinearGradient
+              colors={['#FF6B35', '#FF5722']}
+              style={styles.quickSellGradient}
+            >
+              <Icons.SendIdle width={16} height={16} color={COLORS.white} />
+              <Text style={styles.quickSellText}>Quick Sell</Text>
+            </LinearGradient>
+          </View>
+        </Animated.View>
+
+        {/* Main Token Row with Swipe Gesture */}
+        <PanGestureHandler
+          onGestureEvent={onGestureEvent}
+          onHandlerStateChange={onHandlerStateChange}
+          activeOffsetX={[-10, 10]}
+          failOffsetY={[-5, 5]}
+        >
+          <Animated.View
+            style={[
+              {
+                transform: [{ translateX }],
+              }
+            ]}
+          >
+            <TouchableOpacity
+              style={[
+                styles.tokenItem,
+                isLast && styles.lastTokenItem
+              ]}
+              onPress={() => handleTokenPress(token)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.tokenLeft}>
+                <View style={styles.tokenIconContainer}>
+                  {token.logoURI ? (
+                    <Image
+                      source={{ uri: token.logoURI }}
+                      style={styles.tokenIcon}
+                      onError={() => console.log('Failed to load token image:', token.logoURI)}
+                    />
+                  ) : (
+                    <View style={styles.tokenIconPlaceholder}>
+                      <Text style={styles.tokenIconText}>
+                        {(token.symbol && typeof token.symbol === 'string') ? token.symbol.charAt(0).toUpperCase() : '?'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.tokenInfo}>
+                  <View style={styles.tokenNameRow}>
+                    <Text style={styles.tokenName}>
+                      {token.symbol || 'Unknown Token'}
+                    </Text>
+                  </View>
+                  <View style={styles.tokenPriceRow}>
+                    <Text style={styles.tokenPrice}>
+                      ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
+                    </Text>
+                    {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
+                      <Text style={[
+                        styles.tokenChange,
+                        token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
+                      ]}>
+                        {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.tokenRight}>
+                <Text style={styles.tokenValue}>
+                  ${token.balanceInUSD ? formatUsdValue(token.balanceInUSD) : '0.000'}
+                </Text>
+                <Text style={styles.tokenAmount}>
+                  {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
+                </Text>
+              </View>
+
+              {/* Abstract Separator */}
+              {!isLast && (
+                <View style={styles.tokenSeparator} />
+              )}
+            </TouchableOpacity>
+          </Animated.View>
+        </PanGestureHandler>
+      </View>
+    );
+  });
+
+  SwipeableTokenItem.displayName = 'SwipeableTokenItem';
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -372,68 +629,12 @@ export default function HomeScreen() {
 
                 <View style={styles.tokensContainer}>
                   {visibleBirdeyeTokens.map((token, index) => (
-                    <TouchableOpacity
+                    <SwipeableTokenItem
                       key={token.address || index}
-                      style={[
-                        styles.tokenItem,
-                        index === visibleBirdeyeTokens.length - 1 && styles.lastTokenItem
-                      ]}
-                      onPress={() => handleTokenPress(token)}
-                      activeOpacity={0.7}
-                    >
-                      <View style={styles.tokenLeft}>
-                        <View style={styles.tokenIconContainer}>
-                          {token.logoURI ? (
-                            <Image
-                              source={{ uri: token.logoURI }}
-                              style={styles.tokenIcon}
-                              onError={() => console.log('Failed to load token image:', token.logoURI)}
-                            />
-                          ) : (
-                            <View style={styles.tokenIconPlaceholder}>
-                              <Text style={styles.tokenIconText}>
-                                {(token.symbol && typeof token.symbol === 'string') ? token.symbol.charAt(0).toUpperCase() : '?'}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <View style={styles.tokenInfo}>
-                          <View style={styles.tokenNameRow}>
-                            <Text style={styles.tokenName}>
-                              {token.symbol || 'Unknown Token'}
-                            </Text>
-                          </View>
-                          <View style={styles.tokenPriceRow}>
-                            <Text style={styles.tokenPrice}>
-                              ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
-                            </Text>
-                            {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
-                              <Text style={[
-                                styles.tokenChange,
-                                token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
-                              ]}>
-                                {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
-                              </Text>
-                            )}
-                          </View>
-                        </View>
-                      </View>
-
-                      <View style={styles.tokenRight}>
-                        <Text style={styles.tokenValue}>
-                          ${token.balanceInUSD ? formatUsdValue(token.balanceInUSD) : '0.000'}
-                        </Text>
-                        <Text style={styles.tokenAmount}>
-                          {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
-                        </Text>
-                      </View>
-
-                      {/* Abstract Separator */}
-                      {index < visibleBirdeyeTokens.length - 1 && (
-                        <View style={styles.tokenSeparator} />
-                      )}
-                    </TouchableOpacity>
+                      token={token}
+                      index={index}
+                      isLast={index === visibleBirdeyeTokens.length - 1}
+                    />
                   ))}
                 </View>
               </View>
