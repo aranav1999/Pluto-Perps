@@ -1,0 +1,95 @@
+{
+  "expo": {
+    "name": "Pluto Wallet",
+    "slug": "pluto-wallet",
+    "scheme": "plutowallet",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./src/assets/images/PlutoLogo.png",
+    "backgroundColor": "#0C101A",
+    "assetBundlePatterns": ["**/*"],
+    "android": {
+      "package": "com.sendai.plutowallet",
+      "adaptiveIcon": {
+        "foregroundImage": "./src/assets/images/PlutoLogo.png",
+        "backgroundColor": "#0C101A"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.sendai.plutowallet",
+      "usesAppleSignIn": true,
+      "icon": "./src/assets/images/PlutoLogo.png",
+      "backgroundColor": "#0C101A",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "We need access to your photos to let you pick images.",
+        "NSCameraUsageDescription": "We need access to your camera to scan QR codes.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLSchemes": ["plutowallet", "com.sendai.plutowallet"]
+          }
+        ]
+      },
+      "appleTeamId": "4XC6BDZAN4",
+      "supportsTablet": true
+    },
+    "notification": {
+      "icon": "./src/assets/images/PlutoLogo.png",
+      "color": "#0C101A",
+      "iosDisplayInForeground": true,
+      "androidMode": "default",
+      "androidCollapsedTitle": "#{unread_notifications} new interactions"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "We need access to your photos to let you pick images."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "We need access to your camera to scan QR codes."
+        }
+      ],
+      [
+        "expo-dev-client",
+        {
+          "launchMode": "most-recent"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "expo-asset",
+      "expo-apple-authentication",
+      [
+        "expo-notifications",
+        {
+          "icon": "./src/assets/images/PlutoLogo.png",
+          "color": "#0C101A",
+          "sounds": [],
+          "mode": "production"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "16a54013-c0d7-491c-baa8-4642df42b003"
+      },
+      "privyAppId": "cma9wc9g3011iju0lyglbkuu9",
+      "privyClientId": "client-WY6L7nP3ykcucmrEBcVdFDKuA6G8zNbEp4zCpnuDWRkNJ"
+    },
+    "owner": "sendarcade"
+  }
+}

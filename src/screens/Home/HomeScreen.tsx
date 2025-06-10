@@ -347,7 +347,7 @@ export default function HomeScreen() {
               </TouchableOpacity>
 
               {/* Send and Receive Buttons */}
-              <View style={styles.actionButtonsRow}>
+              <View style={[styles.actionButtonsRow, { marginTop: 32 }]}>
                 <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
                   <View style={styles.actionButtonIcon}>
                     <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
@@ -364,91 +364,78 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {/* Holdings Value Section */}
-            <View style={styles.holdingsSection}>
-              <View style={styles.holdingsHeader}>
-                <Text style={styles.holdingsTitle}>Holdings Value</Text>
-                <Text style={styles.tokensCount}>
-                  {loading ? 'Loading...' : `${visibleBirdeyeTokens.length} Tokens`}
-                </Text>
-              </View>
-
-              <View style={styles.holdingsValue}>
-                {loading ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <>
-                    <Text style={styles.holdingsAmount}>
-                      ${displayTotalValue.toFixed(2)}
-                    </Text>
-                    <Text style={styles.holdingsChange}>-$0.01</Text>
-                    <Text style={styles.holdingsPercentage}>-0.01%</Text>
-                  </>
-                )}
-              </View>
-            </View>
 
             {/* Additional Tokens from Birdeye */}
             {visibleBirdeyeTokens.length > 0 && (
               <View style={styles.additionalTokensSection}>
                 <Text style={styles.additionalTokensTitle}>All Holdings</Text>
 
-                {visibleBirdeyeTokens.map((token, index) => (
-                  <TouchableOpacity
-                    key={token.address || index}
-                    style={styles.tokenItem}
-                    onPress={() => handleTokenPress(token)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.tokenLeft}>
-                      <View style={styles.tokenIconContainer}>
-                        {token.logoURI ? (
-                          <Image
-                            source={{ uri: token.logoURI }}
-                            style={styles.tokenIcon}
-                            onError={() => console.log('Failed to load token image:', token.logoURI)}
-                          />
-                        ) : (
-                          <View style={styles.tokenIconPlaceholder}>
-                            <Text style={styles.tokenIconText}>
-                              {(token.symbol && typeof token.symbol === 'string') ? token.symbol.charAt(0).toUpperCase() : '?'}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      <View style={styles.tokenInfo}>
-                        <View style={styles.tokenNameRow}>
-                          <Text style={styles.tokenName}>
-                            {token.name || token.symbol || 'Unknown Token'}
-                          </Text>
-                        </View>
-                        <View style={styles.tokenPriceRow}>
-                          <Text style={styles.tokenPrice}>
-                            ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
-                          </Text>
-                          {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
-                            <Text style={[
-                              styles.tokenChange,
-                              token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
-                            ]}>
-                              {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
-                            </Text>
+                <View style={styles.tokensContainer}>
+                  {visibleBirdeyeTokens.map((token, index) => (
+                    <TouchableOpacity
+                      key={token.address || index}
+                      style={[
+                        styles.tokenItem,
+                        index === visibleBirdeyeTokens.length - 1 && styles.lastTokenItem
+                      ]}
+                      onPress={() => handleTokenPress(token)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.tokenLeft}>
+                        <View style={styles.tokenIconContainer}>
+                          {token.logoURI ? (
+                            <Image
+                              source={{ uri: token.logoURI }}
+                              style={styles.tokenIcon}
+                              onError={() => console.log('Failed to load token image:', token.logoURI)}
+                            />
+                          ) : (
+                            <View style={styles.tokenIconPlaceholder}>
+                              <Text style={styles.tokenIconText}>
+                                {(token.symbol && typeof token.symbol === 'string') ? token.symbol.charAt(0).toUpperCase() : '?'}
+                              </Text>
+                            </View>
                           )}
                         </View>
-                      </View>
-                    </View>
 
-                    <View style={styles.tokenRight}>
-                      <Text style={styles.tokenValue}>
-                        ${token.balanceInUSD ? formatUsdValue(token.balanceInUSD) : '0.000'}
-                      </Text>
-                      <Text style={styles.tokenAmount}>
-                        {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                        <View style={styles.tokenInfo}>
+                          <View style={styles.tokenNameRow}>
+                            <Text style={styles.tokenName}>
+                              {token.symbol || 'Unknown Token'}
+                            </Text>
+                          </View>
+                          <View style={styles.tokenPriceRow}>
+                            <Text style={styles.tokenPrice}>
+                              ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
+                            </Text>
+                            {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
+                              <Text style={[
+                                styles.tokenChange,
+                                token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
+                              ]}>
+                                {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+
+                      <View style={styles.tokenRight}>
+                        <Text style={styles.tokenValue}>
+                          ${token.balanceInUSD ? formatUsdValue(token.balanceInUSD) : '0.000'}
+                        </Text>
+                        <Text style={styles.tokenAmount}>
+                          {formatTokenAmount(token.balance)} {token.symbol || 'TOKEN'}
+                        </Text>
+                      </View>
+
+                      {/* Abstract Separator */}
+                      {index < visibleBirdeyeTokens.length - 1 && (
+                        <View style={styles.tokenSeparator} />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
             )}
 
