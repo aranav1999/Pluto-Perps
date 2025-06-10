@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, Animated, ImageBackground, Dimensions } from 'react-native';
+import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -32,6 +32,14 @@ export default function IntroScreen() {
       // Wait a bit
       Animated.delay(300),
     ]).start();
+
+    // Prevent back navigation on Android
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      // Return true to prevent default back behavior
+      return true;
+    });
+
+    return () => backHandler.remove();
   }, []);
 
   const startTransitionAnimation = () => {
@@ -43,7 +51,10 @@ export default function IntroScreen() {
     }).start(() => {
       // Small delay to ensure animation completes before navigation
       setTimeout(() => {
-        navigation.navigate('MainTabs' as never);
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'MainTabs' }],
+        });
       }, 100);
     });
   };

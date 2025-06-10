@@ -109,16 +109,22 @@ export default function RootNavigator() {
     if (isLoggedIn) {
       return (
         <>
-          {/* Always include IntroScreen even when logged in */}
-          <Stack.Screen
-            name="IntroScreen"
+          {/* Always include IntroScreen even when logged in for initial load only */}
+          <Stack.Screen 
+            name="IntroScreen" 
             component={IntroScreen}
-            options={customTransition}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
           />
           <Stack.Screen
             name="MainTabs"
             component={MainTabs}
-            options={customTransition}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
           />
           <Stack.Screen name="Pumpfun" component={PumpfunScreen} />
           <Stack.Screen name="TokenMill" component={TokenMillScreen} />
@@ -144,14 +150,26 @@ export default function RootNavigator() {
           <Stack.Screen
             name="IntroScreen"
             component={IntroScreen}
-            options={customTransition}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
           />
-          <Stack.Screen name="LoginOptions" component={LoginScreen} />
+          <Stack.Screen 
+            name="LoginOptions" 
+            component={LoginScreen}
+            options={{
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
           {/* Still include MainTabs for navigation from IntroScreen if user is found to be logged in */}
           <Stack.Screen
             name="MainTabs"
             component={MainTabs}
-            options={customTransition}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
           />
         </>
       );

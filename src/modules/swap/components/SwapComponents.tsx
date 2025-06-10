@@ -10,7 +10,8 @@ import {
   StatusBar,
   Animated,
   Easing,
-  Dimensions
+  Dimensions,
+  Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -21,6 +22,117 @@ import { TokenInfo } from '@/modules/data-module';
 import { SwapProvider } from '../services/tradeService';
 
 const { width } = Dimensions.get('window');
+
+// Circular Countdown Timer Component - Ring that progressively empties
+export const CircularCountdown = ({ 
+  duration = 10000, // Keep 10 seconds for UI display while API calls happen at 8 seconds
+  size = 20, 
+  onComplete 
+}: {
+  duration?: number;
+  size?: number;
+  onComplete?: () => void;
+}) => {
+  const progressValue = useRef(new Animated.Value(1)).current; // Start at 1 (full)
+  
+  useEffect(() => {
+    // Reset and animate progress from full (1) to empty (0)
+    progressValue.setValue(1);
+    
+    Animated.timing(progressValue, {
+      toValue: 0,
+      duration: duration,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    }).start((finished) => {
+      if (finished && onComplete) {
+        onComplete();
+      }
+    });
+
+    return () => {
+      progressValue.stopAnimation();
+      progressValue.setValue(1);
+    };
+  }, [duration, progressValue, onComplete]);
+
+  const totalSegments = 24; // Reduced segments for better performance with faster animation
+  const borderWidth = 2;
+  
+  // Create individual segment
+  const createSegment = (index: number) => {
+    const segmentAngle = 360 / totalSegments;
+    const startAngle = index * segmentAngle - 90; // Start from top
+    
+    // Each segment disappears when progress reaches its threshold
+    const segmentThreshold = (totalSegments - 1 - index) / totalSegments; // Reverse order for clockwise emptying
+    
+    const opacity = progressValue.interpolate({
+      inputRange: [segmentThreshold - 0.02, segmentThreshold],
+      outputRange: [1, 0],
+      extrapolate: 'clamp',
+    });
+
+    return (
+      <Animated.View
+        key={index}
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderWidth: borderWidth,
+          borderColor: 'transparent',
+          borderTopColor: COLORS.brandPrimary,
+          opacity: opacity,
+          transform: [{ rotate: `${startAngle}deg` }],
+        }}
+      />
+    );
+  };
+
+  // Generate all segments
+  const segments = [];
+  for (let i = 0; i < totalSegments; i++) {
+    segments.push(createSegment(i));
+  }
+  
+  return (
+    <View style={{ 
+      width: size, 
+      height: size, 
+      justifyContent: 'center', 
+      alignItems: 'center',
+      position: 'relative',
+    }}>
+      {/* Background circle */}
+      <View
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderWidth: 1,
+          borderColor: COLORS.greyDark + '15',
+        }}
+      />
+      
+      {/* Animated ring segments that disappear progressively clockwise */}
+      {segments}
+      
+      {/* Center circle to clean up the middle */}
+      <View
+        style={{
+          position: 'absolute',
+          width: size - (borderWidth * 2 + 2),
+          height: size - (borderWidth * 2 + 2),
+          borderRadius: (size - (borderWidth * 2 + 2)) / 2,
+          backgroundColor: COLORS.lighterBackground,
+        }}
+      />
+    </View>
+  );
+};
 
 // Enhanced Shimmer effect component for loading states
 export const Shimmer = ({
@@ -165,7 +277,7 @@ export const ProviderSelector = ({
           activeProvider === provider && {
             backgroundColor: COLORS.lightBackground,
             borderWidth: 1,
-            borderColor: provider === 'Raydium' ? COLORS.brandPrimary : COLORS.white
+            borderColor: COLORS.brandPrimary
           },
           !isProviderAvailable(provider) && { opacity: 0.5 }
         ]}
@@ -181,7 +293,7 @@ export const ProviderSelector = ({
           style={[
             styles.providerButtonText,
             activeProvider === provider && {
-              color: provider === 'Raydium' ? COLORS.brandPrimary : COLORS.white
+              color: COLORS.brandPrimary
             }
           ]}
           numberOfLines={1}
@@ -260,7 +372,11 @@ export const TokenRow = memo(({
   fiatValue,
   onPress,
   connected,
-  isLoading = false
+  isLoading = false,
+  isCalculatingOutput = false,
+  showCooldown = false,
+  onCooldownComplete,
+  hasInsufficientBalance = false
 }: {
   token: TokenInfo | null;
   balance: number | null;
@@ -270,6 +386,10 @@ export const TokenRow = memo(({
   onPress: () => void;
   connected?: boolean;
   isLoading?: boolean;
+  isCalculatingOutput?: boolean;
+  showCooldown?: boolean;
+  onCooldownComplete?: () => void;
+  hasInsufficientBalance?: boolean;
 }) => {
   // If loading, render the skeleton version
   if (isLoading) {
@@ -280,7 +400,17 @@ export const TokenRow = memo(({
 
   // Render the full content when loaded
   return (
-    <TouchableOpacity style={styles.tokenRow} onPress={onPress}>
+    <TouchableOpacity 
+      style={[
+        styles.tokenRow, 
+        hasInsufficientBalance && isInput && {
+          borderWidth: 1,
+          borderColor: COLORS.errorRed,
+          backgroundColor: COLORS.errorRed + '10'
+        }
+      ]} 
+      onPress={onPress}
+    >
       {token?.logoURI ? (
         <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
       ) : (
@@ -291,26 +421,69 @@ export const TokenRow = memo(({
         </View>
       )}
       <View style={styles.tokenInfo}>
-        <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
-          {token?.symbol || 'Select'}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+            {token?.symbol || 'Select'}
+          </Text>
+          {hasInsufficientBalance && isInput && (
+            <Ionicons name="warning" size={16} color={COLORS.errorRed} />
+          )}
+        </View>
         {isInput && (
-          <Text style={styles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
+          <Text 
+            style={[
+              styles.tokenBalance, 
+              hasInsufficientBalance && { color: COLORS.errorRed }
+            ]} 
+            numberOfLines={1} 
+            ellipsizeMode="tail"
+          >
             {balance !== null
               ? `Balance: ${balance.toFixed(6)} ${token?.symbol || ''}`
               : 'Loading...'}
+            {hasInsufficientBalance && ' • Insufficient'}
           </Text>
         )}
       </View>
       <View style={styles.valueContainer}>
-        <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
-        <Text style={isInput ? styles.tokenValue : styles.receiveValue} numberOfLines={1} ellipsizeMode="tail">
-          {!isInput && '+'}
-          {value}
-        </Text>
-        <Text style={styles.fiatValue} numberOfLines={1} ellipsizeMode="tail">
-          {fiatValue}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
+          {/* Show countdown timer for output when in cooldown */}
+          {!isInput && showCooldown && (
+            <CircularCountdown
+              duration={10000}
+              size={16}
+              onComplete={onCooldownComplete}
+            />
+          )}
+        </View>
+        {/* Show loading skeleton for output amount when calculating */}
+        {!isInput && isCalculatingOutput ? (
+          <Shimmer
+            width={80}
+            height={20}
+            borderRadius={8}
+            style={{ marginVertical: 4 }}
+          />
+        ) : (
+          <Text style={isInput ? styles.tokenValue : styles.receiveValue} numberOfLines={1} ellipsizeMode="tail">
+            {!isInput && '+'}
+            {value}
+          </Text>
+        )}
+        {/* Show loading skeleton for fiat value when calculating output */}
+        {!isInput && isCalculatingOutput ? (
+          <Shimmer
+            width={50}
+            height={12}
+            borderRadius={8}
+            style={{ marginTop: 2 }}
+          />
+        ) : (
+          <Text style={styles.fiatValue} numberOfLines={1} ellipsizeMode="tail">
+            {fiatValue}
+          </Text>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -318,10 +491,13 @@ export const TokenRow = memo(({
   // Only re-render if these props actually changed
   return (
     prevProps.isLoading === nextProps.isLoading &&
+    prevProps.isCalculatingOutput === nextProps.isCalculatingOutput &&
+    prevProps.showCooldown === nextProps.showCooldown &&
     prevProps.token?.address === nextProps.token?.address &&
     prevProps.balance === nextProps.balance &&
     prevProps.value === nextProps.value &&
-    prevProps.fiatValue === nextProps.fiatValue
+    prevProps.fiatValue === nextProps.fiatValue &&
+    prevProps.hasInsufficientBalance === nextProps.hasInsufficientBalance
   );
 });
 
@@ -403,55 +579,124 @@ export const StatusDisplay = ({
   </>
 );
 
-// Keypad Component
-export const Keypad = ({ onKeyPress }: { onKeyPress: (key: string) => void }) => (
-  <View style={styles.keypadContainer}>
-    <View style={styles.keypadRow}>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('1')}>
-        <Text style={styles.keypadButtonText}>1</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('2')}>
-        <Text style={styles.keypadButtonText}>2</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('3')}>
-        <Text style={styles.keypadButtonText}>3</Text>
-      </TouchableOpacity>
+// Enhanced Keypad Component with percentage options
+export const Keypad = ({ 
+  onKeyPress, 
+  currentBalance, 
+  connected,
+  inputToken 
+}: { 
+  onKeyPress: (key: string) => void;
+  currentBalance: number | null;
+  connected: boolean;
+  inputToken: TokenInfo | null;
+}) => {
+  return (
+    <View style={[styles.keypadContainer, Platform.OS === 'android' && androidStyles.keypadContainer]}>
+      <View style={styles.keypadRow}>
+        {/* Left side - percentage and action buttons */}
+        <TouchableOpacity 
+          style={[
+            styles.keypadActionButton,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
+          ]} 
+          onPress={() => onKeyPress('max')}
+          disabled={!connected || currentBalance === null || currentBalance <= 0}
+        >
+          <Text style={[
+            styles.keypadActionButtonText,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonTextDisabled
+          ]}>
+            MAX
+          </Text>
+        </TouchableOpacity>
+        
+        {/* Right side - number buttons */}
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('1')}>
+          <Text style={styles.keypadButtonText}>1</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('2')}>
+          <Text style={styles.keypadButtonText}>2</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('3')}>
+          <Text style={styles.keypadButtonText}>3</Text>
+        </TouchableOpacity>
+      </View>
+      
+      <View style={styles.keypadRow}>
+        <TouchableOpacity 
+          style={[
+            styles.keypadActionButton,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
+          ]} 
+          onPress={() => onKeyPress('75%')}
+          disabled={!connected || currentBalance === null || currentBalance <= 0}
+        >
+          <Text style={[
+            styles.keypadActionButtonText,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonTextDisabled
+          ]}>
+            75%
+          </Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('4')}>
+          <Text style={styles.keypadButtonText}>4</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('5')}>
+          <Text style={styles.keypadButtonText}>5</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('6')}>
+          <Text style={styles.keypadButtonText}>6</Text>
+        </TouchableOpacity>
+      </View>
+      
+      <View style={styles.keypadRow}>
+        <TouchableOpacity 
+          style={[
+            styles.keypadActionButton,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
+          ]} 
+          onPress={() => onKeyPress('50%')}
+          disabled={!connected || currentBalance === null || currentBalance <= 0}
+        >
+          <Text style={[
+            styles.keypadActionButtonText,
+            (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonTextDisabled
+          ]}>
+            50%
+          </Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('7')}>
+          <Text style={styles.keypadButtonText}>7</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('8')}>
+          <Text style={styles.keypadButtonText}>8</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('9')}>
+          <Text style={styles.keypadButtonText}>9</Text>
+        </TouchableOpacity>
+      </View>
+      
+      <View style={styles.keypadRow}>
+        <TouchableOpacity style={styles.keypadActionButton} onPress={() => onKeyPress('clear')}>
+          <Text style={styles.keypadActionButtonText}>CLR</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('.')}>
+          <Text style={styles.keypadButtonText}>.</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('0')}>
+          <Text style={styles.keypadButtonText}>0</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('delete')}>
+          <Ionicons name="backspace-outline" size={22} color={COLORS.white} />
+        </TouchableOpacity>
+      </View>
     </View>
-    <View style={styles.keypadRow}>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('4')}>
-        <Text style={styles.keypadButtonText}>4</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('5')}>
-        <Text style={styles.keypadButtonText}>5</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('6')}>
-        <Text style={styles.keypadButtonText}>6</Text>
-      </TouchableOpacity>
-    </View>
-    <View style={styles.keypadRow}>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('7')}>
-        <Text style={styles.keypadButtonText}>7</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('8')}>
-        <Text style={styles.keypadButtonText}>8</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('9')}>
-        <Text style={styles.keypadButtonText}>9</Text>
-      </TouchableOpacity>
-    </View>
-    <View style={styles.keypadRow}>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('.')}>
-        <Text style={styles.keypadButtonText}>.</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('0')}>
-        <Text style={styles.keypadButtonText}>0</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('delete')}>
-        <Ionicons name="backspace-outline" size={22} color={COLORS.white} />
-      </TouchableOpacity>
-    </View>
-  </View>
-);
+  );
+};
 
 // Android-specific styles
 export const androidStyles = StyleSheet.create({
@@ -463,6 +708,174 @@ export const androidStyles = StyleSheet.create({
     paddingTop: 8, // Additional padding for Android camera hole
   },
   swapActionButton: {
-    marginBottom: 80, // Increased bottom margin for Android to avoid overlap with navigation bar
+    bottom: 260, // Adjusted for new keypad position
+  },
+  keypadContainer: {
+    bottom: 40, // Adjusted for Android navigation bar
   }
-}); 
+});
+
+// Swap Details Dropdown Component
+export const SwapDetailsDropdown = ({
+  conversionRate,
+  solscanTxSig,
+  onViewTransaction,
+  inputToken,
+  outputToken,
+  loading
+}: {
+  conversionRate: string;
+  solscanTxSig: string;
+  onViewTransaction: () => void;
+  inputToken: TokenInfo | null;
+  outputToken: TokenInfo | null;
+  loading: boolean;
+}) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const animationHeight = useRef(new Animated.Value(0)).current;
+  const rotationValue = useRef(new Animated.Value(0)).current;
+
+  const toggleExpanded = () => {
+    const newExpandedState = !isExpanded;
+    setIsExpanded(newExpandedState);
+
+    // Animate height
+    Animated.timing(animationHeight, {
+      toValue: newExpandedState ? 1 : 0,
+      duration: 300,
+      easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+      useNativeDriver: false,
+    }).start();
+
+    // Animate chevron rotation
+    Animated.timing(rotationValue, {
+      toValue: newExpandedState ? 1 : 0,
+      duration: 300,
+      easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const chevronRotation = rotationValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+
+  const contentHeight = animationHeight.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 180], // Adjust this value based on your content height
+  });
+
+  return (
+    <View style={styles.swapDetailsDropdownContainer}>
+      {/* Dropdown Toggle Button */}
+      <TouchableOpacity 
+        style={styles.dropdownToggle} 
+        onPress={toggleExpanded}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.dropdownToggleText}>Swap Details</Text>
+        <Animated.View style={{ transform: [{ rotate: chevronRotation }] }}>
+          <Ionicons name="chevron-down" size={20} color={COLORS.greyMid} />
+        </Animated.View>
+      </TouchableOpacity>
+
+      {/* Animated Content Container */}
+      <Animated.View
+        style={[
+          styles.dropdownContent,
+          {
+            height: contentHeight,
+            opacity: animationHeight,
+          }
+        ]}
+      >
+        <View style={styles.dropdownInnerContent}>
+          {/* Conversion Rate */}
+          <View style={styles.swapDetailRow}>
+            <Text style={styles.swapDetailLabel}>Rate</Text>
+            <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
+              {conversionRate || 'Calculating...'}
+            </Text>
+          </View>
+
+          {/* Network Fee */}
+          <View style={styles.swapDetailRow}>
+            <Text style={styles.swapDetailLabel}>Network Fee</Text>
+            <Text style={styles.swapDetailValue}>~0.00005 SOL</Text>
+          </View>
+
+          {/* Price Impact */}
+          <View style={styles.swapDetailRow}>
+            <Text style={styles.swapDetailLabel}>Price Impact</Text>
+            <Text style={styles.swapDetailValue}>
+              <Text style={{ color: COLORS.brandPrimary }}>~0.05%</Text>
+            </Text>
+          </View>
+
+          {/* Provider */}
+          <View style={styles.swapDetailRow}>
+            <Text style={styles.swapDetailLabel}>Provider</Text>
+            <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
+              Jupiter
+            </Text>
+          </View>
+
+          {/* Route */}
+          {inputToken && outputToken && (
+            <View style={styles.swapDetailRow}>
+              <Text style={styles.swapDetailLabel}>Route</Text>
+              <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
+                {inputToken.symbol} → {outputToken.symbol}
+              </Text>
+            </View>
+          )}
+
+          {/* Transaction Link */}
+          {solscanTxSig && (
+            <View style={styles.swapDetailRow}>
+              <Text style={styles.swapDetailLabel}>Transaction</Text>
+              <TouchableOpacity onPress={onViewTransaction}>
+                <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
+                  View on Solscan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </Animated.View>
+    </View>
+  );
+};
+
+// Enhanced Insufficient Balance Warning Component
+export const InsufficientBalanceWarning = ({ 
+  inputToken, 
+  currentBalance, 
+  inputValue 
+}: { 
+  inputToken: TokenInfo | null;
+  currentBalance: number | null;
+  inputValue: string;
+}) => {
+  const inputAmount = parseFloat(inputValue);
+  const hasInsufficientBalance = inputAmount > 0 && currentBalance !== null && inputToken && inputAmount > currentBalance;
+  
+  if (!hasInsufficientBalance) return null;
+  
+  const shortfall = inputAmount - (currentBalance || 0);
+  
+  return (
+    <View style={styles.insufficientBalanceContainer}>
+      <View style={styles.insufficientBalanceContent}>
+        <Ionicons name="warning" size={20} color={COLORS.errorRed} />
+        <View style={styles.insufficientBalanceTextContainer}>
+          <Text style={styles.insufficientBalanceTitle}>Insufficient Balance</Text>
+          <Text style={styles.insufficientBalanceText}>
+            You need {shortfall.toFixed(6)} more {inputToken?.symbol} to complete this swap
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}; 

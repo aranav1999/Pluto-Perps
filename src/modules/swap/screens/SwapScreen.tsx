@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -27,7 +27,9 @@ import {
   SwapInfo,
   StatusDisplay,
   Keypad,
-  androidStyles
+  androidStyles,
+  SwapDetailsDropdown,
+  InsufficientBalanceWarning
 } from '@/modules/swap/components/SwapComponents';
 import { useSwapLogic, SwapRouteParams } from '@/modules/swap/hooks/useSwapLogic';
 import { SwapProvider } from '@/modules/swap/services/tradeService';
@@ -42,6 +44,12 @@ export default function SwapScreen() {
   const navigation = useNavigation<SwapScreenNavigationProp>();
   const route = useRoute<SwapScreenRouteProp>();
   const { publicKey: userPublicKey, connected, sendTransaction } = useWallet();
+
+  // Scroll control refs and state
+  const scrollViewRef = useRef<ScrollView>(null);
+  const topThreshold = 0; // Minimum scroll position (can't scroll above this)
+  const [contentHeight, setContentHeight] = useState(0);
+  const [scrollViewHeight, setScrollViewHeight] = useState(0);
 
   // Get parameters from route if they exist
   const routeParams = route.params || {};
@@ -92,7 +100,45 @@ export default function SwapScreen() {
     isSwapButtonEnabled,
     pendingTokenOps,
     handleSwapTokens,
+    isCalculatingOutput,
+    isInCooldown,
+    handleCooldownComplete,
+    hasInsufficientBalance,
   } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, sendTransaction, navigation);
+
+  // Handle scroll boundaries - prevent scrolling beyond content limits
+  const handleScroll = (event: any) => {
+    const { contentOffset } = event.nativeEvent;
+    
+    // Calculate maximum scroll position (content height - scroll view height)
+    const maxScrollY = Math.max(0, contentHeight - scrollViewHeight);
+    
+    // Prevent scrolling above the top
+    if (contentOffset.y < topThreshold) {
+      scrollViewRef.current?.scrollTo({
+        y: topThreshold,
+        animated: false,
+      });
+    }
+    // Prevent scrolling beyond the bottom of content
+    else if (contentOffset.y > maxScrollY) {
+      scrollViewRef.current?.scrollTo({
+        y: maxScrollY,
+        animated: false,
+      });
+    }
+  };
+
+  // Handle content size change
+  const handleContentSizeChange = (contentWidth: number, contentHeight: number) => {
+    setContentHeight(contentHeight);
+  };
+
+  // Handle scroll view layout
+  const handleScrollViewLayout = (event: any) => {
+    const { height } = event.nativeEvent.layout;
+    setScrollViewHeight(height);
+  };
 
   // Handle paste from clipboard for transaction signatures
   const handlePasteFromClipboard = async () => {
@@ -125,18 +171,23 @@ export default function SwapScreen() {
             style={Platform.OS === 'android' ? androidStyles.headerContainer : undefined}
           />
 
-          <View style={[
-            styles.contentContainer,
-            showBackButton && { marginTop: 60 } // Add extra margin when back button is shown
-          ]}>
+          <View style={styles.mainContainer}>
+            {/* Scrollable Content Area */}
             <ScrollView
-              style={styles.fullWidthScroll}
-              bounces={false}
+              ref={scrollViewRef}
+              style={styles.scrollViewContainer}
+              contentContainerStyle={[
+                styles.scrollableContent,
+                showBackButton && { marginTop: 40 } // Reduced margin when back button is shown
+              ]}
+              onScroll={handleScroll}
+              onContentSizeChange={handleContentSizeChange}
+              onLayout={handleScrollViewLayout}
+              scrollEventThrottle={16} // Smooth scroll handling
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: 250 }} // Extra padding for keypad
+              bounces={false} // Disable bounce effect to prevent over-scrolling
+              overScrollMode="never" // Android: prevent over-scroll glow
             >
-
-
               {/* Swap Container with Input and Output */}
               <View style={styles.swapContainer}>
                 {/* Input Token (From) */}
@@ -155,12 +206,13 @@ export default function SwapScreen() {
                     }}
                     connected={connected}
                     isLoading={pendingTokenOps.input || !inputToken || currentBalance === null || currentTokenPrice === null}
+                    hasInsufficientBalance={hasInsufficientBalance}
                   />
                 </View>
 
                 {/* Swap Button - Positioned to overlap both cards */}
                 <TouchableOpacity
-                  style={styles.swapButton}
+                  style={styles.swapIcon}
                   onPress={handleSwapTokens}
                 >
                   <Icons.SwapIcon width={36} height={36} />
@@ -168,30 +220,43 @@ export default function SwapScreen() {
 
                 {/* Output Token (To) */}
                 <View>
-                  <TokenRow
-                    token={outputToken}
-                    balance={null}
-                    isInput={false}
-                    value={estimatedOutputAmount || '0'}
-                    fiatValue={outputTokenUsdValue}
-                    onPress={() => {
-                      // Only allow token selection if not already loading
-                      if (pendingTokenOps.input || pendingTokenOps.output) return;
-                      setSelectingWhichSide('output');
-                      setShowSelectTokenModal(true);
-                    }}
-                    isLoading={pendingTokenOps.output || !outputToken || (parseFloat(inputValue) > 0 && !estimatedOutputAmount)}
-                  />
+                                  <TokenRow
+                  token={outputToken}
+                  balance={null}
+                  isInput={false}
+                  value={estimatedOutputAmount || '0'}
+                  fiatValue={outputTokenUsdValue}
+                  onPress={() => {
+                    // Only allow token selection if not already loading
+                    if (pendingTokenOps.input || pendingTokenOps.output) return;
+                    setSelectingWhichSide('output');
+                    setShowSelectTokenModal(true);
+                  }}
+                  isLoading={pendingTokenOps.output || !outputToken || (parseFloat(inputValue) > 0 && !estimatedOutputAmount)}
+                  isCalculatingOutput={isCalculatingOutput}
+                  showCooldown={isInCooldown}
+                  onCooldownComplete={handleCooldownComplete}
+                  hasInsufficientBalance={hasInsufficientBalance}
+                />
                 </View>
-
-                {/* Max Button */}
-                <TouchableOpacity
-                  style={styles.maxButtonContainer}
-                  onPress={handleMaxButtonClick}
-                >
-                  <Text style={styles.maxButtonText}>MAX</Text>
-                </TouchableOpacity>
               </View>
+
+              {/* Enhanced Insufficient Balance Warning */}
+              <InsufficientBalanceWarning 
+                inputToken={inputToken}
+                currentBalance={currentBalance}
+                inputValue={inputValue}
+              />
+
+              {/* Swap Details Dropdown */}
+              <SwapDetailsDropdown
+                conversionRate={conversionRate}
+                solscanTxSig={solscanTxSig}
+                onViewTransaction={viewTransaction}
+                inputToken={inputToken}
+                outputToken={outputToken}
+                loading={loading}
+              />
 
               {/* Status Messages */}
               <StatusDisplay
@@ -199,34 +264,34 @@ export default function SwapScreen() {
                 resultMsg={resultMsg}
                 errorMsg={errorMsg}
               />
-
-              {/* Additional Swap Info */}
-              <SwapInfo
-                conversionRate={conversionRate}
-                solscanTxSig={solscanTxSig}
-                activeProvider="Jupiter"
-                onViewTransaction={viewTransaction}
-              />
             </ScrollView>
 
-            {/* Keypad */}
-            <Keypad onKeyPress={handleKeyPress} />
-
-            {/* Swap Button */}
+            {/* Fixed Swap Button */}
             <TouchableOpacity
               style={[
                 styles.swapActionButton,
-                !isSwapButtonEnabled() && { opacity: 0.6 },
+                !isSwapButtonEnabled() && styles.swapActionButtonDisabled,
                 Platform.OS === 'android' && androidStyles.swapActionButton
               ]}
               onPress={handleSwap}
               disabled={!isSwapButtonEnabled()}
             >
-              <Text style={styles.swapActionButtonText}>
+              <Text style={[
+                styles.swapActionButtonText,
+                !isSwapButtonEnabled() && styles.swapActionButtonTextDisabled
+              ]}>
                 {!connected ? 'Connect Wallet to Swap' :
-                  loading ? 'Swapping...' : 'Swap via Jupiter'}
+                  loading ? 'Swapping...' : 'Swap'}
               </Text>
             </TouchableOpacity>
+
+            {/* Fixed Enhanced Keypad */}
+            <Keypad 
+              onKeyPress={handleKeyPress} 
+              currentBalance={currentBalance}
+              connected={connected}
+              inputToken={inputToken}
+            />
           </View>
 
           {/* Token Selection Modal */}

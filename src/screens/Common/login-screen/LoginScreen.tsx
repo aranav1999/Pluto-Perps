@@ -459,7 +459,7 @@ export default function LoginScreen() {
       // This way, existing users can still log in
       dispatch(
         loginSuccess({
-          provider: info.provider as 'privy' | 'dynamic' | 'turnkey' | 'mwa',
+          provider: info.provider as 'privy' | 'mwa',
           address: info.address,
         }),
       );

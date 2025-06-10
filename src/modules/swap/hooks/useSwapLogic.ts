@@ -14,7 +14,9 @@ import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService
 // Time after which to assume PumpSwap transactions have succeeded (in milliseconds)
 const PUMPSWAP_SUCCESS_TIMEOUT = 10000; // 10 seconds
 // Debounce time for updating price-related values (in milliseconds)
-const PRICE_UPDATE_DEBOUNCE = 1000;
+const PRICE_UPDATE_DEBOUNCE = 500; // Reduced from 1000ms to 500ms for faster response
+// Optimized cooldown period for better UX - API calls ready at 8s while UI shows 10s
+const ESTIMATE_COOLDOWN_PERIOD = 8000; // 8 seconds for API calls (UI shows 10s countdown)
 
 export interface SwapRouteParams {
   inputToken?: TokenInfo;
@@ -34,6 +36,10 @@ export function useSwapLogic(
   const [inputValue, setInputValue] = useState(routeParams.inputAmount || '0');
   const [showSelectTokenModal, setShowSelectTokenModal] = useState(false);
   const [selectingWhichSide, setSelectingWhichSide] = useState<'input' | 'output'>('input');
+  const [isCalculatingOutput, setIsCalculatingOutput] = useState(false);
+  const [isInCooldown, setIsInCooldown] = useState(false);
+  const [lastEstimateTime, setLastEstimateTime] = useState(0);
+  const [hasInsufficientBalance, setHasInsufficientBalance] = useState(false);
 
   // Token States
   const [inputToken, setInputToken] = useState<TokenInfo | null>(null);
@@ -241,7 +247,7 @@ export function useSwapLogic(
             clearTimeout(priceUpdateTimer.current);
           }
           
-          // Update price with debounce to prevent frequent re-renders
+          // Update price with optimized debounce for faster response
           priceUpdateTimer.current = setTimeout(() => {
             if (isMounted.current) {
         setCurrentTokenPrice(price);
@@ -289,6 +295,14 @@ export function useSwapLogic(
     }
   }, []);
 
+  // Handle cooldown completion
+  // Note: UI shows 10s countdown but API cooldown is 8s for better UX
+  const handleCooldownComplete = useCallback(() => {
+    console.log('[SwapScreen] UI Cooldown completed (10s), API was already ready at 8s');
+    setIsInCooldown(false);
+    setLastEstimateTime(0); // Reset last estimate time to allow immediate fetch
+  }, []);
+
   // Estimate the output amount based on input
   const estimateSwap = useCallback(async () => {
     if (!connected || parseFloat(inputValue) <= 0 || !inputToken || !outputToken) {
@@ -299,6 +313,19 @@ export function useSwapLogic(
       if (outputTokenUsdValue !== '$0.00') {
         setOutputTokenUsdValue('$0.00');
       }
+      setIsCalculatingOutput(false);
+      setIsInCooldown(false);
+      return;
+    }
+
+    // Check if we're in cooldown period (8 seconds for API, 10 seconds for UI)
+    const now = Date.now();
+    const timeSinceLastEstimate = now - lastEstimateTime;
+    const cooldownPeriod = ESTIMATE_COOLDOWN_PERIOD; // 8 seconds for API calls
+
+    if (timeSinceLastEstimate < cooldownPeriod && lastEstimateTime > 0) {
+      console.log(`[SwapScreen] In API cooldown, ${Math.ceil((cooldownPeriod - timeSinceLastEstimate) / 1000)}s remaining (UI shows 10s)`);
+      setIsInCooldown(true);
       return;
     }
     
@@ -317,49 +344,74 @@ export function useSwapLogic(
         clearTimeout(estimateSwapTimer.current);
       }
       
-      // Update with debounce to prevent frequent recalculations
+      // Set the last estimate time and start cooldown
+      setLastEstimateTime(now);
+      setIsInCooldown(false); // Clear any existing cooldown state
+      
+      // Optimized debounce for faster response
       estimateSwapTimer.current = setTimeout(async () => {
         if (!isMounted.current) return;
         
-        // Get prices for both tokens
-        const inputPrice = await getTokenPrice(inputToken);
-        const outputPrice = await getTokenPrice(outputToken);
+        // Set loading state
+        setIsCalculatingOutput(true);
+        
+        try {
+          // Get prices for both tokens with Promise.all for parallel execution
+          const [inputPrice, outputPrice] = await Promise.all([
+            getTokenPrice(inputToken),
+            getTokenPrice(outputToken)
+          ]);
 
-        if (inputPrice && outputPrice && isMounted.current) {
-          const inputValueNum = parseFloat(inputValue);
+          if (inputPrice && outputPrice && isMounted.current) {
+            const inputValueNum = parseFloat(inputValue);
 
-          // Calculate USD value
-          const inputValueUsd = inputValueNum * inputPrice;
+            // Calculate USD value
+            const inputValueUsd = inputValueNum * inputPrice;
 
-          // Calculate output amount based on equivalent USD value (minus simulated 0.3% fee)
-          const estimatedOutput = (inputValueUsd / outputPrice) * 0.997;
+            // Calculate output amount based on equivalent USD value (minus simulated 0.3% fee)
+            const estimatedOutput = (inputValueUsd / outputPrice) * 0.997;
 
-          // Format the number properly based on token decimals
-          const formattedOutput = estimatedOutput.toFixed(outputToken.decimals <= 6 ? outputToken.decimals : 6);
-          const formattedUsdValue = calculateUsdValue(formattedOutput, outputPrice);
+            // Format the number properly based on token decimals
+            const formattedOutput = estimatedOutput.toFixed(outputToken.decimals <= 6 ? outputToken.decimals : 6);
+            const formattedUsdValue = calculateUsdValue(formattedOutput, outputPrice);
 
-          // Update state only if values have changed
-          if (formattedOutput !== estimatedOutputAmount) {
-            setEstimatedOutputAmount(formattedOutput);
+            // Update state only if values have changed
+            if (formattedOutput !== estimatedOutputAmount) {
+              setEstimatedOutputAmount(formattedOutput);
+            }
+            
+            if (formattedUsdValue !== outputTokenUsdValue) {
+              setOutputTokenUsdValue(formattedUsdValue);
+            }
+
+            // Update the cache
+            lastCalculatedPriceRef.current = {
+              inputAmount: inputValue,
+              inputPrice,
+              outputAmount: formattedOutput,
+              outputPrice
+            };
+
+            console.log(`[SwapScreen] Estimate: ${inputValueNum} ${inputToken.symbol} (${inputPrice} USD) → ${estimatedOutput} ${outputToken.symbol} (${outputPrice} USD)`);
           }
-          
-          if (formattedUsdValue !== outputTokenUsdValue) {
-            setOutputTokenUsdValue(formattedUsdValue);
-          }
-
-          // Update the cache
-          lastCalculatedPriceRef.current = {
-            inputAmount: inputValue,
-            inputPrice,
-            outputAmount: formattedOutput,
-            outputPrice
-          };
-
-          console.log(`[SwapScreen] Estimate: ${inputValueNum} ${inputToken.symbol} (${inputPrice} USD) → ${estimatedOutput} ${outputToken.symbol} (${outputPrice} USD)`);
+        } catch (error) {
+          console.error('[SwapScreen] Error during estimation:', error);
         }
-      }, 300); // Short debounce for estimate calculation
+        
+        // Clear loading state and start cooldown
+        setIsCalculatingOutput(false);
+        
+        // Start cooldown period with optimized timing
+        // UI will show 10s countdown while API calls are ready after 8s
+        setTimeout(() => {
+          if (isMounted.current) {
+            setIsInCooldown(true);
+          }
+        }, 200); // Reduced delay before starting cooldown
+      }, 150); // Reduced debounce for faster response
     } catch (error) {
       console.error('[SwapScreen] Error estimating swap:', error);
+      setIsCalculatingOutput(false);
     }
   }, [connected, inputValue, getTokenPrice, inputToken, outputToken, outputTokenUsdValue, estimatedOutputAmount, calculateUsdValue]);
 
@@ -597,14 +649,90 @@ export function useSwapLogic(
 
   // Check if the swap button should be enabled
   const isSwapButtonEnabled = useCallback(() => {
+    // Basic wallet and loading checks
     if (!connected || loading) return false;
+    
+    // Check if tokens are available
+    if (!inputToken || !outputToken) return false;
+    
+    // Check if input amount is valid
+    const inputAmount = parseFloat(inputValue);
+    if (isNaN(inputAmount) || inputAmount <= 0) return false;
+    
+    // Check if input amount doesn't exceed available balance
+    if (currentBalance !== null && inputAmount > currentBalance) {
+      return false;
+    }
+    
     return true;
-  }, [connected, loading]);
+  }, [connected, loading, inputToken, outputToken, inputValue, currentBalance]);
+
+  // Function to handle percentage calculations
+  const handlePercentagePress = useCallback((percentage: number) => {
+    if (!connected || !userPublicKey || currentBalance === null || currentBalance <= 0) {
+      console.log('[SwapScreen] Cannot calculate percentage: no balance available');
+      return;
+    }
+
+    const percentageAmount = (currentBalance * percentage) / 100;
+    const formattedAmount = percentageAmount.toFixed(6);
+    setInputValue(formattedAmount);
+  }, [connected, userPublicKey, currentBalance]);
+
+  // Function to clear input
+  const handleClearPress = useCallback(() => {
+    setInputValue('0');
+  }, []);
+
+  // Enhanced insufficient balance checking with visual feedback
+  useEffect(() => {
+    const inputAmount = parseFloat(inputValue);
+    
+    // Only check if we have a valid input amount and balance
+    if (inputAmount > 0 && currentBalance !== null && inputToken) {
+      if (inputAmount > currentBalance) {
+        const shortfall = inputAmount - currentBalance;
+        const insufficientMessage = `Insufficient balance. You need ${shortfall.toFixed(6)} more ${inputToken.symbol}.`;
+        setErrorMsg(insufficientMessage);
+        setHasInsufficientBalance(true);
+      } else {
+        // Clear error if amount is now sufficient
+        setErrorMsg('');
+        setHasInsufficientBalance(false);
+      }
+    } else if (inputAmount === 0 || isNaN(inputAmount)) {
+      // Clear error for zero or invalid amounts
+      setErrorMsg('');
+      setHasInsufficientBalance(false);
+    }
+  }, [inputValue, currentBalance, inputToken]);
 
   // Function to handle keypad input
   const handleKeyPress = (key: string) => {
+    // No need to manually clear error here since useEffect handles it
+
     if (key === 'delete') {
       setInputValue(prev => prev.slice(0, -1) || '0');
+      return;
+    }
+
+    if (key === 'clear') {
+      handleClearPress();
+      return;
+    }
+
+    if (key === 'max') {
+      handleMaxButtonClick();
+      return;
+    }
+
+    if (key === '75%') {
+      handlePercentagePress(75);
+      return;
+    }
+
+    if (key === '50%') {
+      handlePercentagePress(50);
       return;
     }
 
@@ -639,6 +767,14 @@ export function useSwapLogic(
     if (isNaN(parseFloat(inputValue)) || parseFloat(inputValue) <= 0) {
       console.log('[SwapScreen] Error: Invalid amount input:', inputValue);
       Alert.alert('Invalid amount', 'Please enter a valid amount to swap.');
+      return;
+    }
+
+    // Additional insufficient balance check for safety
+    const inputAmount = parseFloat(inputValue);
+    if (currentBalance !== null && inputAmount > currentBalance) {
+      console.log('[SwapScreen] Error: Insufficient balance');
+      Alert.alert('Insufficient Balance', `You don't have enough ${inputToken.symbol} for this swap.`);
       return;
     }
 
@@ -973,14 +1109,14 @@ export function useSwapLogic(
     }
   }, [tokensInitialized, initializeTokens, connected, userPublicKey, inputToken, currentTokenPrice, currentBalance, estimateSwap, inputValue]);
   
-  // Update output estimate when input changes, but with debounce
+  // Update output estimate when input changes with optimized debounce
   useEffect(() => {
     // Clear any pending estimate
     if (estimateSwapTimer.current) {
       clearTimeout(estimateSwapTimer.current);
     }
     
-    // Schedule new estimate with debounce
+    // Schedule new estimate with faster debounce for responsive UX
     estimateSwapTimer.current = setTimeout(() => {
       if (isMounted.current) {
         if (parseFloat(inputValue) > 0) {
@@ -990,7 +1126,7 @@ export function useSwapLogic(
           setOutputTokenUsdValue('$0.00');
         }
       }
-    }, 300);
+    }, 200); // Reduced from 300ms to 200ms for faster response
     
     return () => {
       if (estimateSwapTimer.current) {
@@ -1017,6 +1153,9 @@ export function useSwapLogic(
     errorMsg,
     solscanTxSig,
     pendingTokenOps,
+    isCalculatingOutput,
+    isInCooldown,
+    hasInsufficientBalance,
     
     // Computed values
     conversionRate,
@@ -1035,6 +1174,9 @@ export function useSwapLogic(
     calculateUsdValue,
     isSwapButtonEnabled,
     handleSwapTokens,
+    handlePercentagePress,
+    handleClearPress,
+    handleCooldownComplete,
     
     // Token operations
     fetchBalance,
