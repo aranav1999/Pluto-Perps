@@ -97,7 +97,14 @@ export default function App() {
                         <RootNavigator />
                       </NavigationContainer>
                       <GlobalUIElements />
-                      <PrivyElements />
+                      <PrivyElements 
+                        config={{
+                          appearance: {
+                            colorScheme: 'dark',
+                            accentColor: COLORS.brandPrimary as `#${string}`,
+                          }
+                        }} 
+                      />
                     </PrivyProvider>
                 </View>
           </PersistGate>

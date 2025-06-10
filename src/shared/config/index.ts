@@ -9,6 +9,7 @@ import {
 export interface PrivyConfig {
   appId: string;
   clientId: string;
+  logo?: string;
 }
 
 export interface DynamicConfig {
@@ -52,6 +53,7 @@ export const DefaultAuthConfig: AuthProviderConfig = {
   privy: {
     appId: PRIVY_APP_ID || '',
     clientId: PRIVY_CLIENT_ID || '',
+    logo: '@assets/images/appLogo.png', // Add your logo URL here
   },
 };
 

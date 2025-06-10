@@ -330,6 +330,9 @@ importers:
       text-encoding:
         specifier: ^0.7.0
         version: 0.7.0
+      ui:
+        specifier: link:@privy-io/expo/ui
+        version: link:@privy-io/expo/ui
       viem:
         specifier: ^2.22.23
         version: 2.28.0(bufferutil@4.0.9)(typescript@5.8.3)(utf-8-validate@5.0.10)(zod@3.24.3)

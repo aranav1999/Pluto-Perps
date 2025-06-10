@@ -23,8 +23,6 @@ import Icons from '@/assets/svgs';
 
 // Import our new components and hook
 import {
-  ProviderSelector,
-  PumpSwapControls,
   TokenRow,
   SwapInfo,
   StatusDisplay,
@@ -38,8 +36,7 @@ import { SwapProvider } from '@/modules/swap/services/tradeService';
 type SwapScreenRouteProp = RouteProp<RootStackParamList, 'SwapScreen'>;
 type SwapScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SwapScreen'>;
 
-// Swap providers
-const swapProviders: SwapProvider[] = ['Jupiter', 'Raydium', 'PumpSwap'];
+
 
 export default function SwapScreen() {
   const navigation = useNavigation<SwapScreenNavigationProp>();
@@ -70,11 +67,8 @@ export default function SwapScreen() {
     inputValue,
     estimatedOutputAmount,
     outputTokenUsdValue,
-    activeProvider,
     showSelectTokenModal,
     selectingWhichSide,
-    poolAddress,
-    slippage,
     loading,
     resultMsg,
     errorMsg,
@@ -84,11 +78,8 @@ export default function SwapScreen() {
     conversionRate,
 
     // State updaters
-    setActiveProvider,
     setShowSelectTokenModal,
     setSelectingWhichSide,
-    setPoolAddress,
-    setSlippage,
 
     // Action handlers
     handleTokenSelected,
@@ -97,7 +88,6 @@ export default function SwapScreen() {
     handleSwap,
     viewTransaction,
     calculateUsdValue,
-    isProviderAvailable,
     isSwapButtonEnabled,
     pendingTokenOps,
     handleSwapTokens,
@@ -126,7 +116,7 @@ export default function SwapScreen() {
           <StatusBar barStyle="light-content" />
 
           <AppHeader
-            title="Swap Via"
+            title="Swap"
             showBackButton={route.params?.showBackButton || false}
             onBackPress={handleBack}
             showDefaultRightIcons={false}
@@ -140,23 +130,7 @@ export default function SwapScreen() {
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 250 }} // Extra padding for keypad
             >
-              {/* Swap Providers */}
-              <ProviderSelector
-                providers={swapProviders}
-                activeProvider={activeProvider}
-                setActiveProvider={setActiveProvider}
-                isProviderAvailable={isProviderAvailable}
-              />
 
-              {/* PumpSwap Pool Address Input */}
-              {activeProvider === 'PumpSwap' && (
-                <PumpSwapControls
-                  poolAddress={poolAddress}
-                  setPoolAddress={setPoolAddress}
-                  slippage={slippage}
-                  setSlippage={setSlippage}
-                />
-              )}
 
               {/* Swap Container with Input and Output */}
               <View style={styles.swapContainer}>
@@ -225,7 +199,7 @@ export default function SwapScreen() {
               <SwapInfo
                 conversionRate={conversionRate}
                 solscanTxSig={solscanTxSig}
-                activeProvider={activeProvider}
+                activeProvider="Jupiter"
                 onViewTransaction={viewTransaction}
               />
             </ScrollView>
@@ -245,9 +219,7 @@ export default function SwapScreen() {
             >
               <Text style={styles.swapActionButtonText}>
                 {!connected ? 'Connect Wallet to Swap' :
-                  !isProviderAvailable(activeProvider) ? `${activeProvider} Coming Soon` :
-                    activeProvider === 'PumpSwap' && !poolAddress ? 'Enter Pool Address' :
-                      loading ? 'Swapping...' : `Swap via ${activeProvider}`}
+                  loading ? 'Swapping...' : 'Swap via Jupiter'}
               </Text>
             </TouchableOpacity>
           </View>

@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated } from 'react-native';
+import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -13,6 +13,7 @@ import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import OptimizedTokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/OptimizedTokenDetailsDrawer';
 import { useOpenTokenDetails } from '@/shared/hooks/useTokenDetails';
+import { useFundSolanaWallet } from '@privy-io/expo';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -72,6 +73,9 @@ export default function HomeScreen() {
 
   // Use the auth hook to get the logout function
   const { logout } = useAuth();
+
+  // Privy Solana funding hook
+  const { fundWallet } = useFundSolanaWallet();
 
   // Animation value for 3D transform effect
   const screenAnimation = useRef(new Animated.Value(0)).current;
@@ -176,6 +180,34 @@ export default function HomeScreen() {
     logout();
   };
 
+  // Handle deposit - directly open Privy's funding UI
+  const handleDeposit = useCallback(async () => {
+    if (!walletAddress) {
+      Alert.alert('Error', 'No wallet address available');
+      return;
+    }
+
+    try {
+      console.log('Opening Privy funding UI for wallet:', walletAddress);
+      
+      await fundWallet({
+        address: walletAddress,
+        amount: '0.1', // Default amount, user can change in Privy's UI
+      });
+      
+      console.log('Funding flow completed');
+    } catch (error: any) {
+      console.error('Funding error:', error);
+      // Don't show alert for user cancellation
+      if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
+        Alert.alert(
+          'Funding Error',
+          error.message || 'Failed to open funding flow. Please try again.',
+        );
+      }
+    }
+  }, [walletAddress, fundWallet]);
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -257,7 +289,11 @@ export default function HomeScreen() {
                 </Text>
               )}
 
-              <TouchableOpacity style={styles.depositButton}>
+              <TouchableOpacity 
+                style={styles.depositButton}
+                onPress={handleDeposit}
+                activeOpacity={0.8}
+              >
                 <Icons.SolanaDot width={16} height={16} color={COLORS.white} />
                 <Text style={styles.depositButtonText}>Deposit</Text>
               </TouchableOpacity>
