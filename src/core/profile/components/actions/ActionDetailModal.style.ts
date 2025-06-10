@@ -120,6 +120,58 @@ export const styles = StyleSheet.create({
   swapArrow: {
     marginHorizontal: 8,
   },
+  groupedSwapHeader: {
+    marginBottom: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor,
+  },
+  groupedSwapTitle: {
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: '600',
+    fontFamily: TYPOGRAPHY.fontFamily,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    color: COLORS.white,
+    marginBottom: 4,
+  },
+  groupedSwapSubtitle: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontFamily: TYPOGRAPHY.fontFamily,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    color: COLORS.accessoryDarkColor,
+  },
+  individualTransactionsContainer: {
+    marginTop: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderDarkColor,
+  },
+  individualTransactionsTitle: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: '500',
+    fontFamily: TYPOGRAPHY.fontFamily,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    color: COLORS.greyMid,
+    marginBottom: 8,
+  },
+  individualTransaction: {
+    backgroundColor: COLORS.darkerBackground,
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+  },
+  individualTransactionSignature: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontFamily: 'monospace',
+    color: COLORS.brandBlue,
+    marginBottom: 4,
+  },
+  individualTransactionDescription: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontFamily: TYPOGRAPHY.fontFamily,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    color: COLORS.accessoryDarkColor,
+  },
   detailsSection: {
     marginVertical: 16,
   },

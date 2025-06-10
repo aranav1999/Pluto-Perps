@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Platform,
   SectionList,
+  RefreshControl,
 } from 'react-native';
 import ActionDetailModal from './ActionDetailModal';
 import { FontAwesome5 } from '@expo/vector-icons';
@@ -79,6 +80,15 @@ interface TransactionEvents {
 interface ExtendedAction extends Action {
   blockTime?: number;
   timeAgo?: string;
+}
+
+interface GroupedSwapAction extends Action {
+  isGroupedSwap: boolean;
+  groupedTransactions: Action[];
+  netInputAmount?: number;
+  netOutputAmount?: number;
+  netInputSymbol?: string;
+  netOutputSymbol?: string;
 }
 
 /**
@@ -387,57 +397,6 @@ function getTransactionDetails(
 }
 
 /**
- * Get a simple description for the transaction
- */
-function getSimpleDescription(action: Action): string {
-  // Check for enriched data first
-  if (action.enrichedData) {
-    const { direction, counterparty } = action.enrichedData;
-
-    // For swap transactions
-    if (action.enrichedType === 'SWAP') {
-      const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
-
-      if (swapType === 'TOKEN_TO_TOKEN') {
-        return `Swapped ${inputSymbol} → ${outputSymbol}`;
-      } else if (swapType === 'SOL_TO_TOKEN') {
-        return `Swapped SOL → ${outputSymbol}`;
-      } else if (swapType === 'TOKEN_TO_SOL') {
-        return `Swapped ${inputSymbol} → SOL`;
-      }
-
-      return 'Token Swap';
-    }
-
-    // For transfer transactions
-    if (
-      action.enrichedType === 'TRANSFER' ||
-      action.enrichedType === 'TOKEN_TRANSFER'
-    ) {
-      if (direction === 'IN') {
-        return counterparty ? `Received from ${counterparty}` : 'Received';
-      }
-
-      if (direction === 'OUT') {
-        return counterparty ? `Sent to ${counterparty}` : 'Sent';
-      }
-    }
-  }
-
-  // Fall back to previous logic if enriched data not available
-  if (action.description) {
-    const desc = action.description.toLowerCase();
-    if (desc.includes('transfer')) return 'Transfer';
-    if (desc.includes('swap')) return 'Swap';
-    if (desc.includes('buy')) return 'Buy';
-    if (desc.includes('sell')) return 'Sell';
-    if (desc.includes('stake')) return 'Stake';
-  }
-
-  return 'Transaction';
-}
-
-/**
  * Format amount to display with proper units
  */
 function displayAmount(action: Action): {
@@ -449,6 +408,16 @@ function displayAmount(action: Action): {
   let amount = '0';
   let symbol = 'SOL';
   let color = COLORS.white; // Neutral color
+
+  // Check if this is a grouped swap action
+  if ('isGroupedSwap' in action && action.isGroupedSwap) {
+    const groupedAction = action as GroupedSwapAction;
+    return {
+      amount: groupedAction.netOutputAmount ? groupedAction.netOutputAmount.toFixed(4) : '?',
+      symbol: groupedAction.netOutputSymbol || 'tokens',
+      color: COLORS.brandPrimary, // Use brand color for swaps
+    };
+  }
 
   // Check for enriched data
   if (action.enrichedData) {
@@ -510,8 +479,65 @@ function displayAmount(action: Action): {
   return { amount, symbol, color };
 }
 
+/**
+ * Get a simple description for the transaction
+ */
+function getSimpleDescription(action: Action): string {
+  // Check if this is a grouped swap action
+  if ('isGroupedSwap' in action && action.isGroupedSwap) {
+    const groupedAction = action as GroupedSwapAction;
+    return `Swapped ${groupedAction.netInputSymbol || 'tokens'} → ${groupedAction.netOutputSymbol || 'tokens'}`;
+  }
+
+  // Check for enriched data first
+  if (action.enrichedData) {
+    const { direction, counterparty } = action.enrichedData;
+
+    // For swap transactions
+    if (action.enrichedType === 'SWAP') {
+      const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
+
+      if (swapType === 'TOKEN_TO_TOKEN') {
+        return `Swapped ${inputSymbol} → ${outputSymbol}`;
+      } else if (swapType === 'SOL_TO_TOKEN') {
+        return `Swapped SOL → ${outputSymbol}`;
+      } else if (swapType === 'TOKEN_TO_SOL') {
+        return `Swapped ${inputSymbol} → SOL`;
+      }
+
+      return 'Token Swap';
+    }
+
+    // For transfer transactions
+    if (
+      action.enrichedType === 'TRANSFER' ||
+      action.enrichedType === 'TOKEN_TRANSFER'
+    ) {
+      if (direction === 'IN') {
+        return counterparty ? `Received from ${counterparty}` : 'Received';
+      }
+
+      if (direction === 'OUT') {
+        return counterparty ? `Sent to ${counterparty}` : 'Sent';
+      }
+    }
+  }
+
+  // Fall back to previous logic if enriched data not available
+  if (action.description) {
+    const desc = action.description.toLowerCase();
+    if (desc.includes('transfer')) return 'Transfer';
+    if (desc.includes('swap')) return 'Swap';
+    if (desc.includes('buy')) return 'Buy';
+    if (desc.includes('sell')) return 'Sell';
+    if (desc.includes('stake')) return 'Stake';
+  }
+
+  return 'Transaction';
+}
+
 const ActionItem: React.FC<{
-  action: Action;
+  action: Action | GroupedSwapAction;
   onPress: () => void;
   walletAddress?: string;
 }> = ({ action, onPress, walletAddress }) => {
@@ -532,10 +558,11 @@ const ActionItem: React.FC<{
   // Time ago
   const timeAgo = action.timestamp ? getTimeAgo(action.timestamp) : '';
 
-  // Direction prefix
+  // Direction prefix - for grouped swaps, don't show direction prefix
+  const isGroupedSwap = 'isGroupedSwap' in action && action.isGroupedSwap;
   const direction = action.enrichedData?.direction;
-  const directionPrefix =
-    direction === 'IN' ? '+ ' : direction === 'OUT' ? '- ' : '';
+  const directionPrefix = !isGroupedSwap && direction === 'IN' ? '+ ' :
+    !isGroupedSwap && direction === 'OUT' ? '- ' : '';
 
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.card}>
@@ -543,6 +570,14 @@ const ActionItem: React.FC<{
         {/* Left - Icon */}
         <View style={[styles.iconContainer, { backgroundColor: `${color}15` }]}>
           <FontAwesome5 name={icon} size={16} color={color} />
+          {/* Show grouped indicator for grouped swaps */}
+          {isGroupedSwap && (
+            <View style={styles.groupedIndicator}>
+              <Text style={styles.groupedIndicatorText}>
+                {(action as GroupedSwapAction).groupedTransactions.length}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Middle - Transaction Info */}
@@ -564,11 +599,390 @@ const ActionItem: React.FC<{
   );
 };
 
+/**
+ * Group related swap transactions that happen within a short time window
+ * Enhanced grouping logic based on swap characteristics
+ */
+function groupRelatedSwapTransactions(actions: Action[]): (Action | GroupedSwapAction)[] {
+  if (!actions || actions.length === 0) return [];
+
+  const result: (Action | GroupedSwapAction)[] = [];
+  const processedIndices = new Set<number>();
+
+  // Sort actions by timestamp first
+  const sortedActions = [...actions].sort((a, b) => {
+    const timestampA = getActionTimestamp(a);
+    const timestampB = getActionTimestamp(b);
+    return timestampB - timestampA;
+  });
+
+  for (let i = 0; i < sortedActions.length; i++) {
+    if (processedIndices.has(i)) continue;
+
+    const currentAction = sortedActions[i];
+    const currentTimestamp = getActionTimestamp(currentAction);
+
+    // Check if this is a swap-related transaction
+    const isSwapRelated = isSwapTransaction(currentAction);
+
+    if (!isSwapRelated) {
+      result.push(currentAction);
+      continue;
+    }
+
+    // Look for related swap transactions using multiple criteria
+    const relatedTransactions: Action[] = [currentAction];
+    const timeWindow = 60 * 1000; // Increased to 60 seconds for complex DEX routes
+
+    // Get swap characteristics for grouping
+    const currentSwapInfo = getSwapCharacteristics(currentAction);
+
+    for (let j = i + 1; j < sortedActions.length; j++) {
+      if (processedIndices.has(j)) continue;
+
+      const otherAction = sortedActions[j];
+      const otherTimestamp = getActionTimestamp(otherAction);
+
+      // If the time difference is too large, stop looking
+      if (Math.abs(currentTimestamp - otherTimestamp) > timeWindow) {
+        break;
+      }
+
+      // If it's another swap-related transaction, check if they should be grouped
+      if (isSwapTransaction(otherAction)) {
+        const otherSwapInfo = getSwapCharacteristics(otherAction);
+
+        if (shouldGroupSwaps(currentSwapInfo, otherSwapInfo, currentTimestamp, otherTimestamp)) {
+          relatedTransactions.push(otherAction);
+          processedIndices.add(j);
+        }
+      }
+    }
+
+    processedIndices.add(i);
+
+    // If we found multiple related transactions, create a grouped action
+    if (relatedTransactions.length > 1) {
+      const groupedAction = createGroupedSwapAction(relatedTransactions);
+      result.push(groupedAction);
+    } else {
+      result.push(currentAction);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Extract swap characteristics for grouping decisions
+ */
+function getSwapCharacteristics(action: Action) {
+  const characteristics = {
+    inputMint: '',
+    outputMint: '',
+    feePayer: action.feePayer || '',
+    hasSwapEvent: false,
+    hasTokenTransfers: false,
+    hasNativeTransfers: false,
+    description: action.description || '',
+  };
+
+  // Check enriched data first
+  if (action.enrichedData && action.enrichedType === 'SWAP') {
+    characteristics.inputMint = action.enrichedData.inputSymbol || '';
+    characteristics.outputMint = action.enrichedData.outputSymbol || '';
+    characteristics.hasSwapEvent = true;
+    return characteristics;
+  }
+
+  // Check swap events
+  if (action.events?.swap) {
+    characteristics.hasSwapEvent = true;
+
+    // Get input token info
+    if (action.events.swap.nativeInput) {
+      characteristics.inputMint = 'SOL';
+    } else if (action.events.swap.tokenInputs && action.events.swap.tokenInputs.length > 0) {
+      characteristics.inputMint = action.events.swap.tokenInputs[0].mint || '';
+    }
+
+    // Get output token info  
+    if (action.events.swap.nativeOutput) {
+      characteristics.outputMint = 'SOL';
+    } else if (action.events.swap.tokenOutputs && action.events.swap.tokenOutputs.length > 0) {
+      characteristics.outputMint = action.events.swap.tokenOutputs[0].mint || '';
+    }
+  }
+
+  // Check token transfers
+  if (action.tokenTransfers && action.tokenTransfers.length > 0) {
+    characteristics.hasTokenTransfers = true;
+    const transfer = action.tokenTransfers[0];
+
+    // Try to infer swap direction from transfers
+    if (!characteristics.inputMint || !characteristics.outputMint) {
+      characteristics.inputMint = transfer.mint || '';
+    }
+  }
+
+  // Check native transfers
+  if (action.nativeTransfers && action.nativeTransfers.length > 0) {
+    characteristics.hasNativeTransfers = true;
+
+    // If we don't have other token info, this might be SOL in/out
+    if (!characteristics.inputMint && !characteristics.outputMint) {
+      characteristics.inputMint = 'SOL';
+      characteristics.outputMint = 'SOL';
+    }
+  }
+
+  return characteristics;
+}
+
+/**
+ * Determine if two swaps should be grouped together
+ */
+function shouldGroupSwaps(
+  swap1: ReturnType<typeof getSwapCharacteristics>,
+  swap2: ReturnType<typeof getSwapCharacteristics>,
+  timestamp1: number,
+  timestamp2: number
+): boolean {
+  const timeDiff = Math.abs(timestamp1 - timestamp2);
+
+  // Must be within time window (already checked, but double-check)
+  if (timeDiff > 60000) return false; // 60 seconds
+
+  // Same fee payer suggests same user/session
+  const sameFePayer = Boolean(swap1.feePayer && swap2.feePayer && swap1.feePayer === swap2.feePayer);
+
+  // Check if they're part of a multi-hop swap sequence
+  const isMultiHopSequence = (
+    (swap1.inputMint === swap2.outputMint) ||
+    (swap1.outputMint === swap2.inputMint) ||
+    (swap1.inputMint === swap2.inputMint) ||
+    (swap1.outputMint === swap2.outputMint)
+  );
+
+  // Both have swap events and are close in time
+  const bothHaveSwapEvents = swap1.hasSwapEvent && swap2.hasSwapEvent;
+
+  // Look for common swap patterns in descriptions
+  const similarDescriptions = (
+    swap1.description.toLowerCase().includes('swap') &&
+    swap2.description.toLowerCase().includes('swap')
+  ) || (
+      swap1.description.toLowerCase().includes('exchange') &&
+      swap2.description.toLowerCase().includes('exchange')
+    );
+
+  // Group if multiple conditions are met
+  return (
+    (sameFePayer && timeDiff < 30000) || // Same payer within 30 seconds
+    (bothHaveSwapEvents && isMultiHopSequence && timeDiff < 60000) || // Multi-hop sequence
+    (similarDescriptions && sameFePayer && timeDiff < 45000) // Similar operations by same payer
+  );
+}
+
+/**
+ * Create a grouped swap action from multiple related transactions
+ * Enhanced to better extract net amounts
+ */
+function createGroupedSwapAction(transactions: Action[]): GroupedSwapAction {
+  // Use the first transaction as the base
+  const baseTransaction = transactions[0];
+
+  // Calculate net amounts by analyzing all transactions
+  let netInputAmount = 0;
+  let netOutputAmount = 0;
+  let netInputSymbol = '';
+  let netOutputSymbol = '';
+
+  // Track all tokens involved
+  const tokensIn = new Map<string, number>();
+  const tokensOut = new Map<string, number>();
+
+  // Aggregate amounts from all transactions
+  transactions.forEach(tx => {
+    // Process enriched data first
+    if (tx.enrichedData && tx.enrichedType === 'SWAP') {
+      const { inputAmount, outputAmount, inputSymbol, outputSymbol } = tx.enrichedData;
+
+      if (inputAmount && inputSymbol) {
+        const currentAmount = tokensOut.get(inputSymbol) || 0;
+        tokensOut.set(inputSymbol, currentAmount + inputAmount);
+      }
+
+      if (outputAmount && outputSymbol) {
+        const currentAmount = tokensIn.get(outputSymbol) || 0;
+        tokensIn.set(outputSymbol, currentAmount + outputAmount);
+      }
+    }
+
+    // Process swap events
+    else if (tx.events?.swap) {
+      const swap = tx.events.swap;
+
+      // Process native inputs (SOL out)
+      if (swap.nativeInput) {
+        const amount = typeof swap.nativeInput.amount === 'string'
+          ? parseInt(swap.nativeInput.amount, 10)
+          : swap.nativeInput.amount;
+        const currentAmount = tokensOut.get('SOL') || 0;
+        tokensOut.set('SOL', currentAmount + amount);
+      }
+
+      // Process native outputs (SOL in)
+      if (swap.nativeOutput) {
+        const amount = typeof swap.nativeOutput.amount === 'string'
+          ? parseInt(swap.nativeOutput.amount, 10)
+          : swap.nativeOutput.amount;
+        const currentAmount = tokensIn.get('SOL') || 0;
+        tokensIn.set('SOL', currentAmount + amount);
+      }
+
+      // Process token inputs (tokens out)
+      if (swap.tokenInputs) {
+        swap.tokenInputs.forEach(input => {
+          const symbol = truncateAddress(input.mint);
+          const amount = parseFloat(input.rawTokenAmount.tokenAmount || '0');
+          const currentAmount = tokensOut.get(symbol) || 0;
+          tokensOut.set(symbol, currentAmount + amount);
+        });
+      }
+
+      // Process token outputs (tokens in)
+      if (swap.tokenOutputs) {
+        swap.tokenOutputs.forEach(output => {
+          const symbol = truncateAddress(output.mint);
+          const amount = parseFloat(output.rawTokenAmount.tokenAmount || '0');
+          const currentAmount = tokensIn.get(symbol) || 0;
+          tokensIn.set(symbol, currentAmount + amount);
+        });
+      }
+    }
+
+    // Process regular transfers as fallback
+    else {
+      if (tx.nativeTransfers?.length) {
+        const transfer = tx.nativeTransfers[0];
+        const currentOut = tokensOut.get('SOL') || 0;
+        tokensOut.set('SOL', currentOut + transfer.amount);
+      }
+
+      if (tx.tokenTransfers?.length) {
+        const transfer = tx.tokenTransfers[0];
+        const symbol = transfer.symbol || truncateAddress(transfer.mint);
+        const currentOut = tokensOut.get(symbol) || 0;
+        tokensOut.set(symbol, currentOut + transfer.tokenAmount);
+      }
+    }
+  });
+
+  // Determine net input and output by finding the largest amounts
+  // The largest outgoing amount is likely the input, largest incoming is likely the output
+  let maxOutAmount = 0;
+  let maxInAmount = 0;
+
+  for (const [symbol, amount] of tokensOut.entries()) {
+    if (amount > maxOutAmount) {
+      maxOutAmount = amount;
+      netInputAmount = amount;
+      netInputSymbol = symbol;
+    }
+  }
+
+  for (const [symbol, amount] of tokensIn.entries()) {
+    if (amount > maxInAmount) {
+      maxInAmount = amount;
+      netOutputAmount = amount;
+      netOutputSymbol = symbol;
+    }
+  }
+
+  // Format amounts properly
+  if (netInputSymbol === 'SOL') {
+    netInputAmount = netInputAmount / 1_000_000_000; // Convert lamports to SOL
+  }
+
+  if (netOutputSymbol === 'SOL') {
+    netOutputAmount = netOutputAmount / 1_000_000_000; // Convert lamports to SOL
+  }
+
+  return {
+    ...baseTransaction,
+    isGroupedSwap: true,
+    groupedTransactions: transactions,
+    netInputAmount,
+    netOutputAmount,
+    netInputSymbol,
+    netOutputSymbol,
+    // Override description to show it's a grouped swap
+    description: `Swapped ${netInputSymbol || 'tokens'} → ${netOutputSymbol || 'tokens'} (${transactions.length} txns)`,
+    enrichedType: 'SWAP',
+    enrichedData: {
+      ...baseTransaction.enrichedData,
+      direction: 'NEUTRAL',
+      swapType: 'TOKEN_TO_TOKEN',
+      inputAmount: netInputAmount,
+      outputAmount: netOutputAmount,
+      inputSymbol: netInputSymbol,
+      outputSymbol: netOutputSymbol,
+    }
+  };
+}
+
+/**
+ * Helper function to get timestamp from action
+ */
+function getActionTimestamp(action: Action): number {
+  if (action.timestamp) {
+    if (typeof action.timestamp === 'string') {
+      const parsed = new Date(action.timestamp).getTime();
+      return isNaN(parsed) ? parseFloat(action.timestamp) * 1000 : parsed;
+    } else if (typeof action.timestamp === 'number') {
+      return action.timestamp < 10000000000 ? action.timestamp * 1000 : action.timestamp;
+    }
+  }
+
+  if ((action as ExtendedAction).blockTime) {
+    return (action as ExtendedAction).blockTime! * 1000;
+  }
+
+  return Date.now();
+}
+
+/**
+ * Check if a transaction is swap-related
+ */
+function isSwapTransaction(action: Action): boolean {
+  // Check enriched type
+  if (action.enrichedType === 'SWAP') return true;
+
+  // Check if it has swap events
+  if (action.events?.swap) return true;
+
+  // Check description for swap-related keywords
+  if (action.description) {
+    const desc = action.description.toLowerCase();
+    if (desc.includes('swap') || desc.includes('exchange') || desc.includes('trade')) {
+      return true;
+    }
+  }
+
+  // Check transaction type
+  if (action.type?.toLowerCase().includes('swap')) return true;
+
+  return false;
+}
+
 const ActionsPage: React.FC<ActionsPageProps> = ({
   myActions,
   loadingActions,
   fetchActionsError,
   walletAddress,
+  externalRefreshing = false,
+  onExternalRefresh,
 }) => {
   const dispatch = useAppDispatch();
   const [selectedAction, setSelectedAction] = useState<Action | null>(null);
@@ -607,6 +1021,14 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   const handleRefresh = useCallback(async () => {
     if (!walletAddress) return;
 
+    // If we have an external refresh handler, use that instead
+    if (onExternalRefresh) {
+      console.log('ActionsPage: Using external refresh handler');
+      await onExternalRefresh();
+      return;
+    }
+
+    console.log('ActionsPage: Using internal refresh handler');
     // Set refreshing state
     setIsRefreshing(true);
 
@@ -621,29 +1043,45 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
       setHasAttemptedLoad(true);
       setHasCompletedInitialLoad(true);
 
-      console.log("Actions refreshed successfully");
+      console.log("ActionsPage: Actions refreshed successfully");
     } catch (err) {
-      console.error('Error refreshing actions:', err);
+      console.error('ActionsPage: Error refreshing actions:', err);
     } finally {
       // Ensure we always clear the refreshing state
       setTimeout(() => {
+        console.log('ActionsPage: Setting internal refreshing to false');
         setIsRefreshing(false);
       }, 500); // Small timeout to ensure UI feedback
     }
-  }, [walletAddress, dispatch]);
+  }, [walletAddress, dispatch, onExternalRefresh]);
+
+  // Use external refreshing state if provided, otherwise use internal state
+  const currentRefreshingState = externalRefreshing || isRefreshing;
+
+  // Debug log to track refreshing state
+  useEffect(() => {
+    console.log('ActionsPage: Refreshing state changed:', {
+      externalRefreshing,
+      isRefreshing,
+      currentRefreshingState,
+    });
+  }, [externalRefreshing, isRefreshing, currentRefreshingState]);
 
   // Group actions by date periods - MOVED BEFORE EARLY RETURNS
   const groupedActions = useMemo(() => {
     if (!myActions || myActions.length === 0) return [];
 
+    // First, group related swap transactions
+    const actionsWithGroupedSwaps = groupRelatedSwapTransactions(myActions);
+
     // Create date groups
-    const today: Action[] = [];
-    const thisWeek: Action[] = [];
-    const thisMonth: Action[] = [];
-    const previousMonths: { [key: string]: Action[] } = {};
+    const today: (Action | GroupedSwapAction)[] = [];
+    const thisWeek: (Action | GroupedSwapAction)[] = [];
+    const thisMonth: (Action | GroupedSwapAction)[] = [];
+    const previousMonths: { [key: string]: (Action | GroupedSwapAction)[] } = {};
 
     // Sort actions by timestamp (newest first)
-    const sortedActions = [...myActions].sort((a, b) => {
+    const sortedActions = [...actionsWithGroupedSwaps].sort((a, b) => {
       // Extract timestamps - handle different possible formats
       let timestampA: number;
       let timestampB: number;
@@ -691,7 +1129,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
     });
 
     // Helper function to extract date from action
-    const getActionDate = (action: Action): Date => {
+    const getActionDate = (action: Action | GroupedSwapAction): Date => {
       let timestamp: number;
 
       if (action.timestamp) {
@@ -825,13 +1263,13 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
         <TouchableOpacity
           style={[
             styles.retryButton,
-            isRefreshing && { opacity: 0.7 }
+            currentRefreshingState && { opacity: 0.7 }
           ]}
           onPress={handleRefresh}
-          disabled={isRefreshing}
+          disabled={currentRefreshingState}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-            {isRefreshing ? (
+            {currentRefreshingState ? (
               <>
                 <ActivityIndicator size="small" color={COLORS.white} />
                 <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>Retrying...</Text>
@@ -881,9 +1319,15 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
         )}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
-        refreshing={isRefreshing}
-        onRefresh={handleRefresh}
         stickySectionHeadersEnabled={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={currentRefreshingState}
+            onRefresh={handleRefresh}
+            colors={[COLORS.brandBlue]}
+            tintColor={COLORS.brandBlue}
+          />
+        }
       />
 
       <ActionDetailModal

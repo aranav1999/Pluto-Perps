@@ -12,7 +12,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Animated,
 } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import * as Clipboard from 'expo-clipboard';
 import { styles, modalOverlayStyles } from './transferBalanceButton.style';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { Cluster, Connection, clusterApiUrl, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -51,8 +54,8 @@ export interface TransferBalanceButtonProps {
 const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   amIFollowing = false,
   areTheyFollowingMe = false,
-  onPressFollow = () => {},
-  onPressUnfollow = () => {},
+  onPressFollow = () => { },
+  onPressUnfollow = () => { },
   onSendToWallet,
   recipientAddress = '',
   showOnlyTransferButton = false,
@@ -63,9 +66,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const [sendModalVisible, setSendModalVisible] = useState(false);
-  const [selectedMode, setSelectedMode] = useState<'jito' | 'priority' | null>(
-    null,
-  );
+  const [selectedMode, setSelectedMode] = useState<'jito' | 'priority' | null>('jito');
   const [selectedFeeTier, setSelectedFeeTier] = useState<
     'low' | 'medium' | 'high' | 'very-high'
   >('low');
@@ -76,7 +77,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [customWalletAddress, setCustomWalletAddress] = useState(recipientAddress);
   const [walletAddressError, setWalletAddressError] = useState('');
   const [fetchingBalance, setFetchingBalance] = useState(false);
-  
+
   // Token-related state
   const [selectedToken, setSelectedToken] = useState<TokenInfo>(() => {
     console.log('[TransferBalanceButton] Initializing with DEFAULT_SOL_TOKEN:', DEFAULT_SOL_TOKEN.symbol);
@@ -86,6 +87,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [currentTokenPrice, setCurrentTokenPrice] = useState<number | null>(null);
   const [showSelectTokenModal, setShowSelectTokenModal] = useState(false);
   const [loadingTokenData, setLoadingTokenData] = useState(false);
+
+  // Animation refs for gesture handling
+  const translateY = useRef(new Animated.Value(0)).current;
 
   // Debug: Log current selected token whenever it changes
   useEffect(() => {
@@ -98,7 +102,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
 
-  const {wallet, address, isMWA} = useWallet();
+  const { wallet, address, isMWA } = useWallet();
 
   useEffect(() => {
     if (externalModalVisible !== undefined && externalModalVisible !== sendModalVisible) {
@@ -114,18 +118,19 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   useEffect(() => {
     if (sendModalVisible) {
-      setSelectedMode(transactionState.transactionMode);
-      setSelectedFeeTier(transactionState.selectedFeeTier);
       setTransactionStatus(null);
       setWalletAddressError('');
-      
+
       if (!showCustomWalletInput) {
         setCustomWalletAddress(recipientAddress);
       } else if (!customWalletAddress) {
         setCustomWalletAddress('');
       }
+    } else {
+      // Reset animation when modal closes
+      translateY.setValue(0);
     }
-  }, [sendModalVisible, transactionState, recipientAddress, showCustomWalletInput]);
+  }, [sendModalVisible, recipientAddress, showCustomWalletInput, translateY]);
 
   let followLabel = 'Follow';
   if (amIFollowing) {
@@ -145,7 +150,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const validateSolanaAddress = (address: string): boolean => {
     try {
       if (!address || address.trim() === '') return false;
-      
+
       new PublicKey(address);
       return true;
     } catch (error) {
@@ -171,10 +176,22 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     setWalletAddressError('');
   };
 
+  const handlePasteAddress = async () => {
+    try {
+      const clipboardText = await Clipboard.getStringAsync();
+      if (clipboardText) {
+        setCustomWalletAddress(clipboardText);
+        setWalletAddressError('');
+      }
+    } catch (error) {
+      console.error('Error pasting from clipboard:', error);
+    }
+  };
+
   // Handle token selection
   const handleTokenSelected = useCallback((token: TokenInfo) => {
     console.log('[TransferBalanceButton] Token selected:', token.symbol);
-    
+
     setSelectedToken(token);
     setShowSelectTokenModal(false);
     setAmountSol(''); // Reset amount when token changes
@@ -183,13 +200,8 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const handleSendTransaction = async () => {
     try {
-      if (!selectedMode) {
-        Alert.alert('Error', "Please select 'Priority' or 'Jito' first.");
-        return;
-      }
-
       const finalRecipientAddress = showCustomWalletInput ? customWalletAddress : recipientAddress;
-      
+
       if (!validateSolanaAddress(finalRecipientAddress)) {
         setWalletAddressError('Please enter a valid Solana wallet address');
         return;
@@ -199,7 +211,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         Alert.alert('Error', 'Please provide recipient address and amount.');
         return;
       }
-      
+
       const parsedAmount = parseFloat(amountSol);
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
         Alert.alert('Error', `Invalid ${selectedToken.symbol} amount.`);
@@ -216,14 +228,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         return;
       }
 
-      if (selectedMode) {
-        dispatch(setMode(selectedMode));
+      // Always use jito mode
+      dispatch(setMode('jito'));
 
-        if (selectedMode === 'priority' && selectedFeeTier) {
-          dispatch(setFeeTier(selectedFeeTier));
-        }
-      }
-      
       const rpcUrl =
         HELIUS_STAKED_URL ||
         ENDPOINTS.helius ||
@@ -252,7 +259,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       setTimeout(() => {
         setSendModalVisible(false);
-        setSelectedMode(null);
         setAmountSol('');
         setTransactionStatus(null);
         if (showCustomWalletInput) {
@@ -268,7 +274,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       setTimeout(() => {
         setSendModalVisible(false);
-        setSelectedMode(null);
         setAmountSol('');
         setTransactionStatus(null);
       }, 2000);
@@ -288,7 +293,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     try {
       fetchingRef.current = true;
       setLoadingTokenData(true);
-      
+
       const addr = (wallet as any).address || (wallet as any).publicKey;
       if (!addr) {
         console.error('No wallet address available');
@@ -296,13 +301,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       }
 
       const walletAddrString = typeof addr === 'string' ? addr : addr.toString();
-      const publicKey = typeof addr === 'string' 
+      const publicKey = typeof addr === 'string'
         ? new PublicKey(addr)
         : addr;
-        
+
       const balance = await fetchTokenBalance(publicKey, selectedToken);
       setCurrentBalance(balance);
-      
+
       // For price, we can use the price from token info if available
       if (selectedToken.price !== undefined) {
         setCurrentTokenPrice(selectedToken.price);
@@ -310,7 +315,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       // Update last fetch reference
       lastFetchRef.current = { wallet: walletAddrString, token: selectedToken };
-      
+
     } catch (error) {
       console.error('Error fetching token balance:', error);
       setCurrentBalance(0);
@@ -322,7 +327,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const fetchMaxBalance = async () => {
     console.log('[TransferBalanceButton] MAX clicked for token:', selectedToken?.symbol);
-    
+
     if (!wallet || !selectedToken) {
       Alert.alert('Error', 'Wallet or token not available');
       return;
@@ -330,7 +335,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
     try {
       setFetchingBalance(true);
-      
+
       // Get fresh balance
       const addr = (wallet as any).address || (wallet as any).publicKey;
       if (!addr) {
@@ -341,9 +346,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       const publicKey = typeof addr === 'string' ? new PublicKey(addr) : addr;
       const freshBalance = await fetchTokenBalance(publicKey, selectedToken);
-      
+
       console.log('[TransferBalanceButton] MAX balance for', selectedToken.symbol, ':', freshBalance);
-      
+
       if (!freshBalance || freshBalance <= 0) {
         Alert.alert('Insufficient Balance', `Your wallet does not have enough ${selectedToken.symbol} to transfer.`);
         setFetchingBalance(false);
@@ -352,23 +357,23 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       // Update the current balance state with fresh data
       setCurrentBalance(freshBalance);
-      
+
       // For SOL, reserve some for fees
       let maxTransferAmount = freshBalance;
-      if (selectedToken.symbol === 'SOL' || 
-          selectedToken.address === 'So11111111111111111111111111111111111111112') {
+      if (selectedToken.symbol === 'SOL' ||
+        selectedToken.address === 'So11111111111111111111111111111111111111112') {
         maxTransferAmount = Math.max(0, freshBalance - 0.001); // Reserve 0.001 SOL for fees
       }
-      
+
       if (maxTransferAmount <= 0) {
         Alert.alert('Insufficient Balance', `Your wallet does not have enough ${selectedToken.symbol} to transfer after fees.`);
         setFetchingBalance(false);
         return;
       }
-      
+
       const formattedAmount = maxTransferAmount.toFixed(Math.min(9, maxTransferAmount.toString().split('.')[1]?.length || 9));
       setAmountSol(formattedAmount);
-      
+
       setFetchingBalance(false);
     } catch (error) {
       console.error('[TransferBalanceButton] Error setting max balance:', error);
@@ -393,8 +398,8 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
     // Prevent duplicate fetches for the same wallet/token combination
     const lastFetch = lastFetchRef.current;
-    if (lastFetch.wallet === walletAddress && 
-        lastFetch.token?.address === selectedToken.address) {
+    if (lastFetch.wallet === walletAddress &&
+      lastFetch.token?.address === selectedToken.address) {
       return;
     }
 
@@ -402,14 +407,14 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       try {
         fetchingRef.current = true;
         setLoadingTokenData(true);
-        
-        const publicKey = typeof walletAddress === 'string' 
+
+        const publicKey = typeof walletAddress === 'string'
           ? new PublicKey(walletAddress)
           : walletAddress;
-          
+
         const balance = await fetchTokenBalance(publicKey, selectedToken);
         setCurrentBalance(balance);
-        
+
         // For price, we can use the price from token info if available
         if (selectedToken.price !== undefined) {
           setCurrentTokenPrice(selectedToken.price);
@@ -417,7 +422,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
         // Update last fetch reference
         lastFetchRef.current = { wallet: walletAddress, token: selectedToken };
-        
+
       } catch (error) {
         console.error('[TransferBalanceButton] Error fetching token balance:', error);
         setCurrentBalance(0);
@@ -432,8 +437,42 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const showSendToWalletButton =
     (currentProvider === 'privy' ||
-    currentProvider === 'dynamic' ||
-    currentProvider === 'mwa') && !showOnlyTransferButton;
+      currentProvider === 'dynamic' ||
+      currentProvider === 'mwa') && !showOnlyTransferButton;
+
+  // Gesture handlers for swipe down to close
+  const onGestureEvent = Animated.event(
+    [{ nativeEvent: { translationY: translateY } }],
+    { useNativeDriver: true }
+  );
+
+  const onHandlerStateChange = (event: any) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      const { translationY: gestureTranslationY, velocityY } = event.nativeEvent;
+
+      if (gestureTranslationY > 100 || velocityY > 500) {
+        // Animate out before closing
+        Animated.timing(translateY, {
+          toValue: 300,
+          duration: 200,
+          useNativeDriver: true,
+        }).start(() => {
+          setSendModalVisible(false);
+        });
+      } else {
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 80,
+          friction: 10,
+          useNativeDriver: true,
+        }).start();
+      }
+    }
+  };
+
+  const handleBackdropPress = () => {
+    setSendModalVisible(false);
+  };
 
   return (
     <View style={styles.container}>
@@ -444,8 +483,8 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       )}
 
       {(showSendToWalletButton || showOnlyTransferButton) && (
-        <TouchableOpacity 
-          style={[styles.btn, showOnlyTransferButton && styles.fullWidthBtn]} 
+        <TouchableOpacity
+          style={[styles.btn, showOnlyTransferButton && styles.fullWidthBtn]}
           onPress={handlePressSendToWallet}
         >
           <Text style={styles.text}>{buttonLabel}</Text>
@@ -457,245 +496,212 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         transparent={true}
         visible={sendModalVisible}
         onRequestClose={() => setSendModalVisible(false)}>
+
+        {/* Backdrop */}
+        <TouchableOpacity
+          style={modalOverlayStyles.backdropTouchable}
+          activeOpacity={1}
+          onPress={handleBackdropPress}
+        />
+
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={modalOverlayStyles.overlay}
           keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
           ref={keyboardAvoidingRef}
+          pointerEvents="box-none"
         >
-          <View style={modalOverlayStyles.drawerContainer} ref={modalRef}>
-            <View style={modalOverlayStyles.dragHandle} />
+          <PanGestureHandler
+            onGestureEvent={onGestureEvent}
+            onHandlerStateChange={onHandlerStateChange}
+            minDeltaY={10}
+            shouldCancelWhenOutside={false}
+          >
+            <Animated.View
+              style={[
+                modalOverlayStyles.drawerContainer,
+                {
+                  transform: [{ translateY }],
+                }
+              ]}
+              ref={modalRef}
+            >
+              <View style={modalOverlayStyles.dragHandle} />
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={modalOverlayStyles.scrollContent}>
-              <Text style={modalOverlayStyles.title}>Send {selectedToken.symbol}</Text>
-
-              {/* Token Selection Row */}
-              <TouchableOpacity
-                style={modalOverlayStyles.tokenRow}
-                onPress={() => setShowSelectTokenModal(true)}
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={modalOverlayStyles.scrollContent}
+                bounces={false}
+                scrollEventThrottle={16}
               >
-                {selectedToken.logoURI ? (
-                  <Image source={{ uri: selectedToken.logoURI }} style={modalOverlayStyles.tokenIcon} />
-                ) : (
-                  <View style={[modalOverlayStyles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
-                    <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
-                      {selectedToken.symbol?.charAt(0) || '?'}
+                <Text style={modalOverlayStyles.title}>Send {selectedToken.symbol}</Text>
+
+                {/* Token Selection Row */}
+                <TouchableOpacity
+                  style={modalOverlayStyles.tokenRow}
+                  onPress={() => setShowSelectTokenModal(true)}
+                >
+                  {selectedToken.logoURI ? (
+                    <Image source={{ uri: selectedToken.logoURI }} style={modalOverlayStyles.tokenIcon} />
+                  ) : (
+                    <View style={[modalOverlayStyles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
+                      <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
+                        {selectedToken.symbol?.charAt(0) || '?'}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={modalOverlayStyles.tokenInfo}>
+                    <Text style={modalOverlayStyles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+                      {selectedToken.symbol}
+                    </Text>
+                    {currentBalance !== null && (
+                      <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
+                        Balance: {currentBalance.toFixed(6)} {selectedToken.symbol}
+                      </Text>
+                    )}
+                    {loadingTokenData && (
+                      <Text style={modalOverlayStyles.tokenBalance}>Loading balance...</Text>
+                    )}
+                  </View>
+                  <View style={modalOverlayStyles.changeTokenButton}>
+                    <Text style={modalOverlayStyles.changeTokenText}>Change</Text>
+                  </View>
+                </TouchableOpacity>
+
+                {showCustomWalletInput && (
+                  <View style={modalOverlayStyles.inputContainer}>
+                    <Text style={modalOverlayStyles.label}>Recipient Wallet Address</Text>
+                    <View style={modalOverlayStyles.walletInputContainer}>
+                      <TextInput
+                        style={[modalOverlayStyles.walletInput, walletAddressError ? modalOverlayStyles.inputError : null]}
+                        value={customWalletAddress}
+                        onChangeText={handleWalletAddressChange}
+                        placeholder="Enter Solana wallet address"
+                        placeholderTextColor={COLORS.greyMid}
+                        multiline={false}
+                        numberOfLines={1}
+                      />
+                      <TouchableOpacity style={modalOverlayStyles.pasteButton} onPress={handlePasteAddress}>
+                        <Text style={modalOverlayStyles.pasteButtonText}>Paste</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {walletAddressError ? (
+                      <Text style={modalOverlayStyles.errorText}>{walletAddressError}</Text>
+                    ) : null}
+                  </View>
+                )}
+
+                <View style={modalOverlayStyles.inputContainer}>
+                  <View style={modalOverlayStyles.amountLabelRow}>
+                    <Text style={modalOverlayStyles.label}>Amount ({selectedToken.symbol})</Text>
+                    <TouchableOpacity
+                      style={modalOverlayStyles.maxButton}
+                      onPress={fetchMaxBalance}
+                      disabled={fetchingBalance}
+                    >
+                      {fetchingBalance ? (
+                        <ActivityIndicator size="small" color={COLORS.white} />
+                      ) : (
+                        <Text style={modalOverlayStyles.maxButtonText}>MAX</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  {selectedToken.symbol === 'SOL' && (
+                    <View style={modalOverlayStyles.presetButtonsRow}>
+                      <TouchableOpacity
+                        style={modalOverlayStyles.presetButton}
+                        onPress={() => setAmountSol('1')}>
+                        <Text style={modalOverlayStyles.presetButtonText}>
+                          1 SOL
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={modalOverlayStyles.presetButton}
+                        onPress={() => setAmountSol('5')}>
+                        <Text style={modalOverlayStyles.presetButtonText}>
+                          5 SOL
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={modalOverlayStyles.presetButton}
+                        onPress={() => setAmountSol('10')}>
+                        <Text style={modalOverlayStyles.presetButtonText}>
+                          10 SOL
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  <View style={modalOverlayStyles.amountControlContainer}>
+                    <TouchableOpacity
+                      style={modalOverlayStyles.controlButton}
+                      onPress={() => {
+                        const currentVal = parseFloat(amountSol) || 0;
+                        if (currentVal > 0) {
+                          setAmountSol((currentVal - 1).toString());
+                        }
+                      }}>
+                      <Text style={modalOverlayStyles.controlButtonText}>−</Text>
+                    </TouchableOpacity>
+
+                    <TextInput
+                      style={modalOverlayStyles.amountInput}
+                      value={amountSol}
+                      onChangeText={setAmountSol}
+                      keyboardType="numeric"
+                      placeholder="0"
+                      placeholderTextColor={COLORS.textHint}
+                      textAlign="center"
+                    />
+
+                    <TouchableOpacity
+                      style={modalOverlayStyles.controlButton}
+                      onPress={() => {
+                        const currentVal = parseFloat(amountSol) || 0;
+                        setAmountSol((currentVal + 1).toString());
+                      }}>
+                      <Text style={modalOverlayStyles.controlButtonText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {transactionStatus && (
+                  <View style={modalOverlayStyles.statusContainer}>
+                    <Text style={modalOverlayStyles.statusText}>
+                      {transactionStatus}
                     </Text>
                   </View>
                 )}
-                <View style={modalOverlayStyles.tokenInfo}>
-                  <Text style={modalOverlayStyles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
-                    {selectedToken.symbol}
-                  </Text>
-                  {currentBalance !== null && (
-                    <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
-                      Balance: {currentBalance.toFixed(6)} {selectedToken.symbol}
-                    </Text>
-                  )}
-                  {loadingTokenData && (
-                    <Text style={modalOverlayStyles.tokenBalance}>Loading balance...</Text>
-                  )}
-                </View>
-                <View style={modalOverlayStyles.changeTokenButton}>
-                  <Text style={modalOverlayStyles.changeTokenText}>Change</Text>
-                </View>
-              </TouchableOpacity>
 
-              {showCustomWalletInput && (
-                <View style={modalOverlayStyles.inputContainer}>
-                  <Text style={modalOverlayStyles.label}>Recipient Wallet Address</Text>
-                  <TextInput
-                    style={[modalOverlayStyles.input, walletAddressError ? modalOverlayStyles.inputError : null]}
-                    value={customWalletAddress}
-                    onChangeText={handleWalletAddressChange}
-                    placeholder="Enter Solana wallet address"
-                    placeholderTextColor={COLORS.textHint}
-                  />
-                  {walletAddressError ? (
-                    <Text style={modalOverlayStyles.errorText}>{walletAddressError}</Text>
-                  ) : null}
-                </View>
-              )}
-
-              <View style={modalOverlayStyles.modeContainer}>
                 <View style={modalOverlayStyles.buttonRow}>
                   <TouchableOpacity
                     style={[
-                      modalOverlayStyles.modeButton,
-                      selectedMode === 'priority' &&
-                        modalOverlayStyles.selectedBtn,
+                      modalOverlayStyles.modalButton,
+                      { backgroundColor: COLORS.lightBackground },
                     ]}
-                    onPress={() => setSelectedMode('priority')}>
-                    <Text
-                      style={[
-                        modalOverlayStyles.modeButtonText,
-                        selectedMode === 'priority' &&
-                          modalOverlayStyles.selectedBtnText,
-                      ]}>
-                      Priority
-                    </Text>
+                    onPress={() => setSendModalVisible(false)}
+                    disabled={
+                      !!transactionStatus && !transactionStatus.includes('Error')
+                    }>
+                    <Text style={modalOverlayStyles.modalButtonText}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[
-                      modalOverlayStyles.modeButton,
-                      selectedMode === 'jito' && modalOverlayStyles.selectedBtn,
+                      modalOverlayStyles.modalButton,
+                      { backgroundColor: COLORS.brandBlue },
+                      !!transactionStatus && { opacity: 0.5 },
                     ]}
-                    onPress={() => setSelectedMode('jito')}>
-                    <Text
-                      style={[
-                        modalOverlayStyles.modeButtonText,
-                        selectedMode === 'jito' &&
-                          modalOverlayStyles.selectedBtnText,
-                      ]}>
-                      Jito
-                    </Text>
+                    onPress={handleSendTransaction}
+                    disabled={!!transactionStatus}>
+                    <Text style={modalOverlayStyles.modalButtonText}>Send</Text>
                   </TouchableOpacity>
                 </View>
-              </View>
-
-              {selectedMode === 'priority' && (
-                <View style={modalOverlayStyles.tierContainer}>
-                  <Text style={modalOverlayStyles.sectionTitle}>
-                    Priority Fee Tier:
-                  </Text>
-                  <View style={modalOverlayStyles.tierButtonRow}>
-                    {(['low', 'medium', 'high', 'very-high'] as const).map(
-                      tier => (
-                        <TouchableOpacity
-                          key={tier}
-                          style={[
-                            modalOverlayStyles.tierButton,
-                            selectedFeeTier === tier &&
-                              modalOverlayStyles.selectedBtn,
-                          ]}
-                          onPress={() => setSelectedFeeTier(tier)}>
-                          <Text
-                            style={[
-                              modalOverlayStyles.tierButtonText,
-                              selectedFeeTier === tier &&
-                                modalOverlayStyles.selectedBtnText,
-                            ]}>
-                            {tier.charAt(0).toUpperCase() + tier.slice(1)}
-                          </Text>
-                        </TouchableOpacity>
-                      ),
-                    )}
-                  </View>
-                </View>
-              )}
-
-              <View style={modalOverlayStyles.inputContainer}>
-                <View style={modalOverlayStyles.amountLabelRow}>
-                  <Text style={modalOverlayStyles.label}>Amount ({selectedToken.symbol})</Text>
-                  <TouchableOpacity 
-                    style={modalOverlayStyles.maxButton}
-                    onPress={fetchMaxBalance}
-                    disabled={fetchingBalance}
-                  >
-                    {fetchingBalance ? (
-                      <ActivityIndicator size="small" color={COLORS.white} />
-                    ) : (
-                      <Text style={modalOverlayStyles.maxButtonText}>MAX</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-
-                {selectedToken.symbol === 'SOL' && (
-                  <View style={modalOverlayStyles.presetButtonsRow}>
-                    <TouchableOpacity
-                      style={modalOverlayStyles.presetButton}
-                      onPress={() => setAmountSol('1')}>
-                      <Text style={modalOverlayStyles.presetButtonText}>
-                        1 SOL
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={modalOverlayStyles.presetButton}
-                      onPress={() => setAmountSol('5')}>
-                      <Text style={modalOverlayStyles.presetButtonText}>
-                        5 SOL
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={modalOverlayStyles.presetButton}
-                      onPress={() => setAmountSol('10')}>
-                      <Text style={modalOverlayStyles.presetButtonText}>
-                        10 SOL
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                <View style={modalOverlayStyles.amountControlContainer}>
-                  <TouchableOpacity
-                    style={modalOverlayStyles.controlButton}
-                    onPress={() => {
-                      const currentVal = parseFloat(amountSol) || 0;
-                      if (currentVal > 0) {
-                        setAmountSol((currentVal - 1).toString());
-                      }
-                    }}>
-                    <Text style={modalOverlayStyles.controlButtonText}>−</Text>
-                  </TouchableOpacity>
-
-                  <TextInput
-                    style={modalOverlayStyles.amountInput}
-                    value={amountSol}
-                    onChangeText={setAmountSol}
-                    keyboardType="numeric"
-                    placeholder="0"
-                    placeholderTextColor={COLORS.textHint}
-                    textAlign="center"
-                  />
-
-                  <TouchableOpacity
-                    style={modalOverlayStyles.controlButton}
-                    onPress={() => {
-                      const currentVal = parseFloat(amountSol) || 0;
-                      setAmountSol((currentVal + 1).toString());
-                    }}>
-                    <Text style={modalOverlayStyles.controlButtonText}>+</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {transactionStatus && (
-                <View style={modalOverlayStyles.statusContainer}>
-                  <Text style={modalOverlayStyles.statusText}>
-                    {transactionStatus}
-                  </Text>
-                </View>
-              )}
-
-              <View style={modalOverlayStyles.buttonRow}>
-                <TouchableOpacity
-                  style={[
-                    modalOverlayStyles.modalButton,
-                    {backgroundColor: COLORS.lightBackground},
-                  ]}
-                  onPress={() => setSendModalVisible(false)}
-                  disabled={
-                    !!transactionStatus && !transactionStatus.includes('Error')
-                  }>
-                  <Text style={modalOverlayStyles.modalButtonText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    modalOverlayStyles.modalButton,
-                    {backgroundColor: COLORS.brandBlue},
-                    !!transactionStatus && {opacity: 0.5},
-                  ]}
-                  onPress={handleSendTransaction}
-                  disabled={!!transactionStatus}>
-                  <Text style={modalOverlayStyles.modalButtonText}>Send</Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </View>
+              </ScrollView>
+            </Animated.View>
+          </PanGestureHandler>
         </KeyboardAvoidingView>
       </Modal>
 

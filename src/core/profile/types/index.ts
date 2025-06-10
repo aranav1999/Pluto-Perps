@@ -179,6 +179,8 @@ export interface ActionsPageProps {
   loadingActions?: boolean;
   fetchActionsError?: string | null;
   walletAddress?: string;
+  externalRefreshing?: boolean;
+  onExternalRefresh?: () => Promise<void>;
 }
 
 // Wallet action interface for ProfileView component

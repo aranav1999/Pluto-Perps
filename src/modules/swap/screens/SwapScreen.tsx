@@ -55,7 +55,7 @@ export default function SwapScreen() {
     }
   };
 
-  // Use our custom hook for swap logic
+  // Use our custom hook for swap logic with Jupiter as default provider
   const {
     // Token data
     inputToken,
