@@ -69,6 +69,25 @@ export const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.size.lg,
         color: COLORS.greyMid,
     },
+    swapButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: COLORS.brandPrimary,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 12,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.2,
+        shadowRadius: 4,
+        elevation: 3,
+    },
+    swapButtonText: {
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: '600',
+        color: COLORS.white,
+        marginLeft: 8,
+    },
     priceContainer: {
         marginBottom: 28,
     },
@@ -118,6 +137,7 @@ export const styles = StyleSheet.create({
         justifyContent: 'center',
         paddingVertical: 10,
         height: 220,
+        marginBottom: 16,
     },
     graph: {
         backgroundColor: 'transparent',
@@ -126,6 +146,7 @@ export const styles = StyleSheet.create({
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
+        marginBottom: 16,
     },
     noDataText: {
         color: COLORS.greyMid,
@@ -134,7 +155,6 @@ export const styles = StyleSheet.create({
     timeframeContainer: {
         flexDirection: 'row',
         justifyContent: 'space-around',
-        marginBottom: 20,
         backgroundColor: COLORS.darkerBackground,
         borderRadius: 12,
         padding: 4,

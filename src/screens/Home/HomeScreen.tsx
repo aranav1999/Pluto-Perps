@@ -13,8 +13,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
-import OptimizedTokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/OptimizedTokenDetailsDrawer';
-import { useOpenTokenDetails } from '@/shared/hooks/useTokenDetails';
+import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { useFundSolanaWallet } from '@privy-io/expo';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
@@ -63,7 +62,6 @@ export default function HomeScreen() {
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const username = useAppSelector((state) => state.auth.username);
-  const openTokenDetails = useOpenTokenDetails();
 
   // State for manage tokens drawer
   const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
@@ -72,8 +70,10 @@ export default function HomeScreen() {
   const [isSendModalVisible, setIsSendModalVisible] = useState(false);
   const [isReceiveModalVisible, setIsReceiveModalVisible] = useState(false);
 
-  // Get token details drawer state for background animation
-  const isTokenDetailsVisible = useAppSelector((state) => state.tokenDetails.isDrawerVisible);
+  // State for token details sheet
+  const [selectedToken, setSelectedToken] = useState<any>(null);
+  const [isTokenDetailsVisible, setIsTokenDetailsVisible] = useState(false);
+
   // State for settings drawer
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
 
@@ -205,12 +205,12 @@ export default function HomeScreen() {
 
     try {
       console.log('Opening Privy funding UI for wallet:', walletAddress);
-      
+
       await fundWallet({
         address: walletAddress,
         amount: '0.1', // Default amount, user can change in Privy's UI
       });
-      
+
       console.log('Funding flow completed');
     } catch (error: any) {
       console.error('Funding error:', error);
@@ -223,6 +223,47 @@ export default function HomeScreen() {
       }
     }
   }, [walletAddress, fundWallet]);
+
+  // Handle token press - open token details sheet
+  const handleTokenPress = useCallback((token: any) => {
+    console.log('Token pressed:', token.symbol, token);
+
+    // Special handling for SOL
+    let tokenForDetails;
+    if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
+      tokenForDetails = {
+        address: 'So11111111111111111111111111111111111111112',
+        name: 'Solana',
+        symbol: 'SOL',
+        logoURI: token.logoURI || 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+        price: token.priceInUSD || solPrice || 0,
+        priceChange24h: token.change24hPercent || 0
+      };
+    } else {
+      // Convert token to the format expected by TokenDetailsSheet
+      tokenForDetails = {
+        address: token.address,
+        name: token.name || token.symbol,
+        symbol: token.symbol,
+        logoURI: token.logoURI,
+        price: token.priceInUSD || 0,
+        priceChange24h: token.change24hPercent || 0
+      };
+    }
+
+    console.log('Token for details:', tokenForDetails);
+    setSelectedToken(tokenForDetails);
+    setIsTokenDetailsVisible(true);
+  }, [solPrice]);
+
+  // Handle close token details
+  const handleCloseTokenDetails = useCallback(() => {
+    setIsTokenDetailsVisible(false);
+    // Clear selected token after animation completes
+    setTimeout(() => {
+      setSelectedToken(null);
+    }, 300);
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
@@ -305,7 +346,7 @@ export default function HomeScreen() {
                 </Text>
               )}
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.depositButton}
                 onPress={handleDeposit}
                 activeOpacity={0.8}
@@ -365,7 +406,7 @@ export default function HomeScreen() {
                   <TouchableOpacity
                     key={token.address || index}
                     style={styles.tokenItem}
-                    onPress={() => openTokenDetails(token.address)}
+                    onPress={() => handleTokenPress(token)}
                     activeOpacity={0.7}
                   >
                     <View style={styles.tokenLeft}>
@@ -447,8 +488,14 @@ export default function HomeScreen() {
         onToggleToken={handleToggleToken}
       />
 
-      {/* Optimized Token Details Drawer */}
-      <OptimizedTokenDetailsDrawer />
+      {/* Token Details Sheet */}
+      {selectedToken && (
+        <TokenDetailsSheet
+          visible={isTokenDetailsVisible}
+          onClose={handleCloseTokenDetails}
+          token={selectedToken}
+        />
+      )}
 
       {/* Settings Drawer */}
       <AccountSettingsDrawer

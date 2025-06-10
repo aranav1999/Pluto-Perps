@@ -12,6 +12,8 @@ import {
     Animated,
     PanResponder,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { styles } from './TokenDetailsSheet.styles';
 import { TokenDetailsSheetProps } from '@/modules/data-module/types/tokenDetails.types';
 import { useTokenDetails } from '@/modules/data-module/hooks/useTokenDetails';
@@ -25,14 +27,19 @@ import {
 import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
 import COLORS from '@/assets/colors';
+import Icons from '@/assets/svgs';
+import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 const { width, height } = Dimensions.get('window');
+
+type TokenDetailsNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SwapScreen'>;
 
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
     onClose,
     token,
 }) => {
+    const navigation = useNavigation<TokenDetailsNavigationProp>();
     const {
         priceHistory,
         metadata,
@@ -83,6 +90,25 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [visible]);
 
+    // Handle swap button press
+    const handleSwapPress = () => {
+        // Close the current modal first
+        onClose();
+
+        // Navigate to SwapScreen with current token as input
+        navigation.navigate('SwapScreen', {
+            inputToken: {
+                address: token.address,
+                symbol: token.symbol,
+                name: token.name,
+                logoURI: token.logoURI,
+                decimals: 6, // Default decimals, ideally from metadata
+            },
+            showBackButton: true,
+            shouldInitialize: true,
+        });
+    };
+
     return (
         <Modal
             animationType="slide"
@@ -114,6 +140,14 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <Text style={styles.tokenName}>{token.name}</Text>
                             <Text style={styles.tokenSymbol}>{token.symbol}</Text>
                         </View>
+                        <TouchableOpacity
+                            style={styles.swapButton}
+                            onPress={handleSwapPress}
+                            activeOpacity={0.7}
+                        >
+                            <Icons.SwapIcon width={24} height={24} />
+                            <Text style={styles.swapButtonText}>Swap</Text>
+                        </TouchableOpacity>
                     </View>
 
                     {/* Price Information */}
@@ -139,6 +173,25 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Update Chart Section */}
                     <View style={styles.chartContainer}>
+                        {loading ? (
+                            <View style={styles.loadingContainer}>
+                                <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+                                <Text style={styles.loadingText}>Loading price data...</Text>
+                            </View>
+                        ) : priceHistory.length > 0 ? (
+                            <View style={styles.graphWrapper}>
+                                <LineGraph
+                                    data={getGraphData(priceHistory.map(item => item.value))}
+                                    width={width - 72}
+                                    timestamps={getTimestamps()}
+                                />
+                            </View>
+                        ) : (
+                            <View style={styles.noDataContainer}>
+                                <Text style={styles.noDataText}>No price data available</Text>
+                            </View>
+                        )}
+
                         <View style={styles.timeframeContainer}>
                             {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
                                 <TouchableOpacity
@@ -161,24 +214,6 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </TouchableOpacity>
                             ))}
                         </View>
-                        {loading ? (
-                            <View style={styles.loadingContainer}>
-                                <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                                <Text style={styles.loadingText}>Loading price data...</Text>
-                            </View>
-                        ) : priceHistory.length > 0 ? (
-                            <View style={styles.graphWrapper}>
-                                <LineGraph
-                                    data={getGraphData(priceHistory.map(item => item.value))}
-                                    width={width - 72}
-                                    timestamps={getTimestamps()}
-                                />
-                            </View>
-                        ) : (
-                            <View style={styles.noDataContainer}>
-                                <Text style={styles.noDataText}>No price data available</Text>
-                            </View>
-                        )}
                     </View>
 
                     {/* Risk Analysis Section */}
