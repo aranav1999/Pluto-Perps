@@ -118,6 +118,7 @@ export default function SwapScreen() {
           <AppHeader
             title="Swap"
             showBackButton={route.params?.showBackButton || false}
+            showWalletCircle={!route.params?.showBackButton}
             onBackPress={handleBack}
             showDefaultRightIcons={false}
             style={Platform.OS === 'android' ? androidStyles.headerContainer : undefined}

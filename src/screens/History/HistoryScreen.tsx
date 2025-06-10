@@ -109,7 +109,12 @@ export default function HistoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title="Transaction History" showBackButton={false} showDefaultRightIcons={false} />
+      <AppHeader 
+        title="Transaction History" 
+        showBackButton={false} 
+        showWalletCircle={true}
+        showDefaultRightIcons={false} 
+      />
 
       {shouldShowSkeleton ? (
         <HistorySkeleton />
@@ -136,6 +141,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 16,
     paddingVertical: 12,
+    paddingTop: 80, // Account for transparent header
   },
   skeletonItem: {
     flexDirection: 'row',

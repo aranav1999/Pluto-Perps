@@ -87,6 +87,12 @@ import RightEllipse from './login-elements-right/ellipse-right.svg';
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
 import NftIcon from './NftIcon';
+import TelegramIcon from './TelegramIcon';
+import WebsiteIcon from './WebsiteIcon';
+import TwitterIcon from './TwitterIcon';
+import PrivacyIcon from './PrivacyIcon';
+import TermsIcon from './TermsIcon';
+import CheckIcon from './CheckIcon';
 
 export default {
   SolanaDot,
@@ -178,4 +184,10 @@ export default {
   EditIcon,
   GalleryIcon,
   NftIcon,
+  TelegramIcon,
+  WebsiteIcon,
+  TwitterIcon,
+  PrivacyIcon,
+  TermsIcon,
+  CheckIcon,
 };

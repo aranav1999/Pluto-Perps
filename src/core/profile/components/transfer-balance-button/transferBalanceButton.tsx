@@ -441,15 +441,33 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       currentProvider === 'mwa') && !showOnlyTransferButton;
 
   // Gesture handlers for swipe down to close
-  const onGestureEvent = Animated.event(
-    [{ nativeEvent: { translationY: translateY } }],
-    { useNativeDriver: true }
-  );
+  const onGestureEvent = (event: any) => {
+    const { translationY: gestureTranslationY } = event.nativeEvent;
+
+    // Clamp the translation to only allow downward movement (positive values)
+    const clampedTranslationY = Math.max(0, gestureTranslationY);
+
+    // Set the clamped value to prevent the drawer from going above the bottom
+    translateY.setValue(clampedTranslationY);
+  };
 
   const onHandlerStateChange = (event: any) => {
     if (event.nativeEvent.oldState === State.ACTIVE) {
       const { translationY: gestureTranslationY, velocityY } = event.nativeEvent;
 
+      // Only handle downward gestures since we're clamping upward movement
+      // If gesture is minimal or upward, spring back to bottom position
+      if (gestureTranslationY <= 0) {
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 80,
+          friction: 10,
+          useNativeDriver: true,
+        }).start();
+        return;
+      }
+
+      // For significant downward swipes, close the modal
       if (gestureTranslationY > 100 || velocityY > 500) {
         // Animate out before closing
         Animated.timing(translateY, {
@@ -460,6 +478,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           setSendModalVisible(false);
         });
       } else {
+        // Spring back to anchored position at bottom (translateY: 0)
         Animated.spring(translateY, {
           toValue: 0,
           tension: 80,

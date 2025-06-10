@@ -11,8 +11,8 @@ export const styles = StyleSheet.create({
   },
   contentContainer: {
     flex: 1,
-    paddingBottom: 80, // Safe area for bottom navigation
-    marginTop: 20,
+    paddingBottom: 60, // Safe area for bottom navigation
+    paddingTop: 60, // Account for transparent header
   },
   header: {
     flexDirection: 'row',

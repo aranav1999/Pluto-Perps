@@ -5,11 +5,12 @@ import notificationReducer from './notification/reducer';
 import profileReducer from './profile/reducer';
 import portfolioReducer from './portfolio/reducer';
 import tokenDetailsReducer from './tokenDetails/reducer';
+import searchTokensReducer from './searchTokens/reducer';
 
 // Redux persist imports
 import { persistStore, persistReducer } from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { combineReducers } from 'redux';
+import { combineReducers } from '@reduxjs/toolkit';
 
 // Configure Redux Persist for auth state
 const persistConfig = {
@@ -24,7 +25,7 @@ const portfolioPersistConfig = {
   key: 'portfolio',
   storage: AsyncStorage,
   // Only persist the hiddenTokens array, not the dynamic data
-  whitelist: ['hiddenTokens'],
+  whitelist: ['heliusData', 'birdeyeData', 'totalPortfolioValue', 'solBalance', 'solPrice'],
 };
 
 // Apply persistence to portfolio reducer
@@ -38,6 +39,7 @@ const rootReducer = combineReducers({
   profile: profileReducer,
   portfolio: persistedPortfolioReducer,
   tokenDetails: tokenDetailsReducer,
+  searchTokens: searchTokensReducer,
 });
 
 // Create persisted reducer (only for auth)
@@ -54,7 +56,7 @@ export const store = configureStore({
         // Ignore specific Redux paths that might contain large data
         ignoredPaths: ['profile.actions.data'],
         // Ignore Redux persist actions
-        ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE', 'persist/REGISTER'],
+        ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE'],
       },
       // Increase immutability check threshold
       immutableCheck: {

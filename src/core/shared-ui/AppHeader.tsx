@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,9 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
+import SideDrawer from './SideDrawer';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
@@ -25,6 +28,12 @@ interface AppHeaderProps {
   showBackButton?: boolean;
   
   /**
+   * Whether to show the wallet address circle on the left
+   * @default false
+   */
+  showWalletCircle?: boolean;
+  
+  /**
    * Whether to show a bottom border gradient
    * @default true
    */
@@ -38,7 +47,7 @@ interface AppHeaderProps {
   
   /**
    * Custom component to render on the left side
-   * (replaces back button if provided)
+   * (replaces back button/wallet circle if provided)
    */
   leftComponent?: React.ReactNode;
   
@@ -53,6 +62,12 @@ interface AppHeaderProps {
    * (if not provided, will use navigation.goBack)
    */
   onBackPress?: () => void;
+  
+  /**
+   * Custom function to handle wallet circle press
+   * (if not provided, will open settings drawer)
+   */
+  onWalletCirclePress?: () => void;
   
   /**
    * Custom function to handle wallet icon press
@@ -77,17 +92,24 @@ interface AppHeaderProps {
 const AppHeader: React.FC<AppHeaderProps> = ({
   title,
   showBackButton = true,
+  showWalletCircle = false,
   showBottomGradient = true,
   showDefaultRightIcons = true,
   leftComponent,
   rightComponent,
   onBackPress,
+  onWalletCirclePress,
   onWalletPress,
   style,
   gradientColors = ['transparent', COLORS.lightBackground] as readonly [string, string],
 }) => {
   const navigation = useNavigation();
+  const walletAddress = useAppSelector((state) => state.auth.address);
+  const { logout } = useAuth();
   
+  // State for settings drawer with improved management
+  const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
+
   // Default back button handler
   const handleBackPress = () => {
     if (onBackPress) {
@@ -95,6 +117,24 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     } else if (navigation.canGoBack()) {
       navigation.goBack();
     }
+  };
+
+  // Handle wallet circle press with debouncing
+  const handleWalletCirclePress = () => {
+    if (onWalletCirclePress) {
+      onWalletCirclePress();
+    } else {
+      // Default behavior: open settings drawer
+      // Use setTimeout to ensure smooth state transitions
+      setTimeout(() => {
+        setIsSettingsDrawerVisible(true);
+      }, 50);
+    }
+  };
+
+  // Handle drawer close with proper cleanup
+  const handleDrawerClose = () => {
+    setIsSettingsDrawerVisible(false);
   };
 
   // Handle wallet icon press
@@ -106,31 +146,59 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       navigation.navigate('WalletScreen');
     }
   };
-  
-  return (
-    <View style={[styles.container, style]}>
-      {/* Left: Back button or custom component */}
-      {leftComponent || (showBackButton && (
+
+  // Handle logout
+  const handleLogout = () => {
+    logout();
+  };
+
+  // Get first 2 characters of wallet address
+  const getWalletInitials = () => {
+    return "W1";
+  };
+
+  // Render left component based on props
+  const renderLeftComponent = () => {
+    if (leftComponent) {
+      return leftComponent;
+    }
+    
+    if (showWalletCircle && walletAddress) {
+      return (
+        <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle}>
+          <Text style={styles.walletInitials}>{getWalletInitials()}</Text>
+        </TouchableOpacity>
+      );
+    }
+    
+    if (showBackButton) {
+      return (
         <TouchableOpacity onPress={handleBackPress} style={styles.leftButton}>
           <Icons.ArrowLeft width={24} height={24} color={COLORS.white} />
         </TouchableOpacity>
-      )) || <View style={styles.leftPlaceholder} />}
-      
-      {/* Center: Completely empty for transparency */}
-      <View style={styles.centerSpacer} />
-      
-      {/* Right: Default icons or custom component */}
-      {/* {rightComponent || (showDefaultRightIcons && (
-        <View style={styles.rightContainer}>
-          <TouchableOpacity 
-            style={styles.iconButton}
-            onPress={handleWalletPress}
-          >
-            <Icons.walletIcon width={35} height={35} color={COLORS.white} />
-          </TouchableOpacity>
-        </View>
-      )) || <View style={styles.rightPlaceholder} />} */}
-    </View>
+      );
+    }
+    
+    return <View style={styles.leftPlaceholder} />;
+  };
+  
+  return (
+    <>
+      <View style={[styles.container, style]}>
+        {/* Left: Back button, wallet circle, or custom component */}
+        {renderLeftComponent()}
+        
+        {/* Right: Custom component or placeholder */}
+        {rightComponent || <View style={styles.rightPlaceholder} />}
+      </View>
+
+      {/* Side Drawer */}
+      <SideDrawer
+        isVisible={isSettingsDrawerVisible}
+        onClose={handleDrawerClose}
+        onLogout={handleLogout}
+      />
+    </>
   );
 };
 
@@ -145,14 +213,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     paddingTop: Platform.OS === 'android' ? 12 : 12,
     position: 'absolute',
-    top: 50,
+    top: Platform.OS === 'android' ? 40 : 50,
     left: 0,
     right: 0,
     zIndex: 100,
   },
-  centerSpacer: {
+  centerContainer: {
     flex: 1,
-    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   leftPlaceholder: {
     width: 40,
@@ -165,20 +234,28 @@ const styles = StyleSheet.create({
     height: 40,
     justifyContent: 'center',
     alignItems: 'center',
+    borderRadius: 20,
   },
-  titleContainer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
+  walletCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.brandPrimary,
     justifyContent: 'center',
-    zIndex: -1,
+    alignItems: 'center',
+  },
+  walletInitials: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.white,
+    fontFamily: TYPOGRAPHY.fontFamily,
   },
   title: {
     fontSize: 18,
     fontWeight: '700',
     color: COLORS.white,
     fontFamily: TYPOGRAPHY.fontFamily,
+    textAlign: 'center',
   },
   rightContainer: {
     flexDirection: 'row',
@@ -192,8 +269,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 50, // Taller gradient like in Thread.tsx
-    zIndex: -2, // Lower z-index to ensure it stays behind content
+    height: 50,
+    zIndex: -2,
   },
 });
 

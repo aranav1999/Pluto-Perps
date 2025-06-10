@@ -5,7 +5,6 @@ import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { fetchAllPortfolioData, toggleTokenVisibility } from '@/shared/state/portfolio/reducer';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
-import AccountSettingsDrawer from '@/core/profile/components/AccountSettingsDrawer';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import QRCodeModal from '@/components/QRCodeModal';
 import Icons from '@/assets/svgs';
@@ -74,8 +73,6 @@ export default function HomeScreen() {
 
   // Get token details drawer state for background animation
   const isTokenDetailsVisible = useAppSelector((state) => state.tokenDetails.isDrawerVisible);
-  // State for settings drawer
-  const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
 
   // Use the auth hook to get the logout function
   const { logout } = useAuth();
@@ -268,17 +265,9 @@ export default function HomeScreen() {
           </View>
 
           <AppHeader
-            title="Home"
             showBackButton={false}
+            showWalletCircle={true}
             showDefaultRightIcons={false}
-            rightComponent={
-              <TouchableOpacity
-                style={{ marginLeft: 16 }}
-                onPress={() => setIsSettingsDrawerVisible(true)}
-              >
-                <Icons.Setting width={24} height={24} color={COLORS.white} />
-              </TouchableOpacity>
-            }
           />
 
           <ScrollView
@@ -450,12 +439,7 @@ export default function HomeScreen() {
       {/* Optimized Token Details Drawer */}
       <OptimizedTokenDetailsDrawer />
 
-      {/* Settings Drawer */}
-      <AccountSettingsDrawer
-        isVisible={isSettingsDrawerVisible}
-        onClose={() => setIsSettingsDrawerVisible(false)}
-        onLogout={handleLogout}
-      />
+
 
       {/* Send Modal */}
       <TransferBalanceButton

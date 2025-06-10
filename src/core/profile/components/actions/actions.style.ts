@@ -10,12 +10,14 @@ export const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 16,
     paddingVertical: 12,
+    paddingTop: 50, // Account for transparent header
   },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.darkerBackground,
+    paddingTop: 80, // Account for transparent header
   },
   // Section header styles for transaction groups
   sectionHeader: {
