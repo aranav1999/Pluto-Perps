@@ -44,8 +44,8 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title="Search" showBackButton={false} />
-      
+      <AppHeader title="Search" showBackButton={false} showDefaultRightIcons={false} />
+
       <View style={styles.content}>
         {/* Search Input */}
         <View style={styles.searchContainer}>

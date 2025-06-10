@@ -1,7 +1,10 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HELIUS_API_KEY, BIRDEYE_API_KEY } from '@env';
 import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
 import { processAssetItems } from '@/modules/data-module/hooks/useFetchTokens';
+
+const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
 // Types for Helius portfolio data
 export interface AssetItem {
@@ -244,6 +247,37 @@ export const fetchAllPortfolioData = createAsyncThunk(
     await Promise.allSettled(promises);
     
     return walletAddress;
+  }
+);
+
+// Async thunk to load hidden tokens from AsyncStorage
+export const loadHiddenTokens = createAsyncThunk(
+  'portfolio/loadHiddenTokens',
+  async (_, thunkAPI) => {
+    try {
+      const storedTokens = await AsyncStorage.getItem(HIDDEN_TOKENS_STORAGE_KEY);
+      if (storedTokens) {
+        return JSON.parse(storedTokens) as string[];
+      }
+      return [];
+    } catch (error: any) {
+      console.error('Failed to load hidden tokens:', error);
+      return [];
+    }
+  }
+);
+
+// Async thunk to save hidden tokens to AsyncStorage
+export const saveHiddenTokens = createAsyncThunk(
+  'portfolio/saveHiddenTokens',
+  async (hiddenTokens: string[], thunkAPI) => {
+    try {
+      await AsyncStorage.setItem(HIDDEN_TOKENS_STORAGE_KEY, JSON.stringify(hiddenTokens));
+      return hiddenTokens;
+    } catch (error: any) {
+      console.error('Failed to save hidden tokens:', error);
+      return thunkAPI.rejectWithValue(error.message);
+    }
   }
 );
 

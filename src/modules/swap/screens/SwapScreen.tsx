@@ -129,6 +129,7 @@ export default function SwapScreen() {
             title="Swap Via"
             showBackButton={route.params?.showBackButton || false}
             onBackPress={handleBack}
+            showDefaultRightIcons={false}
             style={Platform.OS === 'android' ? androidStyles.headerContainer : undefined}
           />
 
