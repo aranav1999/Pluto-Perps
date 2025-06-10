@@ -20,9 +20,11 @@ import { useNavigation } from '@react-navigation/native';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { HELIUS_STAKED_URL } from '@env';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
+import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import AppHeader from '@/core/shared-ui/AppHeader';
+import AccountSettingsDrawer from '@/core/profile/components/AccountSettingsDrawer';
 import { styles } from './WalletScreen.style';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -111,9 +113,12 @@ function WalletScreen({
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const [copied, setCopied] = useState(false);
+  const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
 
   // Use the wallet hook to get the address
   const { address } = useWallet();
+  // Use the auth hook to get the logout function
+  const { logout } = useAuth();
   const walletAddress = address;
 
   // State for balance and loading
@@ -302,6 +307,11 @@ function WalletScreen({
     }
   };
 
+  // Handle logout
+  const handleLogout = () => {
+    logout();
+  };
+
   // Show loading state while fetching data
   if (loading && !nativeBalance) {
     return (
@@ -311,7 +321,18 @@ function WalletScreen({
           backgroundColor="transparent"
           translucent
         />
-        <AppHeader title="Wallet" showDefaultRightIcons={false} />
+        <AppHeader
+          title="Wallet"
+          showDefaultRightIcons={false}
+          rightComponent={
+            <TouchableOpacity
+              style={{ marginLeft: 16 }}
+              onPress={() => setIsSettingsDrawerVisible(true)}
+            >
+              <Icons.Setting width={24} height={24} color={COLORS.white} />
+            </TouchableOpacity>
+          }
+        />
 
         <View style={styles.skeletonContainer}>
           {/* Wallet Balance Skeleton */}
@@ -407,6 +428,12 @@ function WalletScreen({
             </View>
           </View>
         </View>
+
+        <AccountSettingsDrawer
+          isVisible={isSettingsDrawerVisible}
+          onClose={() => setIsSettingsDrawerVisible(false)}
+          onLogout={handleLogout}
+        />
       </View>
     );
   }
@@ -423,6 +450,14 @@ function WalletScreen({
         <AppHeader
           title="Wallet"
           showDefaultRightIcons={false}
+          rightComponent={
+            <TouchableOpacity
+              style={{ marginLeft: 16 }}
+              onPress={() => setIsSettingsDrawerVisible(true)}
+            >
+              <Icons.Setting width={24} height={24} color={COLORS.white} />
+            </TouchableOpacity>
+          }
         />
         <View style={styles.errorContainer}>
           <View style={styles.errorIconContainer}>
@@ -441,6 +476,12 @@ function WalletScreen({
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
+
+        <AccountSettingsDrawer
+          isVisible={isSettingsDrawerVisible}
+          onClose={() => setIsSettingsDrawerVisible(false)}
+          onLogout={handleLogout}
+        />
       </View>
     );
   }
@@ -458,6 +499,14 @@ function WalletScreen({
       <AppHeader
         title="Wallet"
         showDefaultRightIcons={false}
+        rightComponent={
+          <TouchableOpacity
+            style={{ marginLeft: 16 }}
+            onPress={() => setIsSettingsDrawerVisible(true)}
+          >
+            <Icons.Setting width={24} height={24} color={COLORS.white} />
+          </TouchableOpacity>
+        }
       />
 
       <ScrollView
@@ -583,6 +632,12 @@ function WalletScreen({
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <AccountSettingsDrawer
+        isVisible={isSettingsDrawerVisible}
+        onClose={() => setIsSettingsDrawerVisible(false)}
+        onLogout={handleLogout}
+      />
     </View>
   );
 }

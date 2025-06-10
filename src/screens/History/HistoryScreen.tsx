@@ -9,13 +9,13 @@ import COLORS from '@/assets/colors';
 export default function HistoryScreen() {
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state) => state.auth.address);
-  const myActions = useAppSelector((state) => 
+  const myActions = useAppSelector((state) =>
     walletAddress ? state.profile.actions.data[walletAddress] || [] : []
   );
-  const loadingActions = useAppSelector((state) => 
+  const loadingActions = useAppSelector((state) =>
     walletAddress ? state.profile.actions.loading[walletAddress] || false : false
   );
-  const fetchActionsError = useAppSelector((state) => 
+  const fetchActionsError = useAppSelector((state) =>
     walletAddress ? state.profile.actions.error[walletAddress] || null : null
   );
 
@@ -28,12 +28,12 @@ export default function HistoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title="Transaction History" showBackButton={false} />
-      <ActionsPage 
+      <AppHeader title="Transaction History" showBackButton={false} showDefaultRightIcons={false} />
+      <ActionsPage
         myActions={myActions}
         loadingActions={loadingActions}
         fetchActionsError={fetchActionsError}
-        walletAddress={walletAddress || undefined} 
+        walletAddress={walletAddress || undefined}
       />
     </SafeAreaView>
   );
