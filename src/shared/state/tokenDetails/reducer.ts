@@ -136,6 +136,24 @@ const initializeLoadingStates = () => ({
   coingecko: false,
 });
 
+// Helper function to safely initialize token cache while preserving existing data
+const safeInitializeTokenCache = (state: any, tokenMint: string) => {
+  if (!state.tokenDataCache[tokenMint]) {
+    state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
+  }
+  // If cache exists, don't overwrite it - just ensure all required fields exist
+  const cache = state.tokenDataCache[tokenMint];
+  if (cache.birdeyeData === undefined) cache.birdeyeData = null;
+  if (cache.birdeyePriceHistory === undefined) cache.birdeyePriceHistory = null;
+  if (cache.jupiterData === undefined) cache.jupiterData = null;
+  if (cache.heliusData === undefined) cache.heliusData = null;
+  if (cache.riskReport === undefined) cache.riskReport = null;
+  if (cache.coingeckoData === undefined) cache.coingeckoData = null;
+  if (cache.lastFetched === undefined) cache.lastFetched = 0;
+  if (cache.priceHistoryLastFetched === undefined) cache.priceHistoryLastFetched = 0;
+  if (cache.error === undefined) cache.error = null;
+};
+
 // Helper function to validate token mint
 const isValidTokenMint = (tokenMint: string): boolean => {
   if (!tokenMint || typeof tokenMint !== 'string') return false;
@@ -518,9 +536,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchBirdeyeTokenData.fulfilled, (state, action) => {
         const { tokenMint, data, fromCache } = action.payload;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].birdeyeData = data;
         if (!fromCache) {
@@ -531,9 +547,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchBirdeyeTokenData.rejected, (state, action) => {
         const { tokenMint, error } = action.payload as any;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].error = error;
         state.loadingStates[tokenMint].birdeye = false;
@@ -551,9 +565,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchJupiterTokenData.fulfilled, (state, action) => {
         const { tokenMint, data, fromCache } = action.payload;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].jupiterData = data;
         if (!fromCache) {
@@ -565,9 +577,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchJupiterTokenData.rejected, (state, action) => {
         const { tokenMint, error } = action.payload as any;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].error = error;
         state.loadingStates[tokenMint].jupiter = false;
@@ -585,9 +595,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchHeliusTokenData.fulfilled, (state, action) => {
         const { tokenMint, data, fromCache } = action.payload;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].heliusData = data;
         if (!fromCache) {
@@ -598,9 +606,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchHeliusTokenData.rejected, (state, action) => {
         const { tokenMint, error } = action.payload as any;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].error = error;
         state.loadingStates[tokenMint].helius = false;
@@ -618,9 +624,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchTokenRiskReport.fulfilled, (state, action) => {
         const { tokenMint, data, fromCache } = action.payload;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].riskReport = data;
         if (!fromCache) {
@@ -631,9 +635,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchTokenRiskReport.rejected, (state, action) => {
         const { tokenMint } = action.payload as any;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         // Don't set error for risk reports as they're optional
         state.loadingStates[tokenMint].risk = false;
@@ -651,9 +653,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchBirdeyePriceHistory.fulfilled, (state, action) => {
         const { tokenMint, data, fromCache } = action.payload;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         state.tokenDataCache[tokenMint].birdeyePriceHistory = data;
         if (!fromCache) {
@@ -664,9 +664,7 @@ const tokenDetailsSlice = createSlice({
       .addCase(fetchBirdeyePriceHistory.rejected, (state, action) => {
         const { tokenMint, error } = action.payload as any;
         
-        if (!state.tokenDataCache[tokenMint]) {
-          state.tokenDataCache[tokenMint] = initializeTokenCache(tokenMint);
-        }
+        safeInitializeTokenCache(state, tokenMint);
         
         // Log error but don't fail the entire process for price history
         console.warn('Failed to fetch price history for', tokenMint, ':', error);

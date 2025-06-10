@@ -26,6 +26,7 @@ import {
   TrendingToken
 } from '@/shared/state/searchTokens/reducer';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 
 const { width } = Dimensions.get('window');
 
@@ -53,6 +54,7 @@ export default function SearchScreen() {
   } = useAppSelector((state) => state.searchTokens);
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
+  const [showTokenDetails, setShowTokenDetails] = useState(false);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -106,8 +108,28 @@ export default function SearchScreen() {
   const handleTokenPress = useCallback((token: DisplayToken) => {
     console.log('Token pressed:', token.symbol);
     setSelectedToken(token);
-    // Here you can navigate to token details or open a modal
+    setShowTokenDetails(true);
   }, []);
+
+  const handleCloseTokenDetails = useCallback(() => {
+    setShowTokenDetails(false);
+    // Clear selected token after animation completes
+    setTimeout(() => {
+      setSelectedToken(null);
+    }, 300);
+  }, []);
+
+  // Convert DisplayToken to TokenDetailsSheet compatible format
+  const convertTokenForDetails = (token: DisplayToken) => {
+    return {
+      address: token.address,
+      name: token.name,
+      symbol: token.symbol,
+      logoURI: token.logoURI,
+      price: token.price || 0, // Ensure price is always a number
+      priceChange24h: token.priceChange24h
+    };
+  };
 
   // Token item component
   const TokenItem = React.memo(({ item, onPress }: { item: DisplayToken; onPress: (token: DisplayToken) => void }) => {
@@ -413,6 +435,15 @@ export default function SearchScreen() {
           renderEmptyState()
         )}
       </Animated.View>
+
+      {/* Token Details Sheet */}
+      {selectedToken && (
+        <TokenDetailsSheet
+          visible={showTokenDetails}
+          onClose={handleCloseTokenDetails}
+          token={convertTokenForDetails(selectedToken)}
+        />
+      )}
     </SafeAreaView>
   );
 }

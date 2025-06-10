@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
     View,
     Text,
@@ -9,6 +9,8 @@ import {
     Dimensions,
     ScrollView,
     ActivityIndicator,
+    Animated,
+    PanResponder,
 } from 'react-native';
 import { styles } from './TokenDetailsSheet.styles';
 import { TokenDetailsSheetProps } from '@/modules/data-module/types/tokenDetails.types';
@@ -24,7 +26,7 @@ import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
 import COLORS from '@/assets/colors';
 
-const { width } = Dimensions.get('window');
+const { width, height } = Dimensions.get('window');
 
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
@@ -41,11 +43,45 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         loading,
         selectedTimeframe,
         handleTimeframeChange,
-        getTimestamps
+        getTimestamps,
+        riskReport
     } = useTokenDetails({
         tokenAddress: token.address,
         visible
     });
+
+    const panY = useRef(new Animated.Value(0)).current;
+
+    const panResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onPanResponderMove: (_, { dy }) => {
+                panY.setValue(Math.max(0, dy));
+            },
+            onPanResponderRelease: (_, { dy, vy }) => {
+                if (dy > 150 || vy > 0.5) {
+                    Animated.timing(panY, {
+                        toValue: height,
+                        duration: 200,
+                        useNativeDriver: true,
+                    }).start(() => {
+                        onClose();
+                    });
+                } else {
+                    Animated.spring(panY, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                    }).start();
+                }
+            },
+        }),
+    ).current;
+
+    useEffect(() => {
+        if (visible) {
+            panY.setValue(0);
+        }
+    }, [visible]);
 
     return (
         <Modal
@@ -58,7 +94,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 <View style={styles.overlay} />
             </TouchableWithoutFeedback>
 
-            <View style={styles.container}>
+            <Animated.View style={[styles.container, { transform: [{ translateY: panY }] }]}>
+                <View style={styles.handleContainer} {...panResponder.panHandlers}>
+                    <View style={styles.handle} />
+                </View>
                 <TouchableOpacity style={styles.closeButton} onPress={onClose}>
                     <Text style={styles.closeButtonText}>×</Text>
                 </TouchableOpacity>
@@ -153,10 +192,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         <Text style={styles.sectionTitle}>Info</Text>
                         <View style={styles.infoGrid}>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Created On</Text>
+                                <Text style={styles.infoLabel}>Liquidity</Text>
                                 <Text style={styles.infoValue}>
-                                    {tokenOverview?.created_on ||
-                                        (tokenOverview?.created_at ? new Date(tokenOverview.created_at * 1000).toLocaleDateString() : 'N/A')}
+                                    ${formatNumber(tokenOverview?.liquidity || tradeData?.liquidity)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
@@ -186,7 +224,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.infoLabel}>Holders</Text>
                                 <Text style={styles.infoValue}>
                                     {(() => {
-                                        const count = tokenOverview?.holder_count || tokenOverview?.holderCount;
+                                        const count = riskReport?.totalHolders ||
+                                            tokenOverview?.holder_count ||
+                                            tokenOverview?.holderCount;
                                         return count ? count.toLocaleString() : 'N/A';
                                     })()}
                                 </Text>
@@ -242,7 +282,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         </View>
                     </View>
                 </ScrollView>
-            </View>
+            </Animated.View>
         </Modal>
     );
 };
