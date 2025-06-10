@@ -8,6 +8,7 @@ import {
     Dimensions,
     Platform,
     Vibration,
+    Modal,
 } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
 import { useNavigation } from '@react-navigation/native';
@@ -15,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
 import AppHeader from '@/core/shared-ui/AppHeader';
+import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
@@ -49,6 +51,9 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
     const navigation = useNavigation();
     const [hasPermission, setHasPermission] = useState<boolean | null>(null);
     const [scanned, setScanned] = useState(false);
+    const [showWalletModal, setShowWalletModal] = useState(false);
+    const [scannedAddress, setScannedAddress] = useState('');
+    const [showTransferModal, setShowTransferModal] = useState(false);
 
     useEffect(() => {
         const getCameraPermissions = async () => {
@@ -60,53 +65,36 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
     }, []);
 
     const handleWalletAddressActions = (address: string) => {
-        Alert.alert(
-            '🔗 Wallet Address Detected',
-            `Found Solana wallet: ${formatAddress(address)}\n\nWhat would you like to do?`,
-            [
-                {
-                    text: 'Send Funds',
-                    onPress: () => {
-                        navigation.goBack();
-                        // Navigate to send screen with pre-filled recipient
-                        // @ts-ignore - Navigation type is generic
-                        navigation.navigate('SwapScreen', {
-                            recipientAddress: address,
-                            shouldInitialize: true,
-                            showBackButton: true,
-                        });
-                    },
-                },
-                {
-                    text: 'View Profile',
-                    onPress: () => {
-                        navigation.goBack();
-                        // Navigate to user profile if it exists
-                        // @ts-ignore - Navigation type is generic
-                        navigation.navigate('OtherProfile', { userId: address });
-                    },
-                },
-                {
-                    text: 'Copy Address',
-                    onPress: async () => {
-                        try {
-                            // Copy to clipboard
-                            await Clipboard.setString(address);
-                            Alert.alert('✅ Copied!', 'Wallet address copied to clipboard');
-                        } catch (error) {
-                            console.log('Copy failed:', error);
-                            Alert.alert('❌ Copy Failed', 'Could not copy to clipboard');
-                        }
-                        setScanned(false);
-                    },
-                },
-                {
-                    text: 'Scan Again',
-                    onPress: () => setScanned(false),
-                    style: 'cancel',
-                },
-            ]
-        );
+        setScannedAddress(address);
+        setShowWalletModal(true);
+    };
+
+    const handleSendFunds = () => {
+        setShowWalletModal(false);
+        setShowTransferModal(true);
+    };
+
+    const handleCopyAddress = async () => {
+        try {
+            await Clipboard.setString(scannedAddress);
+            Alert.alert('✅ Copied!', 'Wallet address copied to clipboard');
+        } catch (error) {
+            console.log('Copy failed:', error);
+            Alert.alert('❌ Copy Failed', 'Could not copy to clipboard');
+        }
+        setShowWalletModal(false);
+        setScanned(false);
+    };
+
+    const handleScanAgain = () => {
+        setShowWalletModal(false);
+        setScanned(false);
+    };
+
+    const handleTransferModalClose = () => {
+        setShowTransferModal(false);
+        setScanned(false);
+        setScannedAddress('');
     };
 
     const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
@@ -349,6 +337,64 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                     </View>
                 </LinearGradient>
             </View>
+
+            {showWalletModal && (
+                <Modal
+                    animationType="slide"
+                    transparent={true}
+                    visible={showWalletModal}
+                    onRequestClose={handleScanAgain}
+                >
+                    <TouchableOpacity
+                        style={styles.modalContainer}
+                        activeOpacity={1}
+                        onPress={handleScanAgain}
+                    >
+                        <TouchableOpacity
+                            style={styles.modalContent}
+                            activeOpacity={1}
+                            onPress={() => { }} // Prevent backdrop close when touching content
+                        >
+                            <Text style={styles.modalTitle}>🔗 Wallet Address Detected</Text>
+                            <Text style={styles.modalMessage}>
+                                Found Solana wallet: {formatAddress(scannedAddress)}{'\n\n'}
+                                What would you like to do?
+                            </Text>
+                            <View style={styles.modalButtons}>
+                                <TouchableOpacity
+                                    style={styles.modalButton}
+                                    onPress={handleSendFunds}
+                                >
+                                    <Text style={styles.modalButtonText}>Send Funds</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={styles.modalButton}
+                                    onPress={handleCopyAddress}
+                                >
+                                    <Text style={styles.modalButtonText}>Copy Address</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={styles.modalButton}
+                                    onPress={handleScanAgain}
+                                >
+                                    <Text style={styles.modalButtonText}>Scan Again</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </TouchableOpacity>
+                    </TouchableOpacity>
+                </Modal>
+            )}
+
+            {showTransferModal && (
+                <TransferBalanceButton
+                    recipientAddress={scannedAddress}
+                    showCustomWalletInput={false}
+                    showOnlyTransferButton={true}
+                    buttonLabel="Send Funds"
+                    externalModalVisible={showTransferModal}
+                    externalSetModalVisible={setShowTransferModal}
+                />
+            )}
         </View>
     );
 };
@@ -484,6 +530,60 @@ const styles = StyleSheet.create({
         borderRadius: 25,
     },
     scanAgainText: {
+        color: COLORS.white,
+        fontSize: 16,
+        fontWeight: '600',
+        fontFamily: TYPOGRAPHY.fontFamily,
+    },
+    modalContainer: {
+        flex: 1,
+        justifyContent: 'flex-end',
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    },
+    modalContent: {
+        backgroundColor: COLORS.background,
+        padding: 30,
+        borderTopLeftRadius: 25,
+        borderTopRightRadius: 25,
+        alignItems: 'center',
+        minHeight: 300,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: -2,
+        },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+        elevation: 5,
+    },
+    modalTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        marginBottom: 8,
+        color: COLORS.white,
+        fontFamily: TYPOGRAPHY.fontFamily,
+    },
+    modalMessage: {
+        fontSize: 14,
+        color: COLORS.white,
+        marginBottom: 30,
+        fontFamily: TYPOGRAPHY.fontFamily,
+        textAlign: 'center',
+        opacity: 0.8,
+    },
+    modalButtons: {
+        width: '100%',
+        gap: 15,
+    },
+    modalButton: {
+        backgroundColor: COLORS.brandPrimary,
+        paddingVertical: 16,
+        paddingHorizontal: 24,
+        borderRadius: 12,
+        alignItems: 'center',
+        width: '100%',
+    },
+    modalButtonText: {
         color: COLORS.white,
         fontSize: 16,
         fontWeight: '600',

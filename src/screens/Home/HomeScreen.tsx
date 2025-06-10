@@ -472,6 +472,7 @@ export default function HomeScreen() {
           visible={isTokenDetailsVisible}
           onClose={handleCloseTokenDetails}
           token={selectedToken}
+          sourceScreen="HomeScreen"
         />
       )}
 

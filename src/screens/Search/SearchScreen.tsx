@@ -12,8 +12,12 @@ import {
   Platform,
   Animated,
   Dimensions,
+  Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -28,8 +32,11 @@ import {
 } from '@/shared/state/searchTokens/reducer';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
+import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 const { width } = Dimensions.get('window');
+
+type SearchScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SearchScreen'>;
 
 // Skeleton Element Component
 const SkeletonElement = ({ style }: { style: any }) => {
@@ -108,6 +115,7 @@ const isTrendingToken = (token: DisplayToken): token is TrendingToken => {
 
 export default function SearchScreen() {
   const dispatch = useAppDispatch();
+  const navigation = useNavigation<SearchScreenNavigationProp>();
   const {
     trendingTokens,
     trendingLoading,
@@ -259,12 +267,154 @@ export default function SearchScreen() {
     const [imageError, setImageError] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
 
+    // Swipe gesture state
+    const translateX = useRef(new Animated.Value(0)).current;
+    const quickBuyOpacity = useRef(new Animated.Value(0)).current;
+    const quickBuyScale = useRef(new Animated.Value(0.8)).current;
+    const [isSwipeActive, setIsSwipeActive] = useState(false);
+    const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
+
+    const SWIPE_THRESHOLD = -80; // Threshold for triggering quick buy
+    const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick buy button
+
     // Reset states when item changes
     useEffect(() => {
       setImageLoaded(false);
       setImageError(false);
       setIsLoading(true);
     }, [item.logoURI]);
+
+    // Handle swipe gesture
+    const onGestureEvent = Animated.event(
+      [{ nativeEvent: { translationX: translateX } }],
+      {
+        useNativeDriver: false,
+        listener: (event: any) => {
+          const { translationX: tx } = event.nativeEvent;
+
+          // Only allow left swipe (negative values)
+          if (tx > 0) {
+            translateX.setValue(0);
+            return;
+          }
+
+          // Clamp the translation to prevent over-swiping
+          const clampedTx = Math.max(tx, -120);
+          translateX.setValue(clampedTx);
+
+          // Show quick buy button when past activation threshold
+          if (clampedTx <= ACTIVATION_THRESHOLD && !isSwipeActive) {
+            setIsSwipeActive(true);
+            Animated.parallel([
+              Animated.timing(quickBuyOpacity, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+              }),
+              Animated.spring(quickBuyScale, {
+                toValue: 1,
+                tension: 100,
+                friction: 8,
+                useNativeDriver: true,
+              }),
+            ]).start();
+          } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
+            setIsSwipeActive(false);
+            Animated.parallel([
+              Animated.timing(quickBuyOpacity, {
+                toValue: 0,
+                duration: 150,
+                useNativeDriver: true,
+              }),
+              Animated.spring(quickBuyScale, {
+                toValue: 0.8,
+                tension: 100,
+                friction: 8,
+                useNativeDriver: true,
+              }),
+            ]).start();
+          }
+
+          // Trigger vibration when reaching threshold
+          if (clampedTx <= SWIPE_THRESHOLD && !hasTriggeredVibration) {
+            setHasTriggeredVibration(true);
+            if (Platform.OS === 'ios') {
+              Vibration.vibrate();
+            } else {
+              Vibration.vibrate(50);
+            }
+          } else if (clampedTx > SWIPE_THRESHOLD) {
+            setHasTriggeredVibration(false);
+          }
+        }
+      }
+    );
+
+    const onHandlerStateChange = (event: any) => {
+      if (event.nativeEvent.oldState === State.ACTIVE) {
+        const { translationX: tx } = event.nativeEvent;
+
+        // If swiped past threshold, navigate to swap screen
+        if (tx <= SWIPE_THRESHOLD) {
+          // Navigate to SwapScreen with this token as output
+          navigation.navigate('SwapScreen', {
+            outputToken: {
+              address: item.address,
+              symbol: item.symbol,
+              name: item.name,
+              logoURI: item.logoURI,
+            },
+            showBackButton: true,
+            shouldInitialize: true,
+          });
+
+          // Reset the swipe state
+          setIsSwipeActive(false);
+          setHasTriggeredVibration(false);
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration: 300,
+            useNativeDriver: false,
+          }).start();
+          Animated.parallel([
+            Animated.timing(quickBuyOpacity, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickBuyScale, {
+              toValue: 0.8,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        } else {
+          // Spring back to original position
+          setIsSwipeActive(false);
+          setHasTriggeredVibration(false);
+          Animated.spring(translateX, {
+            toValue: 0,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: false,
+          }).start();
+          Animated.parallel([
+            Animated.timing(quickBuyOpacity, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickBuyScale, {
+              toValue: 0.8,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+      }
+    };
 
     // Get liquidity and market cap for display
     const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
@@ -350,130 +500,169 @@ export default function SearchScreen() {
     const validImageUri = item.logoURI ? getValidImageUri(item.logoURI) : null;
 
     return (
-      <TouchableOpacity
-        style={[
-          styles.tokenRow,
-          shouldShowMedal && {
-            borderLeftWidth: 2,
-            borderLeftColor: medalConfig.borderColor,
-            shadowColor: medalConfig.shadow,
-            shadowOffset: { width: 0, height: 1 },
-            shadowOpacity: 0.3,
-            shadowRadius: 2,
-            elevation: 2,
-            overflow: 'hidden',
-          }
-        ]}
-        onPress={() => onPress(item)}
-        activeOpacity={0.7}
-      >
-        {/* Gradient Background for Medal Tokens */}
-        {shouldShowMedal && (
-          <LinearGradient
-            colors={medalConfig.gradientColors}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.gradientBackground}
-          />
-        )}
-
-        {/* Ranking Column */}
-        <View style={styles.rankingColumn}>
-          {shouldShowMedal ? (
-            <View style={[styles.medalContainer, { borderColor: medalConfig.borderColor }]}>
-              <Text style={styles.medalIcon}>{medalConfig.icon}</Text>
-              <Text style={[styles.rankingText, { color: medalConfig.color, fontWeight: '700' }]}>
-                {ranking}
-              </Text>
-            </View>
-          ) : (
-            <Text style={styles.rankingText}>{ranking}</Text>
-          )}
-        </View>
-
-        {/* Token Info Column */}
-        <View style={styles.tokenInfoColumn}>
-          <View style={[
-            styles.tokenLogoContainer,
-            shouldShowMedal && {
-              borderWidth: 1.5,
-              borderColor: medalConfig.borderColor,
+      <View style={styles.tokenRowContainer}>
+        {/* Quick Buy Button - Only shows in the revealed area */}
+        <Animated.View
+          style={[
+            styles.quickBuyButton,
+            {
+              opacity: quickBuyOpacity,
+              transform: [{ scale: quickBuyScale }],
             }
-          ]}>
-            {validImageUri && !imageError ? (
-              <>
-                {isLoading && (
-                  <View style={[styles.tokenLogoPlaceholder, { position: 'absolute', zIndex: 1 }]}>
-                    <ActivityIndicator size="small" color={COLORS.greyMid} />
-                  </View>
-                )}
+          ]}
+        >
+          <View style={styles.quickBuyContainer}>
+            <LinearGradient
+              colors={['#4CAF50', '#45a049']}
+              style={styles.quickBuyGradient}
+            >
+              <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
+              <Text style={styles.quickBuyText}>Quick Buy</Text>
+            </LinearGradient>
+          </View>
+        </Animated.View>
 
-                <Image
-                  source={{
-                    uri: validImageUri,
-                    ...(Platform.OS === 'android' && {
-                      cache: 'force-cache',
-                      headers: {
-                        'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                      },
-                    }),
-                  }}
-                  style={[
-                    styles.tokenLogo,
-                    (!imageLoaded || isLoading) && { opacity: 0 }
-                  ]}
-                  onLoad={handleImageLoad}
-                  onError={handleImageError}
-                  onLoadStart={() => setIsLoading(true)}
-                  onLoadEnd={() => setIsLoading(false)}
-                  resizeMode="cover"
-                  {...(Platform.OS === 'android' && {
-                    fadeDuration: 0,
-                    progressiveRenderingEnabled: true,
-                    borderRadius: 16,
-                    timeout: 10000,
-                  })}
+        {/* Main Token Row with Swipe Gesture */}
+        <PanGestureHandler
+          onGestureEvent={onGestureEvent}
+          onHandlerStateChange={onHandlerStateChange}
+          activeOffsetX={[-10, 10]}
+          failOffsetY={[-5, 5]}
+        >
+          <Animated.View
+            style={[
+              {
+                transform: [{ translateX }],
+              }
+            ]}
+          >
+            <TouchableOpacity
+              style={[
+                styles.tokenRow,
+                shouldShowMedal && {
+                  borderLeftWidth: 2,
+                  borderLeftColor: medalConfig.borderColor,
+                  shadowColor: medalConfig.shadow,
+                  shadowOffset: { width: 0, height: 1 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 2,
+                  elevation: 2,
+                  overflow: 'hidden',
+                }
+              ]}
+              onPress={() => onPress(item)}
+              activeOpacity={0.7}
+            >
+              {/* Gradient Background for Medal Tokens */}
+              {shouldShowMedal && (
+                <LinearGradient
+                  colors={medalConfig.gradientColors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.gradientBackground}
                 />
-              </>
-            ) : (
-              <View style={styles.tokenLogoPlaceholder}>
-                <Text style={styles.tokenLogoText}>
-                  {item.symbol?.[0]?.toUpperCase() || '?'}
+              )}
+
+              {/* Ranking Column */}
+              <View style={styles.rankingColumn}>
+                {shouldShowMedal ? (
+                  <View style={[styles.medalContainer, { borderColor: medalConfig.borderColor }]}>
+                    <Text style={styles.medalIcon}>{medalConfig.icon}</Text>
+                    <Text style={[styles.rankingText, { color: medalConfig.color, fontWeight: '700' }]}>
+                      {ranking}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.rankingText}>{ranking}</Text>
+                )}
+              </View>
+
+              {/* Token Info Column */}
+              <View style={styles.tokenInfoColumn}>
+                <View style={[
+                  styles.tokenLogoContainer,
+                  shouldShowMedal && {
+                    borderWidth: 1.5,
+                    borderColor: medalConfig.borderColor,
+                  }
+                ]}>
+                  {validImageUri && !imageError ? (
+                    <>
+                      {isLoading && (
+                        <View style={[styles.tokenLogoPlaceholder, { position: 'absolute', zIndex: 1 }]}>
+                          <ActivityIndicator size="small" color={COLORS.greyMid} />
+                        </View>
+                      )}
+
+                      <Image
+                        source={{
+                          uri: validImageUri,
+                          ...(Platform.OS === 'android' && {
+                            cache: 'force-cache',
+                            headers: {
+                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                            },
+                          }),
+                        }}
+                        style={[
+                          styles.tokenLogo,
+                          (!imageLoaded || isLoading) && { opacity: 0 }
+                        ]}
+                        onLoad={handleImageLoad}
+                        onError={handleImageError}
+                        onLoadStart={() => setIsLoading(true)}
+                        onLoadEnd={() => setIsLoading(false)}
+                        resizeMode="cover"
+                        {...(Platform.OS === 'android' && {
+                          fadeDuration: 0,
+                          progressiveRenderingEnabled: true,
+                          borderRadius: 16,
+                          timeout: 10000,
+                        })}
+                      />
+                    </>
+                  ) : (
+                    <View style={styles.tokenLogoPlaceholder}>
+                      <Text style={styles.tokenLogoText}>
+                        {item.symbol?.[0]?.toUpperCase() || '?'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <View style={styles.tokenDetails}>
+                  <Text style={[
+                    styles.tokenSymbol,
+                    shouldShowMedal && { color: medalConfig.color }
+                  ]}>
+                    {item.symbol}
+                  </Text>
+                  <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
+                </View>
+              </View>
+
+              {/* Liquidity Column */}
+              <View style={styles.liquidityColumn}>
+                <Text style={[
+                  styles.liquidityText,
+                  shouldShowMedal && { color: medalConfig.color }
+                ]}>
+                  {formattedLiquidity}
                 </Text>
               </View>
-            )}
-          </View>
-          <View style={styles.tokenDetails}>
-            <Text style={[
-              styles.tokenSymbol,
-              shouldShowMedal && { color: medalConfig.color }
-            ]}>
-              {item.symbol}
-            </Text>
-            <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
-          </View>
-        </View>
 
-        {/* Liquidity Column */}
-        <View style={styles.liquidityColumn}>
-          <Text style={[
-            styles.liquidityText,
-            shouldShowMedal && { color: medalConfig.color }
-          ]}>
-            {formattedLiquidity}
-          </Text>
-        </View>
-
-        {/* Market Cap Column */}
-        <View style={styles.marketCapColumn}>
-          <Text style={[
-            styles.marketCapText,
-            shouldShowMedal && { color: medalConfig.color }
-          ]}>
-            {formattedMarketCap}
-          </Text>
-        </View>
-      </TouchableOpacity>
+              {/* Market Cap Column */}
+              <View style={styles.marketCapColumn}>
+                <Text style={[
+                  styles.marketCapText,
+                  shouldShowMedal && { color: medalConfig.color }
+                ]}>
+                  {formattedMarketCap}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </PanGestureHandler>
+      </View>
     );
   });
 
@@ -581,11 +770,11 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader 
-        title="Search Tokens" 
-        showBackButton={false} 
+      <AppHeader
+        title="Search Tokens"
+        showBackButton={false}
         showWalletCircle={true}
-        showDefaultRightIcons={false} 
+        showDefaultRightIcons={false}
       />
 
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
@@ -715,6 +904,7 @@ export default function SearchScreen() {
           visible={showTokenDetails}
           onClose={handleCloseTokenDetails}
           token={convertTokenForDetails(selectedToken)}
+          sourceScreen="SearchScreen"
         />
       )}
     </SafeAreaView>
@@ -847,6 +1037,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginBottom: 2,
     position: 'relative',
+    backgroundColor: COLORS.background,
+    zIndex: 1,
   },
   gradientBackground: {
     position: 'absolute',
@@ -1080,5 +1272,45 @@ const styles = StyleSheet.create({
   skeletonContainer: {
     flex: 1,
     paddingTop: 20,
+  },
+  tokenRowContainer: {
+    position: 'relative',
+  },
+  quickBuyButton: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 120,
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 0,
+  },
+  quickBuyContainer: {
+    width: 100,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    shadowColor: '#4CAF50',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  quickBuyGradient: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    flexDirection: 'row',
+    paddingHorizontal: 8,
+  },
+  quickBuyText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
+    marginLeft: 4,
   },
 }); 

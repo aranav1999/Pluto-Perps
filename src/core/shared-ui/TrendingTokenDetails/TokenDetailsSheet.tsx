@@ -38,6 +38,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
     onClose,
     token,
+    sourceScreen,
 }) => {
     const navigation = useNavigation<TokenDetailsNavigationProp>();
     const {
@@ -95,18 +96,32 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         // Close the current modal first
         onClose();
 
-        // Navigate to SwapScreen with current token as input
-        navigation.navigate('SwapScreen', {
-            inputToken: {
-                address: token.address,
-                symbol: token.symbol,
-                name: token.name,
-                logoURI: token.logoURI,
-                decimals: 6, // Default decimals, ideally from metadata
-            },
-            showBackButton: true,
-            shouldInitialize: true,
-        });
+        // Navigate to SwapScreen with different token positioning based on source
+        if (sourceScreen === 'HomeScreen') {
+            // From HomeScreen: User wants to sell/swap their existing token → set as input
+            navigation.navigate('SwapScreen', {
+                inputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
+                },
+                showBackButton: true,
+                shouldInitialize: true,
+            });
+        } else {
+            // From SearchScreen or default: User wants to buy the token → set as output
+            navigation.navigate('SwapScreen', {
+                outputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
+                },
+                showBackButton: true,
+                shouldInitialize: true,
+            });
+        }
     };
 
     return (

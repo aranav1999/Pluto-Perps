@@ -9,6 +9,7 @@ export interface TokenDetailsSheetProps {
         price: number;
         priceChange24h?: number;
     };
+    sourceScreen?: 'HomeScreen' | 'SearchScreen';
 }
 
 export interface PriceHistoryItem {
