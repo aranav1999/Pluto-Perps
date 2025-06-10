@@ -1,0 +1,442 @@
+import React, { useRef, useEffect } from 'react';
+import {
+    View,
+    Text,
+    Modal,
+    TouchableOpacity,
+    StyleSheet,
+    Animated,
+    Dimensions,
+    StatusBar,
+    Share,
+    Alert,
+} from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import QRCode from 'react-native-qrcode-styled';
+import * as Clipboard from 'expo-clipboard';
+import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
+import Icons from '@/assets/svgs';
+
+const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
+
+interface QRCodeModalProps {
+    visible: boolean;
+    onClose: () => void;
+    walletAddress: string;
+}
+
+function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
+    const insets = useSafeAreaInsets();
+    const translateY = useRef(new Animated.Value(screenHeight)).current;
+    const backdropOpacity = useRef(new Animated.Value(0)).current;
+    const qrScale = useRef(new Animated.Value(0.8)).current;
+
+    useEffect(() => {
+        if (visible) {
+            // Animate drawer up and backdrop in with smoother timing
+            Animated.parallel([
+                Animated.timing(translateY, {
+                    toValue: 0,
+                    duration: 350,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(backdropOpacity, {
+                    toValue: 1,
+                    duration: 250,
+                    useNativeDriver: true,
+                }),
+            ]).start();
+
+            // Delayed QR code scale animation with smoother spring
+            setTimeout(() => {
+                Animated.spring(qrScale, {
+                    toValue: 1,
+                    tension: 80,
+                    friction: 10,
+                    useNativeDriver: true,
+                }).start();
+            }, 150);
+        } else {
+            // Animate drawer down and backdrop out
+            Animated.parallel([
+                Animated.timing(translateY, {
+                    toValue: screenHeight,
+                    duration: 300,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(backdropOpacity, {
+                    toValue: 0,
+                    duration: 200,
+                    useNativeDriver: true,
+                }),
+            ]).start();
+
+            // Reset QR scale
+            qrScale.setValue(0.8);
+        }
+    }, [visible, translateY, backdropOpacity, qrScale]);
+
+    const handleShare = async () => {
+        try {
+            await Share.share({
+                message: `My Solana wallet address: ${walletAddress}`,
+                title: 'Solana Wallet Address',
+            });
+        } catch (error) {
+            Alert.alert('Error', 'Failed to share wallet address');
+        }
+    };
+
+    const handleCopyAddress = async () => {
+        await Clipboard.setStringAsync(walletAddress);
+        Alert.alert('Copied!', 'Wallet address copied to clipboard');
+    };
+
+    const handleBackdropPress = () => {
+        onClose();
+    };
+
+    const onGestureEvent = Animated.event(
+        [{ nativeEvent: { translationY: translateY } }],
+        { useNativeDriver: true }
+    );
+
+    const onHandlerStateChange = (event: any) => {
+        if (event.nativeEvent.oldState === State.ACTIVE) {
+            const { translationY, velocityY } = event.nativeEvent;
+
+            if (translationY > 100 || velocityY > 500) {
+                onClose();
+            } else {
+                Animated.spring(translateY, {
+                    toValue: 0,
+                    tension: 80,
+                    friction: 10,
+                    useNativeDriver: true,
+                }).start();
+            }
+        }
+    };
+
+    if (!visible) return null;
+
+    return (
+        <Modal
+            visible={visible}
+            transparent
+            animationType="none"
+            statusBarTranslucent
+            onRequestClose={onClose}
+        >
+            <StatusBar backgroundColor="rgba(0,0,0,0.6)" barStyle="light-content" />
+
+            {/* Backdrop */}
+            <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+                <TouchableOpacity
+                    style={styles.backdropTouchable}
+                    activeOpacity={1}
+                    onPress={handleBackdropPress}
+                />
+            </Animated.View>
+
+            {/* Bottom Drawer */}
+            <PanGestureHandler
+                onGestureEvent={onGestureEvent}
+                onHandlerStateChange={onHandlerStateChange}
+            >
+                <Animated.View
+                    style={[
+                        styles.drawerContainer,
+                        {
+                            transform: [{ translateY }],
+                            paddingBottom: Math.max(insets.bottom, 20),
+                        },
+                    ]}
+                >
+                    {/* Drag Handle */}
+                    <View style={styles.dragHandle} />
+
+                    {/* Header */}
+                    <View style={styles.header}>
+                        <Text style={styles.title}>Receive Funds</Text>
+                    </View>
+
+                    {/* QR Code Section */}
+                    <View style={styles.qrSection}>
+                        <Animated.View style={[styles.qrContainer, { transform: [{ scale: qrScale }] }]}>
+                            <View style={styles.qrWrapper}>
+                                <QRCode
+                                    data={walletAddress}
+                                    style={{
+                                        backgroundColor: COLORS.white,
+                                        padding: 20,
+                                    }}
+                                    pieceSize={8}
+                                    pieceBorderRadius={2}
+                                    isPiecesGlued={false}
+                                    color={COLORS.background}
+                                />
+                            </View>
+
+                            {/* Glow effect */}
+                            <View style={styles.qrGlow} />
+                        </Animated.View>
+
+                        <Text style={styles.qrDescription}>
+                            Scan this QR code to receive SOL and SPL tokens
+                        </Text>
+                    </View>
+
+                    {/* Address Section */}
+                    <View style={styles.addressSection}>
+                        <Text style={styles.sectionLabel}>Wallet Address</Text>
+                        <TouchableOpacity
+                            style={styles.addressContainer}
+                            onPress={handleCopyAddress}
+                            activeOpacity={0.7}
+                        >
+                            <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
+                                {walletAddress}
+                            </Text>
+                            <View style={styles.copyIcon}>
+                                <Icons.copyIcon width={16} height={16} color={COLORS.brandPrimary} />
+                            </View>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Action Buttons */}
+                    <View style={styles.actionsSection}>
+                        <View style={styles.actionButtonsRow}>
+                            <TouchableOpacity
+                                style={styles.copyButton}
+                                onPress={handleCopyAddress}
+                                activeOpacity={0.8}
+                            >
+                                <View style={styles.buttonContent}>
+                                    <Icons.copyIcon width={20} height={20} color={COLORS.white} />
+                                    <Text style={styles.buttonText}>Copy</Text>
+                                </View>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.shareButton}
+                                onPress={handleShare}
+                                activeOpacity={0.8}
+                            >
+                                <View style={styles.buttonContent}>
+                                    <Icons.ShareIdle width={20} height={20} color={COLORS.white} />
+                                    <Text style={styles.buttonText}>Share</Text>
+                                </View>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* Security Note */}
+                    <View style={styles.securityNote}>
+                        <View style={styles.securityIcon}>
+                            <Icons.BlueCheck width={16} height={16} color={COLORS.brandPrimary} />
+                        </View>
+                        <Text style={styles.securityText}>
+                            Only share this address with trusted sources
+                        </Text>
+                    </View>
+                </Animated.View>
+            </PanGestureHandler>
+        </Modal>
+    );
+}
+
+const styles = StyleSheet.create({
+    backdrop: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    },
+    backdropTouchable: {
+        flex: 1,
+    },
+    drawerContainer: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: COLORS.lighterBackground,
+        borderTopLeftRadius: 20,
+        borderTopRightRadius: 20,
+        padding: 20,
+        paddingTop: 16,
+        borderWidth: 1,
+        borderBottomWidth: 0,
+        borderColor: COLORS.borderDarkColor,
+        maxHeight: screenHeight * 0.85,
+        shadowColor: COLORS.black,
+        shadowOffset: {
+            width: 0,
+            height: -4,
+        },
+        shadowOpacity: 0.3,
+        shadowRadius: 16,
+        elevation: 20,
+    },
+    dragHandle: {
+        width: 36,
+        height: 5,
+        backgroundColor: COLORS.borderDarkColor,
+        borderRadius: 2.5,
+        alignSelf: 'center',
+        marginBottom: 16,
+    },
+    header: {
+        marginBottom: 16,
+    },
+    title: {
+        fontSize: TYPOGRAPHY.size.xl,
+        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
+        color: COLORS.white,
+        textAlign: 'center',
+    },
+    qrSection: {
+        alignItems: 'center',
+        marginBottom: 24,
+    },
+    qrContainer: {
+        position: 'relative',
+        marginBottom: 16,
+    },
+    qrWrapper: {
+        backgroundColor: COLORS.white,
+        borderRadius: 16,
+        overflow: 'hidden',
+        width: 260,
+        height: 260,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+        shadowColor: COLORS.black,
+        shadowOffset: {
+            width: 0,
+            height: 4,
+        },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        elevation: 8,
+    },
+    qrGlow: {
+        position: 'absolute',
+        top: -8,
+        left: -8,
+        right: -8,
+        bottom: -8,
+        // backgroundColor: COLORS.brandPrimary,
+        borderRadius: 24,
+        opacity: 0.05,
+        zIndex: -1,
+    },
+    qrDescription: {
+        fontSize: TYPOGRAPHY.size.sm,
+        color: COLORS.greyMid,
+        textAlign: 'center',
+        lineHeight: 20,
+        marginTop: 8,
+    },
+    addressSection: {
+        marginBottom: 16,
+    },
+    sectionLabel: {
+        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+        marginBottom: 8,
+        fontSize: TYPOGRAPHY.size.sm,
+        color: COLORS.white,
+    },
+    addressContainer: {
+        backgroundColor: COLORS.lightBackground,
+        borderRadius: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    addressText: {
+        fontSize: TYPOGRAPHY.size.sm,
+        color: COLORS.white,
+        fontFamily: 'monospace',
+        lineHeight: 20,
+        flex: 1,
+        textAlign: 'center',
+    },
+    copyIcon: {
+        width: 16,
+        height: 16,
+        marginLeft: 8,
+    },
+    actionsSection: {
+        marginBottom: 16,
+    },
+    actionButtonsRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: 12,
+    },
+    copyButton: {
+        backgroundColor: COLORS.lightBackground,
+        borderRadius: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+        flex: 1,
+        minHeight: 48,
+    },
+    shareButton: {
+        backgroundColor: COLORS.brandBlue,
+        borderRadius: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        flex: 1,
+        minHeight: 48,
+    },
+    buttonContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    buttonText: {
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
+        color: COLORS.white,
+    },
+    securityNote: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        backgroundColor: COLORS.darkerBackground,
+        borderRadius: 6,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+    },
+    securityIcon: {
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        backgroundColor: COLORS.brandPrimary + '20',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    securityText: {
+        fontSize: TYPOGRAPHY.size.xs,
+        color: COLORS.greyMid,
+        textAlign: 'center',
+    },
+});
+
+export default QRCodeModal; 

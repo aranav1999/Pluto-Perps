@@ -75,6 +75,7 @@ import RadyuimIcom from './Rayduim_icon.svg'
 import TokenMillIcon from './Tokenmill_icon.svg'
 import AddFundsIcon from './add-funds-icon.svg';
 import PlusCircleIcon from './plus-circle-icon.svg';
+import ReceiveIcon from './receive-icon.svg';
 
 // Login elements right
 import RightRectangle from './login-elements-right/rectangle-right.svg';
@@ -165,6 +166,7 @@ export default {
   TokenMillIcon,
   AddFundsIcon,
   PlusCircleIcon,
+  ReceiveIcon,
   
   // Login elements right
   RightRectangle,

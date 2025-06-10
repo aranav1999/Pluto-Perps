@@ -32,7 +32,7 @@ const COLORS = {
   lightBackground: '#0D1F2C', // Secondary Background
   lighterBackground: '#14303E', // Tertiary Background
   darkerBackground: '#061017', // Neutral Dark
-  accessoryDarkColor: '#1E3A4B', // Neutral Light
+  accessoryDarkColor: '#B7B7B7', // Neutral Light
   borderDarkColor: 'rgba(255, 255, 255, 0.1)',
   textDarkColor: '#061017', // Neutral Dark
 };

@@ -6,6 +6,8 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { fetchAllPortfolioData, toggleTokenVisibility } from '@/shared/state/portfolio/reducer';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import AccountSettingsDrawer from '@/core/profile/components/AccountSettingsDrawer';
+import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
+import QRCodeModal from '@/components/QRCodeModal';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -61,10 +63,14 @@ export default function HomeScreen() {
   const walletAddress = useAppSelector((state) => state.auth.address);
   const username = useAppSelector((state) => state.auth.username);
   const openTokenDetails = useOpenTokenDetails();
-  
+
   // State for manage tokens drawer
   const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
-  
+
+  // State for Send and Receive modals
+  const [isSendModalVisible, setIsSendModalVisible] = useState(false);
+  const [isReceiveModalVisible, setIsReceiveModalVisible] = useState(false);
+
   // Get token details drawer state for background animation
   const isTokenDetailsVisible = useAppSelector((state) => state.tokenDetails.isDrawerVisible);
   // State for settings drawer
@@ -78,15 +84,15 @@ export default function HomeScreen() {
 
   // Animate screen when drawer opens/closes
   useEffect(() => {
-    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible;
+    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible || isSendModalVisible || isReceiveModalVisible;
     Animated.spring(screenAnimation, {
       toValue: shouldAnimate ? 1 : 0,
       useNativeDriver: true,
       tension: 50,
       friction: 8,
     }).start();
-  }, [isManageTokensVisible, isTokenDetailsVisible, screenAnimation]);
-  
+  }, [isManageTokensVisible, isTokenDetailsVisible, isSendModalVisible, isReceiveModalVisible, screenAnimation]);
+
   // Transform styles for 3D effect
   const screenTransformStyle = {
     transform: [
@@ -157,7 +163,7 @@ export default function HomeScreen() {
       dispatch(fetchAllPortfolioData(walletAddress));
     }
   }, [dispatch, walletAddress]);
-  
+
   // Auto-fetch portfolio data on component mount and wallet change
   useEffect(() => {
     if (walletAddress && !isInitialized) {
@@ -165,7 +171,7 @@ export default function HomeScreen() {
       dispatch(fetchAllPortfolioData(walletAddress));
     }
   }, [dispatch, walletAddress, isInitialized]);
-  
+
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
     dispatch(toggleTokenVisibility(tokenAddress));
@@ -174,6 +180,16 @@ export default function HomeScreen() {
   // Handle logout
   const handleLogout = () => {
     logout();
+  };
+
+  // Handle Send button press
+  const handleSendPress = () => {
+    setIsSendModalVisible(true);
+  };
+
+  // Handle Receive button press
+  const handleReceivePress = () => {
+    setIsReceiveModalVisible(true);
   };
 
   return (
@@ -261,6 +277,23 @@ export default function HomeScreen() {
                 <Icons.SolanaDot width={16} height={16} color={COLORS.white} />
                 <Text style={styles.depositButtonText}>Deposit</Text>
               </TouchableOpacity>
+
+              {/* Send and Receive Buttons */}
+              <View style={styles.actionButtonsRow}>
+                <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
+                  <View style={styles.actionButtonIcon}>
+                    <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
+                  </View>
+                  <Text style={styles.actionButtonText}>Send</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.actionButton} onPress={handleReceivePress}>
+                  <View style={styles.actionButtonIcon}>
+                    <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
+                  </View>
+                  <Text style={styles.actionButtonText}>Receive</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Holdings Value Section */}
@@ -293,8 +326,8 @@ export default function HomeScreen() {
                 <Text style={styles.additionalTokensTitle}>All Holdings</Text>
 
                 {visibleBirdeyeTokens.map((token, index) => (
-                  <TouchableOpacity 
-                    key={token.address || index} 
+                  <TouchableOpacity
+                    key={token.address || index}
                     style={styles.tokenItem}
                     onPress={() => openTokenDetails(token.address)}
                     activeOpacity={0.7}
@@ -386,6 +419,22 @@ export default function HomeScreen() {
         isVisible={isSettingsDrawerVisible}
         onClose={() => setIsSettingsDrawerVisible(false)}
         onLogout={handleLogout}
+      />
+
+      {/* Send Modal */}
+      <TransferBalanceButton
+        showOnlyTransferButton={true}
+        showCustomWalletInput={true}
+        buttonLabel="Send"
+        externalModalVisible={isSendModalVisible}
+        externalSetModalVisible={setIsSendModalVisible}
+      />
+
+      {/* Receive Modal */}
+      <QRCodeModal
+        visible={isReceiveModalVisible}
+        onClose={() => setIsReceiveModalVisible(false)}
+        walletAddress={walletAddress || ''}
       />
     </View>
   );

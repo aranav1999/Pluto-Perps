@@ -18,7 +18,7 @@ import COLORS from '../../../../assets/colors';
 
 export interface ActionDetailModalProps {
   visible: boolean;
-  action: any;
+  action: any; // Can be Action or GroupedSwapAction
   onClose: () => void;
   walletAddress?: string;
 }
@@ -101,6 +101,9 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
 
   if (!action) return null;
 
+  // Check if this is a grouped swap action
+  const isGroupedSwap = 'isGroupedSwap' in action && action.isGroupedSwap;
+
   // Determine the action label using enriched type if available
   let actionType =
     action.enrichedType ||
@@ -108,10 +111,15 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     action.type ||
     'Transaction';
 
-  // Prettier action type name for display
-  if (actionType === 'SWAP') actionType = 'Swap';
-  if (actionType === 'TRANSFER') actionType = 'Transfer';
-  if (actionType === 'TOKEN_TRANSFER') actionType = 'Token Transfer';
+  // Special handling for grouped swaps
+  if (isGroupedSwap) {
+    actionType = 'Grouped Swap';
+  } else {
+    // Prettier action type name for display
+    if (actionType === 'SWAP') actionType = 'Swap';
+    if (actionType === 'TRANSFER') actionType = 'Transfer';
+    if (actionType === 'TOKEN_TRANSFER') actionType = 'Token Transfer';
+  }
 
   const accentColor = getActionColor(actionType);
   const signature = action.signature || '';
@@ -127,12 +135,26 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   let symbol = 'SOL';
   let direction = 'neutral';
   let swapDetails = null;
+  let groupedSwapDetails = null;
 
   // Get the original address before truncation
   let originalFromAddress = '';
   let originalToAddress = '';
 
-  if (action.enrichedData) {
+  // Special handling for grouped swap actions
+  if (isGroupedSwap) {
+    const groupedAction = action;
+    groupedSwapDetails = {
+      inputAmount: groupedAction.netInputAmount?.toFixed(4) || '?',
+      inputSymbol: groupedAction.netInputSymbol || '?',
+      outputAmount: groupedAction.netOutputAmount?.toFixed(4) || '?',
+      outputSymbol: groupedAction.netOutputSymbol || '?',
+      transactionCount: groupedAction.groupedTransactions?.length || 0,
+      transactions: groupedAction.groupedTransactions || [],
+    };
+    direction = 'neutral';
+  }
+  else if (action.enrichedData) {
     // Get details from enriched data
     if (action.enrichedType === 'SWAP') {
       const {
@@ -417,6 +439,60 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                         <Text style={styles.swapLabel}>Received</Text>
                       </View>
                     </View>
+                  </View>
+                )}
+
+                {/* Grouped Swap Details */}
+                {groupedSwapDetails && (
+                  <View style={styles.swapContainer}>
+                    <View style={styles.groupedSwapHeader}>
+                      <Text style={styles.groupedSwapTitle}>
+                        Grouped Swap ({groupedSwapDetails.transactionCount} transactions)
+                      </Text>
+                      <Text style={styles.groupedSwapSubtitle}>
+                        Net result from {groupedSwapDetails.transactionCount} related transactions
+                      </Text>
+                    </View>
+                    <View style={styles.swapRow}>
+                      <View style={styles.swapAmount}>
+                        <Text style={styles.swapValue}>
+                          {groupedSwapDetails.inputAmount} {groupedSwapDetails.inputSymbol}
+                        </Text>
+                        <Text style={styles.swapLabel}>Total Paid</Text>
+                      </View>
+                      <View style={styles.swapArrow}>
+                        <FontAwesome5
+                          name="arrow-right"
+                          size={14}
+                          color={COLORS.accessoryDarkColor}
+                        />
+                      </View>
+                      <View style={styles.swapAmount}>
+                        <Text style={styles.swapValue}>
+                          {groupedSwapDetails.outputAmount} {groupedSwapDetails.outputSymbol}
+                        </Text>
+                        <Text style={styles.swapLabel}>Total Received</Text>
+                      </View>
+                    </View>
+
+                    {/* Show individual transactions if there are multiple */}
+                    {groupedSwapDetails.transactionCount > 1 && (
+                      <View style={styles.individualTransactionsContainer}>
+                        <Text style={styles.individualTransactionsTitle}>
+                          Individual Transactions:
+                        </Text>
+                        {groupedSwapDetails.transactions.map((tx: any, index: number) => (
+                          <View key={tx.signature || index} style={styles.individualTransaction}>
+                            <Text style={styles.individualTransactionSignature}>
+                              {truncateAddress(tx.signature || '')}
+                            </Text>
+                            <Text style={styles.individualTransactionDescription}>
+                              {tx.description || 'Transaction'}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
                   </View>
                 )}
 
