@@ -109,6 +109,30 @@ export const styles = StyleSheet.create({
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
+    // Logout-specific styles to make it stand out
+    logoutMenuItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        marginTop: 12,
+        marginHorizontal: 16,
+        borderRadius: 12,
+        backgroundColor: 'rgba(239, 68, 68, 0.1)', // Red background with transparency
+        borderWidth: 1,
+        borderColor: 'rgba(239, 68, 68, 0.3)', // Red border
+    },
+    logoutMenuText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: '#EF4444', // Red color for logout text
+        fontFamily: TYPOGRAPHY.fontFamily,
+    },
+    logoutSection: {
+        paddingBottom: 20,
+        paddingTop: 10,
+    },
     bottomSection: {
         paddingHorizontal: 20,
         paddingBottom: Platform.OS === 'ios' ? 30 : 20,

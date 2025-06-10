@@ -435,10 +435,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     fetchBalance();
   }, [selectedToken?.address, walletAddress]); // Only depend on token address and wallet address
 
-  const showSendToWalletButton =
-    (currentProvider === 'privy' ||
-      currentProvider === 'dynamic' ||
-      currentProvider === 'mwa') && !showOnlyTransferButton;
+      const showSendToWalletButton =
+      (currentProvider === 'privy' ||
+        currentProvider === 'mwa') && !showOnlyTransferButton;
 
   // Gesture handlers for swipe down to close
   const onGestureEvent = (event: any) => {

@@ -93,6 +93,7 @@ import TwitterIcon from './TwitterIcon';
 import PrivacyIcon from './PrivacyIcon';
 import TermsIcon from './TermsIcon';
 import CheckIcon from './CheckIcon';
+import LogoutIcon from './LogoutIcon';
 
 export default {
   SolanaDot,
@@ -190,4 +191,5 @@ export default {
   PrivacyIcon,
   TermsIcon,
   CheckIcon,
+  LogoutIcon,
 };

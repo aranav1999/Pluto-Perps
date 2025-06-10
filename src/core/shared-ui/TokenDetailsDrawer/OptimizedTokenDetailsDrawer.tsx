@@ -16,6 +16,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { styles } from './TokenDetailsDrawer.styles';
 import { Timeframe, useCoingecko } from '@/modules/data-module/hooks/useCoingecko';
@@ -78,7 +79,8 @@ const TokenInfo = React.memo<{
   isNft?: boolean;
   price?: number;
   changePercent?: number;
-}>(({ name, symbol, isCollection, isNft, price, changePercent }) => {
+  onSwapPress?: () => void;
+}>(({ name, symbol, isCollection, isNft, price, changePercent, onSwapPress }) => {
   const priceColor = useMemo(() => {
     if (typeof changePercent !== 'number') return '#666666';
     return changePercent > 0 ? '#00C851' : changePercent < 0 ? '#FF5252' : '#666666';
@@ -92,12 +94,23 @@ const TokenInfo = React.memo<{
 
   return (
     <View style={styles.tokenNameContainer}>
-      <Text style={styles.tokenName} numberOfLines={2}>
-        {displayName}
-      </Text>
-      {!isCollection && !isNft && displaySymbol && (
-        <Text style={styles.tokenSymbol}>{displaySymbol}</Text>
-      )}
+      <View style={styles.tokenNameRow}>
+        <View style={styles.tokenTextContainer}>
+          <Text style={styles.tokenName} numberOfLines={2}>
+            {displayName}
+          </Text>
+          {!isCollection && !isNft && displaySymbol && (
+            <Text style={styles.tokenSymbol}>{displaySymbol}</Text>
+          )}
+        </View>
+
+        {!isCollection && !isNft && onSwapPress && (
+          <TouchableOpacity style={styles.swapButton} onPress={onSwapPress}>
+            <Text style={styles.swapButtonText}>Swap</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       {hasValidPrice && !isCollection && !isNft && (
         <View style={styles.priceContainer}>
           <Text style={styles.tokenPrice}>
@@ -217,7 +230,7 @@ const RiskAnalysisSection = React.memo<{
               const riskName = risk?.name || `Risk Factor ${index + 1}`;
               const riskLevel = risk?.level || 'unknown';
               const riskDescription = risk?.description || 'No description available';
-              
+
               return (
                 <View key={index} style={styles.riskFactorItem}>
                   <View style={styles.riskFactorHeader}>
@@ -287,7 +300,7 @@ const OverviewTab = React.memo<{
                 </Text>
               </View>
             )}
-            
+
             {/* Chart Container */}
             <View style={styles.jupiterChartContainer}>
               <LineGraph
@@ -297,7 +310,7 @@ const OverviewTab = React.memo<{
                 isLoading={isPriceHistoryLoading}
               />
             </View>
-            
+
             {/* Timeframe Buttons */}
             <View style={styles.timeframeContainer}>
               {(['24H', '7D', '1M', '1Y'] as const).map((timeframe) => (
@@ -353,7 +366,7 @@ const OverviewTab = React.memo<{
             {String((birdeyeData?.decimals || tokenData?.decimals) ?? '-')}
           </Text>
         </View>
-        
+
         {birdeyeData && (
           <>
             <View style={styles.detailRow}>
@@ -460,7 +473,8 @@ const OverviewTab = React.memo<{
 
 const OptimizedTokenDetailsDrawer: React.FC = () => {
   const dispatch = useAppDispatch();
-  
+  const navigation = useNavigation();
+
   // Use memoized selectors to prevent unnecessary re-renders
   const isVisible = useAppSelector(selectIsDrawerVisible);
   const selectedTokenMint = useAppSelector(selectSelectedTokenMint);
@@ -475,7 +489,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
   const isPriceHistoryLoading = useAppSelector(selectIsPriceHistoryLoading);
   const shouldFetchPriceHistory = useAppSelector(selectShouldFetchPriceHistory);
   const hasPriceHistory = useAppSelector(selectHasPriceHistory);
-  
+
   // Animation refs
   const slideAnim = useRef(new Animated.Value(0)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -497,23 +511,23 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
   // Memoized and throttled price history fetch handler
   const handleFetchPriceHistory = useCallback(() => {
     if (!selectedTokenMint) return;
-    
+
     const now = Date.now();
     const timeSinceLastFetch = now - lastPriceHistoryFetchRef.current;
     const MIN_FETCH_INTERVAL = 30000; // 30 seconds minimum between fetches
-    
+
     // Throttle rapid successive calls
     if (timeSinceLastFetch < MIN_FETCH_INTERVAL) {
       console.log('🚫 Price history fetch throttled, too soon since last fetch');
       return;
     }
-    
+
     lastPriceHistoryFetchRef.current = now;
     console.log('📈 Fetching price history for:', selectedTokenMint);
-    
-    dispatch(fetchBirdeyePriceHistory({ 
-      tokenMint: selectedTokenMint, 
-      timeframe: '24h' 
+
+    dispatch(fetchBirdeyePriceHistory({
+      tokenMint: selectedTokenMint,
+      timeframe: '24h'
     }));
   }, [dispatch, selectedTokenMint]);
 
@@ -545,7 +559,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
       // Reset animation values
       slideAnim.setValue(1);
       backdropOpacity.setValue(0);
-      
+
       // Animate in
       Animated.parallel([
         Animated.timing(backdropOpacity, {
@@ -592,16 +606,16 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
       const drawerTop = height * 0.15;
       const headerHeight = 100;
       const isInHeaderArea = pageY < drawerTop + headerHeight;
-      
+
       // Capture drag down gestures in header or when scrolled to top
       if (isInHeaderArea && gestureState.dy > 5) {
         return true;
       }
-      
+
       if (!isInHeaderArea && isScrolledToTop && gestureState.dy > 10) {
         return Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
       }
-      
+
       return false;
     },
     onPanResponderGrant: () => {
@@ -617,7 +631,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
     },
     onPanResponderRelease: (_, gestureState) => {
       const shouldClose = gestureState.dy > 80 || gestureState.vy > 0.5;
-      
+
       if (shouldClose) {
         handleClose();
       } else {
@@ -650,7 +664,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
   useEffect(() => {
     if (isVisible && selectedTokenMint) {
       dispatch(fetchAllTokenDetails(selectedTokenMint));
-      
+
       // Set Coingecko ID if available
       if (jupiterData?.extensions?.coingeckoId) {
         setSelectedCoinId(jupiterData.extensions.coingeckoId.toLowerCase());
@@ -662,6 +676,29 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
   const handleClose = useCallback(() => {
     dispatch(closeTokenDetails());
   }, [dispatch]);
+
+  // Memoized swap handler
+  const handleSwapPress = useCallback(() => {
+    // Close the drawer first
+    handleClose();
+
+    // Prepare token data for swap screen
+    const tokenForSwap = {
+      address: selectedTokenMint,
+      symbol: tokenInfo?.symbol || birdeyeData?.symbol || 'Unknown',
+      name: tokenInfo?.name || birdeyeData?.name || 'Unknown Token',
+      logoURI: tokenInfo?.logoURI || birdeyeData?.logoURI,
+      mint: selectedTokenMint,
+    };
+
+    // Navigate to the swap screen with the current token as input
+    // @ts-ignore - navigation types may not be perfectly typed
+    navigation.navigate('SwapScreen', {
+      inputToken: tokenForSwap,
+      shouldInitialize: true,
+      showBackButton: true,
+    });
+  }, [handleClose, navigation, selectedTokenMint, tokenInfo, birdeyeData]);
 
   // Memoized OverviewTab props to prevent unnecessary re-renders
   const overviewTabProps = useMemo(() => ({
@@ -689,11 +726,11 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
       transparent
       visible={isVisible}
       onRequestClose={handleClose}>
-      
+
       {/* Animated backdrop */}
-      <Animated.View 
+      <Animated.View
         style={[
-          styles.modalOverlay, 
+          styles.modalOverlay,
           { opacity: backdropOpacity }
         ]}
       >
@@ -721,7 +758,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
       >
         {/* Drag handle */}
         <View style={styles.dragHandle} />
-        
+
         <View style={styles.drawerHeader}>
           <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
             <Text style={styles.closeButtonText}>{'\u2715'}</Text>
@@ -748,6 +785,7 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
             isNft={false}
             price={typeof (birdeyeData?.priceInUSD || timeframePrice) === 'number' ? (birdeyeData?.priceInUSD || timeframePrice) : undefined}
             changePercent={typeof (birdeyeData?.change24hPercent || timeframeChangePercent) === 'number' ? (birdeyeData?.change24hPercent || timeframeChangePercent) : undefined}
+            onSwapPress={handleSwapPress}
           />
         </View>
 

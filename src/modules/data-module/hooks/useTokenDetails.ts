@@ -17,6 +17,7 @@ import {
     fetchTokenSecurity,
     fetchTradeData
 } from '../services/tokenDetailsService';
+import { getTokenRiskReport, TokenRiskReport } from '@/shared/services/rugCheckService';
 
 interface UseTokenDetailsProps {
     tokenAddress: string;
@@ -26,6 +27,7 @@ interface UseTokenDetailsProps {
 interface UseTokenDetailsReturn extends TokenDetailData {
     handleTimeframeChange: (timeframe: Timeframe) => void;
     getTimestamps: () => number[];
+    riskReport: TokenRiskReport | null;
 }
 
 export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps): UseTokenDetailsReturn {
@@ -35,6 +37,7 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
     const [tokenSecurity, setTokenSecurity] = useState<TokenSecurity | null>(null);
     const [marketData, setMarketData] = useState<TokenMarketData | null>(null);
     const [tradeData, setTradeData] = useState<TokenTradeData | null>(null);
+    const [riskReport, setRiskReport] = useState<TokenRiskReport | null>(null);
     const [loading, setLoading] = useState(true);
     const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1D');
 
@@ -48,7 +51,8 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
                 fetchTokenOverview(tokenAddress).then(setTokenOverview),
                 fetchTokenSecurity(tokenAddress).then(setTokenSecurity),
                 fetchMarketData(tokenAddress).then(setMarketData),
-                fetchTradeData(tokenAddress).then(setTradeData)
+                fetchTradeData(tokenAddress).then(setTradeData),
+                getTokenRiskReport(tokenAddress, true).then(setRiskReport).catch(() => setRiskReport(null))
             ]);
         } catch (error) {
             console.error('Error fetching token data:', error);
@@ -100,6 +104,7 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
         loading,
         selectedTimeframe,
         handleTimeframeChange,
-        getTimestamps
+        getTimestamps,
+        riskReport
     };
 } 

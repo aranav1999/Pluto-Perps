@@ -121,6 +121,31 @@ export const styles = StyleSheet.create({
   tokenNameContainer: {
     flex: 1,
   },
+  tokenNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  tokenTextContainer: {
+    flex: 1,
+    marginRight: 12,
+  },
+  swapButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  swapButtonText: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.white,
+  },
   tokenName: {
     fontSize: TYPOGRAPHY.size.xl,
     fontWeight: TYPOGRAPHY.weights.bold,

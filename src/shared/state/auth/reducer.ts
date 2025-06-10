@@ -2,7 +2,7 @@ import {SERVER_URL} from '@env';
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 
 export interface AuthState {
-  provider: 'privy' | 'dynamic' | 'turnkey' | 'mwa' |  null;
+  provider: 'privy' | 'mwa' |  null;
   address: string | null;
   isLoggedIn: boolean;
   profilePicUrl: string | null;
@@ -255,7 +255,7 @@ const authSlice = createSlice({
     loginSuccess(
       state,
       action: PayloadAction<{
-        provider: 'privy' | 'dynamic' | 'turnkey' | 'mwa';
+        provider: 'privy' | 'mwa';
         address: string;
         profilePicUrl?: string;
         username?: string;

@@ -577,6 +577,22 @@ function SideDrawer({
             </TouchableOpacity>
           </View>
 
+          {/* Logout Section - positioned at bottom of middle section */}
+          <View style={styles.logoutSection}>
+            <TouchableOpacity
+              style={styles.logoutMenuItem}
+              onPress={() => {
+                onClose();
+                onLogout();
+              }}
+              activeOpacity={0.7}>
+              <View style={styles.menuLeft}>
+                <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
+                <Text style={styles.logoutMenuText}>Logout</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+
           {/* Bottom Section */}
           <View style={styles.bottomSection}>
             <View style={styles.bottomActions}>

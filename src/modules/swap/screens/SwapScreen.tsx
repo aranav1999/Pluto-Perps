@@ -45,6 +45,7 @@ export default function SwapScreen() {
 
   // Get parameters from route if they exist
   const routeParams = route.params || {};
+  const showBackButton = route.params?.showBackButton || false;
 
   // Handle back button press
   const handleBack = () => {
@@ -124,7 +125,10 @@ export default function SwapScreen() {
             style={Platform.OS === 'android' ? androidStyles.headerContainer : undefined}
           />
 
-          <View style={styles.contentContainer}>
+          <View style={[
+            styles.contentContainer,
+            showBackButton && { marginTop: 60 } // Add extra margin when back button is shown
+          ]}>
             <ScrollView
               style={styles.fullWidthScroll}
               bounces={false}

@@ -136,13 +136,13 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                                 <View
                                     style={[
                                         styles.holderBar,
-                                        { width: `${Math.min(100, holder.pct * 100)}%` },
+                                        { width: `${Math.min(100, holder.pct)}%` },
                                         holder.insider && styles.insiderBar
                                     ]}
                                 />
                             </View>
                             <Text style={styles.holderPercentage}>
-                                {(holder.pct * 100).toFixed(2)}%
+                                {holder.pct.toFixed(2)}%
                             </Text>
                             {holder.insider && (
                                 <View style={styles.insiderBadge}>

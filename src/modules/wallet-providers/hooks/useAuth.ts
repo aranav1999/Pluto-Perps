@@ -4,7 +4,6 @@ import {loginSuccess, logoutSuccess} from '@/shared/state/auth/reducer';
 import {usePrivyWalletLogic} from '../services/walletProviders/privy';
 import {useCustomization} from '@/shared/config/CustomizationProvider';
 import {useAppNavigation} from '@/shared/hooks/useAppNavigation';
-import {getDynamicClient} from '../services/walletProviders/dynamic';
 import {useAppSelector} from '@/shared/hooks/useReduxHooks';
 import {VersionedTransaction, PublicKey} from '@solana/web3.js';
 import {useLoginWithOAuth} from '@privy-io/expo';
@@ -14,8 +13,7 @@ import { StandardWallet, LoginMethod, WalletMonitorParams } from '../types';
  * Summarized usage:
  *  1) Read which provider is set from config.
  *  2) If 'privy', we handle via `usePrivyWalletLogic`.
- *  3) If 'dynamic', we handle via `useDynamicWalletLogic`.
- *  4) If 'turnkey', we handle via `useTurnkeyWalletLogic`.
+ *  3) If 'mwa', we handle via stored Redux state.
  */
 export function useAuth() {
   const {auth: authConfig} = useCustomization();
@@ -332,7 +330,6 @@ export function useAuth() {
   return {
     status: '', 
     logout: safeLogout,
-    // Auth methods
     loginWithGoogle: async () => {},
     loginWithApple: async () => {},
     loginWithEmail: async () => {},
