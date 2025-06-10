@@ -31,6 +31,73 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 
 const { width } = Dimensions.get('window');
 
+// Skeleton Element Component
+const SkeletonElement = ({ style }: { style: any }) => {
+  const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerAnimatedValue, {
+        toValue: 1,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+    );
+    shimmerAnimation.start();
+    return () => shimmerAnimation.stop();
+  }, [shimmerAnimatedValue]);
+
+  const translateX = shimmerAnimatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-width, width],
+  });
+
+  return (
+    <View style={[styles.skeletonElement, style]}>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.shimmer,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </View>
+  );
+};
+
+// Token Skeleton Component
+const TokenSkeleton = ({ index }: { index: number }) => {
+  const delay = index * 100;
+
+  return (
+    <Animated.View style={styles.tokenSkeletonRow}>
+      {/* Ranking Column */}
+      <View style={styles.rankingColumn}>
+        <SkeletonElement style={styles.skeletonRanking} />
+      </View>
+
+      {/* Token Info Column */}
+      <View style={styles.tokenInfoColumn}>
+        <SkeletonElement style={styles.skeletonLogo} />
+        <View style={styles.tokenDetails}>
+          <SkeletonElement style={styles.skeletonSymbol} />
+          <SkeletonElement style={styles.skeletonName} />
+        </View>
+      </View>
+
+      {/* Liquidity Column */}
+      <View style={styles.liquidityColumn}>
+        <SkeletonElement style={styles.skeletonPrice} />
+      </View>
+
+      {/* Market Cap Column */}
+      <View style={styles.marketCapColumn}>
+        <SkeletonElement style={styles.skeletonPrice} />
+      </View>
+    </Animated.View>
+  );
+};
+
 // Combined token type for rendering
 type DisplayToken = TrendingToken | TokenInfo;
 
@@ -419,18 +486,20 @@ export default function SearchScreen() {
   const renderEmptyState = () => {
     if (trendingLoading) {
       return (
-        <View style={styles.loaderContainer}>
-          <ActivityIndicator size="large" color={COLORS.brandPrimary} style={styles.loader} />
-          <Text style={styles.loaderText}>Loading trending tokens...</Text>
+        <View style={styles.skeletonContainer}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <TokenSkeleton key={index} index={index} />
+          ))}
         </View>
       );
     }
 
     if (searchLoading) {
       return (
-        <View style={styles.loaderContainer}>
-          <ActivityIndicator size="large" color={COLORS.brandPrimary} style={styles.loader} />
-          <Text style={styles.loaderText}>Searching tokens...</Text>
+        <View style={styles.skeletonContainer}>
+          {Array.from({ length: 8 }, (_, index) => (
+            <TokenSkeleton key={index} index={index} />
+          ))}
         </View>
       );
     }
@@ -493,12 +562,9 @@ export default function SearchScreen() {
 
     if (isSearchingApi && searchLoading) {
       return (
-        <View style={styles.searchStatusInline}>
-          <ActivityIndicator size="small" color={COLORS.brandPrimary} style={{ marginRight: 8 }} />
-          <Text style={styles.searchStatusText}>
-            Searching all tokens...
-          </Text>
-        </View>
+        <Text style={styles.searchStatusText}>
+          Searching all tokens...
+        </Text>
       );
     }
 
@@ -963,5 +1029,50 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 0,
+  },
+  skeletonElement: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  shimmer: {
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+  },
+  tokenSkeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingLeft: 2,
+    paddingRight: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor,
+    borderRadius: 8,
+    marginBottom: 2,
+  },
+  skeletonRanking: {
+    width: 20,
+    height: 16,
+  },
+  skeletonLogo: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  skeletonSymbol: {
+    width: 60,
+    height: 16,
+    marginBottom: 4,
+  },
+  skeletonName: {
+    width: 80,
+    height: 12,
+  },
+  skeletonPrice: {
+    width: 50,
+    height: 16,
+  },
+  skeletonContainer: {
+    flex: 1,
+    paddingTop: 20,
   },
 }); 
