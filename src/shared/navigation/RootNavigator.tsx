@@ -20,7 +20,7 @@ import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
-import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen } from '@/screens';
+import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen, QrScannerScreen } from '@/screens';
 
 export type RootStackParamList = {
   IntroScreen: undefined;
@@ -69,6 +69,7 @@ export type RootStackParamList = {
     shouldInitialize?: boolean;
     showBackButton?: boolean;
   };
+  QrScannerScreen: undefined;
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -109,13 +110,13 @@ export default function RootNavigator() {
       return (
         <>
           {/* Always include IntroScreen even when logged in */}
-          <Stack.Screen 
-            name="IntroScreen" 
+          <Stack.Screen
+            name="IntroScreen"
             component={IntroScreen}
             options={customTransition}
           />
-          <Stack.Screen 
-            name="MainTabs" 
+          <Stack.Screen
+            name="MainTabs"
             component={MainTabs}
             options={customTransition}
           />
@@ -134,20 +135,21 @@ export default function RootNavigator() {
           <Stack.Screen name="WebViewScreen" component={WebViewScreen} />
           <Stack.Screen name="DeleteAccountConfirmationScreen" component={DeleteAccountConfirmationScreen} />
           <Stack.Screen name="SwapScreen" component={SwapScreen} />
+          <Stack.Screen name="QrScannerScreen" component={QrScannerScreen} />
         </>
       );
     } else {
       return (
         <>
-          <Stack.Screen 
-            name="IntroScreen" 
+          <Stack.Screen
+            name="IntroScreen"
             component={IntroScreen}
             options={customTransition}
           />
           <Stack.Screen name="LoginOptions" component={LoginScreen} />
           {/* Still include MainTabs for navigation from IntroScreen if user is found to be logged in */}
-          <Stack.Screen 
-            name="MainTabs" 
+          <Stack.Screen
+            name="MainTabs"
             component={MainTabs}
             options={customTransition}
           />

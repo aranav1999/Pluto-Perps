@@ -94,6 +94,7 @@ import PrivacyIcon from './PrivacyIcon';
 import TermsIcon from './TermsIcon';
 import CheckIcon from './CheckIcon';
 import LogoutIcon from './LogoutIcon';
+import QRScannerIcon from './QRScannerIcon';
 
 export default {
   SolanaDot,
@@ -192,4 +193,5 @@ export default {
   TermsIcon,
   CheckIcon,
   LogoutIcon,
+  QRScannerIcon,
 };

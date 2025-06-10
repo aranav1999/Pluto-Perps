@@ -20,65 +20,76 @@ interface AppHeaderProps {
    * Title to display in the center of the header
    */
   title?: string;
-  
+
   /**
    * Whether to show a back button on the left
    * @default true
    */
   showBackButton?: boolean;
-  
+
   /**
    * Whether to show the wallet address circle on the left
    * @default false
    */
   showWalletCircle?: boolean;
-  
+
   /**
    * Whether to show a bottom border gradient
    * @default true
    */
   showBottomGradient?: boolean;
-  
+
   /**
    * Whether to show default right icons (wallet)
    * @default true
    */
   showDefaultRightIcons?: boolean;
-  
+
+  /**
+   * Whether to show the QR scanner button
+   * @default true
+   */
+  showQrScanner?: boolean;
+
   /**
    * Custom component to render on the left side
    * (replaces back button/wallet circle if provided)
    */
   leftComponent?: React.ReactNode;
-  
+
   /**
    * Custom component to render on the right side
    * (replaces default icons if provided)
    */
   rightComponent?: React.ReactNode;
-  
+
   /**
    * Custom function to handle back button press
    * (if not provided, will use navigation.goBack)
    */
   onBackPress?: () => void;
-  
+
   /**
    * Custom function to handle wallet circle press
    * (if not provided, will open settings drawer)
    */
   onWalletCirclePress?: () => void;
-  
+
   /**
    * Custom function to handle wallet icon press
    */
   onWalletPress?: () => void;
-  
+
+  /**
+   * Custom function to handle QR scanner press
+   */
+  onQrScannerPress?: () => void;
+
   /**
    * Additional styles for the header container
    */
   style?: object;
-  
+
   /**
    * Custom gradient colors for the bottom border
    * @default ['transparent', COLORS.lightBackground]
@@ -95,18 +106,20 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   showWalletCircle = false,
   showBottomGradient = true,
   showDefaultRightIcons = true,
+  showQrScanner = true,
   leftComponent,
   rightComponent,
   onBackPress,
   onWalletCirclePress,
   onWalletPress,
+  onQrScannerPress,
   style,
   gradientColors = ['transparent', COLORS.lightBackground] as readonly [string, string],
 }) => {
   const navigation = useNavigation();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { logout } = useAuth();
-  
+
   // State for settings drawer with improved management
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
 
@@ -147,6 +160,16 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     }
   };
 
+  // Handle QR scanner press
+  const handleQrScannerPress = () => {
+    if (onQrScannerPress) {
+      onQrScannerPress();
+    } else {
+      // @ts-ignore - Navigation type is generic
+      navigation.navigate('QrScannerScreen');
+    }
+  };
+
   // Handle logout
   const handleLogout = () => {
     logout();
@@ -162,7 +185,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (leftComponent) {
       return leftComponent;
     }
-    
+
     if (showWalletCircle && walletAddress) {
       return (
         <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle}>
@@ -170,7 +193,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         </TouchableOpacity>
       );
     }
-    
+
     if (showBackButton) {
       return (
         <TouchableOpacity onPress={handleBackPress} style={styles.leftButton}>
@@ -178,18 +201,39 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         </TouchableOpacity>
       );
     }
-    
+
     return <View style={styles.leftPlaceholder} />;
   };
-  
+
+  // Render right component based on props
+  const renderRightComponent = () => {
+    if (rightComponent) {
+      return rightComponent;
+    }
+
+    if (showDefaultRightIcons || showQrScanner) {
+      return (
+        <View style={styles.rightContainer}>
+          {showQrScanner && (
+            <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButton}>
+              <Icons.QRScannerIcon width={28} height={28} color={COLORS.white} />
+            </TouchableOpacity>
+          )}
+        </View>
+      );
+    }
+
+    return <View style={styles.rightPlaceholder} />;
+  };
+
   return (
     <>
       <View style={[styles.container, style]}>
         {/* Left: Back button, wallet circle, or custom component */}
         {renderLeftComponent()}
-        
-        {/* Right: Custom component or placeholder */}
-        {rightComponent || <View style={styles.rightPlaceholder} />}
+
+        {/* Right: QR scanner or custom component */}
+        {renderRightComponent()}
       </View>
 
       {/* Side Drawer */}
