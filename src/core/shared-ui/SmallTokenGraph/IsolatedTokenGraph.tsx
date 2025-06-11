@@ -22,30 +22,49 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
     const [isReady, setIsReady] = useState(false);
     const [localData, setLocalData] = useState<{ data: number[], isPositive: boolean } | null>(null);
     const hasFetched = useRef(false);
+    const hasAnimated = useRef(false); // Track if animation has already completed
+    const isInitialized = useRef(false); // Track if component is initialized
+
     // Use a smaller numeric width for path calculation to center the graph better
     const numericWidth = typeof width === 'string' ? 150 : width;
 
-    // Animation value for fade-in effect
-    const fadeAnim = useRef(new Animated.Value(0)).current;
+    // Animation value for fade-in effect - start at 1 if already animated
+    const fadeAnim = useRef(new Animated.Value(hasAnimated.current ? 1 : 0)).current;
 
     const { fetchTokenPriceHistory, getTokenPriceHistory } = useTokenPriceHistory();
 
-    // Delay before starting to fetch and render
+    // Initialize component only once
     useEffect(() => {
-        if (delayMs > 0) {
-            const timer = setTimeout(() => {
-                console.log(`🎨 Graph ready for token: ${tokenAddress} (delay: ${delayMs}ms)`);
-                setIsReady(true);
-            }, delayMs);
-            return () => clearTimeout(timer);
-        } else {
-            setIsReady(true);
-        }
-    }, [delayMs, tokenAddress]);
+        if (!isInitialized.current) {
+            isInitialized.current = true;
 
-    // Fetch price history when ready
+            // Check if we already have cached data
+            const existingData = getTokenPriceHistory(tokenAddress);
+            if (existingData && existingData.data.length > 0) {
+                console.log(`📊 Component initialized with cached data for ${tokenAddress}`);
+                setLocalData(existingData);
+                setIsReady(true);
+                hasAnimated.current = true;
+                fadeAnim.setValue(1); // Start visible if data already exists
+                return;
+            }
+
+            // Otherwise start the delay process
+            if (delayMs > 0) {
+                const timer = setTimeout(() => {
+                    console.log(`🎨 Graph ready for token: ${tokenAddress} (delay: ${delayMs}ms)`);
+                    setIsReady(true);
+                }, delayMs);
+                return () => clearTimeout(timer);
+            } else {
+                setIsReady(true);
+            }
+        }
+    }, []); // Empty dependency array - only run once
+
+    // Fetch price history when ready (only if not already fetched)
     useEffect(() => {
-        if (isReady && tokenAddress && !hasFetched.current) {
+        if (isReady && tokenAddress && !hasFetched.current && !localData) {
             hasFetched.current = true;
 
             console.log(`🚀 Starting graph data fetch for: ${tokenAddress}`);
@@ -82,11 +101,12 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
                 clearTimeout(timeout);
             };
         }
-    }, [isReady, tokenAddress, fetchTokenPriceHistory, getTokenPriceHistory]);
+    }, [isReady, tokenAddress, fetchTokenPriceHistory, getTokenPriceHistory, localData]);
 
-    // Trigger fade-in animation when data becomes available
+    // Trigger fade-in animation when data becomes available (only if not already animated)
     useEffect(() => {
-        if (localData && localData.data.length > 0) {
+        if (localData && localData.data.length > 0 && !hasAnimated.current) {
+            hasAnimated.current = true;
             console.log(`🎭 Starting fade-in animation for ${tokenAddress}`);
             Animated.timing(fadeAnim, {
                 toValue: 1,
@@ -97,6 +117,26 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
             });
         }
     }, [localData, fadeAnim, tokenAddress]);
+
+    // Keep checking for cached data even after initialization
+    useEffect(() => {
+        if (!localData) {
+            const checkForCachedData = () => {
+                const cachedData = getTokenPriceHistory(tokenAddress);
+                if (cachedData && cachedData.data.length > 0) {
+                    console.log(`🔄 Restored cached data for ${tokenAddress}`);
+                    setLocalData(cachedData);
+                    if (!hasAnimated.current) {
+                        hasAnimated.current = true;
+                        fadeAnim.setValue(1); // Show immediately since data was already cached
+                    }
+                }
+            };
+
+            const interval = setInterval(checkForCachedData, 500);
+            return () => clearInterval(interval);
+        }
+    }, [localData, tokenAddress, getTokenPriceHistory, fadeAnim]);
 
     // Generate path data
     const pathData = React.useMemo(() => {
@@ -198,4 +238,7 @@ const styles = StyleSheet.create({
     },
 });
 
-export default React.memo(IsolatedTokenGraph); 
+export default React.memo(IsolatedTokenGraph, (prevProps, nextProps) => {
+    // Only re-render if tokenAddress changes
+    return prevProps.tokenAddress === nextProps.tokenAddress;
+}); 
