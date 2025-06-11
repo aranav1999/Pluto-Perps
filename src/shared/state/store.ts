@@ -26,7 +26,7 @@ const portfolioPersistConfig = {
   key: 'portfolio',
   storage: AsyncStorage,
   // Only persist the hiddenTokens array, not the dynamic data
-  whitelist: ['heliusData', 'birdeyeData', 'totalPortfolioValue', 'solBalance', 'solPrice'],
+  whitelist: ['hiddenTokens'],
 };
 
 // Apply persistence to portfolio reducer

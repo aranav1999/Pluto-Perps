@@ -112,7 +112,7 @@ const initialState: PortfolioState = {
 const SOL_DECIMAL = 1000000000; // 1 SOL = 10^9 lamports
 
 // Async thunk to fetch portfolio data from Helius
-export const fetchHeliusPortfolio = createAsyncThunk(
+const fetchHeliusPortfolio = createAsyncThunk(
   'portfolio/fetchHeliusPortfolio',
   async (walletAddress: string, thunkAPI) => {
     try {
@@ -133,7 +133,7 @@ export const fetchHeliusPortfolio = createAsyncThunk(
 );
 
 // Async thunk to fetch portfolio data from Birdeye
-export const fetchBirdeyePortfolio = createAsyncThunk(
+const fetchBirdeyePortfolio = createAsyncThunk(
   'portfolio/fetchBirdeyePortfolio',
   async (walletAddress: string, thunkAPI) => {
     try {
@@ -212,7 +212,7 @@ export const fetchBirdeyePortfolio = createAsyncThunk(
 );
 
 // Async thunk to fetch SOL price (can be expanded to use multiple sources)
-export const fetchSolPrice = createAsyncThunk(
+const fetchSolPrice = createAsyncThunk(
   'portfolio/fetchSolPrice',
   async (_, thunkAPI) => {
     try {
@@ -233,7 +233,7 @@ export const fetchSolPrice = createAsyncThunk(
 );
 
 // Async thunk to fetch all portfolio data
-export const fetchAllPortfolioData = createAsyncThunk(
+const fetchAllPortfolioData = createAsyncThunk(
   'portfolio/fetchAllPortfolioData',
   async (walletAddress: string, thunkAPI) => {
     const dispatch = thunkAPI.dispatch as any;
@@ -252,7 +252,7 @@ export const fetchAllPortfolioData = createAsyncThunk(
 );
 
 // Async thunk to load hidden tokens from AsyncStorage
-export const loadHiddenTokens = createAsyncThunk(
+const loadHiddenTokens = createAsyncThunk(
   'portfolio/loadHiddenTokens',
   async (_, thunkAPI) => {
     try {
@@ -269,7 +269,7 @@ export const loadHiddenTokens = createAsyncThunk(
 );
 
 // Async thunk to save hidden tokens to AsyncStorage
-export const saveHiddenTokens = createAsyncThunk(
+const saveHiddenTokens = createAsyncThunk(
   'portfolio/saveHiddenTokens',
   async (hiddenTokens: string[], thunkAPI) => {
     try {
@@ -278,6 +278,31 @@ export const saveHiddenTokens = createAsyncThunk(
     } catch (error: any) {
       console.error('Failed to save hidden tokens:', error);
       return thunkAPI.rejectWithValue(error.message);
+    }
+  }
+);
+
+// Async thunk to toggle and save hidden tokens
+const toggleAndSaveTokenVisibility = createAsyncThunk(
+  'portfolio/toggleAndSaveTokenVisibility',
+  async (tokenAddress: string, { getState }) => {
+    // Get current state
+    const state = getState() as any;
+    const currentHiddenTokens = state.portfolio.hiddenTokens as string[];
+    
+    // Calculate new hidden tokens array
+    const index = currentHiddenTokens.indexOf(tokenAddress);
+    const newHiddenTokens = index > -1 
+      ? currentHiddenTokens.filter(addr => addr !== tokenAddress)
+      : [...currentHiddenTokens, tokenAddress];
+    
+    // Save to AsyncStorage
+    try {
+      await AsyncStorage.setItem(HIDDEN_TOKENS_STORAGE_KEY, JSON.stringify(newHiddenTokens));
+      return newHiddenTokens;
+    } catch (error: any) {
+      console.error('Failed to save hidden tokens:', error);
+      throw error;
     }
   }
 );
@@ -387,6 +412,18 @@ const portfolioSlice = createSlice({
         portfolioSlice.caseReducers.updateComputedValues(state);
       });
 
+    // Hidden tokens
+    builder
+      .addCase(loadHiddenTokens.fulfilled, (state, action) => {
+        state.hiddenTokens = action.payload;
+      })
+      .addCase(saveHiddenTokens.fulfilled, (state, action) => {
+        state.hiddenTokens = action.payload;
+      })
+      .addCase(toggleAndSaveTokenVisibility.fulfilled, (state, action) => {
+        state.hiddenTokens = action.payload;
+      });
+
     // Handle Redux Persist rehydration
     builder
       .addCase(REHYDRATE, (state, action: any) => {
@@ -398,4 +435,15 @@ const portfolioSlice = createSlice({
 });
 
 export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, resetTokenVisibility, updateComputedValues } = portfolioSlice.actions;
+
+export { 
+  fetchHeliusPortfolio, 
+  fetchBirdeyePortfolio, 
+  fetchSolPrice, 
+  fetchAllPortfolioData,
+  loadHiddenTokens,
+  saveHiddenTokens,
+  toggleAndSaveTokenVisibility
+};
+
 export default portfolioSlice.reducer; 

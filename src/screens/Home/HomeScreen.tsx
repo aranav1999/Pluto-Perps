@@ -6,7 +6,6 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { fetchAllPortfolioData, toggleTokenVisibility } from '@/shared/state/portfolio/reducer';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import QRCodeModal from '@/components/QRCodeModal';
@@ -20,6 +19,7 @@ import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import ImageColors from 'react-native-image-colors';
 import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -191,7 +191,7 @@ export default function HomeScreen() {
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
-    dispatch(toggleTokenVisibility(tokenAddress));
+    dispatch(toggleAndSaveTokenVisibility(tokenAddress));
   }, [dispatch]);
 
   // Handle logout
