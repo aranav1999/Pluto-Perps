@@ -59,9 +59,14 @@ export function useAuth() {
 
     const loginWithGoogle = useCallback(async () => {
       try {
+        console.log('[useAuth] Starting Google OAuth login...');
         // Use direct OAuth login instead of handlePrivyLogin
         const result = await loginWithOAuth({ provider: 'google' });
         console.log('[useAuth] OAuth login result:', result);
+        
+        if (!result) {
+          throw new Error('Google authentication was cancelled or failed');
+        }
         
         console.log('[useAuth] Starting Solana wallet monitoring after successful login');
         
@@ -98,6 +103,7 @@ export function useAuth() {
         });
       } catch (error) {
         console.error('[useAuth] Google login error:', error);
+        throw error; // Re-throw to allow parent component to handle
       }
     }, [loginWithOAuth, monitorSolanaWallet, solanaWallet, dispatch, navigation]);
 
@@ -114,8 +120,7 @@ export function useAuth() {
         
         // Check if we have a valid authentication result before proceeding
         if (!result) {
-          console.error('[useAuth] Apple authentication failed - no result returned');
-          throw new Error('Apple authentication failed to complete');
+          throw new Error('Apple authentication was cancelled or failed');
         }
         
         console.log('[useAuth] Starting Solana wallet monitoring after successful login');
@@ -160,38 +165,38 @@ export function useAuth() {
     const loginWithEmail = useCallback(async () => {
       try {
         console.log('[useAuth] Starting email login process...');
-        if (handlePrivyLogin) {
-          await handlePrivyLogin({
-            loginMethod: 'email',
-            setStatusMessage: (msg) => {
-              console.log('[useAuth] Auth status:', msg);
-            }
-          });
-          
-          console.log('[useAuth] Email auth successful, starting wallet monitoring...');
-          await monitorSolanaWallet({
-            selectedProvider: 'privy',
-            setStatusMessage: (msg) => {
-              console.log('[useAuth] Wallet status:', msg);
-            },
-            onWalletConnected: info => {
-              console.log('[useAuth] Wallet connected successfully:', info);
-              // Set initial username from the wallet address when logging in
-              const initialUsername = info.address.substring(0, 6);
-              console.log('[useAuth] Setting initial username:', initialUsername);
-              
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: initialUsername
-              }));
-              
-              navigation.navigate('MainTabs');
-            },
-          });
-        } else {
+        if (!handlePrivyLogin) {
           throw new Error('Email login not available');
         }
+        
+        await handlePrivyLogin({
+          loginMethod: 'email',
+          setStatusMessage: (msg) => {
+            console.log('[useAuth] Auth status:', msg);
+          }
+        });
+        
+        console.log('[useAuth] Email auth successful, starting wallet monitoring...');
+        await monitorSolanaWallet({
+          selectedProvider: 'privy',
+          setStatusMessage: (msg) => {
+            console.log('[useAuth] Wallet status:', msg);
+          },
+          onWalletConnected: info => {
+            console.log('[useAuth] Wallet connected successfully:', info);
+            // Set initial username from the wallet address when logging in
+            const initialUsername = info.address.substring(0, 6);
+            console.log('[useAuth] Setting initial username:', initialUsername);
+            
+            dispatch(loginSuccess({
+              provider: 'privy', 
+              address: info.address,
+              username: initialUsername
+            }));
+            
+            navigation.navigate('MainTabs');
+          },
+        });
       } catch (error) {
         console.error('[useAuth] Email login error:', error);
         throw error; // Re-throw to allow component-level error handling

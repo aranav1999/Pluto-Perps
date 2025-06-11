@@ -74,7 +74,7 @@ export type RootStackParamList = {
 
 const Stack = createStackNavigator<RootStackParamList>();
 
-// Custom transition for seamless image animation
+// Custom transition for seamless image animation - completely invisible
 const customTransition: StackNavigationOptions = {
   cardStyleInterpolator: ({ current }) => ({
     cardStyle: {
@@ -85,13 +85,13 @@ const customTransition: StackNavigationOptions = {
     open: {
       animation: 'timing' as const,
       config: {
-        duration: 50, // Very fast transition to make it seamless
+        duration: 1, // Nearly instant transition for seamless blending
       },
     },
     close: {
       animation: 'timing' as const,
       config: {
-        duration: 50,
+        duration: 1,
       },
     },
   },
@@ -159,6 +159,7 @@ export default function RootNavigator() {
             name="LoginOptions" 
             component={LoginScreen}
             options={{
+              ...customTransition,
               gestureEnabled: false, // Disable swipe back gesture
             }}
           />

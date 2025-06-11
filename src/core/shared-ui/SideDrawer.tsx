@@ -437,6 +437,32 @@ function SideDrawer({
         onClose();
     };
 
+    const handleSmoothClose = () => {
+        // Trigger smooth close animation then call onClose
+        Animated.parallel([
+            Animated.spring(slideAnim, {
+                toValue: -DRAWER_WIDTH,
+                tension: 100,
+                friction: 10,
+                useNativeDriver: true,
+            }),
+            Animated.spring(scaleAnim, {
+                toValue: 0.95,
+                tension: 100,
+                friction: 10,
+                useNativeDriver: true,
+            }),
+            Animated.timing(backdropAnim, {
+                toValue: 0,
+                duration: 280,
+                easing: Easing.in(Easing.cubic),
+                useNativeDriver: true,
+            })
+        ]).start(() => {
+            onClose();
+        });
+    };
+
     if (!renderContent) {
         return null;
     }
@@ -445,9 +471,9 @@ function SideDrawer({
       <Modal
         transparent
         visible={isVisible}
-        onRequestClose={onClose}
+        onRequestClose={handleSmoothClose}
         animationType="none">
-        <TouchableWithoutFeedback onPress={onClose}>
+        <TouchableWithoutFeedback onPress={handleSmoothClose}>
           <Animated.View
             style={[
               styles.backdrop,
@@ -555,11 +581,6 @@ function SideDrawer({
                 />
                 <Text style={styles.menuText}>Privacy Policy</Text>
               </View>
-              <Icons.ArrowDown
-                width={16}
-                height={16}
-                color={COLORS.brandPrimary}
-              />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -569,11 +590,6 @@ function SideDrawer({
                 <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
                 <Text style={styles.menuText}>Terms of Use</Text>
               </View>
-              <Icons.ArrowDown
-                width={16}
-                height={16}
-                color={COLORS.brandPrimary}
-              />
             </TouchableOpacity>
           </View>
 
