@@ -18,6 +18,7 @@ import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+import ImageColors from 'react-native-image-colors';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -280,8 +281,85 @@ export default function HomeScreen() {
     const [isSwipeActive, setIsSwipeActive] = useState(false);
     const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
+    // Image and gradient state
+    const [imageLoaded, setImageLoaded] = useState(false);
+    const [imageError, setImageError] = useState(false);
+    const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
+      'transparent',
+      'rgba(255, 255, 255, 0.02)',
+      'rgba(255, 255, 255, 0.04)',
+      'rgba(255, 255, 255, 0.02)',
+      'transparent'
+    ]);
+
     const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
     const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
+
+    // Extract dominant colors from token image
+    const extractImageColors = async (imageUri: string) => {
+      try {
+        console.log(`[SwipeableTokenItem] Extracting colors for ${token.symbol}:`, imageUri);
+
+        const result = await ImageColors.getColors(imageUri, {
+          fallback: '#FFFFFF',
+          cache: true,
+          key: imageUri,
+        });
+
+        let primaryColor = '#FFFFFF';
+        let secondaryColor = '#FFFFFF';
+
+        if (Platform.OS === 'android') {
+          const androidResult = result as any;
+          primaryColor = androidResult.dominant || '#FFFFFF';
+          secondaryColor = androidResult.vibrant || androidResult.dominant || '#FFFFFF';
+        } else {
+          const iosResult = result as any;
+          primaryColor = iosResult.primary || '#FFFFFF';
+          secondaryColor = iosResult.secondary || iosResult.primary || '#FFFFFF';
+        }
+
+        console.log(`[SwipeableTokenItem] Colors for ${token.symbol}:`, { primaryColor, secondaryColor });
+
+        // Create more subtle gradient colors centered in the card
+        const gradientColors: [string, string, ...string[]] = [
+          'transparent', // Fully transparent at edges
+          `${primaryColor}08`, // Very subtle at 3.1% opacity
+          `${primaryColor}12`, // Slightly more visible at 7% opacity in center
+          `${secondaryColor}08`, // Back to subtle at 3.1% opacity
+          'transparent' // Fade to transparent at other edge
+        ];
+
+        setDominantColors(gradientColors);
+      } catch (error) {
+        console.warn(`[SwipeableTokenItem] Failed to extract colors for ${token.symbol}:`, error);
+        // Keep default gradient on error
+      }
+    };
+
+    // Extract colors when token image is available
+    useEffect(() => {
+      if (token.logoURI && !imageError) {
+        let imageUrl = token.logoURI;
+
+        // Ensure HTTPS for better compatibility
+        if (imageUrl.startsWith('http://')) {
+          imageUrl = imageUrl.replace('http://', 'https://');
+        }
+
+        extractImageColors(imageUrl);
+      }
+    }, [token.logoURI, token.symbol, imageError]);
+
+    const handleImageLoad = () => {
+      setImageLoaded(true);
+      console.log(`[SwipeableTokenItem] Image loaded successfully for ${token.symbol}`);
+    };
+
+    const handleImageError = (error: any) => {
+      console.warn(`[SwipeableTokenItem] Failed to load image for ${token.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
+      setImageError(true);
+    };
 
     // Handle swipe gesture
     const onGestureEvent = Animated.event(
@@ -460,14 +538,42 @@ export default function HomeScreen() {
               onPress={() => handleTokenPress(token)}
               activeOpacity={0.7}
             >
+              {/* Dynamic Gradient Background */}
+              <LinearGradient
+                colors={dominantColors}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.tokenGradientBackground}
+              />
+
               <View style={styles.tokenLeft}>
                 <View style={styles.tokenIconContainer}>
-                  {token.logoURI ? (
-                    <Image
-                      source={{ uri: token.logoURI }}
-                      style={styles.tokenIcon}
-                      onError={() => console.log('Failed to load token image:', token.logoURI)}
-                    />
+                  {token.logoURI && !imageError ? (
+                    <>
+                      {!imageLoaded && (
+                        <View style={[styles.tokenIconPlaceholder, { position: 'absolute', zIndex: 1 }]}>
+                          <ActivityIndicator size="small" color={COLORS.greyMid} />
+                        </View>
+                      )}
+                      <Image
+                        source={{
+                          uri: token.logoURI,
+                          ...(Platform.OS === 'android' && {
+                            cache: 'force-cache',
+                            headers: {
+                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                            },
+                          }),
+                        }}
+                        style={[
+                          styles.tokenIcon,
+                          !imageLoaded && { opacity: 0 }
+                        ]}
+                        onLoad={handleImageLoad}
+                        onError={handleImageError}
+                        resizeMode="cover"
+                      />
+                    </>
                   ) : (
                     <View style={styles.tokenIconPlaceholder}>
                       <Text style={styles.tokenIconText}>
