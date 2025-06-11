@@ -545,29 +545,55 @@ function SideDrawer({
     navigation.navigate('LaunchedTokens');
   };
 
+    const handleSmoothClose = () => {
+        // Trigger smooth close animation then call onClose
+        Animated.parallel([
+            Animated.spring(slideAnim, {
+                toValue: -DRAWER_WIDTH,
+                tension: 100,
+                friction: 10,
+                useNativeDriver: true,
+            }),
+            Animated.spring(scaleAnim, {
+                toValue: 0.95,
+                tension: 100,
+                friction: 10,
+                useNativeDriver: true,
+            }),
+            Animated.timing(backdropAnim, {
+                toValue: 0,
+                duration: 280,
+                easing: Easing.in(Easing.cubic),
+                useNativeDriver: true,
+            })
+        ]).start(() => {
+            onClose();
+        });
+    };
+
   if (!renderContent) {
     return null;
   }
 
-  return (
-    <Modal
-      transparent
-      visible={isVisible}
-      onRequestClose={onClose}
-      animationType="none">
-      <TouchableWithoutFeedback onPress={onClose}>
-        <Animated.View
-          style={[
-            styles.backdrop,
-            {
-              opacity: backdropAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 1],
-              }),
-            },
-          ]}
-        />
-      </TouchableWithoutFeedback>
+    return (
+      <Modal
+        transparent
+        visible={isVisible}
+        onRequestClose={handleSmoothClose}
+        animationType="none">
+        <TouchableWithoutFeedback onPress={handleSmoothClose}>
+          <Animated.View
+            style={[
+              styles.backdrop,
+              {
+                opacity: backdropAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, 1],
+                }),
+              },
+            ]}
+          />
+        </TouchableWithoutFeedback>
 
       <Animated.View
         style={[

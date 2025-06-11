@@ -243,6 +243,8 @@ PODS:
     - ExpoModulesCore
   - ExpoFont (13.0.4):
     - ExpoModulesCore
+  - ExpoHaptics (14.0.1):
+    - ExpoModulesCore
   - ExpoImageManipulator (13.0.6):
     - EXImageLoader
     - ExpoModulesCore
@@ -2162,6 +2164,7 @@ DEPENDENCIES:
   - "ExpoDevice (from `../node_modules/.pnpm/expo-device@7.0.3_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel+core_c1ab0e629b48f275c36071f5718f8ad6/node_modules/expo-device/ios`)"
   - "ExpoFileSystem (from `../node_modules/.pnpm/expo-file-system@18.0.12_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@bab_bdd0dd0304e664c5eac22b542dfb326e/node_modules/expo-file-system/ios`)"
   - "ExpoFont (from `../node_modules/.pnpm/expo-font@13.0.4_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel+core@_36bdced69db0e6d95e99856f55e6df07/node_modules/expo-font/ios`)"
+  - "ExpoHaptics (from `../node_modules/.pnpm/expo-haptics@14.0.1_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel+co_295072c2297e16258bfc0509e67d6723/node_modules/expo-haptics/ios`)"
   - "ExpoImageManipulator (from `../node_modules/.pnpm/expo-image-manipulator@13.0.6_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_c394d2dac0d285d2e2140ac570d48173/node_modules/expo-image-manipulator/ios`)"
   - "ExpoImagePicker (from `../node_modules/.pnpm/expo-image-picker@16.0.6_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@bab_625e4ce4558a2b72bd136fe474146eb5/node_modules/expo-image-picker/ios`)"
   - "ExpoKeepAwake (from `../node_modules/.pnpm/expo-keep-awake@14.0.3_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel_5e459f4018d74a0af26787b62afa7320/node_modules/expo-keep-awake/ios`)"
@@ -2307,6 +2310,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/.pnpm/expo-file-system@18.0.12_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@bab_bdd0dd0304e664c5eac22b542dfb326e/node_modules/expo-file-system/ios"
   ExpoFont:
     :path: "../node_modules/.pnpm/expo-font@13.0.4_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel+core@_36bdced69db0e6d95e99856f55e6df07/node_modules/expo-font/ios"
+  ExpoHaptics:
+    :path: "../node_modules/.pnpm/expo-haptics@14.0.1_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_@babel+co_295072c2297e16258bfc0509e67d6723/node_modules/expo-haptics/ios"
   ExpoImageManipulator:
     :path: "../node_modules/.pnpm/expo-image-manipulator@13.0.6_expo@52.0.46_@babel+core@7.26.10_@babel+preset-env@7.26.9_c394d2dac0d285d2e2140ac570d48173/node_modules/expo-image-manipulator/ios"
   ExpoImagePicker:
@@ -2508,6 +2513,7 @@ SPEC CHECKSUMS:
   ExpoDevice: d36ab4186b6799a28fd449bb9a1c77455f23fd1a
   ExpoFileSystem: 42d363d3b96f9afab980dcef60d5657a4443c655
   ExpoFont: f354e926f8feae5e831ec8087f36652b44a0b188
+  ExpoHaptics: 8d199b2f33245ea85289ff6c954c7ee7c00a5b5d
   ExpoImageManipulator: 4aca9cc1d84e31f62a7e8075c19026d3ad62f852
   ExpoImagePicker: 24e5ba8da111f74519b1e6dc556e0b438b2b8464
   ExpoKeepAwake: b0171a73665bfcefcfcc311742a72a956e6aa680

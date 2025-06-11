@@ -14,6 +14,7 @@ const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 export default function IntroScreen() {
   const navigation = useAppNavigation();
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'LoginOptions' | null>(null);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   
   // Animation values
@@ -42,18 +43,34 @@ export default function IntroScreen() {
     return () => backHandler.remove();
   }, []);
 
-  const startTransitionAnimation = () => {
-    // Simple linear animation
+  const startTransitionToMainTabs = () => {
+    // Animation for MainTabs (original behavior)
     Animated.timing(animatedValue, {
       toValue: 1,
       duration: 800,
-      useNativeDriver: false, // Use non-native driver for consistency
+      useNativeDriver: false,
     }).start(() => {
-      // Small delay to ensure animation completes before navigation
       setTimeout(() => {
         navigation.reset({
           index: 0,
           routes: [{ name: 'MainTabs' }],
+        });
+      }, 100);
+    });
+  };
+
+  const startTransitionToLogin = () => {
+    // For LoginScreen transition, we want to end in the same state as LoginScreen's AnimatedBackground
+    // The AnimatedBackground shows the full image with gradients, so we should transition to that state
+    Animated.timing(animatedValue, {
+      toValue: 0.5, // Intermediate value to prepare for LoginScreen layout
+      duration: 600,
+      useNativeDriver: false,
+    }).start(() => {
+      setTimeout(() => {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'LoginOptions' }],
         });
       }, 100);
     });
@@ -66,9 +83,10 @@ export default function IntroScreen() {
       // PRIORITIZE Redux state check first - fastest path for logged in users
       if (isLoggedIn) {
         console.log('User logged in according to Redux state, starting transition to MainTabs');
+        setDestinationScreen('MainTabs');
         // Start animation before navigation
         setTimeout(() => {
-          startTransitionAnimation();
+          startTransitionToMainTabs();
         }, 1200); // Allow time to see the intro
         setIsCheckingAuth(false);
         return;
@@ -82,48 +100,54 @@ export default function IntroScreen() {
 
         if (authUser) {
           console.log('User authenticated via Dynamic client, starting transition to MainTabs');
+          setDestinationScreen('MainTabs');
           setTimeout(() => {
-            startTransitionAnimation();
+            startTransitionToMainTabs();
           }, 1200);
           setIsCheckingAuth(false);
         } else {
           console.log('User not authenticated, navigating to LoginOptions');
+          setDestinationScreen('LoginOptions');
           // Only add a short delay for non-authenticated users to see splash
           setTimeout(() => {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'LoginOptions' }],
-            });
-            setIsCheckingAuth(false);
+            startTransitionToLogin();
           }, 1500);
+          setIsCheckingAuth(false);
         }
       } catch (e) {
         console.log('Dynamic client not initialized yet or error:', e);
         // If there's an error with provider check but we already know we're not logged in
         // via Redux state, go to login
+        setDestinationScreen('LoginOptions');
         setTimeout(() => {
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'LoginOptions' }],
-          });
-          setIsCheckingAuth(false);
+          startTransitionToLogin();
         }, 1500);
+        setIsCheckingAuth(false);
       }
     };
 
     checkAuthStatus();
   }, [navigation, isLoggedIn]);
 
-  // Animate viewport height from full screen to HomeScreen size
+  // Animate viewport height based on destination
   const viewportHeight = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [screenHeight, screenHeight * 0.6], // Full screen to HomeScreen height
+    inputRange: [0, 0.5, 1],
+    outputRange: [
+      screenHeight, 
+      screenHeight * 0.7, // For LoginScreen, match LoginScreen's backgroundContainer height (70%)
+      screenHeight * 0.6 // For MainTabs, shrink to HomeScreen height
+    ],
   });
 
   // Gradually fade in the gradient effects as animation progresses
   const gradientOpacity = animatedValue.interpolate({
-    inputRange: [0, 0.3, 1],
-    outputRange: [0, 0, 1], // No gradients initially, then gradually fade in
+    inputRange: [0, 0.3, 0.5, 1],
+    outputRange: [
+      0, 
+      0, 
+      destinationScreen === 'LoginOptions' ? 1 : 0, // Full opacity for LoginScreen
+      destinationScreen === 'MainTabs' ? 1 : 1 // Full opacity for MainTabs
+    ],
     extrapolate: 'clamp',
   });
 
@@ -144,7 +168,7 @@ export default function IntroScreen() {
           style={styles.backgroundImage}
           imageStyle={styles.backgroundImageStyle}
         >
-          {/* Animated Gradient Overlay - starts invisible, becomes visible as animation progresses */}
+          {/* Animated Gradient Overlay - matches LoginScreen's AnimatedBackground */}
           <Animated.View style={[styles.gradientContainer, { opacity: gradientOpacity }]}>
             <LinearGradient
               colors={[
@@ -165,7 +189,7 @@ export default function IntroScreen() {
           </Animated.View>
         </ImageBackground>
         
-        {/* Animated Additional bottom fade - starts invisible, becomes visible as animation progresses */}
+        {/* Animated Additional bottom fade - matches LoginScreen's AnimatedBackground */}
         <Animated.View style={[styles.bottomFadeContainer, { opacity: gradientOpacity }]}>
           <LinearGradient
             colors={[

@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { SafeAreaView, StyleSheet, View, Animated } from 'react-native';
 import { AppHeader } from '@/core/shared-ui';
-import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import ActionsPage from '@/core/profile/components/actions/ActionsPage';
-import { fetchWalletActionsWithCache } from '@/shared/state/profile/reducer';
+import { useTransactionHistory } from '@/shared/state/transactionHistory';
 import COLORS from '@/assets/colors';
 
 // Animated skeleton item component
@@ -60,26 +60,25 @@ const HistorySkeleton = () => {
 };
 
 export default function HistoryScreen() {
-  const dispatch = useAppDispatch();
   const [refreshing, setRefreshing] = useState(false);
 
   const walletAddress = useAppSelector((state) => state.auth.address);
-  const myActions = useAppSelector((state) =>
-    walletAddress ? state.profile.actions.data[walletAddress] || [] : []
-  );
-  const loadingActions = useAppSelector((state) =>
-    walletAddress ? state.profile.actions.loading[walletAddress] || false : false
-  );
-  const fetchActionsError = useAppSelector((state) =>
-    walletAddress ? state.profile.actions.error[walletAddress] || null : null
-  );
+  
+  // Use the new transaction history system
+  const {
+    transactions,
+    loading: loadingActions,
+    error: fetchActionsError,
+    refreshHistory,
+    autoFetch,
+  } = useTransactionHistory(walletAddress || undefined);
 
-  // Fetch actions when component mounts and wallet address is available
+  // Auto-fetch when wallet address becomes available
   useEffect(() => {
     if (walletAddress) {
-      dispatch(fetchWalletActionsWithCache({ walletAddress }));
+      autoFetch();
     }
-  }, [dispatch, walletAddress]);
+  }, [walletAddress, autoFetch]);
 
   // Pull to refresh handler
   const onRefresh = useCallback(async () => {
@@ -88,10 +87,7 @@ export default function HistoryScreen() {
     console.log('HistoryScreen: Starting refresh...');
     setRefreshing(true);
     try {
-      await dispatch(fetchWalletActionsWithCache({
-        walletAddress,
-        forceRefresh: true
-      })).unwrap();
+      await refreshHistory();
       console.log('HistoryScreen: Refresh completed successfully');
     } catch (error) {
       console.error('HistoryScreen: Error refreshing transactions:', error);
@@ -102,10 +98,10 @@ export default function HistoryScreen() {
         setRefreshing(false);
       }, 500);
     }
-  }, [dispatch, walletAddress]);
+  }, [refreshHistory, walletAddress]);
 
   // Show skeleton when initially loading and no actions yet
-  const shouldShowSkeleton = loadingActions && myActions.length === 0 && !refreshing;
+  const shouldShowSkeleton = loadingActions && transactions.length === 0 && !refreshing;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -120,7 +116,7 @@ export default function HistoryScreen() {
         <HistorySkeleton />
       ) : (
         <ActionsPage
-          myActions={myActions}
+          myActions={[]} // Legacy prop - will be replaced by internal Birdeye data
           loadingActions={loadingActions}
           fetchActionsError={fetchActionsError}
           walletAddress={walletAddress || undefined}

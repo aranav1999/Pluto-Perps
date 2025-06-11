@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { View, Text, TouchableOpacity, Alert, Platform, Image } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, Alert, Platform, Image, Animated } from 'react-native';
+import LottieView from 'lottie-react-native';
 import Icons from '@/assets/svgs';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import styles from '@/screens/Common/login-screen/LoginScreen.styles';
@@ -8,12 +9,171 @@ import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { loginSuccess } from '@/shared/state/auth/reducer';
 import COLORS from '@/assets/colors';
+import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 
 import type { Web3MobileWallet } from '@solana-mobile/mobile-wallet-adapter-protocol-web3js';
 import type { Cluster, PublicKey as SolanaPublicKey } from '@solana/web3.js';
 
 // Add Solana Mobile image import
 import SolanaMobileImage from '@/assets/images/solana-mobile.jpg';
+
+// Animated Login Button Component
+interface AnimatedLoginButtonProps {
+  onPress: () => void;
+  icon: React.ReactNode;
+  text: string;
+  isLoading?: boolean;
+  isConnecting?: boolean; // New prop to control animation state
+}
+
+const AnimatedLoginButton: React.FC<AnimatedLoginButtonProps> = ({
+  onPress,
+  icon,
+  text,
+  isLoading = false,
+  isConnecting = false,
+}) => {
+  const lottieRef = useRef<LottieView>(null);
+  const arrowRotation = useRef(new Animated.Value(0)).current;
+  const buttonScale = useRef(new Animated.Value(1)).current;
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+
+  // Play animation when connecting state changes
+  useEffect(() => {
+    if (isConnecting && lottieRef.current) {
+      console.log(`[${text}] Starting dog animation`);
+      lottieRef.current.play();
+    }
+  }, [isConnecting, text]);
+
+  // Smooth transition animations when connecting state changes
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: isConnecting ? 0.9 : 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+  }, [isConnecting, fadeAnim]);
+
+  const handlePress = () => {
+    // Don't allow new presses while connecting or loading
+    if (isConnecting || isLoading) {
+      console.log(`[${text}] Button press blocked - already connecting`);
+      return;
+    }
+
+    console.log(`[${text}] Button pressed`);
+
+    // Start button press animation
+    Animated.sequence([
+      Animated.timing(buttonScale, {
+        toValue: 0.95,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(buttonScale, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    // Start arrow flip animation
+    Animated.timing(arrowRotation, {
+      toValue: 1,
+      duration: 600,
+      useNativeDriver: true,
+    }).start(() => {
+      // Reset arrow rotation after animation
+      arrowRotation.setValue(0);
+    });
+
+    // Call the actual onPress handler
+    onPress();
+  };
+
+  const arrowRotationStyle = arrowRotation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  // Enhanced button styling when connecting
+  const buttonStyle = [
+    styles.loginButton,
+    isConnecting && {
+      borderColor: COLORS.brandPrimary,
+      borderWidth: 2,
+      backgroundColor: COLORS.darkerBackground,
+    }
+  ];
+
+  const textStyle = [
+    styles.buttonText,
+    isConnecting && {
+      color: COLORS.white,
+      fontWeight: '600' as const,
+    }
+  ];
+
+  return (
+    <Animated.View style={{ 
+      transform: [{ scale: buttonScale }],
+      opacity: fadeAnim,
+    }}>
+      <TouchableOpacity 
+        style={buttonStyle} 
+        onPress={handlePress} 
+        disabled={isLoading || isConnecting}
+      >
+        <View style={styles.buttonContent}>
+          <View style={{ 
+            width: 40, 
+            height: 40, 
+            justifyContent: 'center', 
+            alignItems: 'center',
+            backgroundColor: isConnecting ? COLORS.brandPrimary + '20' : 'transparent',
+            borderRadius: 20,
+            borderWidth: isConnecting ? 2 : 0,
+            borderColor: COLORS.brandPrimary
+          }}>
+            {isConnecting ? (
+              <LottieView
+                ref={lottieRef}
+                source={dogWakingAnimation}
+                style={{ 
+                  width: 40, 
+                  height: 40,
+                }}
+                loop={true}
+                autoPlay={true}
+                resizeMode="contain"
+              />
+            ) : (
+              <View style={{ width: 24, height: 24, justifyContent: 'center', alignItems: 'center' }}>
+                {icon}
+              </View>
+            )}
+          </View>
+          <Text style={textStyle}>
+            {isConnecting ? 'Connecting...' : text}
+          </Text>
+        </View>
+        <Animated.View 
+          style={[
+            styles.arrowCircle,
+            isConnecting && { backgroundColor: COLORS.brandPrimary },
+            { transform: [{ rotate: arrowRotationStyle }] }
+          ]}
+        >
+          <Text style={[
+            styles.arrowText,
+            isConnecting && { color: COLORS.white }
+          ]}>›</Text>
+        </Animated.View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
 
 type TransactFunction = <T>(
   callback: (wallet: Web3MobileWallet) => Promise<T>
@@ -53,15 +213,21 @@ if (Platform.OS === 'android') {
 
 export interface EmbeddedWalletAuthProps {
   onWalletConnected: (info: {
-    provider: 'privy' | 'dynamic' | 'turnkey' | 'mwa';
+    provider: 'privy' | 'mwa';
     address: string;
   }) => void;
+  onAuthStart?: () => void;
+  onAuthError?: () => void;
   authMode?: 'login' | 'signup';
+  isAuthenticating?: boolean;
 }
 
 const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
   onWalletConnected,
+  onAuthStart,
+  onAuthError,
   authMode = 'login',
+  isAuthenticating = false,
 }) => {
   const {
     status,
@@ -75,44 +241,74 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
   const { auth: authConfig } = useCustomization();
   const navigation = useAppNavigation();
   const dispatch = useAppDispatch();
+  
+  // Local state to track which button is connecting
+  const [connectingButton, setConnectingButton] = useState<string | null>(null);
+  // Track if authentication has actually started
+  const [authStarted, setAuthStarted] = useState(false);
 
-  // For Dynamic, if user is already authenticated, trigger onWalletConnected immediately
+  // Debug logging for authentication state
   useEffect(() => {
-    if (authConfig.provider === 'dynamic' && status === 'authenticated' && user?.id) {
-      console.log('User already authenticated with Dynamic, triggering callback and navigating');
-      onWalletConnected({ provider: 'dynamic', address: user.id });
-
-      // Navigate to PlatformSelectionScreen after a short delay
-      // The delay ensures the onWalletConnected callback has time to complete
-      setTimeout(() => {
-        navigation.navigate('MainTabs' as never);
-      }, 100);
+    console.log('[EmbeddedWalletAuth] Auth state:', {
+      isAuthenticating,
+      connectingButton,
+      authStarted,
+      user: !!user,
+      solanaWallet: !!solanaWallet
+    });
+  }, [isAuthenticating, connectingButton, authStarted, user, solanaWallet]);
+  
+  // Track when authentication actually starts
+  useEffect(() => {
+    if (isAuthenticating && !authStarted) {
+      console.log('[EmbeddedWalletAuth] Authentication started');
+      setAuthStarted(true);
     }
-  }, [authConfig.provider, status, user, onWalletConnected, navigation]);
+  }, [isAuthenticating, authStarted]);
+
+  // Reset connecting button only when authentication that was started completes
+  useEffect(() => {
+    if (authStarted && !isAuthenticating && connectingButton) {
+      console.log('[EmbeddedWalletAuth] Authentication completed - resetting connecting button');
+      const resetTimeout = setTimeout(() => {
+        setConnectingButton(null);
+        setAuthStarted(false);
+      }, 500); // Small delay for smooth transition
+      
+      return () => clearTimeout(resetTimeout);
+    }
+  }, [authStarted, isAuthenticating, connectingButton]);
 
   const loginWithMWA = async () => {
-    // Check if we're on Android AND if all required modules are available
-    if (Platform.OS !== 'android') {
-      Alert.alert('Not Supported', 'Mobile Wallet Adapter is only available on Android devices');
-      return;
-    }
-
-    // Check if MWA modules are available (might not be in Expo Go)
-    if (!transact || !PublicKey || !Buffer) {
-      Alert.alert(
-        'Not Available',
-        'Mobile Wallet Adapter is not available in this environment. Please use another login method.'
-      );
-      return;
-    }
-
-    const APP_IDENTITY = {
-      name: 'Solana App Kit',
-      uri: 'https://solanaappkit.com',
-      icon: 'favicon.ico',
-    };
-
+    console.log('[EmbeddedWalletAuth] MWA login button pressed');
+    setConnectingButton('mwa');
+    onAuthStart?.(); // Notify parent that auth is starting
+    
     try {
+      // Check if we're on Android AND if all required modules are available
+      if (Platform.OS !== 'android') {
+        console.log('MWA not supported on this platform');
+        setConnectingButton(null);
+        setAuthStarted(false);
+        onAuthError?.();
+        return;
+      }
+
+      // Check if MWA modules are available (might not be in Expo Go)
+      if (!transact || !PublicKey || !Buffer) {
+        console.log('MWA modules not available in this environment');
+        setConnectingButton(null);
+        setAuthStarted(false);
+        onAuthError?.();
+        return;
+      }
+
+      const APP_IDENTITY = {
+        name: 'Solana App Kit',
+        uri: 'https://solanaappkit.com',
+        icon: 'favicon.ico',
+      };
+
       const authorizationResult = await transact(async (wallet: Web3MobileWallet) => {
         return await wallet.authorize({
           chain: 'solana:mainnet',
@@ -135,7 +331,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         console.log('MWA connection successful, address:', base58Address);
 
         // First dispatch the loginSuccess action directly
-        // This ensures the address is immediately available in the Redux store
         dispatch(
           loginSuccess({
             provider: 'mwa',
@@ -154,11 +349,16 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           navigation.navigate('MainTabs' as never);
         }, 100);
       } else {
-        Alert.alert('Connection Error', 'No accounts found in wallet');
+        console.log('MWA connection failed: No accounts found');
+        setConnectingButton(null);
+        setAuthStarted(false);
+        onAuthError?.();
       }
     } catch (error) {
-      console.error('MWA connection error:', error);
-      Alert.alert('Connection Error', 'Failed to connect to wallet');
+      console.log('MWA connection cancelled or failed:', error);
+      setConnectingButton(null);
+      setAuthStarted(false);
+      onAuthError?.();
     }
   };
 
@@ -197,13 +397,16 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         }
       } else if (isPrivySDKWallet && solanaWallet.status === 'connected') {
         console.log('Wallet shows connected but no wallets in array');
-        Alert.alert('Wallet Error', 'Wallet appears connected but no addresses found');
       }
     }
   }, [user, onWalletConnected, solanaWallet, authConfig.provider]);
 
   // Handle login with error handling
   const handleGoogleLogin = async () => {
+    console.log('[EmbeddedWalletAuth] Google login button pressed');
+    setConnectingButton('google');
+    onAuthStart?.(); // Notify parent that auth is starting
+    
     try {
       if (loginWithGoogle) {
         console.log('Logging in with Google and passing navigation');
@@ -211,19 +414,28 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         // Navigation will now be handled inside loginWithGoogle
       }
     } catch (error) {
-      console.error('Login error:', error);
-      Alert.alert('Authentication Error', 'Failed to authenticate with Google. Please try again.');
+      console.log('Google login cancelled or failed:', error);
+      setConnectingButton(null);
+      setAuthStarted(false);
+      onAuthError?.();
     }
   };
 
   const handleAppleLogin = async () => {
+    console.log('[EmbeddedWalletAuth] Apple login button pressed');
+    setConnectingButton('apple');
+    onAuthStart?.(); // Notify parent that auth is starting
+    
     try {
       if (loginWithApple) {
         console.log('Starting Apple login in EmbeddedWallet...');
         
         // Check if we're on iOS
         if (Platform.OS !== 'ios') {
-          Alert.alert('Warning', 'Native Apple login is only available on iOS devices');
+          console.log('Apple login not available on this platform');
+          setConnectingButton(null);
+          setAuthStarted(false);
+          onAuthError?.();
           return;
         }
         
@@ -231,30 +443,30 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         // Navigation will now be handled inside loginWithApple
       }
     } catch (error) {
-      console.error('Apple login error in EmbeddedWallet:', error);
+      console.log('Apple login cancelled or failed:', error);
       
-      // Provide more specific error messages based on error type
-      if (error instanceof Error) {
-        if (error.message.includes('cancelled') || error.message.includes('cancel')) {
-          // User cancelled the login, no need to show an error
-          console.log('User cancelled Apple login');
-          return;
-        } else if (error.message.includes('auth') || error.message.includes('verif')) {
-          Alert.alert('Authentication Error', 'Failed to authenticate with Apple. Please check your Apple ID and try again.');
-        } else if (error.message.includes('network') || error.message.includes('connect')) {
-          Alert.alert('Connection Error', 'Network problem detected. Please check your internet connection and try again.');
-        } else if (error.message.includes('No tokens') || error.message.includes('failed to complete')) {
-          Alert.alert('Authentication Failed', 'The Apple authentication process did not complete successfully. Please make sure you are signed in to your Apple ID on this device.');
-        } else {
-          Alert.alert('Authentication Error', 'Failed to authenticate with Apple. Please try again later.');
-        }
-      } else {
-        Alert.alert('Authentication Error', 'Failed to authenticate with Apple. Please try again.');
+      // Handle cancellation silently - no alerts for user cancellations
+      if (error instanceof Error && (error.message.includes('cancelled') || error.message.includes('cancel'))) {
+        console.log('User cancelled Apple login');
+        setConnectingButton(null);
+        setAuthStarted(false);
+        onAuthError?.();
+        return;
       }
+      
+      // For non-cancellation errors, just log and reset silently
+      console.log('Apple login error:', error);
+      setConnectingButton(null);
+      setAuthStarted(false);
+      onAuthError?.();
     }
   };
 
   const handleEmailLogin = async () => {
+    console.log('[EmbeddedWalletAuth] Email login button pressed');
+    setConnectingButton('email');
+    onAuthStart?.(); // Notify parent that auth is starting
+    
     try {
       console.log('Starting email login process...');
       if (loginWithEmail) {
@@ -263,70 +475,51 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         // The onWalletConnected callback in monitorSolanaWallet will handle the next steps
       }
     } catch (error) {
-      console.error('Email login error:', error);
-      
-      // Provide more specific error messages based on error type
-      if (error instanceof Error) {
-        if (error.message.includes('auth') || error.message.includes('verif')) {
-          Alert.alert('Authentication Error', 'Failed to authenticate with Email. Please check your email and password.');
-        } else if (error.message.includes('network') || error.message.includes('connect')) {
-          Alert.alert('Connection Error', 'Network problem detected. Please check your internet connection and try again.');
-        } else {
-          Alert.alert('Authentication Error', 'Failed to authenticate with Email. Please try again later.');
-        }
-      } else {
-        Alert.alert('Authentication Error', 'Failed to authenticate with Email. Please try again.');
-      }
+      console.log('Email login cancelled or failed:', error);
+      setConnectingButton(null);
+      setAuthStarted(false);
+      onAuthError?.();
     }
   };
-
-  // Arrow component for the right side of buttons
-  const ArrowIcon = () => (
-    <View style={styles.arrowCircle}>
-      <Text style={styles.arrowText}>›</Text>
-    </View>
-  );
 
   return (
     <View style={styles.bottomButtonsContainer}>
       {Platform.OS === 'android' && transact && PublicKey && Buffer && (
-        <TouchableOpacity style={styles.loginButton} onPress={loginWithMWA}>
-          <View style={styles.buttonContent}>
+        <AnimatedLoginButton
+          onPress={loginWithMWA}
+          icon={
             <Image 
               source={SolanaMobileImage} 
               style={{ width: 24, height: 24, borderRadius: 12 }} 
             />
-            <Text style={styles.buttonText}>Continue with MWA</Text>
-          </View>
-          <ArrowIcon />
-        </TouchableOpacity>
+          }
+          text="Continue with MWA"
+          isConnecting={connectingButton === 'mwa'}
+        />
       )}
 
-      <TouchableOpacity style={styles.loginButton} onPress={handleGoogleLogin}>
-        <View style={styles.buttonContent}>
-          <Icons.Google width={24} height={24} />
-          <Text style={styles.buttonText}>Continue with Google</Text>
-        </View>
-        <ArrowIcon />
-      </TouchableOpacity>
+      <AnimatedLoginButton
+        onPress={handleGoogleLogin}
+        icon={<Icons.Google width={24} height={24} />}
+        text="Continue with Google"
+        isConnecting={connectingButton === 'google'}
+      />
 
       {Platform.OS === 'ios' && (
-        <TouchableOpacity style={styles.loginButton} onPress={handleAppleLogin}>
-          <View style={styles.buttonContent}>
-            <Icons.Apple width={24} height={24} fill={COLORS.white} />
-            <Text style={styles.buttonText}>Continue with Apple</Text>
-          </View>
-          <ArrowIcon />
-        </TouchableOpacity>
+        <AnimatedLoginButton
+          onPress={handleAppleLogin}
+          icon={<Icons.Apple width={24} height={24} fill={COLORS.white} />}
+          text="Continue with Apple"
+          isConnecting={connectingButton === 'apple'}
+        />
       )}
 
-      <TouchableOpacity style={styles.loginButton} onPress={handleEmailLogin}>
-        <View style={styles.buttonContent}>
-          <Icons.Device width={24} height={24} stroke={COLORS.white} />
-          <Text style={styles.buttonText}>Continue with Email</Text>
-        </View>
-        <ArrowIcon />
-      </TouchableOpacity>
+      <AnimatedLoginButton
+        onPress={handleEmailLogin}
+        icon={<Icons.Device width={24} height={24} stroke={COLORS.white} />}
+        text="Continue with Email"
+        isConnecting={connectingButton === 'email'}
+      />
     </View>
   );
 };

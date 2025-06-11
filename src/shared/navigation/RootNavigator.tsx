@@ -74,13 +74,30 @@ export type RootStackParamList = {
   QrScannerScreen: undefined;
 };
 
-// Custom transition configuration for consistent slide animations
-const customTransition: StackNavigationOptions = {
-  ...TransitionPresets.SlideFromRightIOS,
-  gestureEnabled: true, // Enable swipe back gesture
-};
-
 const Stack = createStackNavigator<RootStackParamList>();
+
+// Custom transition for seamless image animation - completely invisible
+const customTransition: StackNavigationOptions = {
+  cardStyleInterpolator: ({ current }) => ({
+    cardStyle: {
+      opacity: current.progress,
+    },
+  }),
+  transitionSpec: {
+    open: {
+      animation: 'timing' as const,
+      config: {
+        duration: 1, // Nearly instant transition for seamless blending
+      },
+    },
+    close: {
+      animation: 'timing' as const,
+      config: {
+        duration: 1,
+      },
+    },
+  },
+};
 
 export default function RootNavigator() {
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
@@ -136,8 +153,31 @@ export default function RootNavigator() {
     } else {
       return (
         <>
-          <Stack.Screen name="IntroScreen" component={IntroScreen} />
-          <Stack.Screen name="LoginOptions" component={LoginScreen} />
+          <Stack.Screen
+            name="IntroScreen"
+            component={IntroScreen}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
+          <Stack.Screen 
+            name="LoginOptions" 
+            component={LoginScreen}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
+          {/* Still include MainTabs for navigation from IntroScreen if user is found to be logged in */}
+          <Stack.Screen
+            name="MainTabs"
+            component={MainTabs}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
         </>
       );
     }
