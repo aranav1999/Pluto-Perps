@@ -15,6 +15,7 @@ import {
     Animated,
     Easing,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useLaunchedTokens } from '@/shared/hooks/useLaunchedTokens';
@@ -22,6 +23,7 @@ import { AppHeader } from '@/core/shared-ui';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import ImageColors from 'react-native-image-colors';
 
 export default function LaunchedTokensScreen() {
     const navigation = useNavigation();
@@ -100,13 +102,19 @@ export default function LaunchedTokensScreen() {
         clearAllErrors();
     };
 
-    // Token item component with sleek design
+    // Token item component with sleek design and dynamic gradient
     const TokenItem = React.memo(({ item, index }: { item: any; index: number }) => {
         const [imageLoaded, setImageLoaded] = useState(false);
         const [imageError, setImageError] = useState(false);
         const [isLoading, setIsLoading] = useState(true);
         const [actualImageUri, setActualImageUri] = useState<string | null>(null);
         const [isCopying, setIsCopying] = useState(false);
+        const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
+            'rgba(255, 255, 255, 0.06)',
+            'rgba(255, 255, 255, 0.03)',
+            'rgba(255, 255, 255, 0.01)',
+            'transparent'
+        ]);
 
         // Animation values for copy/check transition
         const copyIconOpacity = React.useRef(new Animated.Value(1)).current;
@@ -114,6 +122,50 @@ export default function LaunchedTokensScreen() {
         const checkIconScale = React.useRef(new Animated.Value(0)).current;
         const copyIconScale = React.useRef(new Animated.Value(1)).current;
         const buttonBackgroundOpacity = React.useRef(new Animated.Value(0)).current;
+
+        // Extract dominant colors from image
+        const extractImageColors = async (imageUri: string) => {
+            try {
+                console.log(`[TokenItem] Extracting colors for ${item.symbol}:`, imageUri);
+
+                const result = await ImageColors.getColors(imageUri, {
+                    fallback: '#FFFFFF',
+                    cache: true,
+                    key: imageUri,
+                });
+
+                let primaryColor = '#FFFFFF';
+                let secondaryColor = '#FFFFFF';
+
+                if (Platform.OS === 'android') {
+                    // Type assertion for Android result
+                    const androidResult = result as any;
+                    primaryColor = androidResult.dominant || '#FFFFFF';
+                    secondaryColor = androidResult.vibrant || androidResult.dominant || '#FFFFFF';
+                } else {
+                    // Type assertion for iOS result  
+                    const iosResult = result as any;
+                    primaryColor = iosResult.primary || '#FFFFFF';
+                    secondaryColor = iosResult.secondary || iosResult.primary || '#FFFFFF';
+                }
+
+                console.log(`[TokenItem] Colors for ${item.symbol}:`, { primaryColor, secondaryColor });
+
+                // Create gradient colors with higher opacity for more prominent effect
+                const gradientColors: [string, string, ...string[]] = [
+                    `${primaryColor}40`, // 25% opacity at start (increased from 12.5%)
+                    `${primaryColor}25`, // 14.5% opacity in middle (increased from 6.25%)
+                    `${secondaryColor}15`, // 8.2% opacity (increased from 3.125%)
+                    `${secondaryColor}08`, // 3.1% opacity for smooth fade
+                    'transparent' // Fade to transparent
+                ];
+
+                setDominantColors(gradientColors);
+            } catch (error) {
+                console.warn(`[TokenItem] Failed to extract colors for ${item.symbol}:`, error);
+                // Keep default gradient on error
+            }
+        };
 
         // Fetch metadata and extract image URL
         useEffect(() => {
@@ -162,6 +214,9 @@ export default function LaunchedTokensScreen() {
 
                         console.log(`[TokenItem] Image URL for ${item.symbol}:`, imageUrl);
                         setActualImageUri(imageUrl);
+
+                        // Extract colors after setting image URI
+                        await extractImageColors(imageUrl);
                     } else {
                         console.warn(`[TokenItem] No image found in metadata for ${item.symbol}`);
                         setImageError(true);
@@ -286,6 +341,14 @@ export default function LaunchedTokensScreen() {
 
         return (
             <View style={styles.tokenCard}>
+                {/* Dynamic Gradient Background */}
+                <LinearGradient
+                    colors={dominantColors}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.gradientBackground}
+                />
+
                 {/* Token Image */}
                 <View style={styles.tokenImageContainer}>
                     {actualImageUri && !imageError ? (
@@ -687,5 +750,13 @@ const styles = StyleSheet.create({
         height: 36,
         borderRadius: 18,
         backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    },
+    gradientBackground: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        borderRadius: 12,
     },
 }); 
