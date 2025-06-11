@@ -1,0 +1,177 @@
+import { BirdeyeTransaction } from './types';
+import { Action } from '@/core/profile/types/index';
+
+/**
+ * Convert Birdeye transaction to Action format for UI compatibility
+ */
+export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | any): Action => {
+  const { quote, base, tx_hash, source, block_unix_time, tx_type, owner } = birdeyeTransaction;
+  
+  // Check if this is a grouped transaction
+  const isGroupedTransaction = birdeyeTransaction.isGroupedTransaction;
+  const netIntent = birdeyeTransaction.netIntent;
+  const originalSwapsCount = birdeyeTransaction.originalSwapsCount;
+  
+  // Determine transaction direction and details
+  const isSwap = tx_type === 'swap';
+  const isSOLInvolved = quote.address === 'So11111111111111111111111111111111111111112' || 
+                       base.address === 'So11111111111111111111111111111111111111112';
+  
+  // Determine direction based on type_swap
+  let direction: 'IN' | 'OUT' | 'NEUTRAL' = 'NEUTRAL';
+  let inputToken = quote.type_swap === 'from' ? quote : base;
+  let outputToken = quote.type_swap === 'from' ? base : quote;
+  
+  if (inputToken.type_swap === 'from') {
+    direction = 'OUT'; // Selling/sending the input token
+  } else {
+    direction = 'IN'; // Buying/receiving the output token
+  }
+
+  // Create enriched data for better UI display
+  const enrichedData = {
+    direction,
+    swapType: isSOLInvolved 
+      ? (inputToken.symbol === 'SOL' ? 'SOL_TO_TOKEN' : 'TOKEN_TO_SOL')
+      : 'TOKEN_TO_TOKEN',
+    inputSymbol: inputToken.symbol,
+    outputSymbol: outputToken.symbol,
+    inputAmount: inputToken.ui_amount,
+    outputAmount: outputToken.ui_amount,
+    transferType: isSOLInvolved ? 'SOL' : 'TOKEN',
+    amount: direction === 'OUT' ? inputToken.ui_amount : outputToken.ui_amount,
+    tokenSymbol: direction === 'OUT' ? inputToken.symbol : outputToken.symbol,
+    decimals: direction === 'OUT' ? inputToken.decimals : outputToken.decimals,
+    // Add grouped transaction info
+    isGroupedTransaction,
+    originalSwapsCount,
+    netIntent,
+  };
+
+  // Create a simplified description
+  let description: string;
+  if (isGroupedTransaction && netIntent) {
+    description = `Swapped ${netIntent}${originalSwapsCount > 1 ? ` (${originalSwapsCount} routes)` : ''}`;
+  } else if (isSwap) {
+    description = `Swapped ${inputToken.symbol} → ${outputToken.symbol}`;
+  } else {
+    description = `${direction === 'IN' ? 'Received' : 'Sent'} ${enrichedData.tokenSymbol}`;
+  }
+
+  return {
+    signature: tx_hash,
+    timestamp: block_unix_time,
+    description,
+    enrichedType: isSwap ? 'SWAP' : 'TRANSFER',
+    enrichedData,
+    source,
+    feePayer: owner,
+    type: tx_type,
+    transactionType: tx_type,
+    // Include original Birdeye data for detailed modal
+    birdeyeData: birdeyeTransaction,
+  };
+};
+
+/**
+ * Convert array of Birdeye transactions to Actions array
+ */
+export const convertBirdeyeTransactionsToActions = (transactions: BirdeyeTransaction[]): Action[] => {
+  return transactions.map(convertBirdeyeToAction);
+};
+
+/**
+ * Get transaction icon and color based on Birdeye transaction type
+ */
+export const getBirdeyeTransactionTypeInfo = (transaction: BirdeyeTransaction): {
+  icon: string;
+  color: string;
+  label: string;
+} => {
+  const { tx_type, quote, base } = transaction;
+  
+  if (tx_type === 'swap') {
+    return {
+      icon: 'sync-alt',
+      color: '#4F46E5', // Indigo
+      label: 'Swap',
+    };
+  }
+  
+  if (tx_type === 'transfer') {
+    return {
+      icon: 'exchange-alt',
+      color: '#059669', // Green
+      label: 'Transfer',
+    };
+  }
+
+  // Default
+  return {
+    icon: 'receipt',
+    color: '#6B7280', // Gray
+    label: tx_type.charAt(0).toUpperCase() + tx_type.slice(1),
+  };
+};
+
+/**
+ * Format Birdeye transaction amount for display
+ */
+export const formatBirdeyeAmount = (transaction: BirdeyeTransaction, walletAddress?: string): {
+  amount: string;
+  symbol: string;
+  direction: '+' | '-' | '';
+} => {
+  const { quote, base, tx_type } = transaction;
+  
+  if (tx_type === 'swap') {
+    // For swaps, show the output amount (what user gained)
+    const outputToken = quote.type_swap === 'to' ? quote : base;
+    const direction = outputToken.type_swap === 'to' ? '+' : '';
+    
+    return {
+      amount: outputToken.ui_amount.toFixed(4),
+      symbol: outputToken.symbol,
+      direction,
+    };
+  }
+  
+  // For transfers, determine direction
+  const mainToken = quote.ui_amount > base.ui_amount ? quote : base;
+  const direction = mainToken.type_swap === 'to' ? '+' : '-';
+  
+  return {
+    amount: mainToken.ui_amount.toFixed(4),
+    symbol: mainToken.symbol,
+    direction,
+  };
+};
+
+/**
+ * Get time ago string from unix timestamp
+ */
+export const getBirdeyeTimeAgo = (unixTimestamp: number): string => {
+  const now = Date.now();
+  const txTime = unixTimestamp * 1000; // Convert to milliseconds
+  const diff = now - txTime;
+  
+  if (diff < 0) return 'just now';
+  
+  const seconds = Math.floor(diff / 1000);
+  if (seconds < 60) return `${seconds}s ago`;
+  
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  
+  const years = Math.floor(months / 12);
+  return `${years}y ago`;
+}; 

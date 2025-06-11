@@ -295,6 +295,12 @@ export interface Action {
     amount?: number;
     tokenSymbol?: string;
     decimals?: number;
+    // Grouped transaction info
+    isGroupedTransaction?: boolean;
+    originalSwapsCount?: number;
+    netIntent?: string;
   };
   enrichedType?: string;
+  // Original Birdeye transaction data (for detailed view)
+  birdeyeData?: any;
 }

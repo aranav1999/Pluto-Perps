@@ -20,7 +20,7 @@ export async function jupiterSwapHandler(
 ): Promise<void> {
   try {
     // Extract parameters from the body
-    const { default: fetch } = await import('node-fetch');
+    const {default: fetch} = await import('node-fetch');
     const {quoteResponse, userPublicKey, feeAccount, destinationTokenAccount} =
       req.body;
 
@@ -52,7 +52,7 @@ export async function jupiterSwapHandler(
       body: JSON.stringify(jupiterReqBody),
     });
 
-    const data = await response.json() as { error?: string };
+    const data = (await response.json()) as {error?: string};
 
     if (!response.ok) {
       res.status(response.status).json({

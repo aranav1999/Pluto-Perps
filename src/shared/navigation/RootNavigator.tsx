@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import { RootState } from '../state/store';
 import MainTabs from './MainTabs';
 import { PumpfunScreen, PumpSwapScreen } from '@/modules/pump-fun';
+import LaunchedTokensScreen from '@/modules/pump-fun/screens/LaunchedTokensScreen';
 import { TokenMillScreen } from '@/modules/token-mill';
 import { NftScreen } from '@/modules/nft';
 import { MeteoraScreen } from '@/modules/meteora';
@@ -29,6 +30,7 @@ export type RootStackParamList = {
   CoinDetailPage: undefined;
   Blink: undefined;
   Pumpfun: undefined;
+  LaunchedTokens: undefined;
   TokenMill: undefined;
   NftScreen: undefined;
   ChatListScreen: undefined;
@@ -99,19 +101,22 @@ const customTransition: StackNavigationOptions = {
 
 export default function RootNavigator() {
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
+  const dispatch = useAppDispatch();
 
+  // Initialize app data when user is logged in
   useEffect(() => {
-    console.log(`[RootNavigator] isLoggedIn state changed: ${isLoggedIn}`);
-  }, [isLoggedIn]);
+    if (isLoggedIn) {
+      // Any app initialization logic
+    }
+  }, [isLoggedIn, dispatch]);
 
-  // Determine which screens to show based on login state
-  const renderScreens = () => {
+  const PrivateStack = () => {
     if (isLoggedIn) {
       return (
         <>
           {/* Always include IntroScreen even when logged in for initial load only */}
-          <Stack.Screen 
-            name="IntroScreen" 
+          <Stack.Screen
+            name="IntroScreen"
             component={IntroScreen}
             options={{
               ...customTransition,
@@ -127,6 +132,7 @@ export default function RootNavigator() {
             }}
           />
           <Stack.Screen name="Pumpfun" component={PumpfunScreen} />
+          <Stack.Screen name="LaunchedTokens" component={LaunchedTokensScreen} />
           <Stack.Screen name="TokenMill" component={TokenMillScreen} />
           <Stack.Screen name="NftScreen" component={NftScreen} />
           <Stack.Screen name="PumpSwap" component={PumpSwapScreen} />
@@ -179,11 +185,12 @@ export default function RootNavigator() {
 
   return (
     <Stack.Navigator
-      screenOptions={{ headerShown: false }}
-      // Always start at IntroScreen regardless of login status
-      initialRouteName="IntroScreen"
+      screenOptions={{
+        headerShown: false,
+        ...customTransition,
+      }}
     >
-      {renderScreens()}
+      {PrivateStack()}
     </Stack.Navigator>
   );
 }

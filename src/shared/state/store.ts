@@ -6,6 +6,9 @@ import profileReducer from './profile/reducer';
 import portfolioReducer from './portfolio/reducer';
 import tokenDetailsReducer from './tokenDetails/reducer';
 import searchTokensReducer from './searchTokens/reducer';
+import launchedTokensReducer from './launchedTokens/reducer';
+import transactionHistoryReducer from './transactionHistory/reducer';
+import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
 
 // Redux persist imports
 import { persistStore, persistReducer } from 'redux-persist';
@@ -40,6 +43,8 @@ const rootReducer = combineReducers({
   portfolio: persistedPortfolioReducer,
   tokenDetails: tokenDetailsReducer,
   searchTokens: searchTokensReducer,
+  launchedTokens: launchedTokensReducer,
+  transactionHistory: transactionHistoryReducer,
 });
 
 // Create persisted reducer (only for auth)
@@ -54,7 +59,7 @@ export const store = configureStore({
         // Increase the threshold to 200ms to prevent warnings with large state
         warnAfter: 200,
         // Ignore specific Redux paths that might contain large data
-        ignoredPaths: ['profile.actions.data'],
+        ignoredPaths: ['profile.actions.data', 'transactionHistory.data'],
         // Ignore Redux persist actions
         ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE'],
       },
@@ -62,7 +67,7 @@ export const store = configureStore({
       immutableCheck: {
         warnAfter: 200,
       },
-    }),
+    }).concat(transactionHistoryMiddleware),
 });
 
 // Create persistor

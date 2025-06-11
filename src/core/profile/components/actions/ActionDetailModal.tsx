@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -9,11 +9,17 @@ import {
   TouchableOpacity,
   Animated,
   TouchableWithoutFeedback,
+  Dimensions,
 } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Clipboard from 'expo-clipboard';
 import { FontAwesome5 } from '@expo/vector-icons';
+import TokenImage from '@/shared/components/TokenImage';
+import { getTransactionTokenInfo } from '@/shared/services/birdeyeBulkTokenService';
 import { styles } from './ActionDetailModal.style';
 import COLORS from '../../../../assets/colors';
+
+const { height: screenHeight } = Dimensions.get('window');
 
 
 export interface ActionDetailModalProps {
@@ -73,49 +79,31 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   onClose,
   walletAddress,
 }) => {
-  const [showInstructions, setShowInstructions] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [showFromTooltip, setShowFromTooltip] = useState(false);
-  const [showToTooltip, setShowToTooltip] = useState(false);
-  const tooltipAnimation = useRef(new Animated.Value(0)).current;
-
-  // Hide tooltip animation function - defined before useEffect
-  const hideTooltip = () => {
-    Animated.timing(tooltipAnimation, {
-      toValue: 0,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowFromTooltip(false);
-      setShowToTooltip(false);
-    });
-  };
-
-  // Add effect to dismiss tooltip when user taps outside
-  useEffect(() => {
-    // Hide tooltip when modal is closed
-    if (!visible) {
-      hideTooltip();
-    }
-  }, [visible]);
-
+  // Early return BEFORE any hooks are called
   if (!action) return null;
 
-  // Check if this is a grouped swap action
-  const isGroupedSwap = 'isGroupedSwap' in action && action.isGroupedSwap;
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [bulkTokenInfo, setBulkTokenInfo] = useState<Map<string, any>>(new Map());
+  const [loadingTokenInfo, setLoadingTokenInfo] = useState(false);
+  
+  // Animation values for drag gesture
+  const translateY = useRef(new Animated.Value(0)).current;
+  const gestureRef = useRef<any>(null);
+  
+  // Modal height management
+  const maxHeight = screenHeight * 0.9;
+  const snapPoints = [maxHeight * 0.4, maxHeight * 0.7, maxHeight]; // Snap to 40%, 70%, or 90%
 
-  // Determine the action label using enriched type if available
-  let actionType =
-    action.enrichedType ||
-    action.transactionType ||
-    action.type ||
-    'Transaction';
+  // Get Birdeye data if available
+  const birdeyeData = action.birdeyeData;
+  const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
 
-  // Special handling for grouped swaps
-  if (isGroupedSwap) {
+  // Determine the action type
+  let actionType = action.enrichedType || action.transactionType || action.type || 'Transaction';
+  if (isGroupedTransaction) {
     actionType = 'Grouped Swap';
   } else {
-    // Prettier action type name for display
     if (actionType === 'SWAP') actionType = 'Swap';
     if (actionType === 'TRANSFER') actionType = 'Transfer';
     if (actionType === 'TOKEN_TRANSFER') actionType = 'Token Transfer';
@@ -128,171 +116,135 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const date = action.timestamp ? formatDate(action.timestamp) : '—';
   const solscanURL = `https://solscan.io/tx/${signature}`;
 
-  // Get transaction details - prefer enriched data if available
-  let fromAddress = '';
-  let toAddress = '';
-  let amount = '';
-  let symbol = 'SOL';
-  let direction = 'neutral';
-  let swapDetails = null;
-  let groupedSwapDetails = null;
-
-  // Get the original address before truncation
-  let originalFromAddress = '';
-  let originalToAddress = '';
-
-  // Special handling for grouped swap actions
-  if (isGroupedSwap) {
-    const groupedAction = action;
-    groupedSwapDetails = {
-      inputAmount: groupedAction.netInputAmount?.toFixed(4) || '?',
-      inputSymbol: groupedAction.netInputSymbol || '?',
-      outputAmount: groupedAction.netOutputAmount?.toFixed(4) || '?',
-      outputSymbol: groupedAction.netOutputSymbol || '?',
-      transactionCount: groupedAction.groupedTransactions?.length || 0,
-      transactions: groupedAction.groupedTransactions || [],
+  // Extract rich data from Birdeye API (memoized to prevent infinite re-renders)
+  const transactionDetails = useMemo(() => {
+    if (!birdeyeData) return null;
+    
+    const { quote, base, source, base_price, quote_price, block_unix_time } = birdeyeData;
+    
+    return {
+      inputToken: {
+        symbol: base.symbol,
+        address: base.address,
+        amount: Math.abs(base.ui_amount || 0),
+        rawAmount: Math.abs(base.change_amount || 0),
+        decimals: base.decimals,
+        price: base.price || base_price,
+        usdValue: Math.abs(base.ui_amount || 0) * (base.price || base_price || 0),
+        isInput: base.type_swap === 'from'
+      },
+      outputToken: {
+        symbol: quote.symbol,
+        address: quote.address,
+        amount: Math.abs(quote.ui_amount || 0),
+        rawAmount: Math.abs(quote.change_amount || 0),
+        decimals: quote.decimals,
+        price: quote.price || quote_price,
+        usdValue: Math.abs(quote.ui_amount || 0) * (quote.price || quote_price || 0),
+        isOutput: quote.type_swap === 'to'
+      },
+      dexInfo: {
+        source: source,
+        sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
+        blockTime: block_unix_time,
+        txHash: birdeyeData.tx_hash,
+        poolAddress: birdeyeData.address,
+      },
+      priceInfo: {
+        inputPrice: base.price || base_price,
+        outputPrice: quote.price || quote_price,
+        nearestInputPrice: base.nearest_price,
+        nearestOutputPrice: quote.nearest_price,
+      }
     };
-    direction = 'neutral';
-  }
-  else if (action.enrichedData) {
-    // Get details from enriched data
-    if (action.enrichedType === 'SWAP') {
-      const {
-        swapType,
-        inputSymbol,
-        outputSymbol,
-        inputAmount,
-        outputAmount,
-        direction: enrichedDirection,
-      } = action.enrichedData;
+  }, [birdeyeData]);
 
-      swapDetails = {
-        inputAmount: inputAmount?.toFixed(4) || '?',
-        inputSymbol: inputSymbol || '?',
-        outputAmount: outputAmount?.toFixed(4) || '?',
-        outputSymbol: outputSymbol || '?',
-        direction: enrichedDirection || 'neutral',
-      };
+  // Load bulk token information (memoized to prevent infinite re-renders)
+  const loadBulkTokenInfo = useCallback(async () => {
+    if (!transactionDetails) return;
+    
+    setLoadingTokenInfo(true);
+    try {
+      const tokenAddresses = [
+        transactionDetails.inputToken.address,
+        transactionDetails.outputToken.address,
+      ].filter(Boolean);
+      
+      const tokenInfo = await getTransactionTokenInfo(tokenAddresses);
+      setBulkTokenInfo(tokenInfo);
+    } catch (error) {
+      console.warn('Failed to load bulk token info:', error);
+    } finally {
+      setLoadingTokenInfo(false);
+    }
+  }, [transactionDetails]);
 
-      direction = enrichedDirection || 'neutral';
-    } else if (
-      action.enrichedType === 'TRANSFER' ||
-      action.enrichedType === 'TOKEN_TRANSFER'
-    ) {
-      const {
-        transferType,
-        amount: txAmount,
-        tokenSymbol,
-        counterparty,
-        direction: enrichedDirection,
-      } = action.enrichedData;
+  // Load token info when modal opens
+  useEffect(() => {
+    if (visible && transactionDetails) {
+      loadBulkTokenInfo();
+    }
+  }, [visible, transactionDetails, loadBulkTokenInfo]);
 
-      // For display in the transaction detail view
-      amount = txAmount
-        ? transferType === 'SOL'
-          ? txAmount.toFixed(4)
-          : txAmount.toString()
-        : '?';
-      symbol = transferType === 'SOL' ? 'SOL' : tokenSymbol || 'tokens';
-      direction = enrichedDirection || 'neutral';
+  // Handle modal enter/exit animations
+  useEffect(() => {
+    if (visible) {
+      // Start from bottom and slide up
+      translateY.setValue(maxHeight);
+      Animated.spring(translateY, {
+        toValue: 0,
+        tension: 100,
+        friction: 8,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      // Reset position when closed
+      translateY.setValue(0);
+    }
+  }, [visible, maxHeight]);
 
-      // Set from/to based on direction
-      if (enrichedDirection === 'OUT' && walletAddress) {
-        fromAddress = truncateAddress(walletAddress);
-        originalFromAddress = walletAddress;
-        toAddress = counterparty || '?';
-        originalToAddress = counterparty || '?';
-      } else if (enrichedDirection === 'IN' && walletAddress) {
-        toAddress = truncateAddress(walletAddress);
-        originalToAddress = walletAddress;
-        fromAddress = counterparty || '?';
-        originalFromAddress = counterparty || '?';
+  // Handle drag gesture - only allow downward dragging
+  const onGestureEvent = Animated.event(
+    [{ nativeEvent: { translationY: translateY } }],
+    { 
+      useNativeDriver: false,
+      listener: (event: any) => {
+        // Clamp translation to only allow downward movement
+        const { translationY: newTranslationY } = event.nativeEvent;
+        const clampedY = Math.max(0, newTranslationY);
+        translateY.setValue(clampedY);
       }
     }
-  }
-  // Fall back to original implementation for non-enriched data
-  else {
-    if (action.nativeTransfers && action.nativeTransfers.length > 0) {
-      const transfer = action.nativeTransfers[0];
-      fromAddress = truncateAddress(transfer.fromUserAccount);
-      originalFromAddress = transfer.fromUserAccount;
-      toAddress = truncateAddress(transfer.toUserAccount);
-      originalToAddress = transfer.toUserAccount;
-      amount = formatSolAmount(transfer.amount);
-      symbol = 'SOL';
+  );
 
-      if (walletAddress) {
-        if (transfer.fromUserAccount === walletAddress) {
-          direction = 'out';
-        } else if (transfer.toUserAccount === walletAddress) {
-          direction = 'in';
-        }
-      }
-    } else if (action.tokenTransfers && action.tokenTransfers.length > 0) {
-      const transfer = action.tokenTransfers[0];
-      fromAddress = truncateAddress(transfer.fromUserAccount);
-      originalFromAddress = transfer.fromUserAccount;
-      toAddress = truncateAddress(transfer.toUserAccount);
-      originalToAddress = transfer.toUserAccount;
-      amount = transfer.tokenAmount.toString();
-      symbol = transfer.symbol || truncateAddress(transfer.mint);
-
-      if (walletAddress) {
-        if (transfer.fromUserAccount === walletAddress) {
-          direction = 'out';
-        } else if (transfer.toUserAccount === walletAddress) {
-          direction = 'in';
-        }
+  const onHandlerStateChange = (event: any) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      const { translationY, velocityY } = event.nativeEvent;
+      
+      // Only allow dragging down (positive Y values)
+      const clampedTranslationY = Math.max(0, translationY);
+      
+      // If dragged down significantly or fast velocity down, close modal
+      if (clampedTranslationY > maxHeight * 0.3 || velocityY > 1000) {
+        // Animate to close
+        Animated.timing(translateY, {
+          toValue: maxHeight,
+          duration: 250,
+          useNativeDriver: false,
+        }).start(() => {
+          onClose();
+        });
+      } else {
+        // Snap back to position
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 100,
+          friction: 8,
+          useNativeDriver: false,
+        }).start();
       }
     }
-
-    // For swaps, get input and output details
-    if (action.events?.swap) {
-      const swap = action.events.swap;
-      let inputAmount = '';
-      let inputSymbol = '';
-      let outputAmount = '';
-      let outputSymbol = '';
-
-      if (swap.nativeInput) {
-        inputAmount = formatSolAmount(
-          parseInt(String(swap.nativeInput.amount), 10),
-        );
-        inputSymbol = 'SOL';
-      } else if (swap.tokenInputs && swap.tokenInputs.length > 0) {
-        const input = swap.tokenInputs[0];
-        const decimals = parseInt(String(input.rawTokenAmount.decimals), 10);
-        inputAmount = (
-          parseFloat(input.rawTokenAmount.tokenAmount) / Math.pow(10, decimals)
-        ).toFixed(4);
-        inputSymbol = truncateAddress(input.mint);
-      }
-
-      if (swap.nativeOutput) {
-        outputAmount = formatSolAmount(
-          parseInt(String(swap.nativeOutput.amount), 10),
-        );
-        outputSymbol = 'SOL';
-      } else if (swap.tokenOutputs && swap.tokenOutputs.length > 0) {
-        const output = swap.tokenOutputs[0];
-        const decimals = parseInt(String(output.rawTokenAmount.decimals), 10);
-        outputAmount = (
-          parseFloat(output.rawTokenAmount.tokenAmount) / Math.pow(10, decimals)
-        ).toFixed(4);
-        outputSymbol = truncateAddress(output.mint);
-      }
-
-      if (inputAmount && outputAmount) {
-        swapDetails = {
-          inputAmount,
-          inputSymbol,
-          outputAmount,
-          outputSymbol,
-          direction: 'neutral',
-        };
-      }
-    }
-  }
+  };
 
   const copySignature = async () => {
     if (signature) {
@@ -308,56 +260,32 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     );
   };
 
-  // Format direction for display
-  const directionDisplay =
-    direction === 'IN' || direction === 'in'
-      ? 'Received'
-      : direction === 'OUT' || direction === 'out'
-        ? 'Sent'
-        : '';
-
-  // Set color based on direction
-  const amountColor =
-    direction === 'IN' || direction === 'in'
-      ? '#14F195'
-      : direction === 'OUT' || direction === 'out'
-        ? COLORS.errorRed
-        : COLORS.white;
-
-  // Show tooltip animation
-  const showTooltip = (tooltipType: 'from' | 'to') => {
-    if (tooltipType === 'from') {
-      setShowFromTooltip(true);
-      setShowToTooltip(false);
-    } else {
-      setShowFromTooltip(false);
-      setShowToTooltip(true);
-    }
-
-    Animated.timing(tooltipAnimation, {
-      toValue: 1,
-      duration: 200,
-      useNativeDriver: true,
-    }).start();
-  };
-
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <TouchableWithoutFeedback onPress={hideTooltip}>
-        <View style={styles.overlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.modalContainer}>
-              {/* Draggable Handle */}
-              <View style={styles.handleBar} />
+    <Modal visible={visible} animationType="fade" transparent>
+      <View style={styles.overlay}>
+        <TouchableWithoutFeedback onPress={onClose}>
+          <View style={styles.backdrop} />
+        </TouchableWithoutFeedback>
+        
+        <PanGestureHandler
+          ref={gestureRef}
+          onGestureEvent={onGestureEvent}
+          onHandlerStateChange={onHandlerStateChange}
+        >
+          <Animated.View 
+            style={[
+              styles.modalContainer,
+              {
+                maxHeight,
+                transform: [{ translateY }],
+              }
+            ]}
+          >
+            {/* Draggable Handle */}
+            <View style={styles.handleBar} />
 
               {/* Header */}
               <View style={styles.header}>
-                <TouchableOpacity
-                  style={styles.closeButton}
-                  onPress={onClose}
-                  activeOpacity={0.7}>
-                  <FontAwesome5 name="times" size={18} color={COLORS.greyMid} />
-                </TouchableOpacity>
                 <Text style={styles.headerTitle}>Transaction Details</Text>
               </View>
 
@@ -395,104 +323,135 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   </View>
                 </View>
 
-                {/* Transaction Amount for Transfers */}
-                {direction !== 'neutral' && amount && (
-                  <View style={styles.amountContainer}>
-                    <Text
-                      style={[styles.amountText, { color: amountColor }]}>
-                      {direction === 'IN' || direction === 'in'
-                        ? '+ '
-                        : direction === 'OUT' || direction === 'out'
-                          ? '- '
-                          : ''}
-                      {amount} {symbol}
-                    </Text>
-                    {directionDisplay && (
-                      <Text style={styles.directionLabel}>
-                        {directionDisplay}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                {/* Swap Details */}
-                {swapDetails && (
-                  <View style={styles.swapContainer}>
-                    <View style={styles.swapRow}>
-                      <View style={styles.swapAmount}>
-                        <Text style={styles.swapValue}>
-                          {swapDetails.inputAmount} {swapDetails.inputSymbol}
-                        </Text>
-                        <Text style={styles.swapLabel}>Paid</Text>
-                      </View>
-                      <View style={styles.swapArrow}>
-                        <FontAwesome5
-                          name="arrow-right"
-                          size={14}
-                          color={COLORS.accessoryDarkColor}
-                        />
-                      </View>
-                      <View style={styles.swapAmount}>
-                        <Text style={styles.swapValue}>
-                          {swapDetails.outputAmount} {swapDetails.outputSymbol}
-                        </Text>
-                        <Text style={styles.swapLabel}>Received</Text>
-                      </View>
-                    </View>
-                  </View>
-                )}
-
-                {/* Grouped Swap Details */}
-                {groupedSwapDetails && (
-                  <View style={styles.swapContainer}>
-                    <View style={styles.groupedSwapHeader}>
-                      <Text style={styles.groupedSwapTitle}>
-                        Grouped Swap ({groupedSwapDetails.transactionCount} transactions)
-                      </Text>
-                      <Text style={styles.groupedSwapSubtitle}>
-                        Net result from {groupedSwapDetails.transactionCount} related transactions
-                      </Text>
-                    </View>
-                    <View style={styles.swapRow}>
-                      <View style={styles.swapAmount}>
-                        <Text style={styles.swapValue}>
-                          {groupedSwapDetails.inputAmount} {groupedSwapDetails.inputSymbol}
-                        </Text>
-                        <Text style={styles.swapLabel}>Total Paid</Text>
-                      </View>
-                      <View style={styles.swapArrow}>
-                        <FontAwesome5
-                          name="arrow-right"
-                          size={14}
-                          color={COLORS.accessoryDarkColor}
-                        />
-                      </View>
-                      <View style={styles.swapAmount}>
-                        <Text style={styles.swapValue}>
-                          {groupedSwapDetails.outputAmount} {groupedSwapDetails.outputSymbol}
-                        </Text>
-                        <Text style={styles.swapLabel}>Total Received</Text>
-                      </View>
-                    </View>
-
-                    {/* Show individual transactions if there are multiple */}
-                    {groupedSwapDetails.transactionCount > 1 && (
-                      <View style={styles.individualTransactionsContainer}>
-                        <Text style={styles.individualTransactionsTitle}>
-                          Individual Transactions:
-                        </Text>
-                        {groupedSwapDetails.transactions.map((tx: any, index: number) => (
-                          <View key={tx.signature || index} style={styles.individualTransaction}>
-                            <Text style={styles.individualTransactionSignature}>
-                              {truncateAddress(tx.signature || '')}
+                {/* Rich Transaction Details from Birdeye */}
+                {transactionDetails && (
+                  <View style={styles.transactionSection}>
+                    {/* Swap Flow Visual */}
+                    <View style={styles.swapFlowContainer}>
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={transactionDetails.inputToken.address}
+                            symbol={transactionDetails.inputToken.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.inputToken.symbol}
                             </Text>
-                            <Text style={styles.individualTransactionDescription}>
-                              {tx.description || 'Transaction'}
+                            <Text style={styles.tokenAction}>Paid</Text>
+                          </View>
+                        </View>
+                        <View style={styles.tokenAmounts}>
+                          <Text style={styles.tokenAmount}>
+                            {transactionDetails.inputToken.amount.toFixed(4)}
+                          </Text>
+                          <Text style={styles.tokenUsdValue}>
+                            ${transactionDetails.inputToken.usdValue.toFixed(2)}
+                          </Text>
+                          <Text style={styles.tokenPrice}>
+                            @ ${transactionDetails.inputToken.price.toFixed(6)}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.swapArrowContainer}>
+                        <FontAwesome5
+                          name="arrow-right"
+                          size={16}
+                          color={COLORS.brandPrimary}
+                        />
+                      </View>
+
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={transactionDetails.outputToken.address}
+                            symbol={transactionDetails.outputToken.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.outputToken.symbol}
+                            </Text>
+                            <Text style={[styles.tokenAction, { color: COLORS.brandPrimary }]}>
+                              Received
                             </Text>
                           </View>
-                        ))}
+                        </View>
+                        <View style={styles.tokenAmounts}>
+                          <Text style={[styles.tokenAmount, { color: COLORS.brandPrimary }]}>
+                            {transactionDetails.outputToken.amount.toFixed(4)}
+                          </Text>
+                          <Text style={styles.tokenUsdValue}>
+                            ${transactionDetails.outputToken.usdValue.toFixed(2)}
+                          </Text>
+                          <Text style={styles.tokenPrice}>
+                            @ ${transactionDetails.outputToken.price.toFixed(6)}
+                          </Text>
+                        </View>
                       </View>
-                    )}
+                    </View>
+
+                    {/* DEX Information */}
+                    <View style={styles.dexSection}>
+                      <Text style={styles.sectionSubtitle}>Exchange Information</Text>
+                      <View style={styles.dexInfoContainer}>
+                        <View style={styles.dexInfoRow}>
+                          <Text style={styles.dexLabel}>Source</Text>
+                          <Text style={styles.dexValue}>
+                            {transactionDetails.dexInfo.sourceName}
+                          </Text>
+                        </View>
+                        <View style={styles.dexInfoRow}>
+                          <Text style={styles.dexLabel}>Pool Address</Text>
+                          <TouchableOpacity
+                            onPress={() => {
+                              Clipboard.setStringAsync(transactionDetails.dexInfo.poolAddress);
+                            }}
+                          >
+                            <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
+                              {truncateAddress(transactionDetails.dexInfo.poolAddress)}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Price Analytics */}
+                    <View style={styles.priceSection}>
+                      <Text style={styles.sectionSubtitle}>Price Information</Text>
+                      <View style={styles.priceGrid}>
+                        <View style={styles.priceItem}>
+                          <Text style={styles.priceLabel}>
+                            {transactionDetails.inputToken.symbol} Price
+                          </Text>
+                          <Text style={styles.priceValue}>
+                            ${transactionDetails.priceInfo.inputPrice?.toFixed(6) || 'N/A'}
+                          </Text>
+                        </View>
+                        <View style={styles.priceItem}>
+                          <Text style={styles.priceLabel}>
+                            {transactionDetails.outputToken.symbol} Price
+                          </Text>
+                          <Text style={styles.priceValue}>
+                            ${transactionDetails.priceInfo.outputPrice?.toFixed(6) || 'N/A'}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
+                {/* Grouped Transaction Info */}
+                {isGroupedTransaction && (
+                  <View style={styles.groupedInfo}>
+                    <Text style={styles.groupedTitle}>
+                      Grouped Transaction
+                    </Text>
+                    <Text style={styles.groupedDescription}>
+                      This transaction was created by grouping {action.enrichedData?.originalSwapsCount || 'multiple'} related swaps to show your net intent: {action.enrichedData?.netIntent}
+                    </Text>
                   </View>
                 )}
 
@@ -506,76 +465,29 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     <Text style={styles.detailValue}>{fee} SOL</Text>
                   </View>
 
-                  {/* From / To for transfers */}
-                  {fromAddress && (
+                  {/* Pool/Program Address from Birdeye */}
+                  {transactionDetails?.dexInfo?.poolAddress && (
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>From</Text>
+                      <Text style={styles.detailLabel}>Pool Address</Text>
                       <TouchableOpacity
-                        onPressIn={() => showTooltip('from')}
-                        onPressOut={hideTooltip}
+                        onPress={() => {
+                          Clipboard.setStringAsync(transactionDetails.dexInfo.poolAddress);
+                        }}
                         activeOpacity={0.7}>
-                        <Text style={styles.detailValue}>
-                          {fromAddress}
+                        <Text style={[styles.detailValue, { color: COLORS.brandBlue }]}>
+                          {truncateAddress(transactionDetails.dexInfo.poolAddress)}
                         </Text>
-
-                        {showFromTooltip && (
-                          <Animated.View
-                            style={[
-                              styles.tooltip,
-                              {
-                                opacity: tooltipAnimation,
-                                transform: [
-                                  {
-                                    translateY: tooltipAnimation.interpolate({
-                                      inputRange: [0, 1],
-                                      outputRange: [-5, 0],
-                                    }),
-                                  },
-                                ],
-                              },
-                            ]}>
-                            <Text style={styles.tooltipText}>
-                              {originalFromAddress}
-                            </Text>
-                            <View style={styles.tooltipArrow} />
-                          </Animated.View>
-                        )}
                       </TouchableOpacity>
                     </View>
                   )}
 
-                  {toAddress && (
+                  {/* DEX Source */}
+                  {transactionDetails?.dexInfo?.sourceName && (
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>To</Text>
-                      <TouchableOpacity
-                        onPressIn={() => showTooltip('to')}
-                        onPressOut={hideTooltip}
-                        activeOpacity={0.7}>
-                        <Text style={styles.detailValue}>{toAddress}</Text>
-
-                        {showToTooltip && (
-                          <Animated.View
-                            style={[
-                              styles.tooltip,
-                              {
-                                opacity: tooltipAnimation,
-                                transform: [
-                                  {
-                                    translateY: tooltipAnimation.interpolate({
-                                      inputRange: [0, 1],
-                                      outputRange: [-5, 0],
-                                    }),
-                                  },
-                                ],
-                              },
-                            ]}>
-                            <Text style={styles.tooltipText}>
-                              {originalToAddress}
-                            </Text>
-                            <View style={styles.tooltipArrow} />
-                          </Animated.View>
-                        )}
-                      </TouchableOpacity>
+                      <Text style={styles.detailLabel}>Exchange</Text>
+                      <Text style={styles.detailValue}>
+                        {transactionDetails.dexInfo.sourceName}
+                      </Text>
                     </View>
                   )}
 
@@ -655,10 +567,9 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   </View>
                 )}
               </ScrollView>
-            </View>
-          </TouchableWithoutFeedback>
+            </Animated.View>
+          </PanGestureHandler>
         </View>
-      </TouchableWithoutFeedback>
     </Modal>
   );
 };
