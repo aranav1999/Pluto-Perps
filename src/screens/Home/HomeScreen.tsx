@@ -19,6 +19,7 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import ImageColors from 'react-native-image-colors';
+import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -90,6 +91,53 @@ export default function HomeScreen() {
   // Privy Solana funding hook
   const { fundWallet } = useFundSolanaWallet();
 
+  // Get portfolio data from Redux state
+  const portfolioState = useAppSelector((state) => state.portfolio);
+  const {
+    heliusData,
+    birdeyeData,
+    hiddenTokens,
+    heliusLoading,
+    birdeyeLoading,
+    heliusError,
+    birdeyeError,
+    totalPortfolioValue,
+    solBalance,
+    solPrice,
+    isInitialized
+  } = portfolioState;
+
+  // Get tokens from Helius data
+  const tokens = heliusData.items?.filter((item: any) => item.assetType === 'token') || [];
+
+  // Filter visible tokens based on hiddenTokens - memoize to prevent re-renders
+  const visibleBirdeyeTokens = React.useMemo(() => {
+    return birdeyeData.tokens?.filter(
+      (token: any) => token && typeof token === 'object' && !hiddenTokens.includes(token.address)
+    ) || [];
+  }, [birdeyeData.tokens, hiddenTokens]);
+
+  // Stable reference for visible tokens count to prevent unnecessary effects
+  const visibleTokensCount = visibleBirdeyeTokens.length;
+
+  // Loading state - show loading if either API is loading and we don't have initialized data
+  const loading = (heliusLoading || birdeyeLoading) && !isInitialized;
+
+  // Error state - show error only if both APIs failed
+  const error = heliusError && birdeyeError;
+
+  // Calculate SOL value
+  const solValue = solBalance * solPrice;
+
+  // Use Birdeye total if available, otherwise fall back to computed value
+  const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
+
+  // Get the first token (usually SOL) for main balance display
+  const mainToken = tokens.find((token: any) => token.symbol === 'SOL') || tokens[0];
+  const mainTokenBalance = mainToken?.token_info ?
+    parseFloat((parseInt(mainToken.token_info.balance) / Math.pow(10, mainToken.token_info.decimals)).toFixed(6)) : solBalance;
+  const mainTokenValue = mainToken?.token_info?.price_info?.total_price || solValue;
+
   // Animation value for 3D transform effect
   const screenAnimation = useRef(new Animated.Value(0)).current;
 
@@ -125,48 +173,6 @@ export default function HomeScreen() {
       outputRange: [0, 16],
     }),
   };
-
-  // Get portfolio data from Redux state
-  const portfolioState = useAppSelector((state) => state.portfolio);
-  const {
-    heliusData,
-    birdeyeData,
-    hiddenTokens,
-    heliusLoading,
-    birdeyeLoading,
-    heliusError,
-    birdeyeError,
-    totalPortfolioValue,
-    solBalance,
-    solPrice,
-    isInitialized
-  } = portfolioState;
-
-  // Get tokens from Helius data
-  const tokens = heliusData.items?.filter((item: any) => item.assetType === 'token') || [];
-
-  // Filter visible tokens based on hiddenTokens
-  const visibleBirdeyeTokens = birdeyeData.tokens?.filter(
-    (token: any) => token && typeof token === 'object' && !hiddenTokens.includes(token.address)
-  ) || [];
-
-  // Loading state - show loading if either API is loading and we don't have initialized data
-  const loading = (heliusLoading || birdeyeLoading) && !isInitialized;
-
-  // Error state - show error only if both APIs failed
-  const error = heliusError && birdeyeError;
-
-  // Calculate SOL value
-  const solValue = solBalance * solPrice;
-
-  // Use Birdeye total if available, otherwise fall back to computed value
-  const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
-
-  // Get the first token (usually SOL) for main balance display
-  const mainToken = tokens.find((token: any) => token.symbol === 'SOL') || tokens[0];
-  const mainTokenBalance = mainToken?.token_info ?
-    parseFloat((parseInt(mainToken.token_info.balance) / Math.pow(10, mainToken.token_info.decimals)).toFixed(6)) : solBalance;
-  const mainTokenValue = mainToken?.token_info?.price_info?.total_price || solValue;
 
   // Pull to refresh handler
   const onRefresh = useCallback(() => {
@@ -281,7 +287,7 @@ export default function HomeScreen() {
     const [isSwipeActive, setIsSwipeActive] = useState(false);
     const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
-    // Image and gradient state
+    // Image and gradient state - initialize with loaded state for better UX
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
     const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
@@ -291,6 +297,18 @@ export default function HomeScreen() {
       'rgba(255, 255, 255, 0.02)',
       'transparent'
     ]);
+
+    // Normalize token address for proper price history lookup
+    const tokenAddress = React.useMemo(() => {
+      // Handle SOL token variants
+      if (token.symbol === 'SOL' ||
+        token.address === 'So11111111111111111111111111111111111111112' ||
+        token.address === 'native' ||
+        token.address === 'solana') {
+        return 'So11111111111111111111111111111111111111112';
+      }
+      return token.address;
+    }, [token.symbol, token.address]);
 
     const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
     const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
@@ -330,6 +348,7 @@ export default function HomeScreen() {
           'transparent' // Fade to transparent at other edge
         ];
 
+        // Update colors
         setDominantColors(gradientColors);
       } catch (error) {
         console.warn(`[SwipeableTokenItem] Failed to extract colors for ${token.symbol}:`, error);
@@ -603,6 +622,16 @@ export default function HomeScreen() {
                     )}
                   </View>
                 </View>
+              </View>
+
+              {/* Background Price Graph - isolated component that manages its own state */}
+              <View style={styles.tokenBackgroundGraph}>
+                <IsolatedTokenGraph
+                  tokenAddress={tokenAddress}
+                  width="100%"
+                  height={30}
+                  delayMs={2000 + (index * 500)} // Stagger graph loading
+                />
               </View>
 
               <View style={styles.tokenRight}>
