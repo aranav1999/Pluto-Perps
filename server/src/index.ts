@@ -1,35 +1,20 @@
 // File: src/index.ts
-import express, { Request, Response } from 'express';
-import {
-  TokenParams,
-  FreeMarketParams,
-  TokenMetadata,
-  SwapAmounts,
-} from './types/interfaces';
-import { PublicKey } from '@solana/web3.js';
+import express, { Request, Response, RequestHandler } from 'express';
 import { launchRouter } from './routes/pumpfun/pumpfunLaunch';
 // import { buildCompressedNftListingTx } from './utils/compressedNftListing';
-import knex from './db/knex';
-import jupiterSwapRouter from './routes/swap/jupiterSwapRoutes';
-import raydiumSwapRouter from './routes/swap/raydiumSwapRoutes';
-import { threadImageRouter } from './routes/feed/threadImageRoutes';
 import tokenMillRouter from './routes/tokenmill/tokenMillRoutes';
-import { threadRouter } from './routes/feed/threadRoutes';
-import profileImageRouter from './routes/user/userRoutes';
 import { pumpSwapRouter } from './routes/pumpfun/pumpSwapRoutes';
-import turnkeyAuthRouter from './routes/auth/turnkeyAuthRoutes';
-import adminAuthRouter from './routes/auth/adminAuthRoutes';
-import auraRouter from './routes/aura';
-import { chatRouter } from './routes/chat/chatRoutes';
-import { setupGlobalChat } from './controllers/chatController';
 import http from 'http';
-import { WebSocketService } from './service/websocketService';
 import cors from 'cors';
 import meteoraDBCRouter from './routes/meteora/meteoraDBCRoutes';
 import { setupConnection } from './utils/connection';
 import raydiumLaunchpadRoutes from './routes/raydium/launchpad.routes';
-import nftRoutes from './routes/nft';
-import notificationRoutes from './routes/notifications/notificationRoutes';
+import tokenRoutes from './routes/tokenRoutes';
+import userRoutes from './routes/userRoutes';
+import * as UserController from './controllers/userController';
+import { runMigrations, generateMigrationInstructions } from './db/migration';
+import supabase from './db/supabase';
+import jupiterSwapRouter from './routes/swap/jupiterSwapRoutes';
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -51,167 +36,107 @@ app.use(cors(corsOptions));
 // Create HTTP server for Socket.IO
 const server = http.createServer(app);
 
-// Initialize WebSocket service with improved options
-const webSocketService = new WebSocketService(server);
-
-// Add Socket.IO connection debug logging
-webSocketService.io.engine.on('connection', (socket: any) => {
-  console.log(`Socket engine connected: ${socket.id}`);
-});
-
-webSocketService.io.engine.on('connection_error', (err: any) => {
-  console.error(`Socket engine connection error: ${err.message}`);
-});
-
-// Log socket events
-webSocketService.io.use((socket: any, next: any) => {
-  console.log(`New socket connection attempt: ${socket.id}`);
-  next();
-});
-
-// Make WebSocket service available to the request objects
-// This allows controllers to use the WebSocket service
-app.use((req: any, res, next) => {
-  req.webSocketService = webSocketService;
-  next();
-});
-
-// Add special route to check WebSocket server status
-app.get('/socket.io-status', (req, res) => {
-  res.json({
-    status: 'active',
-    engine: webSocketService.io ? 'active' : 'not initialized',
-    connections: webSocketService.io?.sockets?.sockets?.size || 0,
-    environment: process.env.NODE_ENV,
-    timestamp: new Date().toISOString()
-  });
-});
-
-// WebSocket health check endpoint - important for App Engine health checks
-app.get('/ws-health', (req, res) => {
-  res.status(200).send('WebSocket server is healthy');
-});
-
-// Test the database connection.
-// Instead of exiting on error, we log the error and continue.
-async function testDbConnection() {
-  try {
-    const result = await knex.raw('select 1+1 as result');
-    console.log(
-      'Database connection successful:',
-      result.rows ? result.rows[0] : result
-    );
-  } catch (error) {
-    console.error('Database connection failed:', error);
-    console.warn('Proceeding without a successful DB connection.');
-  }
-}
-
-// Run migrations.
-// If migrations fail, log error and continue instead of exiting.
-async function runMigrationsAndStartServer() {
-  try {
-    console.log('Running migrations...');
-    const [batchNo, log] = await knex.migrate.latest();
-    console.log(`Migrations ran successfully in batch ${batchNo}`);
-    if (log.length > 0) {
-      console.log('Migrations executed:', log);
-    }
-    
-    // Setup global chat after migrations
-    await setupGlobalChat();
-  } catch (error) {
-    console.error('Migration error:', error);
-    console.warn('Proceeding without running migrations.');
-  }
-}
-
-// Add a WebSocket status endpoint for debugging
-app.get('/api/websocket-status', (req, res) => {
-  const engineStats: {
-    connections: number,
-    activeTransports: Record<string, number>
-  } = {
-    connections: 0,
-    activeTransports: {}
-  };
-  
-  // Count connections and gather transport stats
-  if (webSocketService.io) {
-    const sockets = webSocketService.io.sockets.sockets;
-    engineStats.connections = sockets.size;
-    
-    // Count transports
-    sockets.forEach((socket: any) => {
-      const transport = socket.conn.transport.name;
-      if (transport in engineStats.activeTransports) {
-        engineStats.activeTransports[transport]++;
-      } else {
-        engineStats.activeTransports[transport] = 1;
-      }
-    });
-  }
-  
-  res.json({
-    status: 'active',
-    environment: process.env.NODE_ENV,
-    engine: 'socket.io',
-    connections: engineStats.connections,
-    transports: engineStats.activeTransports,
-    serverTime: new Date().toISOString(),
-    clientInfo: {
-      ip: req.headers['x-forwarded-for'] || req.ip,
-      protocol: req.headers['x-forwarded-proto'] || req.protocol,
-      host: req.headers.host
-    }
-  });
-});
-
 // Use the routes
 app.use('/api/pumpfun', launchRouter);
-app.use('/api', threadRouter);
-app.use('/api/jupiter', jupiterSwapRouter);
-app.use('/api/raydium/swap', raydiumSwapRouter);
 app.use('/api/raydium/launchpad', raydiumLaunchpadRoutes);
-app.use('/api/profile', profileImageRouter);
-app.use('/api/thread/images', threadImageRouter);
 app.use('/api/pump-swap', pumpSwapRouter);
-app.use('/api', tokenMillRouter);
-app.use('/api/auth', turnkeyAuthRouter);
-app.use('/api/auth', adminAuthRouter);
-app.use('/api/aura', auraRouter);
-app.use('/api/chat', chatRouter); // Add the chat routes
+app.use('/api/jupiter', jupiterSwapRouter);
+// Specific routes should come before general routes
 app.use('/api/meteora', meteoraDBCRouter);
-app.use('/api/nft', nftRoutes);
-app.use('/api/notifications', notificationRoutes);
+app.use('/api/tokens', tokenRoutes);
+app.use('/api/users', userRoutes);
+// General catch-all route should be last
+app.use('/api', tokenMillRouter);
 
-// app.post('/api/build-compressed-nft-listing-tx', async (req: any, res: any) => {
-//   try {
-//     const result = await buildCompressedNftListingTx(req.body);
-//     return res.json(result);
-//   } catch (err: any) {
-//     console.error('Failed to build compressed NFT listing tx:', err);
-//     return res.status(500).json({ success: false, error: err.message });
-//   }
-// });
+// Add profile routes that map to user controller functions
+// This maintains backward compatibility with any existing frontend code
+app.get('/api/profile', UserController.getUserProfile as unknown as RequestHandler);
+app.post('/api/profile/createUser', UserController.createOrUpdateUser as unknown as RequestHandler);
+app.post('/api/profile/updateUsername', UserController.updateUsername as unknown as RequestHandler);
+app.post('/api/profile/updateDescription', UserController.updateDescription as unknown as RequestHandler);
+app.delete('/api/profile/delete-account', UserController.deleteAccount as unknown as RequestHandler);
+
+// Add route to manually trigger migrations (useful for deployment)
+app.post('/api/admin/run-migrations', async (req, res) => {
+  try {
+    await runMigrations();
+    res.status(200).json({ success: true, message: 'Migrations completed successfully' });
+  } catch (error) {
+    console.error('Migration error:', error);
+    res.status(500).json({ success: false, error: 'Failed to run migrations' });
+  }
+});
+
+// Add a route to get migration SQL instructions
+app.get('/api/admin/migration-instructions', async (req, res) => {
+  try {
+    const instructionsPath = generateMigrationInstructions();
+    // Return the SQL for each migration
+    const fs = require('fs');
+    const instructions = fs.readFileSync(instructionsPath, 'utf8');
+    res.status(200).json({ success: true, instructions });
+  } catch (error) {
+    console.error('Error generating migration instructions:', error);
+    res.status(500).json({ success: false, error: 'Failed to generate migration instructions' });
+  }
+});
 
 // Setup connection to Solana
 setupConnection();
 
 // Start the Express server.
-// Note: We now try connecting to the database and running migrations,
-// but if these fail we log the error and continue to start the server.
 const PORT = process.env.PORT || 8080;
 
+// Helper function to check if database tables exist
+async function checkTablesExist() {
+  try {
+    // Try to query the users table
+    const { data: users, error: usersError } = await supabase
+      .from('users')
+      .select('id')
+      .limit(1);
+      
+    if (usersError) throw usersError;
+    
+    // Try to query the tokens table
+    const { data: tokens, error: tokensError } = await supabase
+      .from('tokens')
+      .select('id')
+      .limit(1);
+      
+    if (tokensError) throw tokensError;
+    
+    // If we get here, both tables exist and are accessible
+    return true;
+  } catch (error) {
+    console.warn('Database tables check failed:', error);
+    return false;
+  }
+}
+
 (async function startServer() {
-  await testDbConnection();
-  await runMigrationsAndStartServer();
+  // Check database connection and table existence
+  try {
+    console.log('Checking database connection...');
+    const tablesExist = await checkTablesExist();
+    
+    if (tablesExist) {
+      console.log('✅ Database connection successful! Tables already exist.');
+    } else {
+      console.log('⚠️ Database connected but tables may not exist.');
+      console.log('Attempting to run database migrations...');
+      const instructionsPath = await runMigrations();
+      console.log(`Database migration instructions generated at: ${instructionsPath}`);
+      console.log('⚠️ IMPORTANT: You need to manually execute the migrations in your Supabase dashboard!');
+    }
+  } catch (error) {
+    console.error('❌ Database connection error:', error);
+    console.log('Continuing server startup despite database connection issues...');
+  }
   
   // Use the HTTP server instead of app.listen
   server.listen(PORT, () => {
     console.log(`Server listening on port ${PORT}`);
-    console.log(`WebSocket server initialized. Environment: ${process.env.NODE_ENV}`);
     console.log(`Server started at: ${new Date().toISOString()}`);
-    console.log(`WebSocket enabled: ${process.env.WEBSOCKET_ENABLED || 'true'}`);
   });
 })();

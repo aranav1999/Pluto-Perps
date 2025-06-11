@@ -6,6 +6,7 @@ import profileReducer from './profile/reducer';
 import portfolioReducer from './portfolio/reducer';
 import tokenDetailsReducer from './tokenDetails/reducer';
 import searchTokensReducer from './searchTokens/reducer';
+import launchedTokensReducer from './launchedTokens/reducer';
 
 // Redux persist imports
 import { persistStore, persistReducer } from 'redux-persist';
@@ -40,6 +41,7 @@ const rootReducer = combineReducers({
   portfolio: persistedPortfolioReducer,
   tokenDetails: tokenDetailsReducer,
   searchTokens: searchTokensReducer,
+  launchedTokens: launchedTokensReducer,
 });
 
 // Create persisted reducer (only for auth)

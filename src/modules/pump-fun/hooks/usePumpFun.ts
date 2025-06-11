@@ -19,6 +19,7 @@ import {
   verifyToken,
   VerifyTokenParams,
 } from '@/shared/services/rugCheckService';
+import { useLaunchedTokens } from '@/shared/hooks/useLaunchedTokens';
 
 /**
  * Hook for interacting with Pump.fun platform
@@ -28,6 +29,9 @@ export function usePumpFun() {
   const {wallet, solanaWallet} = useAuth();
   // Also use the new useWallet hook which provides standard transaction methods
   const {publicKey, address, connected, signMessage} = useWallet();
+  
+  // Use the launched tokens hook for database integration
+  const { handleTokenLaunched, savingToDb } = useLaunchedTokens();
 
   console.log('[usePumpFun] Wallet:', {
     hasWallet: !!wallet,
@@ -313,6 +317,36 @@ export function usePumpFun() {
           '[usePumpfun.launchToken] ///////////////// Result:',
           result,
         );
+
+        // If token launch was successful, save to database
+        if (result && result.mint && result.txSignature && result.metadataUri) {
+          try {
+            onStatusUpdate?.('Saving token to database...');
+            
+            await handleTokenLaunched({
+              mint: result.mint,
+              txSignature: result.txSignature,
+              metadataUri: result.metadataUri,
+              tokenName,
+              tokenSymbol,
+              description,
+              twitter,
+              telegram,
+              website,
+              imageUri,
+              solAmount,
+            });
+
+            onStatusUpdate?.('Token successfully launched and saved!');
+            console.log('[usePumpfun.launchToken] Token saved to database successfully');
+          } catch (dbError) {
+            console.error('[usePumpfun.launchToken] Failed to save token to database:', dbError);
+            // Don't throw here - the token was launched successfully, we just failed to save to DB
+            onStatusUpdate?.('Token launched successfully, but failed to save to database. You can retry saving later.');
+          }
+        }
+
+        return result;
       } catch (error: any) {
         console.error('[usePumpfun.launchToken] Error:', error);
         // Show error notification via TransactionService
@@ -320,7 +354,7 @@ export function usePumpFun() {
         throw error; // Re-throw for component-level handling
       }
     },
-    [wallet, solanaWallet, address, submitTokenForVerification],
+    [wallet, solanaWallet, address, handleTokenLaunched],
   );
 
   return {
@@ -328,5 +362,7 @@ export function usePumpFun() {
     sellToken,
     launchToken,
     submitTokenForVerification,
+    // Expose database saving state
+    savingToDb,
   };
 }
