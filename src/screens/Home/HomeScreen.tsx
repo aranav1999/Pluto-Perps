@@ -351,13 +351,13 @@ export default function HomeScreen() {
   const handleTokenPress = useCallback((token: any) => {
     console.log('Token pressed:', token.symbol, token);
     console.log('Token change24hPercent:', token.change24hPercent);
-    
+
     // Special handling for SOL
     let tokenForDetails;
-    if (token.symbol === 'SOL' || 
-        token.address === 'So11111111111111111111111111111111111111112' || 
-        token.address === 'So11111111111111111111111111111111111111111') {
-      
+    if (token.symbol === 'SOL' ||
+      token.address === 'So11111111111111111111111111111111111111112' ||
+      token.address === 'So11111111111111111111111111111111111111111') {
+
       // Always use the standard SOL address
       tokenForDetails = {
         address: 'So11111111111111111111111111111111111111112',
@@ -367,7 +367,7 @@ export default function HomeScreen() {
         price: token.priceInUSD || solPrice || 0,
         priceChange24h: token.change24hPercent
       };
-      
+
       console.log('SOL token details:', tokenForDetails);
     } else {
       // Convert token to the format expected by TokenDetailsSheet
@@ -980,33 +980,19 @@ export default function HomeScreen() {
             ) : (
               /* Empty Wallet State */
               <View style={styles.emptyWalletContainer}>
+                {/* Subtle background glow effect */}
+                <View style={styles.emptyWalletGlowContainer} />
+
+                {/* Empty Wallet Dog Character */}
                 <View style={styles.emptyWalletImageContainer}>
-                  <Image 
-                    source={PlutoImage2} 
-                    style={styles.emptyWalletImage} 
-                    resizeMode="contain" 
-                  />
+                  <Icons.EmptyWalletDog width={100} height={100} />
                 </View>
-                <Text style={styles.emptyWalletTitle}>Your wallet is empty</Text>
+
+                <Text style={styles.emptyWalletTitle}>Your Wallet is Empty!</Text>
                 <Text style={styles.emptyWalletDescription}>
-                  Looks like you haven't added any tokens to your wallet yet. 
-                  Tap the button below to deposit funds and start your crypto journey.
+                  Fund your wallet to start sending tokens.
                 </Text>
-                <TouchableOpacity
-                  style={styles.emptyWalletButton}
-                  onPress={handleDeposit}
-                  activeOpacity={0.7}
-                >
-                  <LinearGradient
-                    colors={[COLORS.brandPrimary, '#AA29FF']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.emptyWalletButtonGradient}
-                  >
-                    <Icons.SolanaDot width={18} height={18} color={COLORS.white} />
-                    <Text style={styles.emptyWalletButtonText}>Deposit SOL</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+
               </View>
             )}
           </ScrollView>

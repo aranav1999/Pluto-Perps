@@ -66,10 +66,10 @@ export const autoFetchTransactionHistory = createAsyncThunk(
     const lastFetched = state.transactionHistory.lastFetched[walletAddress] || 0;
     const currentTime = Date.now();
     
-    // Auto-fetch if no data exists or data is older than 5 minutes
+    // Fix: Only auto-fetch if we have never fetched for this wallet, or data is stale
+    const hasFetched = walletAddress in state.transactionHistory.data;
     const autoFetchThreshold = 5 * 60 * 1000; // 5 minutes
-    const shouldAutoFetch = !state.transactionHistory.data[walletAddress]?.length || 
-                           (currentTime - lastFetched > autoFetchThreshold);
+    const shouldAutoFetch = !hasFetched || (currentTime - lastFetched > autoFetchThreshold);
 
     if (shouldAutoFetch) {
       console.log('Auto-fetching transaction history for new session');
