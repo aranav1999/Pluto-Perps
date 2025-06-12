@@ -127,17 +127,23 @@ export const styles = StyleSheet.create({
     priceContainer: {
         marginBottom: 24,
         marginTop: 20,
+        minHeight: 80, // Ensure enough space for the 60px animated price
     },
     price: {
         fontSize: 36,
         fontWeight: '800',
         color: COLORS.white,
-        marginBottom: 12,
+        marginBottom: 0,
         letterSpacing: -0.5,
+        textShadowColor: 'rgba(255, 255, 255, 0.15)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 3,
+        elevation: 4,
     },
     priceChangeContainer: {
         flexDirection: 'row',
         alignItems: 'center',
+        height: 56, // Fixed height to prevent jerk when switching to timestamp
     },
     priceChangeAmount: {
         fontSize: TYPOGRAPHY.size.xl,
@@ -159,6 +165,16 @@ export const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: '700',
         letterSpacing: 0.3,
+    },
+    timestampContainer: {
+        marginTop: 4,
+        height: 56, // Fixed height to match priceChangeContainer exactly
+        justifyContent: 'center', // Center the timestamp vertically
+    },
+    timestampText: {
+        color: COLORS.greyMid,
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: '500',
     },
     section: {
         marginBottom: 32,

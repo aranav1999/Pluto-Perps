@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
 import AppHeader from '@/core/shared-ui/AppHeader';
-import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
@@ -53,7 +52,6 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
     const [scanned, setScanned] = useState(false);
     const [showWalletModal, setShowWalletModal] = useState(false);
     const [scannedAddress, setScannedAddress] = useState('');
-    const [showTransferModal, setShowTransferModal] = useState(false);
 
     useEffect(() => {
         const getCameraPermissions = async () => {
@@ -71,7 +69,10 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
 
     const handleSendFunds = () => {
         setShowWalletModal(false);
-        setShowTransferModal(true);
+        // @ts-ignore
+        navigation.navigate('SendFundsScreen', {
+            recipientAddress: scannedAddress,
+        });
     };
 
     const handleCopyAddress = async () => {
@@ -89,12 +90,6 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
     const handleScanAgain = () => {
         setShowWalletModal(false);
         setScanned(false);
-    };
-
-    const handleTransferModalClose = () => {
-        setShowTransferModal(false);
-        setScanned(false);
-        setScannedAddress('');
     };
 
     const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
@@ -383,17 +378,6 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                         </TouchableOpacity>
                     </TouchableOpacity>
                 </Modal>
-            )}
-
-            {showTransferModal && (
-                <TransferBalanceButton
-                    recipientAddress={scannedAddress}
-                    showCustomWalletInput={false}
-                    showOnlyTransferButton={true}
-                    buttonLabel="Send Funds"
-                    externalModalVisible={showTransferModal}
-                    externalSetModalVisible={setShowTransferModal}
-                />
             )}
         </View>
     );

@@ -596,3 +596,27 @@ This project is licensed under the Apache-2.0 License - see the [LICENSE](LICENS
 Built with ❤️ for the Solana ecosystem by SendAI and Send Arcade.
 
 </div>
+
+# Pluto Wallet
+
+## Recent Improvements
+
+### Fixed Token Price Change Display (NA/NA Issue)
+
+**Problem**: The TokenDetailsSheet was showing "NA / NA" for price changes because the Birdeye portfolio API (`/v1/wallet/token_list`) doesn't include 24-hour price change data.
+
+**Solution**: 
+1. **Enhanced Portfolio Data Fetching**: Modified `fetchBirdeyePortfolio` to make a second API call to `/defi/multi_price` after getting portfolio data to fetch price change information.
+
+2. **Fixed Formatting Functions**: Updated `formatPriceChange` and `formatDollarChange` functions to properly handle `0` values (they were incorrectly showing "N/A" for 0% changes).
+
+3. **Better API Strategy**: 
+   - Primary API: `/v1/wallet/token_list` for portfolio balances and token info
+   - Secondary API: `/defi/multi_price` for current prices and 24h change data
+   - Fallback: If price change data isn't available, displays "N/A" appropriately
+
+**APIs Used**:
+- Portfolio: `https://public-api.birdeye.so/v1/wallet/token_list?wallet={address}&chain=solana`
+- Price Changes: `https://public-api.birdeye.so/defi/multi_price?list_address={addresses}&chain=solana`
+
+**Result**: TokenDetailsSheet now shows proper percentage changes like "+5.23%" or "-2.41%" instead of "N/A / N/A".

@@ -1,9 +1,10 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert, Vibration, Platform } from 'react-native';
+import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert, Vibration, Platform, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import LottieView from 'lottie-react-native';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
@@ -20,6 +21,7 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import ImageColors from 'react-native-image-colors';
 import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
+import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -65,6 +67,62 @@ const formatUsdValue = (value: number): string => {
   }
 };
 
+// Token Image Skeleton Component
+const TokenImageSkeleton = () => {
+  const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
+  const pulseAnimatedValue = useRef(new Animated.Value(0.6)).current;
+
+  useEffect(() => {
+    const shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerAnimatedValue, {
+        toValue: 1,
+        duration: 1500,
+        useNativeDriver: true,
+      }),
+    );
+
+    const pulseAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 0.6,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    shimmerAnimation.start();
+    pulseAnimation.start();
+
+    return () => {
+      shimmerAnimation.stop();
+      pulseAnimation.stop();
+    };
+  }, [shimmerAnimatedValue, pulseAnimatedValue]);
+
+  const translateX = shimmerAnimatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-40, 40],
+  });
+
+  return (
+    <Animated.View style={[styles.homeTokenImageSkeleton, { opacity: pulseAnimatedValue }]}>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.homeTokenImageShimmer,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </Animated.View>
+  );
+};
+
 export default function HomeScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<HomeScreenNavigationProp>();
@@ -84,6 +142,11 @@ export default function HomeScreen() {
 
   // State for settings drawer
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
+
+  // Animation values for smooth transition
+  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
+  const netWorthOpacity = useRef(new Animated.Value(0)).current;
+  const netWorthScale = useRef(new Animated.Value(0.8)).current;
 
   // Use the auth hook to get the logout function
   const { logout } = useAuth();
@@ -189,6 +252,53 @@ export default function HomeScreen() {
     }
   }, [dispatch, walletAddress, isInitialized]);
 
+  // Smooth transition animation when loading state changes
+  useEffect(() => {
+    if (loading) {
+      // Show dog animation, hide net worth
+      Animated.parallel([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(netWorthOpacity, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(netWorthScale, {
+          toValue: 0.8,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      // Hide dog animation, show net worth with smooth entrance
+      Animated.sequence([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 0,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+        Animated.delay(100),
+        Animated.parallel([
+          Animated.timing(netWorthOpacity, {
+            toValue: 1,
+            duration: 600,
+            useNativeDriver: true,
+          }),
+          Animated.spring(netWorthScale, {
+            toValue: 1,
+            tension: 50,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+    }
+  }, [loading, dogAnimationOpacity, netWorthOpacity, netWorthScale]);
+
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
     dispatch(toggleAndSaveTokenVisibility(tokenAddress));
@@ -240,6 +350,8 @@ export default function HomeScreen() {
   // Handle token press - open token details sheet
   const handleTokenPress = useCallback((token: any) => {
     console.log('Token pressed:', token.symbol, token);
+    console.log('Token change24hPercent:', token.change24hPercent);
+    console.log('Token complete data:', JSON.stringify(token, null, 2));
 
     // Special handling for SOL
     let tokenForDetails;
@@ -250,7 +362,7 @@ export default function HomeScreen() {
         symbol: 'SOL',
         logoURI: token.logoURI || 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
         price: token.priceInUSD || solPrice || 0,
-        priceChange24h: token.change24hPercent || 0
+        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
       };
     } else {
       // Convert token to the format expected by TokenDetailsSheet
@@ -260,11 +372,11 @@ export default function HomeScreen() {
         symbol: token.symbol,
         logoURI: token.logoURI,
         price: token.priceInUSD || 0,
-        priceChange24h: token.change24hPercent || 0
+        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
       };
     }
 
-    console.log('Token for details:', tokenForDetails);
+    console.log('Token for details (mapped):', tokenForDetails);
     setSelectedToken(tokenForDetails);
     setIsTokenDetailsVisible(true);
   }, [solPrice]);
@@ -297,6 +409,10 @@ export default function HomeScreen() {
       'rgba(255, 255, 255, 0.02)',
       'transparent'
     ]);
+
+    // Animation values for smooth skeleton to image transition
+    const skeletonOpacity = useRef(new Animated.Value(1)).current;
+    const imageOpacity = useRef(new Animated.Value(0)).current;
 
     // Normalize token address for proper price history lookup
     const tokenAddress = React.useMemo(() => {
@@ -370,14 +486,43 @@ export default function HomeScreen() {
       }
     }, [token.logoURI, token.symbol, imageError]);
 
+    // Reset animation values when token changes
+    useEffect(() => {
+      setImageLoaded(false);
+      setImageError(false);
+      skeletonOpacity.setValue(1);
+      imageOpacity.setValue(0);
+    }, [token.logoURI, skeletonOpacity, imageOpacity]);
+
     const handleImageLoad = () => {
       setImageLoaded(true);
       console.log(`[SwipeableTokenItem] Image loaded successfully for ${token.symbol}`);
+
+      // Smooth transition from skeleton to image
+      Animated.parallel([
+        Animated.timing(skeletonOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(imageOpacity, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]).start();
     };
 
     const handleImageError = (error: any) => {
       console.warn(`[SwipeableTokenItem] Failed to load image for ${token.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
       setImageError(true);
+
+      // Fade out skeleton when error occurs
+      Animated.timing(skeletonOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
     };
 
     // Handle swipe gesture
@@ -569,29 +714,43 @@ export default function HomeScreen() {
                 <View style={styles.tokenIconContainer}>
                   {token.logoURI && !imageError ? (
                     <>
-                      {!imageLoaded && (
-                        <View style={[styles.tokenIconPlaceholder, { position: 'absolute', zIndex: 1 }]}>
-                          <ActivityIndicator size="small" color={COLORS.greyMid} />
-                        </View>
-                      )}
-                      <Image
-                        source={{
-                          uri: token.logoURI,
-                          ...(Platform.OS === 'android' && {
-                            cache: 'force-cache',
-                            headers: {
-                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                            },
-                          }),
-                        }}
+                      {/* Skeleton - shows initially and fades out when image loads */}
+                      <Animated.View
                         style={[
-                          styles.tokenIcon,
-                          !imageLoaded && { opacity: 0 }
+                          styles.tokenIconPlaceholder,
+                          {
+                            position: 'absolute',
+                            zIndex: 1,
+                            opacity: skeletonOpacity
+                          }
                         ]}
-                        onLoad={handleImageLoad}
-                        onError={handleImageError}
-                        resizeMode="cover"
-                      />
+                        pointerEvents="none"
+                      >
+                        <TokenImageSkeleton />
+                      </Animated.View>
+
+                      {/* Actual Image - fades in when loaded */}
+                      <Animated.View
+                        style={{
+                          opacity: imageOpacity,
+                        }}
+                      >
+                        <Image
+                          source={{
+                            uri: token.logoURI,
+                            ...(Platform.OS === 'android' && {
+                              cache: 'force-cache',
+                              headers: {
+                                'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                              },
+                            }),
+                          }}
+                          style={styles.tokenIcon}
+                          onLoad={handleImageLoad}
+                          onError={handleImageError}
+                          resizeMode="cover"
+                        />
+                      </Animated.View>
                     </>
                   ) : (
                     <View style={styles.tokenIconPlaceholder}>
@@ -721,13 +880,39 @@ export default function HomeScreen() {
             {/* Net Worth Section */}
             <View style={styles.netWorthSection}>
               <Text style={styles.netWorthLabel}>Net Worth</Text>
-              {loading ? (
-                <ActivityIndicator size="small" color={COLORS.white} style={{ marginVertical: 16 }} />
-              ) : (
-                <Text style={styles.netWorthValue}>
-                  ${displayTotalValue.toFixed(2)}
-                </Text>
-              )}
+
+              {/* Container for smooth transition between dog animation and net worth value */}
+              <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 8 }}>
+                {/* Dog Animation - shows during loading */}
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: dogAnimationOpacity,
+                  }}
+                  pointerEvents={loading ? 'auto' : 'none'}
+                >
+                  <LottieView
+                    source={dogWakingAnimation}
+                    autoPlay={loading}
+                    loop={loading}
+                    style={{ width: 100, height: 100 }}
+                  />
+                </Animated.View>
+
+                {/* Net Worth Value - shows after loading */}
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: netWorthOpacity,
+                    transform: [{ scale: netWorthScale }],
+                  }}
+                  pointerEvents={!loading ? 'auto' : 'none'}
+                >
+                  <Text style={styles.netWorthValue}>
+                    ${displayTotalValue.toFixed(2)}
+                  </Text>
+                </Animated.View>
+              </View>
 
               <TouchableOpacity
                 style={styles.depositButton}
@@ -737,23 +922,23 @@ export default function HomeScreen() {
                 <Icons.SolanaDot width={16} height={16} color={COLORS.white} />
                 <Text style={styles.depositButtonText}>Deposit</Text>
               </TouchableOpacity>
+            </View>
 
-              {/* Send and Receive Buttons */}
-              <View style={[styles.actionButtonsRow, { marginTop: 32 }]}>
-                <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
-                  <View style={styles.actionButtonIcon}>
-                    <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
-                  </View>
-                  <Text style={styles.actionButtonText}>Send</Text>
-                </TouchableOpacity>
+            {/* Send and Receive Buttons */}
+            <View style={[styles.actionButtonsRow, { marginTop: 40, marginBottom: 8 }]}>
+              <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
+                <View style={styles.actionButtonIcon}>
+                  <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
+                </View>
+                <Text style={styles.actionButtonText}>Send</Text>
+              </TouchableOpacity>
 
-                <TouchableOpacity style={styles.actionButton} onPress={handleReceivePress}>
-                  <View style={styles.actionButtonIcon}>
-                    <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
-                  </View>
-                  <Text style={styles.actionButtonText}>Receive</Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity style={styles.actionButton} onPress={handleReceivePress}>
+                <View style={styles.actionButtonIcon}>
+                  <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
+                </View>
+                <Text style={styles.actionButtonText}>Receive</Text>
+              </TouchableOpacity>
             </View>
 
 

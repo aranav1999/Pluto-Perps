@@ -5,12 +5,12 @@ export function formatPrice(price: number): string {
 }
 
 export function formatPriceChange(change?: number): string {
-    if (!change) return 'N/A';
+    if (change === null || change === undefined) return 'N/A';
     return `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
 }
 
 export function formatDollarChange(price: number, change?: number): string {
-    if (!change) return 'N/A';
+    if (change === null || change === undefined) return 'N/A';
     const dollarChange = (price * change) / 100;
     return `${dollarChange >= 0 ? '+' : ''}$${Math.abs(dollarChange).toFixed(8)}`;
 }
