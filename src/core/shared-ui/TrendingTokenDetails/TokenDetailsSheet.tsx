@@ -11,6 +11,8 @@ import {
     ActivityIndicator,
     Animated,
     PanResponder,
+    Vibration,
+    Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -59,27 +61,64 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     });
 
     const panY = useRef(new Animated.Value(0)).current;
+    const opacity = useRef(new Animated.Value(1)).current;
 
     const panResponder = useRef(
         PanResponder.create({
             onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dy) > Math.abs(dx) && dy > 0,
+            onPanResponderGrant: () => {
+                // Add haptic feedback on drag start
+                if (Platform.OS === 'ios') {
+                    Vibration.vibrate(10);
+                }
+            },
             onPanResponderMove: (_, { dy }) => {
-                panY.setValue(Math.max(0, dy));
+                const clampedDy = Math.max(0, dy);
+                panY.setValue(clampedDy);
+                
+                // Update opacity based on drag distance
+                const newOpacity = Math.max(0.3, 1 - (clampedDy / (height * 0.4)));
+                opacity.setValue(newOpacity);
             },
             onPanResponderRelease: (_, { dy, vy }) => {
-                if (dy > 150 || vy > 0.5) {
-                    Animated.timing(panY, {
-                        toValue: height,
-                        duration: 200,
-                        useNativeDriver: true,
-                    }).start(() => {
+                const shouldClose = dy > 120 || vy > 0.8;
+                
+                if (shouldClose) {
+                    // Add haptic feedback on close
+                    if (Platform.OS === 'ios') {
+                        Vibration.vibrate(20);
+                    }
+                    
+                    Animated.parallel([
+                        Animated.timing(panY, {
+                            toValue: height,
+                            duration: 250,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(opacity, {
+                            toValue: 0,
+                            duration: 250,
+                            useNativeDriver: true,
+                        })
+                    ]).start(() => {
                         onClose();
                     });
                 } else {
-                    Animated.spring(panY, {
-                        toValue: 0,
-                        useNativeDriver: true,
-                    }).start();
+                    Animated.parallel([
+                        Animated.spring(panY, {
+                            toValue: 0,
+                            tension: 100,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.spring(opacity, {
+                            toValue: 1,
+                            tension: 100,
+                            friction: 8,
+                            useNativeDriver: true,
+                        })
+                    ]).start();
                 }
             },
         }),
@@ -88,6 +127,22 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     useEffect(() => {
         if (visible) {
             panY.setValue(0);
+            opacity.setValue(1);
+            
+            // Entrance animation
+            Animated.parallel([
+                Animated.spring(panY, {
+                    toValue: 0,
+                    tension: 100,
+                    friction: 8,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(opacity, {
+                    toValue: 1,
+                    duration: 200,
+                    useNativeDriver: true,
+                })
+            ]).start();
         }
     }, [visible]);
 
@@ -135,35 +190,52 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 <View style={styles.overlay} />
             </TouchableWithoutFeedback>
 
-            <Animated.View style={[styles.container, { transform: [{ translateY: panY }] }]}>
-                <View style={styles.handleContainer} {...panResponder.panHandlers}>
-                    <View style={styles.handle} />
-                </View>
-                <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-                    <Text style={styles.closeButtonText}>×</Text>
-                </TouchableOpacity>
+            <Animated.View style={[
+                styles.container, 
+                { 
+                    transform: [{ translateY: panY }],
+                    opacity: opacity 
+                }
+            ]}>
+                {/* Draggable Header Area */}
+                <View style={styles.draggableHeader} {...panResponder.panHandlers}>
+                    <View style={styles.handleContainer}>
+                        <View style={styles.handle} />
+                    </View>
 
-                <ScrollView style={styles.content}>
                     {/* Token Header */}
                     <View style={styles.header}>
-                        <Image
-                            source={{ uri: token.logoURI }}
-                            style={styles.tokenLogo}
-                            defaultSource={require('@/assets/images/SENDlogo.png')}
-                        />
+                        <View style={styles.tokenImageContainer}>
+                            <Image
+                                source={{ uri: token.logoURI }}
+                                style={styles.tokenLogo}
+                                defaultSource={require('@/assets/images/SENDlogo.png')}
+                            />
+                            <View style={styles.tokenBadge}>
+                                <Text style={styles.tokenBadgeText}>
+                                    {metadata?.extensions?.coingecko_id ? 'VERIFIED' : 'NEW'}
+                                </Text>
+                            </View>
+                        </View>
                         <View style={styles.tokenInfo}>
-                            <Text style={styles.tokenName}>{token.name}</Text>
+                            <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
                             <Text style={styles.tokenSymbol}>{token.symbol}</Text>
                         </View>
                         <TouchableOpacity
                             style={styles.swapButton}
                             onPress={handleSwapPress}
-                            activeOpacity={0.7}
+                            activeOpacity={0.8}
                         >
-                            <Icons.SwapIcon width={24} height={24} />
                             <Text style={styles.swapButtonText}>Swap</Text>
                         </TouchableOpacity>
                     </View>
+                </View>
+
+                <ScrollView 
+                    style={styles.content}
+                    showsVerticalScrollIndicator={false}
+                    bounces={false}
+                >
 
                     {/* Price Information */}
                     <View style={styles.priceContainer}>
@@ -186,26 +258,30 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         </View>
                     </View>
 
-                    {/* Update Chart Section */}
-                    <View style={styles.chartContainer}>
-                        {loading ? (
-                            <View style={styles.loadingContainer}>
-                                <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                                <Text style={styles.loadingText}>Loading price data...</Text>
-                            </View>
-                        ) : priceHistory.length > 0 ? (
-                            <View style={styles.graphWrapper}>
-                                <LineGraph
-                                    data={getGraphData(priceHistory.map(item => item.value))}
-                                    width={width - 72}
-                                    timestamps={getTimestamps()}
-                                />
-                            </View>
-                        ) : (
-                            <View style={styles.noDataContainer}>
-                                <Text style={styles.noDataText}>No price data available</Text>
-                            </View>
-                        )}
+                    {/* Chart Section */}
+                    <View style={styles.chartSection}>
+                        <Text style={styles.sectionTitle}>Price Chart</Text>
+                        <View style={styles.chartContainer}>
+                            {loading ? (
+                                <View style={styles.loadingContainer}>
+                                    <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+                                    <Text style={styles.loadingText}>Loading price data...</Text>
+                                </View>
+                            ) : priceHistory.length > 0 ? (
+                                <View style={styles.graphWrapper}>
+                                    <LineGraph
+                                        data={getGraphData(priceHistory.map(item => item.value))}
+                                        width={width - 72}
+                                        timestamps={getTimestamps()}
+                                    />
+                                </View>
+                            ) : (
+                                <View style={styles.noDataContainer}>
+                                    <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
+                                    <Text style={styles.noDataText}>No price data available</Text>
+                                    <Text style={styles.noDataSubtext}>Chart will appear when data is loaded</Text>
+                                </View>
+                            )}
 
                         <View style={styles.timeframeContainer}>
                             {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
@@ -228,6 +304,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     </Text>
                                 </TouchableOpacity>
                             ))}
+                        </View>
                         </View>
                     </View>
 

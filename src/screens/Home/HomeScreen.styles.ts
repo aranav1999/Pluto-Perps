@@ -303,9 +303,22 @@ export const styles = StyleSheet.create({
     color: COLORS.greyLight,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
+  // Updated styles for background graph
+  tokenBackgroundGraph: {
+    position: 'absolute',
+    left: 120, // Moved further right from 80
+    right: 80, // Reduced from 108 to give more space on the right
+    top: '50%',
+    marginTop: -15, // Half of graph height (30/2)
+    height: 30,
+    zIndex: 0,
+    opacity: 0.3, // More subtle
+    overflow: 'hidden',
+  },
   tokenRight: {
     alignItems: 'flex-end',
     minWidth: 80,
+    zIndex: 1, // Above the graph
   },
   tokenValue: {
     fontSize: TYPOGRAPHY.size.lg,

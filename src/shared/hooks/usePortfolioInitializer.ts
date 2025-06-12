@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useAppSelector, useAppDispatch } from './useReduxHooks';
-import { fetchAllPortfolioData, clearPortfolioData } from '@/shared/state/portfolio/reducer';
+import { fetchAllPortfolioData, clearPortfolioData, loadHiddenTokens } from '@/shared/state/portfolio/reducer';
 
 /**
  * Hook to initialize and manage portfolio data fetching
@@ -11,6 +11,16 @@ export function usePortfolioInitializer() {
   const walletAddress = useAppSelector((state) => state.auth.address);
   const isLoggedIn = useAppSelector((state) => state.auth.isLoggedIn);
   const lastWalletAddress = useRef<string | null>(null);
+  const hasLoadedHiddenTokens = useRef<boolean>(false);
+
+  // Load hidden tokens once when the hook first runs
+  useEffect(() => {
+    if (!hasLoadedHiddenTokens.current) {
+      console.log('🔐 Loading hidden tokens from storage');
+      dispatch(loadHiddenTokens());
+      hasLoadedHiddenTokens.current = true;
+    }
+  }, [dispatch]);
 
   useEffect(() => {
     // If user logs out or no wallet address, clear portfolio data
