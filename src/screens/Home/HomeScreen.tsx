@@ -351,19 +351,24 @@ export default function HomeScreen() {
   const handleTokenPress = useCallback((token: any) => {
     console.log('Token pressed:', token.symbol, token);
     console.log('Token change24hPercent:', token.change24hPercent);
-    console.log('Token complete data:', JSON.stringify(token, null, 2));
-
+    
     // Special handling for SOL
     let tokenForDetails;
-    if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
+    if (token.symbol === 'SOL' || 
+        token.address === 'So11111111111111111111111111111111111111112' || 
+        token.address === 'So11111111111111111111111111111111111111111') {
+      
+      // Always use the standard SOL address
       tokenForDetails = {
         address: 'So11111111111111111111111111111111111111112',
         name: 'Solana',
         symbol: 'SOL',
         logoURI: token.logoURI || 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
         price: token.priceInUSD || solPrice || 0,
-        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
+        priceChange24h: token.change24hPercent
       };
+      
+      console.log('SOL token details:', tokenForDetails);
     } else {
       // Convert token to the format expected by TokenDetailsSheet
       tokenForDetails = {
@@ -372,7 +377,7 @@ export default function HomeScreen() {
         symbol: token.symbol,
         logoURI: token.logoURI,
         price: token.priceInUSD || 0,
-        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
+        priceChange24h: token.change24hPercent
       };
     }
 
@@ -771,10 +776,10 @@ export default function HomeScreen() {
                     <Text style={styles.tokenPrice}>
                       ${token.priceInUSD ? formatPrice(token.priceInUSD) : '0.0000'}
                     </Text>
-                    {token.change24hPercent !== null && token.change24hPercent !== undefined && token.change24hPercent !== 0 && (
+                    {token.change24hPercent !== null && token.change24hPercent !== undefined && (
                       <Text style={[
                         styles.tokenChange,
-                        token.change24hPercent >= 0 ? styles.tokenChangePositive : styles.tokenChangeNegative
+                        { color: token.change24hPercent >= 0 ? COLORS.brandPrimary : '#FF5252' }
                       ]}>
                         {token.change24hPercent >= 0 ? '+' : ''}{token.change24hPercent.toFixed(2)}%
                       </Text>
@@ -941,9 +946,8 @@ export default function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-
             {/* Additional Tokens from Birdeye */}
-            {visibleBirdeyeTokens.length > 0 && (
+            {visibleBirdeyeTokens.length > 0 ? (
               <View style={styles.additionalTokensSection}>
                 <Text style={styles.additionalTokensTitle}>All Holdings</Text>
 
@@ -957,23 +961,54 @@ export default function HomeScreen() {
                     />
                   ))}
                 </View>
+
+                {/* Manage Tokens Button - Only show when tokens exist */}
+                <TouchableOpacity
+                  style={styles.manageTokensButton}
+                  onPress={() => setIsManageTokensVisible(true)}
+                >
+                  <View style={styles.manageTokensIcon}>
+                    <View style={styles.listIcon}>
+                      <View style={styles.listLine} />
+                      <View style={styles.listLine} />
+                      <View style={styles.listLine} />
+                    </View>
+                  </View>
+                  <Text style={styles.manageTokensText}>Manage tokens</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              /* Empty Wallet State */
+              <View style={styles.emptyWalletContainer}>
+                <View style={styles.emptyWalletImageContainer}>
+                  <Image 
+                    source={PlutoImage2} 
+                    style={styles.emptyWalletImage} 
+                    resizeMode="contain" 
+                  />
+                </View>
+                <Text style={styles.emptyWalletTitle}>Your wallet is empty</Text>
+                <Text style={styles.emptyWalletDescription}>
+                  Looks like you haven't added any tokens to your wallet yet. 
+                  Tap the button below to deposit funds and start your crypto journey.
+                </Text>
+                <TouchableOpacity
+                  style={styles.emptyWalletButton}
+                  onPress={handleDeposit}
+                  activeOpacity={0.7}
+                >
+                  <LinearGradient
+                    colors={[COLORS.brandPrimary, '#AA29FF']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.emptyWalletButtonGradient}
+                  >
+                    <Icons.SolanaDot width={18} height={18} color={COLORS.white} />
+                    <Text style={styles.emptyWalletButtonText}>Deposit SOL</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
             )}
-
-            {/* Manage Tokens Button */}
-            <TouchableOpacity
-              style={styles.manageTokensButton}
-              onPress={() => setIsManageTokensVisible(true)}
-            >
-              <View style={styles.manageTokensIcon}>
-                <View style={styles.listIcon}>
-                  <View style={styles.listLine} />
-                  <View style={styles.listLine} />
-                  <View style={styles.listLine} />
-                </View>
-              </View>
-              <Text style={styles.manageTokensText}>Manage tokens</Text>
-            </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
       </Animated.View>

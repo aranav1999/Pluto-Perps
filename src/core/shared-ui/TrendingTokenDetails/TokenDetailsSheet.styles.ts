@@ -161,7 +161,6 @@ export const styles = StyleSheet.create({
         elevation: 3,
     },
     percentageText: {
-        color: COLORS.white,
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: '700',
         letterSpacing: 0.3,

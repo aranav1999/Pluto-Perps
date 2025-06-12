@@ -152,8 +152,6 @@ const fetchBirdeyePortfolio = createAsyncThunk(
         },
       });
 
-      console.log('🐦 Birdeye API Response Status:', response.status);
-
       if (!response.ok) {
         const errorText = await response.text();
         console.error('🐦 Birdeye API Error Response:', errorText);
@@ -161,7 +159,6 @@ const fetchBirdeyePortfolio = createAsyncThunk(
       }
 
       const data = await response.json();
-      console.log('🐦 Birdeye API Response Data:', JSON.stringify(data, null, 2));
       
       // Check if the response indicates success
       if (data.success === false) {
@@ -173,42 +170,48 @@ const fetchBirdeyePortfolio = createAsyncThunk(
       let totalValue = 0;
 
       if (data.data) {
-        // Birdeye API structure: data.data.items and data.data.totalUsd
         totalValue = data.data.totalUsd || 0;
         tokens = data.data.items || [];
       } else if (Array.isArray(data)) {
-        // If data is directly an array of tokens
         tokens = data;
       } else if (data.items) {
-        // If items are at the top level
         tokens = data.items;
         totalValue = data.totalUsd || 0;
       }
 
       // Initial token processing without price change data
-      const processedTokens = tokens.map((item: any) => ({
-        address: item.address || item.mint || item.token_address,
-        symbol: item.symbol || item.token_symbol || 'UNKNOWN',
-        name: item.name || item.token_name || item.symbol || 'Unknown Token',
-        decimals: item.decimals || 9,
-        logoURI: item.logoURI || item.icon || item.image,
-        balance: item.uiAmount ? item.uiAmount.toString() : (item.balance || '0'), // Use uiAmount for proper formatting
-        balanceInUSD: item.valueUsd || item.usd_value || item.value_usd || 0,
-        priceInUSD: item.priceUsd || item.price || item.price_usd || 0,
-        change24h: 0, // Will be populated below
-        change24hPercent: 0, // Will be populated below
-      }));
-
-      console.log('🐦 Processed Birdeye tokens:', processedTokens.length, 'tokens');
+      const processedTokens = tokens.map((item: any) => {
+        // Normalize SOL address
+        let address = item.address || item.mint || item.token_address;
+        if (item.symbol === 'SOL' || 
+            address === 'So11111111111111111111111111111111111111111' ||
+            address === 'solana' || 
+            address === 'native') {
+          address = 'So11111111111111111111111111111111111111112'; // Use standard SOL address
+        }
+        
+        return {
+          address,
+          symbol: item.symbol || item.token_symbol || 'UNKNOWN',
+          name: item.name || item.token_name || item.symbol || 'Unknown Token',
+          decimals: item.decimals || 9,
+          logoURI: item.logoURI || item.icon || item.image,
+          balance: item.uiAmount ? item.uiAmount.toString() : (item.balance || '0'),
+          balanceInUSD: item.valueUsd || item.usd_value || item.value_usd || 0,
+          priceInUSD: item.priceUsd || item.price || item.price_usd || 0,
+          change24h: 0,
+          change24hPercent: 0,
+        };
+      });
 
       // Now fetch price change data for all tokens using multi_price API
       try {
         if (processedTokens.length > 0) {
+          // Get all token addresses including SOL
           const tokenAddresses = processedTokens.map((token: BirdeyeToken) => token.address).join(',');
           const multiPriceUrl = `https://public-api.birdeye.so/defi/multi_price?list_address=${tokenAddresses}&chain=solana`;
           
-          console.log('🐦 Fetching price changes for tokens:', multiPriceUrl);
-          console.log('🐦 Token addresses being queried:', tokenAddresses);
+          console.log('🐦 Fetching price changes for all tokens');
           
           const priceResponse = await fetch(multiPriceUrl, {
             method: 'GET',
@@ -221,39 +224,25 @@ const fetchBirdeyePortfolio = createAsyncThunk(
           if (priceResponse.ok) {
             const priceData = await priceResponse.json();
             console.log('🐦 Price change data received:', Object.keys(priceData.data || {}).length, 'tokens');
-            console.log('🐦 Full price data response:', JSON.stringify(priceData, null, 2));
             
             if (priceData.success && priceData.data) {
-              // Update tokens with price change data
               processedTokens.forEach((token: BirdeyeToken, index: number) => {
                 const priceInfo = priceData.data[token.address];
-                console.log(`🐦 Processing token ${token.symbol} (${token.address}):`, priceInfo);
-                
                 if (priceInfo && priceInfo.priceChange24h !== undefined && priceInfo.priceChange24h !== null) {
-                  // Update price to ensure consistency
                   if (priceInfo.value) {
                     processedTokens[index].priceInUSD = priceInfo.value;
                   }
-                  // Set the 24h change percentage
                   processedTokens[index].change24hPercent = priceInfo.priceChange24h;
-                  // Calculate dollar change
                   processedTokens[index].change24h = (processedTokens[index].priceInUSD * priceInfo.priceChange24h) / 100;
                   
-                  console.log(`🐦 Updated ${token.symbol} with ${priceInfo.priceChange24h}% change`);
-                } else {
-                  console.log(`🐦 No price change data for ${token.symbol}`);
+                  if (token.symbol === 'SOL') {
+                    console.log(`🐦 Updated SOL with ${priceInfo.priceChange24h}% change`);
+                  }
                 }
               });
-              
-              console.log('🐦 Final processed tokens with price changes:', processedTokens.map((t: BirdeyeToken) => ({
-                symbol: t.symbol,
-                address: t.address,
-                change24hPercent: t.change24hPercent,
-                priceInUSD: t.priceInUSD
-              })));
             }
           } else {
-            console.warn('🐦 Failed to fetch price change data, continuing without it. Status:', priceResponse.status);
+            console.warn('🐦 Failed to fetch price change data, continuing without it');
           }
         }
       } catch (priceError) {
@@ -265,7 +254,7 @@ const fetchBirdeyePortfolio = createAsyncThunk(
         tokens: processedTokens,
       };
     } catch (error: any) {
-      console.error('🐦 Birdeye portfolio fetch error:', error);
+      console.error('🐦 Error in fetchBirdeyePortfolio:', error);
       return thunkAPI.rejectWithValue(error.message || 'Failed to fetch Birdeye portfolio');
     }
   }
