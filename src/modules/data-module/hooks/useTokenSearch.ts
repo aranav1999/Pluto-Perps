@@ -85,9 +85,9 @@ export function useTokenSearch(
       // Prepare parameters based on search type
       let fetchPromise: Promise<TokenInfo[]>;
       if (debouncedQuery.trim() === '') {
-        // If no search query, fetch top tokens sorted by market cap
+        // If no search query, fetch top tokens sorted by volume (consistent with fetchTokenList defaults)
         const params: TokenListParams = {
-          sort_by: 'market_cap',
+          sort_by: 'volume_24h_usd',
           sort_type: 'desc',
           offset: isLoadingMore ? offset : 0,
           limit: 20
@@ -166,23 +166,8 @@ export function useTokenSearch(
       
       // Don't clear tokens on load more failure
       if (!isLoadingMore && tokens.length === 0) {
-        // Set some fallback tokens if we couldn't load any
-        setTokens([
-          {
-            address: 'So11111111111111111111111111111111111111112',
-            symbol: 'SOL',
-            name: 'Solana',
-            decimals: 9,
-            logoURI: 'https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/solana/info/logo.png',
-          },
-          {
-            address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-            symbol: 'USDC',
-            name: 'USD Coin',
-            decimals: 6,
-            logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
-          }
-        ]);
+        // Keep tokens empty on error - no hardcoded fallbacks
+        setTokens([]);
       }
     } finally {
       if (isMounted.current) {
@@ -214,14 +199,19 @@ export function useTokenSearch(
     }
   }, [fetchTokens]);
   
+  // Memoize setSearchQuery to prevent unnecessary re-renders
+  const memoizedSetSearchQuery = useCallback((query: string) => {
+    setSearchQuery(query);
+  }, []);
+
   return useMemo(() => ({
     tokens,
     loading,
     error,
     searchQuery,
-    setSearchQuery,
+    setSearchQuery: memoizedSetSearchQuery,
     loadMore,
     refresh,
     isRefreshing
-  }), [tokens, loading, error, searchQuery, loadMore, refresh, isRefreshing]);
+  }), [tokens, loading, error, searchQuery, memoizedSetSearchQuery, loadMore, refresh, isRefreshing]);
 } 
