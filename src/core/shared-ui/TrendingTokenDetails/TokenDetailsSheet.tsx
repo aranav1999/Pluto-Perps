@@ -509,18 +509,16 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.priceChangeContainer}>
                                 <Text style={[
                                     styles.priceChangeAmount,
-                                    { color: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
+                                    { color: (token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
                                 ]}>
                                     {formatDollarChange(token.price, token.priceChange24h)}
                                 </Text>
-                                <View style={[
-                                    styles.percentageBox,
-                                    { backgroundColor: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
+                                <Text style={[
+                                    styles.percentageText,
+                                    { color: (token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
                                 ]}>
-                                    <Text style={styles.percentageText}>
-                                        {formatPriceChange(token.priceChange24h)}
-                                    </Text>
-                                </View>
+                                    {formatPriceChange(token.priceChange24h)}
+                                </Text>
                             </View>
                         )}
                     </View>
