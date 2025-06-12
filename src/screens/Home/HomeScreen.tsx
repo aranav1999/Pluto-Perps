@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert, Vibration, Platform } from 'react-native';
+import { SafeAreaView, View, ImageBackground, Dimensions, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Image, Animated, Alert, Vibration, Platform, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
@@ -65,6 +65,62 @@ const formatUsdValue = (value: number): string => {
   } else {
     return value.toFixed(3);
   }
+};
+
+// Token Image Skeleton Component
+const TokenImageSkeleton = () => {
+  const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
+  const pulseAnimatedValue = useRef(new Animated.Value(0.6)).current;
+
+  useEffect(() => {
+    const shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerAnimatedValue, {
+        toValue: 1,
+        duration: 1500,
+        useNativeDriver: true,
+      }),
+    );
+
+    const pulseAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 0.6,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    shimmerAnimation.start();
+    pulseAnimation.start();
+
+    return () => {
+      shimmerAnimation.stop();
+      pulseAnimation.stop();
+    };
+  }, [shimmerAnimatedValue, pulseAnimatedValue]);
+
+  const translateX = shimmerAnimatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-40, 40],
+  });
+
+  return (
+    <Animated.View style={[styles.homeTokenImageSkeleton, { opacity: pulseAnimatedValue }]}>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.homeTokenImageShimmer,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </Animated.View>
+  );
 };
 
 export default function HomeScreen() {
@@ -352,6 +408,10 @@ export default function HomeScreen() {
       'transparent'
     ]);
 
+    // Animation values for smooth skeleton to image transition
+    const skeletonOpacity = useRef(new Animated.Value(1)).current;
+    const imageOpacity = useRef(new Animated.Value(0)).current;
+
     // Normalize token address for proper price history lookup
     const tokenAddress = React.useMemo(() => {
       // Handle SOL token variants
@@ -424,14 +484,43 @@ export default function HomeScreen() {
       }
     }, [token.logoURI, token.symbol, imageError]);
 
+    // Reset animation values when token changes
+    useEffect(() => {
+      setImageLoaded(false);
+      setImageError(false);
+      skeletonOpacity.setValue(1);
+      imageOpacity.setValue(0);
+    }, [token.logoURI, skeletonOpacity, imageOpacity]);
+
     const handleImageLoad = () => {
       setImageLoaded(true);
       console.log(`[SwipeableTokenItem] Image loaded successfully for ${token.symbol}`);
+
+      // Smooth transition from skeleton to image
+      Animated.parallel([
+        Animated.timing(skeletonOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(imageOpacity, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]).start();
     };
 
     const handleImageError = (error: any) => {
       console.warn(`[SwipeableTokenItem] Failed to load image for ${token.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
       setImageError(true);
+
+      // Fade out skeleton when error occurs
+      Animated.timing(skeletonOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
     };
 
     // Handle swipe gesture
@@ -623,29 +712,43 @@ export default function HomeScreen() {
                 <View style={styles.tokenIconContainer}>
                   {token.logoURI && !imageError ? (
                     <>
-                      {!imageLoaded && (
-                        <View style={[styles.tokenIconPlaceholder, { position: 'absolute', zIndex: 1 }]}>
-                          <ActivityIndicator size="small" color={COLORS.greyMid} />
-                        </View>
-                      )}
-                      <Image
-                        source={{
-                          uri: token.logoURI,
-                          ...(Platform.OS === 'android' && {
-                            cache: 'force-cache',
-                            headers: {
-                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                            },
-                          }),
-                        }}
+                      {/* Skeleton - shows initially and fades out when image loads */}
+                      <Animated.View
                         style={[
-                          styles.tokenIcon,
-                          !imageLoaded && { opacity: 0 }
+                          styles.tokenIconPlaceholder,
+                          {
+                            position: 'absolute',
+                            zIndex: 1,
+                            opacity: skeletonOpacity
+                          }
                         ]}
-                        onLoad={handleImageLoad}
-                        onError={handleImageError}
-                        resizeMode="cover"
-                      />
+                        pointerEvents="none"
+                      >
+                        <TokenImageSkeleton />
+                      </Animated.View>
+
+                      {/* Actual Image - fades in when loaded */}
+                      <Animated.View
+                        style={{
+                          opacity: imageOpacity,
+                        }}
+                      >
+                        <Image
+                          source={{
+                            uri: token.logoURI,
+                            ...(Platform.OS === 'android' && {
+                              cache: 'force-cache',
+                              headers: {
+                                'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                              },
+                            }),
+                          }}
+                          style={styles.tokenIcon}
+                          onLoad={handleImageLoad}
+                          onError={handleImageError}
+                          resizeMode="cover"
+                        />
+                      </Animated.View>
                     </>
                   ) : (
                     <View style={styles.tokenIconPlaceholder}>

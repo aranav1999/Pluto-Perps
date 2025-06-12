@@ -105,6 +105,62 @@ const TokenSkeleton = ({ index }: { index: number }) => {
   );
 };
 
+// Token Image Skeleton Component
+const TokenImageSkeleton = () => {
+  const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
+  const pulseAnimatedValue = useRef(new Animated.Value(0.6)).current;
+
+  useEffect(() => {
+    const shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerAnimatedValue, {
+        toValue: 1,
+        duration: 1500,
+        useNativeDriver: true,
+      }),
+    );
+
+    const pulseAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 0.6,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    shimmerAnimation.start();
+    pulseAnimation.start();
+
+    return () => {
+      shimmerAnimation.stop();
+      pulseAnimation.stop();
+    };
+  }, [shimmerAnimatedValue, pulseAnimatedValue]);
+
+  const translateX = shimmerAnimatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-32, 32],
+  });
+
+  return (
+    <Animated.View style={[styles.tokenImageSkeleton, { opacity: pulseAnimatedValue }]}>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.tokenImageShimmer,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </Animated.View>
+  );
+};
+
 // Combined token type for rendering
 type DisplayToken = TrendingToken | TokenInfo;
 
@@ -267,6 +323,10 @@ export default function SearchScreen() {
     const [imageError, setImageError] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
 
+    // Animation values for smooth skeleton to image transition
+    const skeletonOpacity = useRef(new Animated.Value(1)).current;
+    const imageOpacity = useRef(new Animated.Value(0)).current;
+
     // Swipe gesture state
     const translateX = useRef(new Animated.Value(0)).current;
     const quickBuyOpacity = useRef(new Animated.Value(0)).current;
@@ -282,7 +342,10 @@ export default function SearchScreen() {
       setImageLoaded(false);
       setImageError(false);
       setIsLoading(true);
-    }, [item.logoURI]);
+      // Reset animation values for new images
+      skeletonOpacity.setValue(1);
+      imageOpacity.setValue(0);
+    }, [item.logoURI, skeletonOpacity, imageOpacity]);
 
     // Handle swipe gesture
     const onGestureEvent = Animated.event(
@@ -489,12 +552,34 @@ export default function SearchScreen() {
     const handleImageLoad = () => {
       setImageLoaded(true);
       setIsLoading(false);
+      console.log(`Image loaded successfully for ${item.symbol}`);
+
+      // Smooth transition from skeleton to image
+      Animated.parallel([
+        Animated.timing(skeletonOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(imageOpacity, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]).start();
     };
 
     const handleImageError = (error: any) => {
       console.warn(`Failed to load image for ${item.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
       setImageError(true);
       setIsLoading(false);
+
+      // Fade out skeleton when error occurs
+      Animated.timing(skeletonOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
     };
 
     const validImageUri = item.logoURI ? getValidImageUri(item.logoURI) : null;
@@ -588,38 +673,51 @@ export default function SearchScreen() {
                 ]}>
                   {validImageUri && !imageError ? (
                     <>
-                      {isLoading && (
-                        <View style={[styles.tokenLogoPlaceholder, { position: 'absolute', zIndex: 1 }]}>
-                          <ActivityIndicator size="small" color={COLORS.greyMid} />
-                        </View>
-                      )}
-
-                      <Image
-                        source={{
-                          uri: validImageUri,
-                          ...(Platform.OS === 'android' && {
-                            cache: 'force-cache',
-                            headers: {
-                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                            },
-                          }),
-                        }}
+                      {/* Skeleton - shows initially and fades out when image loads */}
+                      <Animated.View
                         style={[
-                          styles.tokenLogo,
-                          (!imageLoaded || isLoading) && { opacity: 0 }
+                          styles.tokenLogoPlaceholder,
+                          {
+                            position: 'absolute',
+                            zIndex: 1,
+                            opacity: skeletonOpacity
+                          }
                         ]}
-                        onLoad={handleImageLoad}
-                        onError={handleImageError}
-                        onLoadStart={() => setIsLoading(true)}
-                        onLoadEnd={() => setIsLoading(false)}
-                        resizeMode="cover"
-                        {...(Platform.OS === 'android' && {
-                          fadeDuration: 0,
-                          progressiveRenderingEnabled: true,
-                          borderRadius: 16,
-                          timeout: 10000,
-                        })}
-                      />
+                        pointerEvents="none"
+                      >
+                        <TokenImageSkeleton />
+                      </Animated.View>
+
+                      {/* Actual Image - fades in when loaded */}
+                      <Animated.View
+                        style={{
+                          opacity: imageOpacity,
+                        }}
+                      >
+                        <Image
+                          source={{
+                            uri: validImageUri,
+                            ...(Platform.OS === 'android' && {
+                              cache: 'force-cache',
+                              headers: {
+                                'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                              },
+                            }),
+                          }}
+                          style={styles.tokenLogo}
+                          onLoad={handleImageLoad}
+                          onError={handleImageError}
+                          onLoadStart={() => setIsLoading(true)}
+                          onLoadEnd={() => setIsLoading(false)}
+                          resizeMode="cover"
+                          {...(Platform.OS === 'android' && {
+                            fadeDuration: 0,
+                            progressiveRenderingEnabled: true,
+                            borderRadius: 16,
+                            timeout: 10000,
+                          })}
+                        />
+                      </Animated.View>
                     </>
                   ) : (
                     <View style={styles.tokenLogoPlaceholder}>
@@ -1312,5 +1410,20 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
     marginLeft: 4,
+  },
+  tokenImageSkeleton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.lighterBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+  },
+  tokenImageShimmer: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
   },
 }); 

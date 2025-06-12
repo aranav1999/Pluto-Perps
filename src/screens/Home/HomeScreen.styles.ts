@@ -513,4 +513,20 @@ export const styles = StyleSheet.create({
     color: COLORS.white,
     marginLeft: 4,
   },
+  // Token Image Skeleton Styles
+  homeTokenImageSkeleton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.lighterBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+  },
+  homeTokenImageShimmer: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 22,
+  },
 }); 
