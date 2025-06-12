@@ -25,7 +25,7 @@ const { width } = Dimensions.get('window');
 
 // Circular Countdown Timer Component - Ring that progressively empties
 export const CircularCountdown = ({ 
-  duration = 10000, // Keep 10 seconds for UI display while API calls happen at 8 seconds
+  duration = 5000, // Reduced to 5 seconds to match new API cooldown period
   size = 20, 
   onComplete 
 }: {
@@ -306,63 +306,6 @@ export const ProviderSelector = ({
   </View>
 );
 
-// PumpSwap Pool Address Component
-export const PumpSwapControls = ({
-  poolAddress,
-  setPoolAddress,
-  slippage,
-  setSlippage
-}: {
-  poolAddress: string;
-  setPoolAddress: (address: string) => void;
-  slippage: number;
-  setSlippage: (slippage: number) => void;
-}) => (
-  <>
-    <View style={styles.poolAddressContainer}>
-      <Text style={styles.poolAddressLabel}>Pool Address</Text>
-      <TextInput
-        style={styles.poolAddressInput}
-        placeholder="Enter PumpSwap pool address"
-        placeholderTextColor={COLORS.greyDark}
-        value={poolAddress}
-        onChangeText={setPoolAddress}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-    </View>
-    <View style={styles.poolAddressContainer}>
-      <Text style={styles.poolAddressLabel}>Slippage Tolerance</Text>
-      <View style={styles.slippageButtonsContainer}>
-        {[1, 3, 5, 10, 15, 20, 25, 30].map((value) => (
-          <TouchableOpacity
-            key={`slippage-${value}`}
-            style={[
-              styles.slippageButton,
-              slippage === value && styles.slippageButtonActive
-            ]}
-            onPress={() => setSlippage(value)}
-          >
-            <Text
-              style={[
-                styles.slippageButtonText,
-                slippage === value && styles.slippageButtonTextActive
-              ]}
-            >
-              {value}%
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <View style={styles.pumpSwapWarningContainer}>
-        <Text style={styles.pumpSwapWarningText}>
-          ⚠️ Warning: This pool may have very high price impact. Trades are executed with extreme slippage tolerance for successful execution.
-        </Text>
-      </View>
-    </View>
-  </>
-);
-
 // Token Selection Row Component (memoized to prevent re-renders)
 export const TokenRow = memo(({
   token,
@@ -451,7 +394,7 @@ export const TokenRow = memo(({
           {/* Show countdown timer for output when in cooldown */}
           {!isInput && showCooldown && (
             <CircularCountdown
-              duration={10000}
+              duration={5000}
               size={16}
               onComplete={onCooldownComplete}
             />

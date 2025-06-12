@@ -34,14 +34,14 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
     swapType: isSOLInvolved 
       ? (inputToken.symbol === 'SOL' ? 'SOL_TO_TOKEN' : 'TOKEN_TO_SOL')
       : 'TOKEN_TO_TOKEN',
-    inputSymbol: inputToken.symbol,
-    outputSymbol: outputToken.symbol,
-    inputAmount: inputToken.ui_amount,
-    outputAmount: outputToken.ui_amount,
+    inputSymbol: inputToken.symbol || 'Unknown',
+    outputSymbol: outputToken.symbol || 'Unknown',
+    inputAmount: inputToken.ui_amount || 0,
+    outputAmount: outputToken.ui_amount || 0,
     transferType: isSOLInvolved ? 'SOL' : 'TOKEN',
-    amount: direction === 'OUT' ? inputToken.ui_amount : outputToken.ui_amount,
-    tokenSymbol: direction === 'OUT' ? inputToken.symbol : outputToken.symbol,
-    decimals: direction === 'OUT' ? inputToken.decimals : outputToken.decimals,
+    amount: direction === 'OUT' ? (inputToken.ui_amount || 0) : (outputToken.ui_amount || 0),
+    tokenSymbol: direction === 'OUT' ? (inputToken.symbol || 'Unknown') : (outputToken.symbol || 'Unknown'),
+    decimals: direction === 'OUT' ? (inputToken.decimals || 9) : (outputToken.decimals || 9),
     // Add grouped transaction info
     isGroupedTransaction,
     originalSwapsCount,
@@ -130,19 +130,21 @@ export const formatBirdeyeAmount = (transaction: BirdeyeTransaction, walletAddre
     const direction = outputToken.type_swap === 'to' ? '+' : '';
     
     return {
-      amount: outputToken.ui_amount.toFixed(4),
-      symbol: outputToken.symbol,
+      amount: (outputToken.ui_amount || 0).toFixed(4),
+      symbol: outputToken.symbol || 'Unknown',
       direction,
     };
   }
   
   // For transfers, determine direction
-  const mainToken = quote.ui_amount > base.ui_amount ? quote : base;
+  const quoteAmount = quote.ui_amount || 0;
+  const baseAmount = base.ui_amount || 0;
+  const mainToken = quoteAmount > baseAmount ? quote : base;
   const direction = mainToken.type_swap === 'to' ? '+' : '-';
   
   return {
-    amount: mainToken.ui_amount.toFixed(4),
-    symbol: mainToken.symbol,
+    amount: (mainToken.ui_amount || 0).toFixed(4),
+    symbol: mainToken.symbol || 'Unknown',
     direction,
   };
 };

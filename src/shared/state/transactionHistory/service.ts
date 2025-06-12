@@ -88,6 +88,11 @@ function findNetUserIntent(swaps: any[], txHash: string): any | null {
   if (swaps.length === 0) return null;
   if (swaps.length === 1) return swaps[0];
 
+  console.log(`🔄 Grouping ${swaps.length} swaps for tx: ${txHash.slice(0, 8)}...`);
+  swaps.forEach((swap, i) => {
+    console.log(`  ${i + 1}. ${swap.base.symbol} → ${swap.quote.symbol}`);
+  });
+
   // Track all token flows in the transaction
   const tokenBalanceChanges = new Map<string, {
     symbol: string;
@@ -103,39 +108,44 @@ function findNetUserIntent(swaps: any[], txHash: string): any | null {
     const quoteKey = swap.quote.address;
     if (!tokenBalanceChanges.has(quoteKey)) {
       tokenBalanceChanges.set(quoteKey, {
-        symbol: swap.quote.symbol,
+        symbol: swap.quote.symbol || 'Unknown',
         address: swap.quote.address,
-        decimals: swap.quote.decimals,
+        decimals: swap.quote.decimals || 9,
         totalChange: 0,
-        price: swap.quote.price,
+        price: swap.quote.price || swap.quote_price || 0,
       });
     }
-    tokenBalanceChanges.get(quoteKey)!.totalChange += swap.quote.change_amount;
+    tokenBalanceChanges.get(quoteKey)!.totalChange += (swap.quote.change_amount || 0);
 
     // Process base token (to/from)
     const baseKey = swap.base.address;
     if (!tokenBalanceChanges.has(baseKey)) {
       tokenBalanceChanges.set(baseKey, {
-        symbol: swap.base.symbol,
+        symbol: swap.base.symbol || 'Unknown',
         address: swap.base.address,
-        decimals: swap.base.decimals,
+        decimals: swap.base.decimals || 9,
         totalChange: 0,
-        price: swap.base.price,
+        price: swap.base.price || swap.base_price || 0,
       });
     }
-    tokenBalanceChanges.get(baseKey)!.totalChange += swap.base.change_amount;
+    tokenBalanceChanges.get(baseKey)!.totalChange += (swap.base.change_amount || 0);
   });
 
   // Find significant net changes (filter out dust/routing tokens)
   const significantChanges = Array.from(tokenBalanceChanges.values()).filter(change => {
-    const uiAmount = Math.abs(change.totalChange) / Math.pow(10, change.decimals);
-    const usdValue = uiAmount * change.price;
-    // Only consider changes worth more than $0.01 USD
-    return usdValue > 0.01;
+    const uiAmount = Math.abs(change.totalChange) / Math.pow(10, change.decimals || 9);
+    const price = change.price || 0;
+    const usdValue = uiAmount * price;
+    
+    // More lenient filtering - consider changes worth more than $0.001 USD OR if price is missing
+    const isSignificant = usdValue > 0.001 || price === 0 || uiAmount > 0.0001;
+    
+    console.log(`Token ${change.symbol}: uiAmount=${uiAmount}, price=${price}, usdValue=${usdValue}, significant=${isSignificant}`);
+    return isSignificant;
   });
 
   if (significantChanges.length < 2) {
-    // Fallback to first transaction if we can't determine net intent
+    console.log(`⚠️ Not enough significant changes (${significantChanges.length}), using first swap`);
     return swaps[0];
   }
 
@@ -144,9 +154,11 @@ function findNetUserIntent(swaps: any[], txHash: string): any | null {
   const outputToken = significantChanges.find(change => change.totalChange > 0);
 
   if (!inputToken || !outputToken) {
-    // Fallback to first transaction
+    console.log(`⚠️ Could not find input/output tokens, using first swap`);
     return swaps[0];
   }
+
+  console.log(`✅ Net intent: ${inputToken.symbol} → ${outputToken.symbol}`);
 
   // Create a synthetic transaction representing the net user intent
   const baseSwap = swaps[0]; // Use first swap as template

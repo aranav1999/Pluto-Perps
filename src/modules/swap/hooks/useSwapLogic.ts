@@ -15,8 +15,8 @@ import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService
 const PUMPSWAP_SUCCESS_TIMEOUT = 10000; // 10 seconds
 // Debounce time for updating price-related values (in milliseconds)
 const PRICE_UPDATE_DEBOUNCE = 500; // Reduced from 1000ms to 500ms for faster response
-// Optimized cooldown period for better UX - API calls ready at 8s while UI shows 10s
-const ESTIMATE_COOLDOWN_PERIOD = 8000; // 8 seconds for API calls (UI shows 10s countdown)
+// Cooldown for external API calls only (not for cached price calculations)
+const API_CALL_COOLDOWN_PERIOD = 5000; // 5 seconds for external API calls only
 
 export interface SwapRouteParams {
   inputToken?: TokenInfo;
@@ -295,15 +295,14 @@ export function useSwapLogic(
     }
   }, []);
 
-  // Handle cooldown completion
-  // Note: UI shows 10s countdown but API cooldown is 8s for better UX
+  // Handle cooldown completion - now only for API calls
   const handleCooldownComplete = useCallback(() => {
-    console.log('[SwapScreen] UI Cooldown completed (10s), API was already ready at 8s');
+    console.log('[SwapScreen] API cooldown completed (5s), ready for new price fetches');
     setIsInCooldown(false);
-    setLastEstimateTime(0); // Reset last estimate time to allow immediate fetch
+    setLastEstimateTime(0); // Reset last estimate time to allow immediate API fetch
   }, []);
 
-  // Estimate the output amount based on input
+  // Estimate the output amount based on input - optimized for immediate response
   const estimateSwap = useCallback(async () => {
     if (!connected || parseFloat(inputValue) <= 0 || !inputToken || !outputToken) {
       // Reset values when conditions aren't met
@@ -318,17 +317,6 @@ export function useSwapLogic(
       return;
     }
 
-    // Check if we're in cooldown period (8 seconds for API, 10 seconds for UI)
-    const now = Date.now();
-    const timeSinceLastEstimate = now - lastEstimateTime;
-    const cooldownPeriod = ESTIMATE_COOLDOWN_PERIOD; // 8 seconds for API calls
-
-    if (timeSinceLastEstimate < cooldownPeriod && lastEstimateTime > 0) {
-      console.log(`[SwapScreen] In API cooldown, ${Math.ceil((cooldownPeriod - timeSinceLastEstimate) / 1000)}s remaining (UI shows 10s)`);
-      setIsInCooldown(true);
-      return;
-    }
-    
     // Check if we need to recalculate based on cached values
     const shouldRecalculate = 
       inputValue !== lastCalculatedPriceRef.current.inputAmount ||
@@ -338,77 +326,130 @@ export function useSwapLogic(
       return; // Skip calculation if nothing has changed
     }
 
+    // Get current prices - use cached if available, or fetch if needed
+    let inputPrice = currentPriceRef.current;
+    let outputPrice: number | null = null;
+
+    // Try to get output token price from a cache or fetch it
+    try {
+      outputPrice = await getTokenPrice(outputToken);
+    } catch (error) {
+      console.error('[SwapScreen] Error fetching output token price:', error);
+    }
+
+    // If we have both prices, calculate immediately without cooldown
+    if (inputPrice && outputPrice) {
+      try {
+        const inputValueNum = parseFloat(inputValue);
+
+        // Calculate USD value
+        const inputValueUsd = inputValueNum * inputPrice;
+
+        // Calculate output amount based on equivalent USD value (minus simulated 0.3% fee)
+        const estimatedOutput = (inputValueUsd / outputPrice) * 0.997;
+
+        // Format the number properly based on token decimals
+        const formattedOutput = estimatedOutput.toFixed(outputToken.decimals <= 6 ? outputToken.decimals : 6);
+        const formattedUsdValue = calculateUsdValue(formattedOutput, outputPrice);
+
+        // Update state immediately
+        setEstimatedOutputAmount(formattedOutput);
+        setOutputTokenUsdValue(formattedUsdValue);
+
+        // Update the cache
+        lastCalculatedPriceRef.current = {
+          inputAmount: inputValue,
+          inputPrice,
+          outputAmount: formattedOutput,
+          outputPrice
+        };
+
+        console.log(`[SwapScreen] Immediate estimate: ${inputValueNum} ${inputToken.symbol} (${inputPrice} USD) → ${estimatedOutput} ${outputToken.symbol} (${outputPrice} USD)`);
+        
+        setIsCalculatingOutput(false);
+        setIsInCooldown(false);
+        return;
+      } catch (error) {
+        console.error('[SwapScreen] Error during immediate calculation:', error);
+      }
+    }
+
+    // If we don't have cached prices, need to fetch them with API cooldown
+    const now = Date.now();
+    const timeSinceLastEstimate = now - lastEstimateTime;
+    const cooldownPeriod = API_CALL_COOLDOWN_PERIOD; // 5 seconds for external API calls only
+
+    if (timeSinceLastEstimate < cooldownPeriod && lastEstimateTime > 0) {
+      console.log(`[SwapScreen] In API cooldown for price fetching, ${Math.ceil((cooldownPeriod - timeSinceLastEstimate) / 1000)}s remaining`);
+      setIsInCooldown(true);
+      return;
+    }
+
     try {
       // Clear any pending estimate
       if (estimateSwapTimer.current) {
         clearTimeout(estimateSwapTimer.current);
       }
       
-      // Set the last estimate time and start cooldown
+      // Set the last estimate time for API calls only
       setLastEstimateTime(now);
-      setIsInCooldown(false); // Clear any existing cooldown state
+      setIsInCooldown(false);
       
-      // Optimized debounce for faster response
+      // Short debounce for API calls
       estimateSwapTimer.current = setTimeout(async () => {
         if (!isMounted.current) return;
         
-        // Set loading state
+        // Set loading state for API calls
         setIsCalculatingOutput(true);
         
         try {
-          // Get prices for both tokens with Promise.all for parallel execution
-          const [inputPrice, outputPrice] = await Promise.all([
-            getTokenPrice(inputToken),
-            getTokenPrice(outputToken)
+          // Fetch both prices if needed
+          const [fetchedInputPrice, fetchedOutputPrice] = await Promise.all([
+            inputPrice ? Promise.resolve(inputPrice) : getTokenPrice(inputToken),
+            outputPrice ? Promise.resolve(outputPrice) : getTokenPrice(outputToken)
           ]);
 
-          if (inputPrice && outputPrice && isMounted.current) {
+          if (fetchedInputPrice && fetchedOutputPrice && isMounted.current) {
             const inputValueNum = parseFloat(inputValue);
 
             // Calculate USD value
-            const inputValueUsd = inputValueNum * inputPrice;
+            const inputValueUsd = inputValueNum * fetchedInputPrice;
 
             // Calculate output amount based on equivalent USD value (minus simulated 0.3% fee)
-            const estimatedOutput = (inputValueUsd / outputPrice) * 0.997;
+            const estimatedOutput = (inputValueUsd / fetchedOutputPrice) * 0.997;
 
             // Format the number properly based on token decimals
             const formattedOutput = estimatedOutput.toFixed(outputToken.decimals <= 6 ? outputToken.decimals : 6);
-            const formattedUsdValue = calculateUsdValue(formattedOutput, outputPrice);
+            const formattedUsdValue = calculateUsdValue(formattedOutput, fetchedOutputPrice);
 
-            // Update state only if values have changed
-            if (formattedOutput !== estimatedOutputAmount) {
-              setEstimatedOutputAmount(formattedOutput);
-            }
-            
-            if (formattedUsdValue !== outputTokenUsdValue) {
-              setOutputTokenUsdValue(formattedUsdValue);
-            }
+            // Update state
+            setEstimatedOutputAmount(formattedOutput);
+            setOutputTokenUsdValue(formattedUsdValue);
 
             // Update the cache
             lastCalculatedPriceRef.current = {
               inputAmount: inputValue,
-              inputPrice,
+              inputPrice: fetchedInputPrice,
               outputAmount: formattedOutput,
-              outputPrice
+              outputPrice: fetchedOutputPrice
             };
 
-            console.log(`[SwapScreen] Estimate: ${inputValueNum} ${inputToken.symbol} (${inputPrice} USD) → ${estimatedOutput} ${outputToken.symbol} (${outputPrice} USD)`);
+            console.log(`[SwapScreen] API-fetched estimate: ${inputValueNum} ${inputToken.symbol} (${fetchedInputPrice} USD) → ${estimatedOutput} ${outputToken.symbol} (${fetchedOutputPrice} USD)`);
           }
         } catch (error) {
-          console.error('[SwapScreen] Error during estimation:', error);
+          console.error('[SwapScreen] Error during API estimation:', error);
         }
         
-        // Clear loading state and start cooldown
+        // Clear loading state
         setIsCalculatingOutput(false);
         
-        // Start cooldown period with optimized timing
-        // UI will show 10s countdown while API calls are ready after 8s
+        // Start cooldown period only for API calls
         setTimeout(() => {
           if (isMounted.current) {
             setIsInCooldown(true);
           }
-        }, 200); // Reduced delay before starting cooldown
-      }, 150); // Reduced debounce for faster response
+        }, 100);
+      }, 50); // Very short debounce for API calls
     } catch (error) {
       console.error('[SwapScreen] Error estimating swap:', error);
       setIsCalculatingOutput(false);
@@ -1109,30 +1150,16 @@ export function useSwapLogic(
     }
   }, [tokensInitialized, initializeTokens, connected, userPublicKey, inputToken, currentTokenPrice, currentBalance, estimateSwap, inputValue]);
   
-  // Update output estimate when input changes with optimized debounce
+  // Update output estimate when input changes - immediate for cached prices
   useEffect(() => {
-    // Clear any pending estimate
-    if (estimateSwapTimer.current) {
-      clearTimeout(estimateSwapTimer.current);
+    // For immediate response, call estimateSwap directly if we have cached input price
+    if (parseFloat(inputValue) > 0) {
+      // Call immediately - the function itself will handle debouncing for API calls
+      estimateSwap();
+    } else if (estimatedOutputAmount !== '0') {
+      setEstimatedOutputAmount('0');
+      setOutputTokenUsdValue('$0.00');
     }
-    
-    // Schedule new estimate with faster debounce for responsive UX
-    estimateSwapTimer.current = setTimeout(() => {
-      if (isMounted.current) {
-        if (parseFloat(inputValue) > 0) {
-          estimateSwap();
-        } else if (estimatedOutputAmount !== '0') {
-          setEstimatedOutputAmount('0');
-          setOutputTokenUsdValue('$0.00');
-        }
-      }
-    }, 200); // Reduced from 300ms to 200ms for faster response
-    
-    return () => {
-      if (estimateSwapTimer.current) {
-        clearTimeout(estimateSwapTimer.current);
-            }
-    };
   }, [inputValue, estimateSwap, estimatedOutputAmount]);
 
   return {

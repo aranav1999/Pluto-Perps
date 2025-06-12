@@ -124,37 +124,37 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     
     return {
       inputToken: {
-        symbol: base.symbol,
-        address: base.address,
-        amount: Math.abs(base.ui_amount || 0),
-        rawAmount: Math.abs(base.change_amount || 0),
-        decimals: base.decimals,
-        price: base.price || base_price,
-        usdValue: Math.abs(base.ui_amount || 0) * (base.price || base_price || 0),
-        isInput: base.type_swap === 'from'
+        symbol: base?.symbol || 'Unknown',
+        address: base?.address || '',
+        amount: Math.abs(base?.ui_amount || 0),
+        rawAmount: Math.abs(base?.change_amount || 0),
+        decimals: base?.decimals || 9,
+        price: base?.price || base_price || 0,
+        usdValue: Math.abs(base?.ui_amount || 0) * (base?.price || base_price || 0),
+        isInput: base?.type_swap === 'from'
       },
       outputToken: {
-        symbol: quote.symbol,
-        address: quote.address,
-        amount: Math.abs(quote.ui_amount || 0),
-        rawAmount: Math.abs(quote.change_amount || 0),
-        decimals: quote.decimals,
-        price: quote.price || quote_price,
-        usdValue: Math.abs(quote.ui_amount || 0) * (quote.price || quote_price || 0),
-        isOutput: quote.type_swap === 'to'
+        symbol: quote?.symbol || 'Unknown',
+        address: quote?.address || '',
+        amount: Math.abs(quote?.ui_amount || 0),
+        rawAmount: Math.abs(quote?.change_amount || 0),
+        decimals: quote?.decimals || 9,
+        price: quote?.price || quote_price || 0,
+        usdValue: Math.abs(quote?.ui_amount || 0) * (quote?.price || quote_price || 0),
+        isOutput: quote?.type_swap === 'to'
       },
       dexInfo: {
         source: source,
         sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
         blockTime: block_unix_time,
         txHash: birdeyeData.tx_hash,
-        poolAddress: birdeyeData.address,
+        poolAddress: birdeyeData.address || '',
       },
       priceInfo: {
-        inputPrice: base.price || base_price,
-        outputPrice: quote.price || quote_price,
-        nearestInputPrice: base.nearest_price,
-        nearestOutputPrice: quote.nearest_price,
+        inputPrice: base?.price || base_price || 0,
+        outputPrice: quote?.price || quote_price || 0,
+        nearestInputPrice: base?.nearest_price || 0,
+        nearestOutputPrice: quote?.nearest_price || 0,
       }
     };
   }, [birdeyeData]);
@@ -344,13 +344,13 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                         </View>
                         <View style={styles.tokenAmounts}>
                           <Text style={styles.tokenAmount}>
-                            {transactionDetails.inputToken.amount.toFixed(4)}
+                            {(transactionDetails.inputToken.amount || 0).toFixed(4)}
                           </Text>
                           <Text style={styles.tokenUsdValue}>
-                            ${transactionDetails.inputToken.usdValue.toFixed(2)}
+                            ${(transactionDetails.inputToken.usdValue || 0).toFixed(2)}
                           </Text>
                           <Text style={styles.tokenPrice}>
-                            @ ${transactionDetails.inputToken.price.toFixed(6)}
+                            @ ${(transactionDetails.inputToken.price || 0).toFixed(6)}
                           </Text>
                         </View>
                       </View>
@@ -381,13 +381,13 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                         </View>
                         <View style={styles.tokenAmounts}>
                           <Text style={[styles.tokenAmount, { color: COLORS.brandPrimary }]}>
-                            {transactionDetails.outputToken.amount.toFixed(4)}
+                            {(transactionDetails.outputToken.amount || 0).toFixed(4)}
                           </Text>
                           <Text style={styles.tokenUsdValue}>
-                            ${transactionDetails.outputToken.usdValue.toFixed(2)}
+                            ${(transactionDetails.outputToken.usdValue || 0).toFixed(2)}
                           </Text>
                           <Text style={styles.tokenPrice}>
-                            @ ${transactionDetails.outputToken.price.toFixed(6)}
+                            @ ${(transactionDetails.outputToken.price || 0).toFixed(6)}
                           </Text>
                         </View>
                       </View>
@@ -427,7 +427,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                             {transactionDetails.inputToken.symbol} Price
                           </Text>
                           <Text style={styles.priceValue}>
-                            ${transactionDetails.priceInfo.inputPrice?.toFixed(6) || 'N/A'}
+                            ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
                           </Text>
                         </View>
                         <View style={styles.priceItem}>
@@ -435,7 +435,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                             {transactionDetails.outputToken.symbol} Price
                           </Text>
                           <Text style={styles.priceValue}>
-                            ${transactionDetails.priceInfo.outputPrice?.toFixed(6) || 'N/A'}
+                            ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
                           </Text>
                         </View>
                       </View>

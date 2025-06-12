@@ -4,6 +4,9 @@ import { TokenInfo } from '../types/tokenTypes';
 import { useCallback } from 'react';
 import { ENDPOINTS } from '@/shared/config/constants';
 
+// Fallback API key if not in env
+const BIRDEYE_API_KEY_FALLBACK = '9084650ca8444af1b7ddf30c134e0bd5';
+
 /**
  * Default token entries
  */
@@ -119,7 +122,7 @@ export async function fetchTokenPrice(tokenInfo: TokenInfo | null): Promise<numb
       method: 'GET',
       headers: {
         'accept': 'application/json',
-        'X-API-KEY': BIRDEYE_API_KEY || ''
+        'X-API-KEY': BIRDEYE_API_KEY || BIRDEYE_API_KEY_FALLBACK
       }
     });
     
@@ -213,7 +216,8 @@ export function toBaseUnits(amount: string, decimals: number): number {
 const BIRDEYE_BASE_URL = 'https://public-api.birdeye.so';
 const BIRDEYE_HEADERS = {
   'accept': 'application/json',
-  'X-API-KEY': BIRDEYE_API_KEY || ''
+  'X-API-KEY': BIRDEYE_API_KEY || BIRDEYE_API_KEY_FALLBACK,
+  'x-chain': 'solana'
 };
 
 /**
@@ -228,7 +232,7 @@ export interface TokenListParams {
 }
 
 /**
- * Token list item from Birdeye API
+ * Token list item from Birdeye API - Updated to match actual API response
  */
 export interface BirdeyeTokenItem {
   address: string;
@@ -237,15 +241,28 @@ export interface BirdeyeTokenItem {
   symbol: string;
   decimals: number;
   market_cap: number;
+  fdv: number;
   price: number;
   liquidity: number;
   volume_24h_usd: number;
   price_change_24h_percent: number;
+  volume_1h_usd?: number;
+  volume_2h_usd?: number;
+  volume_4h_usd?: number;
+  volume_8h_usd?: number;
+  price_change_1h_percent?: number;
+  price_change_2h_percent?: number;
+  price_change_4h_percent?: number;
+  price_change_8h_percent?: number;
+  trade_24h_count?: number;
+  holder?: number;
+  last_trade_unix_time?: number;
   extensions?: {
     website?: string;
     twitter?: string;
     discord?: string;
     description?: string;
+    coingecko_id?: string;
   };
 }
 
@@ -254,21 +271,24 @@ export interface BirdeyeTokenItem {
  */
 export async function fetchTokenList(params: TokenListParams = {}): Promise<TokenInfo[]> {
   try {
-    // Default parameters for sorting by market cap high to low
+    // Default parameters optimized for initial token list fetch
     const defaultParams = {
-      chain: 'solana', // Add chain as a query parameter
-      sort_by: 'liquidity',
-      sort_type: 'asc',
-      limit: 100,
+      chain: 'solana', // Required chain parameter
+      sort_by: 'volume_24h_usd', // Sort by 24h volume for more active tokens
+      sort_type: 'desc', // Descending order for highest volume first
+      limit: 50, // Reduced limit for faster initial load
       offset: 0,
+      min_liquidity: 1000 // Minimum liquidity filter to avoid low-quality tokens
     };
     
     const finalParams = { ...defaultParams, ...params };
     
-    // Build query string
+    // Build query string, filtering out undefined values
     const queryParams = new URLSearchParams();
     Object.entries(finalParams).forEach(([key, value]) => {
-      queryParams.append(key, value.toString());
+      if (value !== undefined && value !== null) {
+        queryParams.append(key, value.toString());
+      }
     });
     
     const url = `${BIRDEYE_BASE_URL}/defi/v3/token/list?${queryParams.toString()}`;
@@ -281,7 +301,6 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
     });
     
     if (!response.ok) {
-      // Log the error response for debugging
       const errorText = await response.text();
       console.error(`[TokenService] Birdeye API error: ${response.status}, ${errorText}`);
       throw new Error(`Failed to fetch token list: ${response.status}`);
@@ -290,25 +309,40 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
     const data = await response.json();
     
     if (data.success && data.data && data.data.items) {
-      // Transform Birdeye tokens to TokenInfo format and ensure no null values
-      return data.data.items.map((item: BirdeyeTokenItem) => ({
-        address: item.address || '',
-        symbol: item.symbol || 'Unknown',
-        name: item.name || 'Unknown Token',
-        decimals: item.decimals !== undefined ? item.decimals : 9,
-        logoURI: item.logo_uri || '',
-        price: item.price || 0,
-        marketCap: item.market_cap || 0,
-        volume24h: item.volume_24h_usd || 0,
-        priceChange24h: item.price_change_24h_percent || 0,
-        liquidity: item.liquidity || 0
-      }));
+      // Transform Birdeye tokens to TokenInfo format with enhanced validation
+      const validTokens = data.data.items
+        .filter((item: any) => {
+          // Filter out tokens with missing essential data and ensure quality
+          return item.address && 
+                 item.symbol && 
+                 item.name && 
+                 item.decimals !== undefined && 
+                 item.price > 0 && // Only include tokens with valid price data
+                 item.market_cap > 1000000 && // Filter out tokens with market cap < $1M
+                 item.liquidity > 10000 && // Ensure minimum liquidity
+                 item.volume_24h_usd > 50000; // Ensure minimum daily volume
+        })
+        .map((item: any) => ({
+          address: item.address,
+          symbol: item.symbol,
+          name: item.name,
+          decimals: item.decimals,
+          logoURI: item.logo_uri || '',
+          price: item.price,
+          marketCap: item.market_cap || 0,
+          volume24h: item.volume_24h_usd || 0,
+          priceChange24h: item.price_change_24h_percent || 0,
+          liquidity: item.liquidity || 0
+        }));
+      
+      console.log(`[TokenService] Successfully fetched ${validTokens.length} tokens from Birdeye`);
+      return validTokens;
     }
     
     return [];
   } catch (error) {
     console.error('Error fetching token list from Birdeye:', error);
-    return [];
+    throw error; // Re-throw to allow proper error handling in the hook
   }
 }
 
