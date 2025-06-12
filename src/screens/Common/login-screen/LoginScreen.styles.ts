@@ -241,6 +241,26 @@ const styles = StyleSheet.create({
     color: COLORS.accessoryDarkColor,
     marginLeft: 2,
   },
+  protectedByContainer: {
+    position: 'absolute',
+    bottom: 90,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  protectedByText: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '400',
+    color: COLORS.greyMid,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
+  privyLogo: {
+    width: 60,
+    height: 20,
+    opacity: 0.8,
+  },
   agreementText: {
     fontFamily: TYPOGRAPHY.fontFamily,
     fontSize: TYPOGRAPHY.size.xs,

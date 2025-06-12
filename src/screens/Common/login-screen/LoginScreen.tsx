@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Animated, Text, Alert, Platform } from 'react-native';
+import { View, Animated, Text, Alert, Platform, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
@@ -14,6 +14,7 @@ import { useCustomization } from '@/shared/config/CustomizationProvider';
 import axios from 'axios';
 import { SERVER_URL } from '@env';
 import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
 import AnimatedBackground from './AnimatedBackground';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
@@ -128,7 +129,7 @@ export default function LoginScreen() {
     console.log('[LoginScreen] Wallet connected:', info);
     console.log('[LoginScreen] Setting isAuthenticating to TRUE');
     setIsAuthenticating(true);
-    
+
     try {
       // First check if user already exists
       try {
@@ -175,7 +176,7 @@ export default function LoginScreen() {
           address: info.address,
         }),
       );
-      
+
       // Reset authentication state after successful login
       console.log('[LoginScreen] Login successful, resetting isAuthenticating to FALSE');
       setIsAuthenticating(false);
@@ -207,8 +208,8 @@ export default function LoginScreen() {
       case 'privy':
       default:
         return (
-          <EmbeddedWalletAuth 
-            onWalletConnected={handleWalletConnected} 
+          <EmbeddedWalletAuth
+            onWalletConnected={handleWalletConnected}
             onAuthStart={handleAuthStart}
             onAuthError={handleAuthError}
             isAuthenticating={isAuthenticating}
@@ -228,6 +229,16 @@ export default function LoginScreen() {
         <AnimatedBackground />
 
         {renderAuthComponent()}
+
+        {/* Protected by Privy section */}
+        <Animated.View style={[styles.protectedByContainer, { opacity: textFadeIn }]}>
+          <Text style={styles.protectedByText}>Protected by</Text>
+          <Image
+            source={require('@/assets/images/privy-logo-dark.png')}
+            style={styles.privyLogo}
+            resizeMode="contain"
+          />
+        </Animated.View>
 
         <Text style={styles.agreementText}>
           By continuing you agree to our{'\n'}

@@ -13,6 +13,7 @@ import FollowersFollowingListScreen from '@/core/profile/components/followers-fo
 import HomeScreen from '@/screens/Home/HomeScreen';
 import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
+import SendFundsScreen from '@/screens/SendFunds/SendFundsScreen';
 
 import { MercuroScreen } from '@/modules/mercuryo';
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
@@ -72,6 +73,9 @@ export type RootStackParamList = {
     showBackButton?: boolean;
   };
   QrScannerScreen: undefined;
+  SendFundsScreen: {
+    recipientAddress?: string;
+  };
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -148,6 +152,7 @@ export default function RootNavigator() {
           <Stack.Screen name="DeleteAccountConfirmationScreen" component={DeleteAccountConfirmationScreen} />
           <Stack.Screen name="SwapScreen" component={SwapScreen} />
           <Stack.Screen name="QrScannerScreen" component={QrScannerScreen} />
+          <Stack.Screen name="SendFundsScreen" component={SendFundsScreen} />
         </>
       );
     } else {
@@ -161,8 +166,8 @@ export default function RootNavigator() {
               gestureEnabled: false, // Disable swipe back gesture
             }}
           />
-          <Stack.Screen 
-            name="LoginOptions" 
+          <Stack.Screen
+            name="LoginOptions"
             component={LoginScreen}
             options={{
               ...customTransition,

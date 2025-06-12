@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import LottieView from 'lottie-react-native';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
@@ -20,6 +21,7 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import ImageColors from 'react-native-image-colors';
 import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
+import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 
@@ -84,6 +86,11 @@ export default function HomeScreen() {
 
   // State for settings drawer
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
+
+  // Animation values for smooth transition
+  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
+  const netWorthOpacity = useRef(new Animated.Value(0)).current;
+  const netWorthScale = useRef(new Animated.Value(0.8)).current;
 
   // Use the auth hook to get the logout function
   const { logout } = useAuth();
@@ -188,6 +195,53 @@ export default function HomeScreen() {
       dispatch(fetchAllPortfolioData(walletAddress));
     }
   }, [dispatch, walletAddress, isInitialized]);
+
+  // Smooth transition animation when loading state changes
+  useEffect(() => {
+    if (loading) {
+      // Show dog animation, hide net worth
+      Animated.parallel([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(netWorthOpacity, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(netWorthScale, {
+          toValue: 0.8,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      // Hide dog animation, show net worth with smooth entrance
+      Animated.sequence([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 0,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+        Animated.delay(100),
+        Animated.parallel([
+          Animated.timing(netWorthOpacity, {
+            toValue: 1,
+            duration: 600,
+            useNativeDriver: true,
+          }),
+          Animated.spring(netWorthScale, {
+            toValue: 1,
+            tension: 50,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+    }
+  }, [loading, dogAnimationOpacity, netWorthOpacity, netWorthScale]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
@@ -721,13 +775,39 @@ export default function HomeScreen() {
             {/* Net Worth Section */}
             <View style={styles.netWorthSection}>
               <Text style={styles.netWorthLabel}>Net Worth</Text>
-              {loading ? (
-                <ActivityIndicator size="small" color={COLORS.white} style={{ marginVertical: 16 }} />
-              ) : (
-                <Text style={styles.netWorthValue}>
-                  ${displayTotalValue.toFixed(2)}
-                </Text>
-              )}
+
+              {/* Container for smooth transition between dog animation and net worth value */}
+              <View style={{ height: 100, justifyContent: 'center', alignItems: 'center', marginVertical: 16 }}>
+                {/* Dog Animation - shows during loading */}
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: dogAnimationOpacity,
+                  }}
+                  pointerEvents={loading ? 'auto' : 'none'}
+                >
+                  <LottieView
+                    source={dogWakingAnimation}
+                    autoPlay={loading}
+                    loop={loading}
+                    style={{ width: 100, height: 100 }}
+                  />
+                </Animated.View>
+
+                {/* Net Worth Value - shows after loading */}
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: netWorthOpacity,
+                    transform: [{ scale: netWorthScale }],
+                  }}
+                  pointerEvents={!loading ? 'auto' : 'none'}
+                >
+                  <Text style={styles.netWorthValue}>
+                    ${displayTotalValue.toFixed(2)}
+                  </Text>
+                </Animated.View>
+              </View>
 
               <TouchableOpacity
                 style={styles.depositButton}
