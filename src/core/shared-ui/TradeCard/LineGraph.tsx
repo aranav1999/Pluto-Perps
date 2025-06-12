@@ -15,6 +15,7 @@ import {
   StyleSheet,
   Text,
   Platform,
+  Vibration,
 } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import {
@@ -23,6 +24,7 @@ import {
   Defs,
   Image as SvgImage,
   Line,
+  Path,
   Rect,
   G,
   Text as SvgText,
@@ -43,6 +45,7 @@ interface LineGraphProps {
   executionColor?: string;
   userAvatar?: any;
   isLoading?: boolean;
+  onPriceHover?: (price: number | null, timestamp?: number) => void;
 }
 
 const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
@@ -115,9 +118,10 @@ const LineGraph: React.FC<LineGraphProps> = ({
   userAvatar,
   executionColor = COLORS.brandGreen,
   isLoading = false,
+  onPriceHover,
 }) => {
-  // The chart height is set to 130px
-  const chartHeight = 130;
+  // The chart height is set to 180px
+  const chartHeight = 220;
 
   // We'll assume the caller either passes a width or we do a default
   const containerWidth = width || Dimensions.get('window').width - 64;
@@ -138,6 +142,12 @@ const LineGraph: React.FC<LineGraphProps> = ({
     index: number;
     price: number;
   } | null>(null);
+
+  // Track if we're currently hovering to change line color
+  const [isHovering, setIsHovering] = useState(false);
+
+  // Track last haptic feedback time for throttling
+  const lastHapticRef = useRef(0);
 
   // Keep track of old data length to see if the data truly changed
   const prevDataLengthRef = useRef(data.length);
@@ -175,8 +185,24 @@ const LineGraph: React.FC<LineGraphProps> = ({
     [dataRange],
   );
 
+  // Light haptic feedback with throttling
+  const triggerLightHaptic = useCallback(() => {
+    const now = Date.now();
+    // Throttle haptic feedback to every 50ms (20 times per second max)
+    if (now - lastHapticRef.current > 50) {
+      lastHapticRef.current = now;
+      if (Platform.OS === 'ios') {
+        // Light impact feedback on iOS
+        Vibration.vibrate(1);
+      } else {
+        // Very short vibration on Android
+        Vibration.vibrate(8);
+      }
+    }
+  }, []);
+
   // Called each time the user moves or presses
-  const calculateTooltipPosition = useCallback(
+  const calculateHoverPosition = useCallback(
     (rawX: number) => {
       if (data.length === 0) {
         return;
@@ -193,29 +219,58 @@ const LineGraph: React.FC<LineGraphProps> = ({
       const y = interpolateY(dataPoint);
 
       setTooltipPos({ x: clampedX, y, index, price: dataPoint });
+      
+      // Call the callback to update the price in the parent component
+      if (onPriceHover) {
+        const timestamp = timestamps && timestamps[index] ? timestamps[index] : undefined;
+        onPriceHover(dataPoint, timestamp);
+      }
     },
-    [data, displayData, usableChartWidth, interpolateY],
+    [data, displayData, usableChartWidth, interpolateY, onPriceHover, timestamps],
   );
 
   // PanResponder to track finger movement across the overlay
   const panResponder = useMemo(() => {
     return PanResponder.create({
+      // Always try to become responder for touches in this area
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      // Only respond to horizontal movements or very minimal vertical movement
+      onMoveShouldSetPanResponder: (_, { dx, dy }) => {
+        const horizontalThreshold = 2;
+        const verticalThreshold = 8;
+        return Math.abs(dx) > horizontalThreshold && Math.abs(dy) < verticalThreshold;
+      },
+      // Grant responder and prevent parent from intercepting
       onPanResponderGrant: evt => {
-        calculateTooltipPosition(evt.nativeEvent.locationX);
+        setIsHovering(true);
+        calculateHoverPosition(evt.nativeEvent.locationX);
       },
       onPanResponderMove: evt => {
-        calculateTooltipPosition(evt.nativeEvent.locationX);
+        calculateHoverPosition(evt.nativeEvent.locationX);
+        triggerLightHaptic();
       },
       onPanResponderRelease: () => {
+        setIsHovering(false);
         setTooltipPos(null);
+        // Reset the price to original when hovering stops
+        if (onPriceHover) {
+          onPriceHover(null);
+        }
       },
       onPanResponderTerminate: () => {
+        setIsHovering(false);
         setTooltipPos(null);
+        // Reset the price to original when hovering stops
+        if (onPriceHover) {
+          onPriceHover(null);
+        }
       },
+      // Request that no parent view intercept this touch
+      onPanResponderTerminationRequest: () => false,
+      // Prevent other components from becoming responder
+      onShouldBlockNativeResponder: () => true,
     });
-  }, [calculateTooltipPosition]);
+  }, [calculateHoverPosition, onPriceHover, triggerLightHaptic]);
 
   // Animate from old data to new data only if the array truly changed
   useLayoutEffect(() => {
@@ -385,7 +440,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
       backgroundGradientFrom: COLORS.lightBackground,
       backgroundGradientTo: COLORS.lightBackground,
       decimalPlaces: 2,
-      color: () => COLORS.brandBlue, // Use blue for the line
+      color: () => isHovering ? '#3a3a3a' : COLORS.brandBlue, // Dark dull gray when hovering, blue otherwise
       labelColor: () => COLORS.accessoryDarkColor,
       formatYLabel: (v: string) => `$${v}`,
       style: { borderRadius: 0 },
@@ -393,7 +448,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
       propsForBackgroundLines: { strokeWidth: 0 },
       propsForLabels: { fontSize: TYPOGRAPHY.size.xs, display: 'none' }, // Hide axis labels
     }),
-    [],
+    [isHovering],
   );
 
   // Data to feed to the chart library
@@ -404,99 +459,115 @@ const LineGraph: React.FC<LineGraphProps> = ({
         {
           data: displayData.length > 0 ? displayData : [0, 0],
           strokeWidth: 3,
-          color: () => COLORS.brandBlue,
+          color: () => isHovering ? '#3a3a3a' : COLORS.brandBlue,
         },
       ],
     }),
-    [displayData],
+    [displayData, isHovering],
   );
 
   // Keep track of each data point's (x, y)
   const pointsRef = useRef<{ x: number; y: number }[]>([]);
 
-  // Build the tooltip's SVG elements
-  const renderTooltip = useCallback(
-    (x: number, y: number, idx: number, price: number) => {
-      // Shift tooltip horizontally if near edges
-      const tooltipWidth = 130;
-      const isNearLeft = x < 100;
-      const isNearRight = x > usableChartWidth - 100;
+  // Render the line filling effect - draws the line from start to hover point
+  const renderLineFill = useCallback(() => {
+    if (!tooltipPos || pointsRef.current.length === 0) return null;
+    
+    const hoveredIndex = tooltipPos.index;
+    if (hoveredIndex <= 0) return null;
 
-      let tX = x;
-      let anchor: 'start' | 'middle' | 'end' = 'middle';
-
-      if (isNearLeft) {
-        tX = tooltipWidth / 2 + 8;
-      } else if (isNearRight) {
-        tX = usableChartWidth - tooltipWidth / 2 - 8;
+    // Create path data for the line from start to hover point
+    let pathData = '';
+    for (let i = 0; i <= hoveredIndex; i++) {
+      const point = pointsRef.current[i];
+      if (!point) continue;
+      
+      if (i === 0) {
+        pathData += `M ${point.x} ${point.y}`;
+      } else {
+        // Use quadratic curves for smooth line (bezier effect)
+        const prevPoint = pointsRef.current[i - 1];
+        const controlX = (prevPoint.x + point.x) / 2;
+        pathData += ` Q ${controlX} ${prevPoint.y} ${point.x} ${point.y}`;
       }
+    }
 
+    return (
+      <G>
+        <Defs>
+          <SvgLinearGradient id="lineGradient" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor={COLORS.brandGreen} stopOpacity={1} />
+            <Stop offset="1" stopColor={COLORS.brandBlue} stopOpacity={1} />
+          </SvgLinearGradient>
+        </Defs>
+        <Path
+          d={pathData}
+          stroke="url(#lineGradient)"
+          strokeWidth={4}
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.9}
+        />
+      </G>
+    );
+  }, [tooltipPos]);
+
+  // Render a sleek vertical line at hover position
+  const renderVerticalLine = useCallback(() => {
+    if (!tooltipPos) return null;
+    
+    const { x } = tooltipPos;
+
+    return (
+      <G>
+        <Line
+          x1={x}
+          y1={8}
+          x2={x}
+          y2={chartHeight - 8}
+          stroke={COLORS.brandBlue}
+          strokeWidth={1.5}
+          strokeOpacity={0.6}
+          strokeDasharray="4,4"
+        />
+      </G>
+    );
+  }, [tooltipPos]);
+
+  // Render hover indicator with a sleek dot
+  const renderHoverIndicator = useCallback(
+    (x: number, y: number, idx: number) => {
       return (
-        <React.Fragment key={`tooltip-${idx}`}>
-          {/* dashed line */}
-          <Line
-            x1={x}
-            y1={8}
-            x2={x}
-            y2={chartHeight - 8}
-            stroke={COLORS.brandBlue}
-            strokeWidth={1.5}
-            strokeDasharray="3,3"
-            strokeOpacity={0.8}
-          />
-          {/* highlight circle */}
+        <React.Fragment key={`hover-${idx}`}>
+          {/* Outer glow circle */}
           <Circle
             cx={x}
             cy={y}
-            r={4}
+            r={8}
+            fill={COLORS.brandBlue}
+            fillOpacity={0.2}
+          />
+          {/* Main dot */}
+          <Circle
+            cx={x}
+            cy={y}
+            r={5}
             fill={COLORS.brandBlue}
             stroke={COLORS.background}
             strokeWidth={2}
           />
-          {/* tooltip rect + text */}
-          <G>
-            <Defs>
-              <SvgLinearGradient id="tooltipBg" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={COLORS.lighterBackground} stopOpacity={1} />
-                <Stop offset="1" stopColor={COLORS.lighterBackground} stopOpacity={1} />
-              </SvgLinearGradient>
-            </Defs>
-
-            <Rect
-              x={tX - tooltipWidth / 2}
-              y={16}
-              width={tooltipWidth}
-              height={50}
-              rx={10}
-              fill="url(#tooltipBg)"
-              stroke={COLORS.borderDarkColor}
-              strokeWidth={1.5}
-            />
-
-            <SvgText
-              x={tX}
-              y={35}
-              fill={COLORS.brandBlue}
-              fontSize={TYPOGRAPHY.size.md}
-              fontWeight="bold"
-              textAnchor="middle">
-              {formatPrice(price)}
-            </SvgText>
-            {timestamps && timestamps[idx] && (
-              <SvgText
-                x={tX}
-                y={50}
-                fill={COLORS.accessoryDarkColor}
-                fontSize={TYPOGRAPHY.size.xs}
-                textAnchor="middle">
-                {formatTimestamp(timestamps[idx])}
-              </SvgText>
-            )}
-          </G>
+          {/* Inner highlight */}
+          <Circle
+            cx={x}
+            cy={y}
+            r={2}
+            fill={COLORS.background}
+          />
         </React.Fragment>
       );
     },
-    [formatPrice, formatTimestamp, usableChartWidth, chartHeight, timestamps],
+    [],
   );
 
   // Called by the chart for each data point
@@ -569,7 +640,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
 
       // If user is hovering near this point
       if (tooltipPos && index === tooltipPos.index) {
-        elements.push(renderTooltip(x, y, index, tooltipPos.price));
+        elements.push(renderHoverIndicator(x, y, index));
       }
 
       return elements;
@@ -580,43 +651,29 @@ const LineGraph: React.FC<LineGraphProps> = ({
       avatarUri,
       executionColor,
       tooltipPos,
-      renderTooltip,
+      renderHoverIndicator,
       data.length,
     ],
   );
 
-  // Partial fill from left to hovered point
-  const renderHoverFill = useCallback(() => {
-    if (!tooltipPos) return null;
-    const hoveredIndex = tooltipPos.index;
-    if (!pointsRef.current[hoveredIndex]) {
-      return null;
+  // Combined decorator that renders line fill and vertical line (without area highlight)
+  const renderChartDecorator = useCallback(() => {
+    const elements: JSX.Element[] = [];
+
+    // Add the line filling effect
+    const lineFill = renderLineFill();
+    if (lineFill) {
+      elements.push(<G key="line-fill">{lineFill}</G>);
     }
 
-    let fillPoints = '';
-    for (let i = 0; i <= hoveredIndex; i++) {
-      const { x, y } = pointsRef.current[i];
-      fillPoints += `${x},${y} `;
+    // Add the vertical line indicator
+    const verticalLine = renderVerticalLine();
+    if (verticalLine) {
+      elements.push(<G key="vertical-line">{verticalLine}</G>);
     }
 
-    const { x: lastX } = pointsRef.current[hoveredIndex];
-    const { x: firstX } = pointsRef.current[0];
-
-    // go down to bottom
-    fillPoints += `${lastX},${chartHeight - 8} ${firstX},${chartHeight - 8}`;
-
-    return (
-      <G>
-        <Defs>
-          <SvgLinearGradient id="hoverFillGradient" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={COLORS.brandBlue} stopOpacity={0.2} />
-            <Stop offset="1" stopColor={COLORS.brandBlue} stopOpacity={0} />
-          </SvgLinearGradient>
-        </Defs>
-        <Polygon fill="url(#hoverFillGradient)" points={fillPoints.trim()} />
-      </G>
-    );
-  }, [tooltipPos]);
+    return elements.length > 0 ? <G>{elements}</G> : null;
+  }, [tooltipPos, renderLineFill, renderVerticalLine]);
 
   return (
     <View style={styles.container}>
@@ -650,7 +707,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
               backgroundColor: COLORS.lightBackground,
             }}
             renderDotContent={renderDotContent}
-            decorator={renderHoverFill}
+            decorator={renderChartDecorator}
           />
 
           {/* Transparent overlay that captures all pointer events */}
@@ -665,11 +722,12 @@ const styles = StyleSheet.create({
   container: {
     position: 'relative',
     width: '100%',
-    height: 130,
+    height: 220,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.lightBackground,
     overflow: 'hidden',
+    marginTop: 24,
   },
   noDataContainer: {
     flex: 1,
@@ -690,6 +748,7 @@ export default React.memo(LineGraph, (prev, next) => {
   if (prev.executionTimestamp !== next.executionTimestamp) return false;
   if (prev.width !== next.width) return false;
   if (prev.isLoading !== next.isLoading) return false;
+  if (prev.onPriceHover !== next.onPriceHover) return false;
   if (JSON.stringify(prev.data) !== JSON.stringify(next.data)) return false;
 
   // Compare timestamps array

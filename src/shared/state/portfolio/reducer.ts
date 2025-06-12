@@ -185,6 +185,7 @@ const fetchBirdeyePortfolio = createAsyncThunk(
         totalValue = data.totalUsd || 0;
       }
 
+      // Initial token processing without price change data
       const processedTokens = tokens.map((item: any) => ({
         address: item.address || item.mint || item.token_address,
         symbol: item.symbol || item.token_symbol || 'UNKNOWN',
@@ -194,11 +195,70 @@ const fetchBirdeyePortfolio = createAsyncThunk(
         balance: item.uiAmount ? item.uiAmount.toString() : (item.balance || '0'), // Use uiAmount for proper formatting
         balanceInUSD: item.valueUsd || item.usd_value || item.value_usd || 0,
         priceInUSD: item.priceUsd || item.price || item.price_usd || 0,
-        change24h: item.change24h || item.price_change_24h || 0,
-        change24hPercent: item.change24hPercent || item.price_change_percentage_24h || 0,
+        change24h: 0, // Will be populated below
+        change24hPercent: 0, // Will be populated below
       }));
 
       console.log('🐦 Processed Birdeye tokens:', processedTokens.length, 'tokens');
+
+      // Now fetch price change data for all tokens using multi_price API
+      try {
+        if (processedTokens.length > 0) {
+          const tokenAddresses = processedTokens.map((token: BirdeyeToken) => token.address).join(',');
+          const multiPriceUrl = `https://public-api.birdeye.so/defi/multi_price?list_address=${tokenAddresses}&chain=solana`;
+          
+          console.log('🐦 Fetching price changes for tokens:', multiPriceUrl);
+          console.log('🐦 Token addresses being queried:', tokenAddresses);
+          
+          const priceResponse = await fetch(multiPriceUrl, {
+            method: 'GET',
+            headers: {
+              'X-API-KEY': BIRDEYE_API_KEY,
+              'Content-Type': 'application/json',
+            },
+          });
+
+          if (priceResponse.ok) {
+            const priceData = await priceResponse.json();
+            console.log('🐦 Price change data received:', Object.keys(priceData.data || {}).length, 'tokens');
+            console.log('🐦 Full price data response:', JSON.stringify(priceData, null, 2));
+            
+            if (priceData.success && priceData.data) {
+              // Update tokens with price change data
+              processedTokens.forEach((token: BirdeyeToken, index: number) => {
+                const priceInfo = priceData.data[token.address];
+                console.log(`🐦 Processing token ${token.symbol} (${token.address}):`, priceInfo);
+                
+                if (priceInfo && priceInfo.priceChange24h !== undefined && priceInfo.priceChange24h !== null) {
+                  // Update price to ensure consistency
+                  if (priceInfo.value) {
+                    processedTokens[index].priceInUSD = priceInfo.value;
+                  }
+                  // Set the 24h change percentage
+                  processedTokens[index].change24hPercent = priceInfo.priceChange24h;
+                  // Calculate dollar change
+                  processedTokens[index].change24h = (processedTokens[index].priceInUSD * priceInfo.priceChange24h) / 100;
+                  
+                  console.log(`🐦 Updated ${token.symbol} with ${priceInfo.priceChange24h}% change`);
+                } else {
+                  console.log(`🐦 No price change data for ${token.symbol}`);
+                }
+              });
+              
+              console.log('🐦 Final processed tokens with price changes:', processedTokens.map((t: BirdeyeToken) => ({
+                symbol: t.symbol,
+                address: t.address,
+                change24hPercent: t.change24hPercent,
+                priceInUSD: t.priceInUSD
+              })));
+            }
+          } else {
+            console.warn('🐦 Failed to fetch price change data, continuing without it. Status:', priceResponse.status);
+          }
+        }
+      } catch (priceError) {
+        console.warn('🐦 Error fetching price changes, continuing without them:', priceError);
+      }
 
       return {
         totalValueInUSD: totalValue,

@@ -601,7 +601,7 @@ export default function SearchScreen() {
               colors={['#4CAF50', '#45a049']}
               style={styles.quickBuyGradient}
             >
-              <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
+              <Icons.RocketIcon width={20} height={20} color={COLORS.black} />
               <Text style={styles.quickBuyText}>Quick Buy</Text>
             </LinearGradient>
           </View>

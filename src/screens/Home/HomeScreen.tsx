@@ -350,6 +350,8 @@ export default function HomeScreen() {
   // Handle token press - open token details sheet
   const handleTokenPress = useCallback((token: any) => {
     console.log('Token pressed:', token.symbol, token);
+    console.log('Token change24hPercent:', token.change24hPercent);
+    console.log('Token complete data:', JSON.stringify(token, null, 2));
 
     // Special handling for SOL
     let tokenForDetails;
@@ -360,7 +362,7 @@ export default function HomeScreen() {
         symbol: 'SOL',
         logoURI: token.logoURI || 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
         price: token.priceInUSD || solPrice || 0,
-        priceChange24h: token.change24hPercent || 0
+        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
       };
     } else {
       // Convert token to the format expected by TokenDetailsSheet
@@ -370,11 +372,11 @@ export default function HomeScreen() {
         symbol: token.symbol,
         logoURI: token.logoURI,
         price: token.priceInUSD || 0,
-        priceChange24h: token.change24hPercent || 0
+        priceChange24h: token.change24hPercent !== undefined && token.change24hPercent !== null ? token.change24hPercent : undefined
       };
     }
 
-    console.log('Token for details:', tokenForDetails);
+    console.log('Token for details (mapped):', tokenForDetails);
     setSelectedToken(tokenForDetails);
     setIsTokenDetailsVisible(true);
   }, [solPrice]);
@@ -880,7 +882,7 @@ export default function HomeScreen() {
               <Text style={styles.netWorthLabel}>Net Worth</Text>
 
               {/* Container for smooth transition between dog animation and net worth value */}
-              <View style={{ height: 100, justifyContent: 'center', alignItems: 'center', marginVertical: 16 }}>
+              <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 8 }}>
                 {/* Dog Animation - shows during loading */}
                 <Animated.View
                   style={{
@@ -920,23 +922,23 @@ export default function HomeScreen() {
                 <Icons.SolanaDot width={16} height={16} color={COLORS.white} />
                 <Text style={styles.depositButtonText}>Deposit</Text>
               </TouchableOpacity>
+            </View>
 
-              {/* Send and Receive Buttons */}
-              <View style={[styles.actionButtonsRow, { marginTop: 32 }]}>
-                <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
-                  <View style={styles.actionButtonIcon}>
-                    <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
-                  </View>
-                  <Text style={styles.actionButtonText}>Send</Text>
-                </TouchableOpacity>
+            {/* Send and Receive Buttons */}
+            <View style={[styles.actionButtonsRow, { marginTop: 40, marginBottom: 8 }]}>
+              <TouchableOpacity style={styles.actionButton} onPress={handleSendPress}>
+                <View style={styles.actionButtonIcon}>
+                  <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
+                </View>
+                <Text style={styles.actionButtonText}>Send</Text>
+              </TouchableOpacity>
 
-                <TouchableOpacity style={styles.actionButton} onPress={handleReceivePress}>
-                  <View style={styles.actionButtonIcon}>
-                    <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
-                  </View>
-                  <Text style={styles.actionButtonText}>Receive</Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity style={styles.actionButton} onPress={handleReceivePress}>
+                <View style={styles.actionButtonIcon}>
+                  <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
+                </View>
+                <Text style={styles.actionButtonText}>Receive</Text>
+              </TouchableOpacity>
             </View>
 
 

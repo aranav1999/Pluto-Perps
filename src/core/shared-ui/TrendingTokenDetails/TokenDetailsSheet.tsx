@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
     View,
     Text,
@@ -10,10 +10,13 @@ import {
     ScrollView,
     ActivityIndicator,
     Animated,
+    Easing,
     PanResponder,
     Vibration,
     Platform,
 } from 'react-native';
+import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { styles } from './TokenDetailsSheet.styles';
@@ -28,6 +31,7 @@ import {
 } from '@/modules/data-module/utils/tokenDetailsFormatters';
 import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
+import AnimatedPrice from './AnimatedPrice';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -35,6 +39,165 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 const { width, height } = Dimensions.get('window');
 
 type TokenDetailsNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SwapScreen'>;
+
+// Sleek gray chart skeleton component with smooth highlighting
+const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
+    // Shimmer animation
+    const shimmerAnim = useRef(new Animated.Value(0)).current;
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        // Fade in animation
+        Animated.timing(fadeAnim, {
+            toValue: 1,
+            duration: 300,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+        }).start();
+
+        // Shimmer effect
+        const shimmerAnimation = Animated.loop(
+            Animated.timing(shimmerAnim, {
+                toValue: 1,
+                duration: 1800,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: true,
+            })
+        );
+        shimmerAnimation.start();
+
+        return () => {
+            shimmerAnimation.stop();
+        };
+    }, []);
+
+    // Generate upward trending points for the skeleton
+    const points = React.useMemo(() => {
+        const pointCount = 25;
+        const padding = 16;
+        const usableWidth = width - (padding * 2);
+        const usableHeight = height - 32;
+        
+        const result = [];
+        const startY = height * 0.75; // Start from bottom
+        const endY = height * 0.25;   // End near top
+        
+        for (let i = 0; i < pointCount; i++) {
+            const progress = i / (pointCount - 1);
+            const x = padding + progress * usableWidth;
+            
+            // Create upward trend with realistic variations
+            const trendY = startY + (endY - startY) * progress;
+            const volatility = Math.sin(i * 0.8) * 12 + Math.cos(i * 1.3) * 8;
+            const microMovement = Math.sin(i * 2.1) * 4;
+            
+            const y = Math.max(16, Math.min(height - 16, trendY + volatility + microMovement));
+            result.push({ x, y });
+        }
+        return result;
+    }, [width, height]);
+
+    // Create smooth path
+    const pathData = React.useMemo(() => {
+        if (points.length < 2) return '';
+        
+        let path = `M ${points[0].x} ${points[0].y}`;
+        
+        for (let i = 1; i < points.length; i++) {
+            const current = points[i];
+            const previous = points[i - 1];
+            
+            // Create smooth bezier curves
+            const controlX = (previous.x + current.x) / 2;
+            path += ` Q ${controlX} ${previous.y} ${current.x} ${current.y}`;
+        }
+        
+        return path;
+    }, [points]);
+
+    // Shimmer gradient position
+    const shimmerTranslateX = shimmerAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [-width * 0.5, width * 1.5],
+    });
+
+    return (
+        <Animated.View style={{ 
+            width, 
+            height, 
+            justifyContent: 'center', 
+            alignItems: 'center',
+            backgroundColor: COLORS.lightBackground,
+            opacity: fadeAnim,
+            overflow: 'hidden'
+        }}>
+            {/* Shimmer overlay */}
+            <Animated.View
+                style={{
+                    position: 'absolute',
+                    width: width * 0.3,
+                    height: '100%',
+                    transform: [{ translateX: shimmerTranslateX }],
+                }}
+            >
+                <LinearGradient
+                    colors={['transparent', 'rgba(142, 142, 147, 0.1)', 'transparent']}
+                    style={{ flex: 1 }}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                />
+            </Animated.View>
+
+            <Svg width={width} height={height}>
+                <Defs>
+                    <SvgLinearGradient id="skeletonGradient" x1="0" y1="0" x2="1" y2="0">
+                        <Stop offset="0" stopColor="#8E8E93" stopOpacity={0.15} />
+                        <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.4} />
+                        <Stop offset="1" stopColor="#8E8E93" stopOpacity={0.15} />
+                    </SvgLinearGradient>
+                </Defs>
+                
+                {/* Main skeleton line */}
+                <Path
+                    d={pathData}
+                    stroke="url(#skeletonGradient)"
+                    strokeWidth={2.5}
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+                
+                {/* Subtle dots at key points */}
+                {points.filter((_, i) => i % 5 === 0 && i > 0).map((point, i) => (
+                    <Circle
+                        key={i}
+                        cx={point.x}
+                        cy={point.y}
+                        r={1.5}
+                        fill="#8E8E93"
+                        fillOpacity={0.3}
+                    />
+                ))}
+                
+                {/* End point highlight */}
+                <Circle
+                    cx={points[points.length - 1]?.x}
+                    cy={points[points.length - 1]?.y}
+                    r={4}
+                    fill="#8E8E93"
+                    fillOpacity={0.2}
+                />
+                <Circle
+                    cx={points[points.length - 1]?.x}
+                    cy={points[points.length - 1]?.y}
+                    r={2}
+                    fill="#8E8E93"
+                    fillOpacity={0.5}
+                />
+            </Svg>
+        </Animated.View>
+    );
+});
 
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
@@ -60,16 +223,62 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         visible
     });
 
+    // State for tracking hovered price from graph
+    const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
+    const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
+    
+    // Animation values for smooth transitions
+    const chartFadeAnim = useRef(new Animated.Value(1)).current;
+    const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
+
+    // Handle price hover from graph
+    const handlePriceHover = (price: number | null, timestamp?: number) => {
+        setHoveredPrice(price);
+        setHoveredTimestamp(timestamp || null);
+    };
+
+    // Get the display price (hovered price if available, otherwise token price)
+    const displayPrice = hoveredPrice !== null ? hoveredPrice : token.price;
+
+    // Format timestamp for display
+    const formatTimestamp = (ts: number) => {
+        const inMs = ts < 10000000000 ? ts * 1000 : ts;
+        const d = new Date(inMs);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+    };
+
     const panY = useRef(new Animated.Value(0)).current;
     const opacity = useRef(new Animated.Value(1)).current;
 
     const panResponder = useRef(
         PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dy) > Math.abs(dx) && dy > 0,
+            // Start responding to any downward gesture
+            onStartShouldSetPanResponder: (evt, gestureState) => {
+                const { dy } = gestureState;
+                const { locationY } = evt.nativeEvent;
+                // Allow drag from top area or anywhere when moving down
+                return (locationY < 150 || dy > 5) && dy >= 0;
+            },
+            // More lenient movement detection for better responsiveness
+            onMoveShouldSetPanResponder: (_, { dx, dy }) => {
+                const verticalThreshold = 5;
+                const horizontalThreshold = 20;
+                // Respond to downward movements with reasonable tolerance
+                return Math.abs(dy) > verticalThreshold && 
+                       dy > 0 && 
+                       Math.abs(dx) < horizontalThreshold;
+            },
             onPanResponderGrant: () => {
-                // Add haptic feedback on drag start
+                // Light haptic feedback on drag start
                 if (Platform.OS === 'ios') {
+                    Vibration.vibrate(5);
+                } else {
                     Vibration.vibrate(10);
                 }
             },
@@ -77,50 +286,61 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 const clampedDy = Math.max(0, dy);
                 panY.setValue(clampedDy);
                 
-                // Update opacity based on drag distance
-                const newOpacity = Math.max(0.3, 1 - (clampedDy / (height * 0.4)));
+                // Smooth opacity transition
+                const opacityProgress = clampedDy / (height * 0.3);
+                const newOpacity = Math.max(0.2, 1 - opacityProgress * 0.8);
                 opacity.setValue(newOpacity);
             },
             onPanResponderRelease: (_, { dy, vy }) => {
-                const shouldClose = dy > 120 || vy > 0.8;
+                // More sensitive close detection
+                const shouldClose = dy > 80 || vy > 0.6;
                 
                 if (shouldClose) {
-                    // Add haptic feedback on close
+                    // Satisfying haptic feedback on close
                     if (Platform.OS === 'ios') {
-                        Vibration.vibrate(20);
+                        Vibration.vibrate(15);
+                    } else {
+                        Vibration.vibrate(25);
                     }
                     
+                    // Smooth close animation
                     Animated.parallel([
                         Animated.timing(panY, {
                             toValue: height,
-                            duration: 250,
+                            duration: 300,
+                            easing: Easing.out(Easing.cubic),
                             useNativeDriver: true,
                         }),
                         Animated.timing(opacity, {
                             toValue: 0,
-                            duration: 250,
+                            duration: 300,
+                            easing: Easing.out(Easing.cubic),
                             useNativeDriver: true,
                         })
                     ]).start(() => {
                         onClose();
                     });
                 } else {
+                    // Bouncy return animation
                     Animated.parallel([
                         Animated.spring(panY, {
                             toValue: 0,
-                            tension: 100,
-                            friction: 8,
+                            tension: 150,
+                            friction: 10,
                             useNativeDriver: true,
                         }),
                         Animated.spring(opacity, {
                             toValue: 1,
-                            tension: 100,
-                            friction: 8,
+                            tension: 150,
+                            friction: 10,
                             useNativeDriver: true,
                         })
                     ]).start();
                 }
             },
+            // Ensure smooth gesture handling
+            onPanResponderTerminationRequest: () => false,
+            onShouldBlockNativeResponder: () => true,
         }),
     ).current;
 
@@ -145,6 +365,45 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             ]).start();
         }
     }, [visible]);
+
+    // Handle smooth chart transitions
+    useEffect(() => {
+        if (loading) {
+            // Show skeleton, hide chart
+            Animated.parallel([
+                Animated.timing(skeletonFadeAnim, {
+                    toValue: 1,
+                    duration: 200,
+                    easing: Easing.out(Easing.cubic),
+                    useNativeDriver: true,
+                }),
+                Animated.timing(chartFadeAnim, {
+                    toValue: 0,
+                    duration: 150,
+                    easing: Easing.in(Easing.cubic),
+                    useNativeDriver: true,
+                })
+            ]).start();
+        } else {
+            // Show chart, hide skeleton with slight delay
+            setTimeout(() => {
+                Animated.parallel([
+                    Animated.timing(chartFadeAnim, {
+                        toValue: 1,
+                        duration: 300,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(skeletonFadeAnim, {
+                        toValue: 0,
+                        duration: 200,
+                        easing: Easing.in(Easing.cubic),
+                        useNativeDriver: true,
+                    })
+                ]).start();
+            }, 100);
+        }
+    }, [loading]);
 
     // Handle swap button press
     const handleSwapPress = () => {
@@ -239,49 +498,81 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Price Information */}
                     <View style={styles.priceContainer}>
-                        <Text style={styles.price}>${formatPrice(token.price)}</Text>
-                        <View style={styles.priceChangeContainer}>
-                            <Text style={[
-                                styles.priceChangeAmount,
-                                { color: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
-                            ]}>
-                                {formatDollarChange(token.price, token.priceChange24h)}
-                            </Text>
-                            <View style={[
-                                styles.percentageBox,
-                                { backgroundColor: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
-                            ]}>
-                                <Text style={styles.percentageText}>
-                                    {formatPriceChange(token.priceChange24h)}
+                        <AnimatedPrice value={displayPrice} style={styles.price} />
+                        {hoveredTimestamp ? (
+                            <View style={styles.timestampContainer}>
+                                <Text style={styles.timestampText}>
+                                    {formatTimestamp(hoveredTimestamp)}
                                 </Text>
                             </View>
-                        </View>
+                        ) : (
+                            <View style={styles.priceChangeContainer}>
+                                <Text style={[
+                                    styles.priceChangeAmount,
+                                    { color: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
+                                ]}>
+                                    {formatDollarChange(token.price, token.priceChange24h)}
+                                </Text>
+                                <View style={[
+                                    styles.percentageBox,
+                                    { backgroundColor: token.priceChange24h && token.priceChange24h >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
+                                ]}>
+                                    <Text style={styles.percentageText}>
+                                        {formatPriceChange(token.priceChange24h)}
+                                    </Text>
+                                </View>
+                            </View>
+                        )}
                     </View>
 
                     {/* Chart Section */}
                     <View style={styles.chartSection}>
                         <Text style={styles.sectionTitle}>Price Chart</Text>
                         <View style={styles.chartContainer}>
-                            {loading ? (
-                                <View style={styles.loadingContainer}>
-                                    <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                                    <Text style={styles.loadingText}>Loading price data...</Text>
-                                </View>
-                            ) : priceHistory.length > 0 ? (
-                                <View style={styles.graphWrapper}>
-                                    <LineGraph
-                                        data={getGraphData(priceHistory.map(item => item.value))}
-                                        width={width - 72}
-                                        timestamps={getTimestamps()}
-                                    />
-                                </View>
-                            ) : (
-                                <View style={styles.noDataContainer}>
-                                    <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
-                                    <Text style={styles.noDataText}>No price data available</Text>
-                                    <Text style={styles.noDataSubtext}>Chart will appear when data is loaded</Text>
-                                </View>
-                            )}
+                            <View style={styles.graphWrapper}>
+                                {/* Chart Skeleton - Always rendered but with opacity animation */}
+                                <Animated.View style={{
+                                    position: 'absolute',
+                                    width: '100%',
+                                    height: '100%',
+                                    opacity: skeletonFadeAnim,
+                                    zIndex: loading ? 2 : 1
+                                }}>
+                                    <ChartSkeleton width={width - 72} height={220} />
+                                </Animated.View>
+
+                                {/* Actual Chart - Always rendered but with opacity animation */}
+                                {priceHistory.length > 0 ? (
+                                    <Animated.View style={{
+                                        position: 'absolute',
+                                        width: '100%',
+                                        height: '100%',
+                                        opacity: chartFadeAnim,
+                                        zIndex: loading ? 1 : 2
+                                    }}>
+                                        <LineGraph
+                                            data={getGraphData(priceHistory.map(item => item.value))}
+                                            width={width - 72}
+                                            timestamps={getTimestamps()}
+                                            onPriceHover={handlePriceHover}
+                                        />
+                                    </Animated.View>
+                                ) : !loading ? (
+                                    <Animated.View style={{
+                                        position: 'absolute',
+                                        width: '100%',
+                                        height: '100%',
+                                        opacity: chartFadeAnim,
+                                        zIndex: 2
+                                    }}>
+                                        <View style={styles.noDataContainer}>
+                                            <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
+                                            <Text style={styles.noDataText}>No price data available</Text>
+                                            <Text style={styles.noDataSubtext}>Chart will appear when data is loaded</Text>
+                                        </View>
+                                    </Animated.View>
+                                ) : null}
+                            </View>
 
                         <View style={styles.timeframeContainer}>
                             {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (

@@ -14,6 +14,7 @@ import {
   Alert,
   Animated,
   Dimensions,
+  Keyboard,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
@@ -196,6 +197,7 @@ const SelectTokenModal = memo(({
   const translateY = useRef(new Animated.Value(screenHeight)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
+  const keyboardOffset = useRef(new Animated.Value(0)).current;
 
   // Keep track of component mounting state
   const isMounted = useRef(true);
@@ -206,6 +208,40 @@ const SelectTokenModal = memo(({
   // Track if modal has been opened before to manage initial state
   const hasBeenOpenedRef = useRef(false);
 
+  // Keyboard event listeners to handle keyboard show/hide
+  useEffect(() => {
+    if (!visible) return;
+
+    const keyboardWillShow = (e: any) => {
+      const keyboardHeight = e.endCoordinates.height;
+      Animated.timing(keyboardOffset, {
+        toValue: -keyboardHeight / 2, // Move up by half keyboard height for better UX
+        duration: e.duration || 250,
+        useNativeDriver: true,
+      }).start();
+    };
+
+    const keyboardWillHide = (e: any) => {
+      Animated.timing(keyboardOffset, {
+        toValue: 0,
+        duration: e.duration || 250,
+        useNativeDriver: true,
+      }).start();
+    };
+
+    // Use appropriate events for iOS and Android
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showListener = Keyboard.addListener(showEvent, keyboardWillShow);
+    const hideListener = Keyboard.addListener(hideEvent, keyboardWillHide);
+
+    return () => {
+      showListener?.remove();
+      hideListener?.remove();
+    };
+  }, [visible, keyboardOffset]);
+
   // Proper modal animations like in SideDrawer
   useEffect(() => {
     if (visible) {
@@ -213,6 +249,7 @@ const SelectTokenModal = memo(({
       translateY.setValue(screenHeight);
       backdropOpacity.setValue(0);
       dragY.setValue(0);
+      keyboardOffset.setValue(0);
 
       // Animate the bottom sheet sliding up with backdrop
       Animated.parallel([
@@ -244,6 +281,7 @@ const SelectTokenModal = memo(({
         }),
       ]).start(() => {
         dragY.setValue(0);
+        keyboardOffset.setValue(0);
       });
     }
   }, [visible]);
@@ -478,11 +516,8 @@ const SelectTokenModal = memo(({
           ]}
         />
       </TouchableWithoutFeedback>
-
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardAvoidingView}
-      >
+      
+      <View style={styles.keyboardAvoidingView}>
         {/* Bottom Sheet Container with PanGestureHandler */}
         <PanGestureHandler
           onGestureEvent={onGestureEvent}
@@ -495,6 +530,7 @@ const SelectTokenModal = memo(({
                 transform: [
                   { translateY },
                   { translateY: dragY },
+                  { translateY: keyboardOffset },
                 ],
               }
             ]}
@@ -571,7 +607,7 @@ const SelectTokenModal = memo(({
             )}
           </Animated.View>
         </PanGestureHandler>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 });
