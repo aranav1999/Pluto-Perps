@@ -38,11 +38,11 @@ const TokenItemSkeleton = memo(() => (
 ));
 
 // Enhanced Token Item Component with modern design
-const TokenItem = memo(({ 
-  item, 
-  onSelect, 
-  isSelecting 
-}: { 
+const TokenItem = memo(({
+  item,
+  onSelect,
+  isSelecting
+}: {
   item: TokenInfo;
   onSelect: (token: TokenInfo) => void;
   isSelecting: boolean;
@@ -123,7 +123,7 @@ const TokenItem = memo(({
             </Text>
           </View>
         )}
-        
+
         <View style={styles.tokenTextContainer}>
           <View style={styles.tokenMainRow}>
             <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
@@ -135,7 +135,7 @@ const TokenItem = memo(({
               </Text>
             )}
           </View>
-          
+
           <View style={styles.tokenSecondRow}>
             <Text style={styles.tokenName} numberOfLines={1} ellipsizeMode="tail">
               {tokenName}
@@ -188,7 +188,7 @@ const SelectTokenModal = memo(({
 
   // State to track token selection in progress (prevent double-taps)
   const [selecting, setSelecting] = useState(false);
-  
+
   // Local input state for immediate UI feedback
   const [inputValue, setInputValue] = useState('');
 
@@ -199,10 +199,10 @@ const SelectTokenModal = memo(({
 
   // Keep track of component mounting state
   const isMounted = useRef(true);
-  
+
   // Token selection timeout
   const selectionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  
+
   // Track if modal has been opened before to manage initial state
   const hasBeenOpenedRef = useRef(false);
 
@@ -272,7 +272,7 @@ const SelectTokenModal = memo(({
       setInputValue('');
       setSearchQuery('');
       setSelecting(false);
-      
+
       if (selectionTimeoutRef.current) {
         clearTimeout(selectionTimeoutRef.current);
         selectionTimeoutRef.current = null;
@@ -296,41 +296,41 @@ const SelectTokenModal = memo(({
       loadMore();
     }
   }, [loading, tokens.length, loadMore]);
-  
+
   /**
    * Enhanced token selection handler with smooth flow
    */
   const handleTokenSelection = useCallback((token: TokenInfo) => {
     if (selecting) return;
-    
+
     // Briefly set selecting to prevent double-taps
     setSelecting(true);
-    
+
     // Clear any existing timeouts
     if (selectionTimeoutRef.current) {
       clearTimeout(selectionTimeoutRef.current);
     }
-    
+
     // Immediately notify parent of selection
     onTokenSelected(token);
-    
-         // Close modal smoothly after a brief moment to allow for visual feedback
-     selectionTimeoutRef.current = setTimeout(() => {
-       if (isMounted.current) {
-         setSelecting(false);
-         onClose();
-       }
-     }, 150); // Much shorter delay for better UX
-    
+
+    // Close modal smoothly after a brief moment to allow for visual feedback
+    selectionTimeoutRef.current = setTimeout(() => {
+      if (isMounted.current) {
+        setSelecting(false);
+        onClose();
+      }
+    }, 150); // Much shorter delay for better UX
+
   }, [selecting, onTokenSelected, onClose]);
 
   /**
    * Renders a single token item in the list
    */
   const renderItem = useCallback(({ item }: { item: TokenInfo }) => (
-    <TokenItem 
-      item={item} 
-      onSelect={handleTokenSelection} 
+    <TokenItem
+      item={item}
+      onSelect={handleTokenSelection}
       isSelecting={selecting}
     />
   ), [handleTokenSelection, selecting]);
@@ -353,7 +353,7 @@ const SelectTokenModal = memo(({
    */
   const renderPopularTokensHeader = useCallback(() => {
     if (inputValue.trim() !== '' || tokens.length === 0) return null;
-    
+
     return (
       <View style={styles.favoriteHeader}>
         <FontAwesome5 name="fire" size={14} color={COLORS.brandPrimary} />
@@ -361,7 +361,7 @@ const SelectTokenModal = memo(({
       </View>
     );
   }, [inputValue, tokens.length]);
-  
+
   /**
    * Render skeleton loaders when initially loading
    */
@@ -384,10 +384,10 @@ const SelectTokenModal = memo(({
   const ListEmptyComponent = useCallback(() => (
     <View style={styles.emptyContainer}>
       <View style={styles.emptyIcon}>
-        <FontAwesome5 
-          name={error ? "exclamation-triangle" : inputValue ? "search" : "coins"} 
-          size={48} 
-          color={COLORS.greyMid} 
+        <FontAwesome5
+          name={error ? "exclamation-triangle" : inputValue ? "search" : "coins"}
+          size={48}
+          color={COLORS.greyMid}
         />
       </View>
       <Text style={styles.emptyText}>
@@ -471,14 +471,14 @@ const SelectTokenModal = memo(({
     <Modal visible={visible} transparent animationType="none">
       {/* Backdrop */}
       <TouchableWithoutFeedback onPress={handleCloseDrawer}>
-        <Animated.View 
+        <Animated.View
           style={[
             styles.modalOverlay,
             { opacity: backdropOpacity }
           ]}
         />
       </TouchableWithoutFeedback>
-      
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardAvoidingView}
@@ -511,11 +511,11 @@ const SelectTokenModal = memo(({
 
             {/* Search */}
             <View style={styles.searchContainer}>
-              <FontAwesome5 
-                name="search" 
-                size={16} 
-                color={COLORS.greyMid} 
-                style={styles.searchIcon} 
+              <FontAwesome5
+                name="search"
+                size={16}
+                color={COLORS.greyMid}
+                style={styles.searchIcon}
               />
               <TextInput
                 style={styles.searchInput}
@@ -526,11 +526,12 @@ const SelectTokenModal = memo(({
                 autoCapitalize="none"
                 autoCorrect={false}
                 editable={!selecting}
+                keyboardAppearance="dark"
               />
               {inputValue.length > 0 && (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.clearButton}
-                  onPress={() => handleSearchChange('')} 
+                  onPress={() => handleSearchChange('')}
                   disabled={selecting}
                   activeOpacity={0.7}
                 >

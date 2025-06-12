@@ -435,9 +435,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     fetchBalance();
   }, [selectedToken?.address, walletAddress]); // Only depend on token address and wallet address
 
-      const showSendToWalletButton =
-      (currentProvider === 'privy' ||
-        currentProvider === 'mwa') && !showOnlyTransferButton;
+  const showSendToWalletButton =
+    (currentProvider === 'privy' ||
+      currentProvider === 'mwa') && !showOnlyTransferButton;
 
   // Gesture handlers for swipe down to close
   const onGestureEvent = (event: any) => {
@@ -598,6 +598,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                         placeholderTextColor={COLORS.greyMid}
                         multiline={false}
                         numberOfLines={1}
+                        keyboardAppearance="dark"
                       />
                       <TouchableOpacity style={modalOverlayStyles.pasteButton} onPress={handlePasteAddress}>
                         <Text style={modalOverlayStyles.pasteButtonText}>Paste</Text>
@@ -673,6 +674,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       placeholder="0"
                       placeholderTextColor={COLORS.textHint}
                       textAlign="center"
+                      keyboardAppearance="dark"
                     />
 
                     <TouchableOpacity
