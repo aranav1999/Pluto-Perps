@@ -28,7 +28,6 @@ export const styles = StyleSheet.create({
   backgroundImageStyle: {
     resizeMode: 'cover',
     transform: [{translateY: '0%'}],
-    opacity: 0.7,
   },
   gradientOverlay: {
     position: 'absolute',

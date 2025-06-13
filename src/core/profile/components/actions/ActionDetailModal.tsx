@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { FontAwesome5 } from '@expo/vector-icons';
 import TokenImage from '@/shared/components/TokenImage';
 import { getTransactionTokenInfo } from '@/shared/services/birdeyeBulkTokenService';
@@ -84,6 +85,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
 
   const [showInstructions, setShowInstructions] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
   const [bulkTokenInfo, setBulkTokenInfo] = useState<Map<string, any>>(new Map());
   const [loadingTokenInfo, setLoadingTokenInfo] = useState(false);
   
@@ -91,13 +93,15 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const translateY = useRef(new Animated.Value(0)).current;
   const gestureRef = useRef<any>(null);
   
-  // Modal height management
-  const maxHeight = screenHeight * 0.9;
-  const snapPoints = [maxHeight * 0.4, maxHeight * 0.7, maxHeight]; // Snap to 40%, 70%, or 90%
+  // Modal height management - Fixed height calculation
+  const maxHeight = screenHeight * 0.85; // Reduced from 0.9 to ensure it fits
+  const snapPoints = [maxHeight * 0.4, maxHeight * 0.7, maxHeight]; // Snap to 40%, 70%, or 85%
 
   // Get Birdeye data if available
   const birdeyeData = action.birdeyeData;
   const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
+  const isTransfer = action.enrichedType === 'TRANSFER' || action.tx_type === 'transfer';
+  const isSwap = action.enrichedType === 'SWAP' || action.tx_type === 'swap';
 
   // Determine the action type
   let actionType = action.enrichedType || action.transactionType || action.type || 'Transaction';
@@ -116,48 +120,80 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const date = action.timestamp ? formatDate(action.timestamp) : '—';
   const solscanURL = `https://solscan.io/tx/${signature}`;
 
-  // Extract rich data from Birdeye API (memoized to prevent infinite re-renders)
+  // Extract transaction details for both swaps and transfers
   const transactionDetails = useMemo(() => {
-    if (!birdeyeData) return null;
+    if (isTransfer && action.enrichedData) {
+      // Handle transfer transactions
+      const { direction, amount, tokenSymbol, transferType, fromAddress, toAddress, counterparty } = action.enrichedData;
+      const symbol = tokenSymbol || 'Unknown';
+      const transferAmount = amount || 0;
+      
+      // For transfers, we show the token being transferred
+      return {
+        isTransfer: true,
+        direction,
+        fromAddress,
+        toAddress,
+        counterparty,
+        transferInfo: {
+          symbol,
+          amount: transferAmount,
+          transferType,
+          usdValue: 0, // TODO: Calculate if price data available
+          address: birdeyeData?.quote?.address || birdeyeData?.base?.address || '',
+          decimals: action.enrichedData.decimals || 9,
+        },
+        dexInfo: {
+          source: action.source || 'transfer',
+          sourceName: 'Direct Transfer',
+          blockTime: action.timestamp,
+          txHash: signature,
+        }
+      };
+    } else if (birdeyeData && isSwap) {
+      // Handle swap transactions
+      const { quote, base, source, base_price, quote_price, block_unix_time } = birdeyeData;
+      
+      return {
+        isTransfer: false,
+        inputToken: {
+          symbol: base?.symbol || 'Unknown',
+          address: base?.address || '',
+          amount: Math.abs(base?.ui_amount || 0),
+          rawAmount: Math.abs(base?.change_amount || 0),
+          decimals: base?.decimals || 9,
+          price: base?.price || base_price || 0,
+          usdValue: Math.abs(base?.ui_amount || 0) * (base?.price || base_price || 0),
+          isInput: base?.type_swap === 'from'
+        },
+        outputToken: {
+          symbol: quote?.symbol || 'Unknown',
+          address: quote?.address || '',
+          amount: Math.abs(quote?.ui_amount || 0),
+          rawAmount: Math.abs(quote?.change_amount || 0),
+          decimals: quote?.decimals || 9,
+          price: quote?.price || quote_price || 0,
+          usdValue: Math.abs(quote?.ui_amount || 0) * (quote?.price || quote_price || 0),
+          isOutput: quote?.type_swap === 'to'
+        },
+        dexInfo: {
+          source: source,
+          sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
+          blockTime: block_unix_time,
+          txHash: birdeyeData.tx_hash,
+          poolAddress: birdeyeData.address || '',
+        },
+        priceInfo: {
+          inputPrice: base?.price || base_price || 0,
+          outputPrice: quote?.price || quote_price || 0,
+          nearestInputPrice: base?.nearest_price || 0,
+          nearestOutputPrice: quote?.nearest_price || 0,
+        }
+      };
+    }
     
-    const { quote, base, source, base_price, quote_price, block_unix_time } = birdeyeData;
-    
-    return {
-      inputToken: {
-        symbol: base?.symbol || 'Unknown',
-        address: base?.address || '',
-        amount: Math.abs(base?.ui_amount || 0),
-        rawAmount: Math.abs(base?.change_amount || 0),
-        decimals: base?.decimals || 9,
-        price: base?.price || base_price || 0,
-        usdValue: Math.abs(base?.ui_amount || 0) * (base?.price || base_price || 0),
-        isInput: base?.type_swap === 'from'
-      },
-      outputToken: {
-        symbol: quote?.symbol || 'Unknown',
-        address: quote?.address || '',
-        amount: Math.abs(quote?.ui_amount || 0),
-        rawAmount: Math.abs(quote?.change_amount || 0),
-        decimals: quote?.decimals || 9,
-        price: quote?.price || quote_price || 0,
-        usdValue: Math.abs(quote?.ui_amount || 0) * (quote?.price || quote_price || 0),
-        isOutput: quote?.type_swap === 'to'
-      },
-      dexInfo: {
-        source: source,
-        sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
-        blockTime: block_unix_time,
-        txHash: birdeyeData.tx_hash,
-        poolAddress: birdeyeData.address || '',
-      },
-      priceInfo: {
-        inputPrice: base?.price || base_price || 0,
-        outputPrice: quote?.price || quote_price || 0,
-        nearestInputPrice: base?.nearest_price || 0,
-        nearestOutputPrice: quote?.nearest_price || 0,
-      }
-    };
-  }, [birdeyeData]);
+    return null;
+  }, [birdeyeData, isTransfer, isSwap, action, signature]);
 
   // Load bulk token information (memoized to prevent infinite re-renders)
   const loadBulkTokenInfo = useCallback(async () => {
@@ -165,13 +201,21 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     
     setLoadingTokenInfo(true);
     try {
-      const tokenAddresses = [
-        transactionDetails.inputToken.address,
-        transactionDetails.outputToken.address,
-      ].filter(Boolean);
+      let tokenAddresses: string[] = [];
       
-      const tokenInfo = await getTransactionTokenInfo(tokenAddresses);
-      setBulkTokenInfo(tokenInfo);
+      if (transactionDetails.isTransfer) {
+        tokenAddresses = [transactionDetails.transferInfo?.address].filter(Boolean);
+      } else {
+        tokenAddresses = [
+          transactionDetails.inputToken?.address,
+          transactionDetails.outputToken?.address,
+        ].filter(Boolean);
+      }
+      
+      if (tokenAddresses.length > 0) {
+        const tokenInfo = await getTransactionTokenInfo(tokenAddresses);
+        setBulkTokenInfo(tokenInfo);
+      }
     } catch (error) {
       console.warn('Failed to load bulk token info:', error);
     } finally {
@@ -246,9 +290,43 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     }
   };
 
+  // Reset copied state when modal closes
+  useEffect(() => {
+    if (!visible) {
+      setCopiedAddress(null);
+      setCopied(false);
+    }
+  }, [visible]);
+
+  const copyToClipboard = async (text: string, addressType: string) => {
+    try {
+      await Clipboard.setStringAsync(text);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      
+      // Force state update by using a callback
+      setCopiedAddress((prev) => {
+        // Clear any existing timeout
+        if (prev) {
+          clearTimeout(prev as any);
+        }
+        return addressType;
+      });
+
+      // Set timeout to clear the copied state
+      const timeoutId = setTimeout(() => {
+        setCopiedAddress(null);
+      }, 2000);
+
+      // Store timeout ID in state to clear it if needed
+      return timeoutId;
+    } catch (error) {
+      console.error('Failed to copy to clipboard:', error);
+    }
+  };
+
   const copySignature = async () => {
     if (signature) {
-      await Clipboard.setStringAsync(signature);
+      await copyToClipboard(signature, 'signature');
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -290,7 +368,8 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
               </View>
 
               <ScrollView
-                style={styles.content}
+                style={[styles.content, { maxHeight: maxHeight - 100 }]} // Fixed height to prevent cut-off
+                contentContainerStyle={{ paddingBottom: 40 }} // Add bottom padding
                 showsVerticalScrollIndicator={false}>
                 {/* Transaction Type Banner */}
                 <View
@@ -323,8 +402,114 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   </View>
                 </View>
 
-                {/* Rich Transaction Details from Birdeye */}
-                {transactionDetails && (
+                {/* Transfer Details */}
+                {transactionDetails?.isTransfer && transactionDetails.transferInfo && (
+                  <View style={styles.transactionSection}>
+                    <View style={styles.swapFlowContainer}>
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={transactionDetails.transferInfo.address}
+                            symbol={transactionDetails.transferInfo.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.transferInfo.symbol}
+                            </Text>
+                            <Text style={[
+                              styles.tokenAction,
+                              { 
+                                color: transactionDetails.direction === 'IN' 
+                                  ? COLORS.brandPrimary 
+                                  : COLORS.errorRed 
+                              }
+                            ]}>
+                              {transactionDetails.direction === 'IN' ? 'Received' : 'Sent'}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.tokenAmounts}>
+                          <Text style={[
+                            styles.tokenAmount,
+                            { 
+                              color: transactionDetails.direction === 'IN' 
+                                ? COLORS.brandPrimary 
+                                : COLORS.errorRed 
+                            }
+                          ]}>
+                            {transactionDetails.direction === 'IN' ? '+' : '-'}
+                            {transactionDetails.transferInfo.amount.toFixed(4)}
+                          </Text>
+                          {transactionDetails.transferInfo.usdValue > 0 && (
+                            <Text style={styles.tokenUsdValue}>
+                              ${transactionDetails.transferInfo.usdValue.toFixed(2)}
+                            </Text>
+                          )}
+                          <Text style={styles.tokenPrice}>
+                            {transactionDetails.transferInfo.transferType === 'SOL' ? 'SOL Transfer' : 'Token Transfer'}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Transfer Address Information */}
+                    {(transactionDetails.fromAddress || transactionDetails.toAddress) && (
+                      <View style={styles.dexSection}>
+                        <Text style={styles.sectionSubtitle}>Transfer Details</Text>
+                        <View style={styles.dexInfoContainer}>
+                          {transactionDetails.fromAddress && (
+                            <View style={styles.dexInfoRow}>
+                              <Text style={styles.dexLabel}>From</Text>
+                              <TouchableOpacity
+                                onPress={() => copyToClipboard(transactionDetails.fromAddress, 'from')}
+                                style={styles.addressContainer}
+                              >
+                                <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
+                                  {transactionDetails.fromAddress === walletAddress 
+                                    ? `${truncateAddress(transactionDetails.fromAddress)} (You)` 
+                                    : truncateAddress(transactionDetails.fromAddress)
+                                  }
+                                </Text>
+                                <FontAwesome5
+                                  name={copiedAddress === 'from' ? 'check' : 'copy'}
+                                  size={12}
+                                  color={copiedAddress === 'from' ? '#4caf50' : COLORS.brandBlue}
+                                  style={styles.copyIcon}
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                          {transactionDetails.toAddress && (
+                            <View style={styles.dexInfoRow}>
+                              <Text style={styles.dexLabel}>To</Text>
+                              <TouchableOpacity
+                                onPress={() => copyToClipboard(transactionDetails.toAddress, 'to')}
+                                style={styles.addressContainer}
+                              >
+                                <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
+                                  {transactionDetails.toAddress === walletAddress 
+                                    ? `${truncateAddress(transactionDetails.toAddress)} (You)` 
+                                    : truncateAddress(transactionDetails.toAddress)
+                                  }
+                                </Text>
+                                <FontAwesome5
+                                  name={copiedAddress === 'to' ? 'check' : 'copy'}
+                                  size={12}
+                                  color={copiedAddress === 'to' ? '#4caf50' : COLORS.brandBlue}
+                                  style={styles.copyIcon}
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* Swap Details */}
+                {transactionDetails && !transactionDetails.isTransfer && transactionDetails.inputToken && transactionDetails.outputToken && (
                   <View style={styles.transactionSection}>
                     {/* Swap Flow Visual */}
                     <View style={styles.swapFlowContainer}>
@@ -393,53 +578,62 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                       </View>
                     </View>
 
-                    {/* DEX Information */}
+                    {/* DEX Information for Swaps */}
                     <View style={styles.dexSection}>
                       <Text style={styles.sectionSubtitle}>Exchange Information</Text>
                       <View style={styles.dexInfoContainer}>
                         <View style={styles.dexInfoRow}>
                           <Text style={styles.dexLabel}>Source</Text>
                           <Text style={styles.dexValue}>
-                            {transactionDetails.dexInfo.sourceName}
+                            {transactionDetails.dexInfo.sourceName || 'Direct Swap'}
                           </Text>
                         </View>
-                        <View style={styles.dexInfoRow}>
-                          <Text style={styles.dexLabel}>Pool Address</Text>
-                          <TouchableOpacity
-                            onPress={() => {
-                              Clipboard.setStringAsync(transactionDetails.dexInfo.poolAddress);
-                            }}
-                          >
-                            <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
-                              {truncateAddress(transactionDetails.dexInfo.poolAddress)}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
+                        {transactionDetails.dexInfo.poolAddress && (
+                          <View style={styles.dexInfoRow}>
+                            <Text style={styles.dexLabel}>Pool Address</Text>
+                            <TouchableOpacity
+                              onPress={() => copyToClipboard(transactionDetails.dexInfo.poolAddress, 'pool')}
+                              style={styles.addressContainer}
+                            >
+                              <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
+                                {truncateAddress(transactionDetails.dexInfo.poolAddress)}
+                              </Text>
+                              <FontAwesome5
+                                name={copiedAddress === 'pool' ? 'check' : 'copy'}
+                                size={12}
+                                color={copiedAddress === 'pool' ? '#4caf50' : COLORS.brandBlue}
+                                style={styles.copyIcon}
+                              />
+                            </TouchableOpacity>
+                          </View>
+                        )}
                       </View>
                     </View>
 
-                    {/* Price Analytics */}
-                    <View style={styles.priceSection}>
-                      <Text style={styles.sectionSubtitle}>Price Information</Text>
-                      <View style={styles.priceGrid}>
-                        <View style={styles.priceItem}>
-                          <Text style={styles.priceLabel}>
-                            {transactionDetails.inputToken.symbol} Price
-                          </Text>
-                          <Text style={styles.priceValue}>
-                            ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
-                          </Text>
-                        </View>
-                        <View style={styles.priceItem}>
-                          <Text style={styles.priceLabel}>
-                            {transactionDetails.outputToken.symbol} Price
-                          </Text>
-                          <Text style={styles.priceValue}>
-                            ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
-                          </Text>
+                    {/* Price Analytics for Swaps */}
+                    {transactionDetails.priceInfo && (
+                      <View style={styles.priceSection}>
+                        <Text style={styles.sectionSubtitle}>Price Information</Text>
+                        <View style={styles.priceGrid}>
+                          <View style={styles.priceItem}>
+                            <Text style={styles.priceLabel}>
+                              {transactionDetails.inputToken.symbol} Price
+                            </Text>
+                            <Text style={styles.priceValue}>
+                              ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
+                            </Text>
+                          </View>
+                          <View style={styles.priceItem}>
+                            <Text style={styles.priceLabel}>
+                              {transactionDetails.outputToken.symbol} Price
+                            </Text>
+                            <Text style={styles.priceValue}>
+                              ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
+                            </Text>
+                          </View>
                         </View>
                       </View>
-                    </View>
+                    )}
                   </View>
                 )}
 
@@ -470,13 +664,18 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     <View style={styles.detailRow}>
                       <Text style={styles.detailLabel}>Pool Address</Text>
                       <TouchableOpacity
-                        onPress={() => {
-                          Clipboard.setStringAsync(transactionDetails.dexInfo.poolAddress);
-                        }}
-                        activeOpacity={0.7}>
+                        onPress={() => copyToClipboard(transactionDetails.dexInfo.poolAddress, 'pool')}
+                        style={styles.addressContainer}
+                      >
                         <Text style={[styles.detailValue, { color: COLORS.brandBlue }]}>
                           {truncateAddress(transactionDetails.dexInfo.poolAddress)}
                         </Text>
+                        <FontAwesome5
+                          name={copiedAddress === 'pool' ? 'check' : 'copy'}
+                          size={12}
+                          color={copiedAddress === 'pool' ? '#4caf50' : COLORS.brandBlue}
+                          style={styles.copyIcon}
+                        />
                       </TouchableOpacity>
                     </View>
                   )}

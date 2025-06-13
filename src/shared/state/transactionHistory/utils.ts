@@ -14,6 +14,7 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
   
   // Determine transaction direction and details
   const isSwap = tx_type === 'swap';
+  const isTransfer = tx_type === 'transfer';
   const isSOLInvolved = quote.address === 'So11111111111111111111111111111111111111112' || 
                        base.address === 'So11111111111111111111111111111111111111112';
   
@@ -28,20 +29,47 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
     direction = 'IN'; // Buying/receiving the output token
   }
 
+  // For transfers, determine the main token being transferred
+  let transferType = 'TOKEN';
+  let transferAmount = 0;
+  let transferSymbol = 'Unknown';
+  let transferAddresses = null;
+  
+  if (isTransfer) {
+    // Check which token has a non-zero amount
+    if (quote.ui_amount && quote.ui_amount !== 0) {
+      transferAmount = Math.abs(quote.ui_amount);
+      transferSymbol = quote.symbol || 'Unknown';
+      transferType = quote.address === 'So11111111111111111111111111111111111111112' ? 'SOL' : 'TOKEN';
+    } else if (base.ui_amount && base.ui_amount !== 0) {
+      transferAmount = Math.abs(base.ui_amount);
+      transferSymbol = base.symbol || 'Unknown';
+      transferType = base.address === 'So11111111111111111111111111111111111111112' ? 'SOL' : 'TOKEN';
+    }
+    
+    // Extract transfer address information from the transaction
+    transferAddresses = birdeyeTransaction.transferAddresses || null;
+  }
+
   // Create enriched data for better UI display
   const enrichedData = {
     direction,
-    swapType: isSOLInvolved 
+    swapType: isSwap ? (isSOLInvolved 
       ? (inputToken.symbol === 'SOL' ? 'SOL_TO_TOKEN' : 'TOKEN_TO_SOL')
-      : 'TOKEN_TO_TOKEN',
-    inputSymbol: inputToken.symbol || 'Unknown',
-    outputSymbol: outputToken.symbol || 'Unknown',
-    inputAmount: inputToken.ui_amount || 0,
-    outputAmount: outputToken.ui_amount || 0,
-    transferType: isSOLInvolved ? 'SOL' : 'TOKEN',
-    amount: direction === 'OUT' ? (inputToken.ui_amount || 0) : (outputToken.ui_amount || 0),
-    tokenSymbol: direction === 'OUT' ? (inputToken.symbol || 'Unknown') : (outputToken.symbol || 'Unknown'),
-    decimals: direction === 'OUT' ? (inputToken.decimals || 9) : (outputToken.decimals || 9),
+      : 'TOKEN_TO_TOKEN') : undefined,
+    inputSymbol: isSwap ? (inputToken.symbol || 'Unknown') : undefined,
+    outputSymbol: isSwap ? (outputToken.symbol || 'Unknown') : undefined,
+    inputAmount: isSwap ? (inputToken.ui_amount || 0) : undefined,
+    outputAmount: isSwap ? (outputToken.ui_amount || 0) : undefined,
+    transferType: isTransfer ? transferType : (isSOLInvolved ? 'SOL' : 'TOKEN'),
+    amount: isTransfer ? transferAmount : (direction === 'OUT' ? (inputToken.ui_amount || 0) : (outputToken.ui_amount || 0)),
+    tokenSymbol: isTransfer ? transferSymbol : (direction === 'OUT' ? (inputToken.symbol || 'Unknown') : (outputToken.symbol || 'Unknown')),
+    decimals: isTransfer ? (quote.decimals || base.decimals || 9) : (direction === 'OUT' ? (inputToken.decimals || 9) : (outputToken.decimals || 9)),
+    // Add transfer address information
+    transferAddresses: transferAddresses,
+    counterparty: transferAddresses ? transferAddresses.counterparty : undefined,
+    fromAddress: transferAddresses ? transferAddresses.fromAddress : undefined,
+    toAddress: transferAddresses ? transferAddresses.toAddress : undefined,
     // Add grouped transaction info
     isGroupedTransaction,
     originalSwapsCount,
@@ -54,6 +82,8 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
     description = `Swapped ${netIntent}${originalSwapsCount > 1 ? ` (${originalSwapsCount} routes)` : ''}`;
   } else if (isSwap) {
     description = `Swapped ${inputToken.symbol} → ${outputToken.symbol}`;
+  } else if (isTransfer) {
+    description = `${direction === 'IN' ? 'Received' : 'Sent'} ${transferSymbol}`;
   } else {
     description = `${direction === 'IN' ? 'Received' : 'Sent'} ${enrichedData.tokenSymbol}`;
   }
@@ -62,7 +92,7 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
     signature: tx_hash,
     timestamp: block_unix_time,
     description,
-    enrichedType: isSwap ? 'SWAP' : 'TRANSFER',
+    enrichedType: isSwap ? 'SWAP' : (isTransfer ? 'TRANSFER' : (tx_type === 'transfer' ? 'TRANSFER' : 'SWAP')),
     enrichedData,
     source,
     feePayer: owner,

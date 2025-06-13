@@ -131,6 +131,7 @@ function getActionDescription(action: Action): string {
   // Check enriched data first
   if (action.enrichedData) {
     const { direction, counterparty } = action.enrichedData;
+    const truncatedCounterparty = counterparty ? truncateAddress(counterparty) : null;
 
     if (action.enrichedType === 'SWAP') {
       const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
@@ -141,8 +142,8 @@ function getActionDescription(action: Action): string {
     }
 
     if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
-      if (direction === 'IN') return counterparty ? `Received from ${counterparty}` : 'Received';
-      if (direction === 'OUT') return counterparty ? `Sent to ${counterparty}` : 'Sent';
+      if (direction === 'IN') return truncatedCounterparty ? `Received from ${truncatedCounterparty}` : 'Received';
+      if (direction === 'OUT') return truncatedCounterparty ? `Sent to ${truncatedCounterparty}` : 'Sent';
     }
   }
 

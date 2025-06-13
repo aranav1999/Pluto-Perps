@@ -1,17 +1,40 @@
 import { TransactionHistoryResponse } from './types';
+import { HELIUS_API_KEY, HELIUS_STAKED_API_KEY } from '@env';
 
 const BIRDEYE_API_KEY = '9084650ca8444af1b7ddf30c134e0bd5';
 const BIRDEYE_BASE_URL = 'https://public-api.birdeye.so';
 
+// List of tokens to filter out (user says they never did USDT transactions)
+const FILTERED_TOKENS = [
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+  // Add other tokens if needed
+];
+
 /**
- * Fetch transaction history for a wallet address from Birdeye API
+ * Check if a transaction involves filtered tokens that should be excluded
  */
-export const fetchWalletTransactionHistory = async (
+const shouldFilterTransaction = (transaction: { quote?: { address?: string; symbol?: string }; base?: { address?: string; symbol?: string } }): boolean => {
+  const quoteAddress = transaction.quote?.address;
+  const baseAddress = transaction.base?.address;
+  
+  // Filter out transactions involving USDT or other unwanted tokens
+  if ((quoteAddress && FILTERED_TOKENS.includes(quoteAddress)) || (baseAddress && FILTERED_TOKENS.includes(baseAddress))) {
+    console.log(`🚫 Filtering out transaction with ${transaction.quote?.symbol || 'Unknown'} ↔ ${transaction.base?.symbol || 'Unknown'}`);
+    return true;
+  }
+  
+  return false;
+};
+
+/**
+ * Fetch swap transactions from Birdeye API
+ */
+const fetchBirdeyeSwapTransactions = async (
   walletAddress: string,
-  limit: number = 50
-): Promise<TransactionHistoryResponse> => {
+  limit: number = 30
+): Promise<any[]> => {
   try {
-    console.log('Fetching transaction history for wallet:', walletAddress);
+    console.log('Fetching swap transactions from Birdeye...');
     
     const url = `${BIRDEYE_BASE_URL}/trader/txs/seek_by_time?address=${walletAddress}&limit=${limit}`;
     
@@ -28,17 +51,243 @@ export const fetchWalletTransactionHistory = async (
       throw new Error(`Birdeye API error: ${response.status} - ${response.statusText}`);
     }
 
-    const data: TransactionHistoryResponse = await response.json();
+    const data = await response.json();
     
     if (!data.success) {
       throw new Error('Birdeye API returned unsuccessful response');
     }
 
-    console.log(`Transaction history fetched successfully. Items: ${data.data.items.length}`);
-    return data;
+    // Filter out unwanted transactions (like USDT)
+    const filteredItems = data.data.items.filter((transaction: any) => !shouldFilterTransaction(transaction));
+    
+    console.log(`Birdeye swaps fetched: ${data.data.items.length}, filtered: ${filteredItems.length}`);
+    return filteredItems;
     
   } catch (error: any) {
-    console.error('Error fetching transaction history:', error);
+    console.error('Error fetching Birdeye transactions:', error);
+    return []; // Return empty array instead of throwing to allow other sources
+  }
+};
+
+/**
+ * Fetch transfer transactions from Helius API
+ */
+const fetchHeliusTransferTransactions = async (
+  walletAddress: string,
+  limit: number = 20
+): Promise<any[]> => {
+  try {
+    const heliusApiKey = HELIUS_STAKED_API_KEY || HELIUS_API_KEY;
+    if (!heliusApiKey) {
+      console.warn('Helius API key not configured, skipping transfer transactions');
+      return [];
+    }
+
+    console.log('Fetching transfer transactions from Helius...');
+    
+    const heliusUrl = `https://api.helius.xyz/v0/addresses/${walletAddress}/transactions?api-key=${heliusApiKey}&limit=${limit}`;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    const response = await fetch(heliusUrl, { 
+      signal: controller.signal,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      }
+    });
+    
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      throw new Error(`Helius API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    
+    // Convert Helius transactions to Birdeye-compatible format for transfers only
+    const transferTransactions = data
+      .filter((tx: any) => {
+        // Only include actual transfers, not swaps (swaps are handled by Birdeye)
+        const hasNativeTransfers = tx.nativeTransfers && tx.nativeTransfers.length > 0;
+        const hasTokenTransfers = tx.tokenTransfers && tx.tokenTransfers.length > 0;
+        const hasSwapEvents = tx.events?.swap;
+        
+        // Include transfers but exclude swaps
+        return (hasNativeTransfers || hasTokenTransfers) && !hasSwapEvents;
+      })
+      .map((tx: any) => convertHeliusToTransferTransaction(tx, walletAddress))
+      .filter(Boolean); // Remove null values
+
+    console.log(`Helius transfers fetched: ${data.length}, converted: ${transferTransactions.length}`);
+    return transferTransactions;
+    
+  } catch (error: any) {
+    console.error('Error fetching Helius transactions:', error);
+    return []; // Return empty array instead of throwing
+  }
+};
+
+/**
+ * Convert Helius transaction to Birdeye-compatible transfer format
+ */
+const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddress: string): any | null => {
+  try {
+    const { signature, timestamp, nativeTransfers, tokenTransfers } = heliusTransaction;
+    
+    // Handle SOL transfers
+    if (nativeTransfers && nativeTransfers.length > 0) {
+      const transfer = nativeTransfers[0];
+      const isSender = transfer.fromUserAccount === walletAddress;
+      const amount = transfer.amount;
+      const fromAddress = transfer.fromUserAccount;
+      const toAddress = transfer.toUserAccount;
+      
+      return {
+        quote: {
+          symbol: isSender ? 'Unknown' : 'SOL',
+          decimals: 9,
+          address: 'So11111111111111111111111111111111111111112',
+          amount: amount,
+          type: 'transfer',
+          type_swap: isSender ? 'from' : 'to',
+          ui_amount: amount / 1_000_000_000,
+          price: 0, // Price will be filled in by token service
+          nearest_price: 0,
+          change_amount: isSender ? -amount : amount,
+          ui_change_amount: isSender ? -(amount / 1_000_000_000) : (amount / 1_000_000_000)
+        },
+        base: {
+          symbol: isSender ? 'SOL' : 'Unknown',
+          decimals: 9,
+          address: 'So11111111111111111111111111111111111111112',
+          amount: amount,
+          type: 'transfer',
+          type_swap: isSender ? 'from' : 'to',
+          ui_amount: amount / 1_000_000_000,
+          price: 0,
+          nearest_price: 0,
+          change_amount: isSender ? -amount : amount,
+          ui_change_amount: isSender ? -(amount / 1_000_000_000) : (amount / 1_000_000_000)
+        },
+        base_price: 0,
+        quote_price: 0,
+        tx_hash: signature,
+        source: 'transfer',
+        block_unix_time: timestamp || Math.floor(Date.now() / 1000),
+        tx_type: 'transfer',
+        address: '',
+        owner: walletAddress,
+        // Add transfer address information
+        transferAddresses: {
+          fromAddress,
+          toAddress,
+          fromUserAccount: fromAddress,
+          toUserAccount: toAddress,
+          isSender,
+          counterparty: isSender ? toAddress : fromAddress
+        }
+      };
+    }
+    
+    // Handle token transfers
+    if (tokenTransfers && tokenTransfers.length > 0) {
+      const transfer = tokenTransfers[0];
+      const isSender = transfer.fromUserAccount === walletAddress;
+      const amount = transfer.tokenAmount;
+      const decimals = transfer.decimals || 0;
+      const fromAddress = transfer.fromUserAccount;
+      const toAddress = transfer.toUserAccount;
+      
+      return {
+        quote: {
+          symbol: transfer.symbol || 'Token',
+          decimals: decimals,
+          address: transfer.mint,
+          amount: amount,
+          type: 'transfer',
+          type_swap: isSender ? 'from' : 'to',
+          ui_amount: amount / Math.pow(10, decimals),
+          price: 0,
+          nearest_price: 0,
+          change_amount: isSender ? -amount : amount,
+          ui_change_amount: isSender ? -(amount / Math.pow(10, decimals)) : (amount / Math.pow(10, decimals))
+        },
+        base: {
+          symbol: 'Unknown',
+          decimals: 0,
+          address: '',
+          amount: 0,
+          type: 'transfer',
+          type_swap: isSender ? 'to' : 'from',
+          ui_amount: 0,
+          price: 0,
+          nearest_price: 0,
+          change_amount: 0,
+          ui_change_amount: 0
+        },
+        base_price: 0,
+        quote_price: 0,
+        tx_hash: signature,
+        source: 'transfer',
+        block_unix_time: timestamp || Math.floor(Date.now() / 1000),
+        tx_type: 'transfer',
+        address: '',
+        owner: walletAddress,
+        // Add transfer address information
+        transferAddresses: {
+          fromAddress,
+          toAddress,
+          fromUserAccount: fromAddress,
+          toUserAccount: toAddress,
+          isSender,
+          counterparty: isSender ? toAddress : fromAddress,
+          tokenMint: transfer.mint
+        }
+      };
+    }
+    
+    return null;
+  } catch (error) {
+    console.error('Error converting Helius transaction:', error);
+    return null;
+  }
+};
+
+/**
+ * Fetch comprehensive transaction history combining swaps and transfers
+ */
+export const fetchWalletTransactionHistory = async (
+  walletAddress: string,
+  limit: number = 50
+): Promise<TransactionHistoryResponse> => {
+  try {
+    console.log('Fetching comprehensive transaction history for wallet:', walletAddress);
+    
+    // Fetch both swaps and transfers in parallel
+    const [swapTransactions, transferTransactions] = await Promise.all([
+      fetchBirdeyeSwapTransactions(walletAddress, Math.floor(limit * 0.7)), // 70% for swaps
+      fetchHeliusTransferTransactions(walletAddress, Math.floor(limit * 0.3)) // 30% for transfers
+    ]);
+
+    // Combine and sort by timestamp
+    const allTransactions = [...swapTransactions, ...transferTransactions]
+      .sort((a, b) => b.block_unix_time - a.block_unix_time)
+      .slice(0, limit); // Limit final results
+
+    console.log(`Combined transaction history: ${swapTransactions.length} swaps + ${transferTransactions.length} transfers = ${allTransactions.length} total`);
+    
+    return {
+      data: {
+        items: allTransactions,
+        has_next: allTransactions.length >= limit,
+      },
+      success: true,
+    };
+    
+  } catch (error: any) {
+    console.error('Error fetching comprehensive transaction history:', error);
     throw new Error(error.message || 'Failed to fetch transaction history');
   }
 };

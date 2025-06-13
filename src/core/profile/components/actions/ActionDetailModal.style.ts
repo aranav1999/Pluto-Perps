@@ -474,10 +474,16 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   groupedDescription: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontFamily: TYPOGRAPHY.fontFamily,
-    letterSpacing: TYPOGRAPHY.letterSpacing,
-    color: COLORS.white,
-    lineHeight: 18,
+    fontSize: 14,
+    color: COLORS.greyMid,
+    marginTop: 4,
+  },
+  addressContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  copyIcon: {
+    marginLeft: 4,
   },
 }); 

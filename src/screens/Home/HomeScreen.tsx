@@ -360,24 +360,21 @@ export default function HomeScreen() {
       setTimeout(blink, delay);
     };
 
-    // Start realistic star blinking with more stars and faster frequency
-    // Delay the start to allow smooth transition
-    setTimeout(() => {
-      createRealisticStarBlink(star2Opacity, star2Glow, 0);
-      createRealisticStarBlink(star3Opacity, star3Glow, 200);
-      createRealisticStarBlink(star4Opacity, star4Glow, 400);
-      createRealisticStarBlink(star5Opacity, star5Glow, 600);
-      createRealisticStarBlink(star6Opacity, star6Glow, 800);
-      createRealisticStarBlink(star7Opacity, star7Glow, 1000);
-      createRealisticStarBlink(star8Opacity, star8Glow, 1200);
-      createRealisticStarBlink(star9Opacity, star9Glow, 1400);
-      createRealisticStarBlink(star10Opacity, star10Glow, 1600);
-      createRealisticStarBlink(star11Opacity, star11Glow, 1800);
-      createRealisticStarBlink(star12Opacity, star12Glow, 2000);
-      createRealisticStarBlink(star13Opacity, star13Glow, 2200);
-      createRealisticStarBlink(star14Opacity, star14Glow, 2400);
-      createRealisticStarBlink(star15Opacity, star15Glow, 2600);
-    }, 800); // Slightly longer delay for smooth transition
+    // Start realistic star blinking with more stars immediately to prevent transition flicker
+    createRealisticStarBlink(star2Opacity, star2Glow, 0);
+    createRealisticStarBlink(star3Opacity, star3Glow, 200);
+    createRealisticStarBlink(star4Opacity, star4Glow, 400);
+    createRealisticStarBlink(star5Opacity, star5Glow, 600);
+    createRealisticStarBlink(star6Opacity, star6Glow, 800);
+    createRealisticStarBlink(star7Opacity, star7Glow, 1000);
+    createRealisticStarBlink(star8Opacity, star8Glow, 1200);
+    createRealisticStarBlink(star9Opacity, star9Glow, 1400);
+    createRealisticStarBlink(star10Opacity, star10Glow, 1600);
+    createRealisticStarBlink(star11Opacity, star11Glow, 1800);
+    createRealisticStarBlink(star12Opacity, star12Glow, 2000);
+    createRealisticStarBlink(star13Opacity, star13Glow, 2200);
+    createRealisticStarBlink(star14Opacity, star14Glow, 2400);
+    createRealisticStarBlink(star15Opacity, star15Glow, 2600);
   }, []);
 
   // Create shooting star animation
