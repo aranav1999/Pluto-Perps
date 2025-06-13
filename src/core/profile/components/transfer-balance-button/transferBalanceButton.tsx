@@ -532,7 +532,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           <PanGestureHandler
             onGestureEvent={onGestureEvent}
             onHandlerStateChange={onHandlerStateChange}
-            minDeltaY={10}
             shouldCancelWhenOutside={false}
           >
             <Animated.View
@@ -711,12 +710,16 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                   <TouchableOpacity
                     style={[
                       modalOverlayStyles.modalButton,
-                      { backgroundColor: '#2563EB' },
+                      {
+                        backgroundColor: 'transparent',
+                        borderColor: '#4ECDC4',
+                        borderWidth: 1
+                      },
                       !!transactionStatus && { opacity: 0.5 },
                     ]}
                     onPress={handleSendTransaction}
                     disabled={!!transactionStatus}>
-                    <Text style={modalOverlayStyles.modalButtonText}>Send</Text>
+                    <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>Send</Text>
                   </TouchableOpacity>
                 </View>
               </ScrollView>

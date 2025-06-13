@@ -509,6 +509,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 20,
+        paddingTop: 40,
         paddingBottom: 40,
     },
     inputContainer: {
