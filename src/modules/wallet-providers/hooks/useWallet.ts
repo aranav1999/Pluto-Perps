@@ -208,9 +208,6 @@ export function useWallet() {
     if (wallet) {
       return wallet.provider === 'dynamic';
     }
-    if (currentProvider) {
-      return currentProvider === 'dynamic';
-    }
     return false;
   };
 

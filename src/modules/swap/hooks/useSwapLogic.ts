@@ -3,6 +3,7 @@ import { Alert, Linking } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
 import { useIsFocused } from '@react-navigation/native';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
+import { swapDataCache } from '@/shared/services/swapDataCache';
 
 import {
   TokenInfo,
@@ -12,6 +13,7 @@ import {
   ensureCompleteTokenInfo,
 } from '@/modules/data-module';
 import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService';
+import { SignTransactionFunction } from '@/modules/swap/services/jupiterService';
 
 // Time after which to assume PumpSwap transactions have succeeded (in milliseconds)
 const PUMPSWAP_SUCCESS_TIMEOUT = 10000; // 10 seconds
@@ -31,7 +33,7 @@ export function useSwapLogic(
   routeParams: SwapRouteParams = {},
   userPublicKey: PublicKey | null,
   connected: boolean,
-  sendTransaction: any,
+  signTransaction: SignTransactionFunction,
   navigation: any
 ) {
   // UI States
@@ -98,7 +100,7 @@ export function useSwapLogic(
     };
   }, []);
 
-  // Initialize tokens with details
+  // Initialize tokens with details - now using cache for instant loading
   const initializeTokens = useCallback(async () => {
     // Don't initialize if already initializing or completed
     if (!isMounted.current || (pendingTokenOps.input && pendingTokenOps.output)) {
@@ -106,41 +108,67 @@ export function useSwapLogic(
     }
 
     try {
-      // Mark operations as pending
-      setPendingTokenOps({ input: true, output: true });
       console.log('[SwapScreen] Initializing tokens...', routeParams);
 
-      // Fetch initial tokens
       let initialInputToken: TokenInfo | null = null;
       let initialOutputToken: TokenInfo | null = null;
 
-      // Use tokens from route params if available, otherwise fetch SOL and USDC
-      try {
-        if (routeParams.inputToken && routeParams.inputToken.address) {
-          console.log('[SwapScreen] Using input token from route params:', routeParams.inputToken);
+      // Try to get tokens from cache first for instant loading
+      if (routeParams.inputToken && routeParams.inputToken.address) {
+        console.log('[SwapScreen] Using input token from route params:', routeParams.inputToken);
+        initialInputToken = swapDataCache.getTokenMetadata(routeParams.inputToken.address);
+        if (!initialInputToken) {
+          // Not in cache, fetch it
           initialInputToken = await fetchTokenMetadata(routeParams.inputToken.address);
-        } else {
-          // Default to SOL if not specified
-          initialInputToken = await fetchTokenMetadata('So11111111111111111111111111111111111111112');
+          if (initialInputToken) {
+            swapDataCache.cacheTokenData(initialInputToken.address, initialInputToken);
+          }
         }
-      } catch (err) {
-        console.error('[SwapScreen] Error fetching input token:', err);
-        // If we can't fetch the input token, try with SOL as a fallback
-        initialInputToken = await fetchTokenMetadata('So11111111111111111111111111111111111111112');
+      } else {
+        // Try to get SOL from cache first
+        initialInputToken = swapDataCache.getDefaultInputToken();
+        if (!initialInputToken) {
+          // Cache not ready, fetch SOL
+          console.log('[SwapScreen] Cache not ready, fetching SOL token...');
+          setPendingTokenOps({ input: true, output: false });
+          try {
+            initialInputToken = await fetchTokenMetadata('So11111111111111111111111111111111111111112');
+          } catch (err) {
+            console.error('[SwapScreen] Error fetching SOL token:', err);
+            initialInputToken = await fetchTokenMetadata('So11111111111111111111111111111111111111112');
+          }
+        } else {
+          console.log('[SwapScreen] Using cached SOL token - instant load!');
+        }
       }
 
-      try {
-        if (routeParams.outputToken && routeParams.outputToken.address) {
-          console.log('[SwapScreen] Using output token from route params:', routeParams.outputToken);
+      // Try to get output token from cache
+      if (routeParams.outputToken && routeParams.outputToken.address) {
+        console.log('[SwapScreen] Using output token from route params:', routeParams.outputToken);
+        initialOutputToken = swapDataCache.getTokenMetadata(routeParams.outputToken.address);
+        if (!initialOutputToken) {
+          // Not in cache, fetch it
           initialOutputToken = await fetchTokenMetadata(routeParams.outputToken.address);
-        } else {
-          // Default to USDC if not specified
-          initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+          if (initialOutputToken) {
+            swapDataCache.cacheTokenData(initialOutputToken.address, initialOutputToken);
+          }
         }
-      } catch (err) {
-        console.error('[SwapScreen] Error fetching output token:', err);
-        // If we can't fetch the output token, try with USDC as a fallback
-        initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+      } else {
+        // Try to get USDC from cache first
+        initialOutputToken = swapDataCache.getDefaultOutputToken();
+        if (!initialOutputToken) {
+          // Cache not ready, fetch USDC
+          console.log('[SwapScreen] Cache not ready, fetching USDC token...');
+          setPendingTokenOps({ input: false, output: true });
+          try {
+            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+          } catch (err) {
+            console.error('[SwapScreen] Error fetching USDC token:', err);
+            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+          }
+        } else {
+          console.log('[SwapScreen] Using cached USDC token - instant load!');
+        }
       }
 
       // Handle case where token fetching fails
@@ -164,27 +192,55 @@ export function useSwapLogic(
           setInputValue(routeParams.inputAmount);
         }
 
-        // Fetch balance and price only if wallet is connected
-        if (userPublicKey && initialInputToken) {
-          // Load token details in sequence to avoid parallel fetch issues
-          const balance = await fetchTokenBalance(userPublicKey, initialInputToken);
-            if (isMounted.current && balance !== null) {
-              setCurrentBalance(balance);
-            
-            // Fetch price after balance is loaded
-            const price = await fetchTokenPrice(initialInputToken);
-                  if (isMounted.current && price !== null) {
-                    setCurrentTokenPrice(price);
-              currentPriceRef.current = price; // Update the price ref
-                  }
+        // Try to get cached price and balance first for instant loading
+        if (initialInputToken) {
+          const cachedPrice = swapDataCache.getTokenPrice(initialInputToken.address);
+          if (cachedPrice !== null) {
+            console.log(`[SwapScreen] Using cached price for ${initialInputToken.symbol}: $${cachedPrice}`);
+            setCurrentTokenPrice(cachedPrice);
+            currentPriceRef.current = cachedPrice;
+          }
+
+          // Get cached balance for connected users
+          if (userPublicKey && connected) {
+            const cachedBalance = swapDataCache.getUserBalance(userPublicKey.toString(), initialInputToken.address);
+            if (cachedBalance !== null) {
+              console.log(`[SwapScreen] Using cached balance for ${initialInputToken.symbol}: ${cachedBalance}`);
+              setCurrentBalance(cachedBalance);
+            } else {
+              // No cached balance, fetch it and cache
+              try {
+                const balance = await fetchTokenBalance(userPublicKey, initialInputToken);
+                if (isMounted.current && balance !== null) {
+                  setCurrentBalance(balance);
+                  swapDataCache.cacheUserBalance(userPublicKey.toString(), initialInputToken.address, balance);
+                }
+              } catch (error) {
+                console.warn('[SwapScreen] Failed to fetch balance:', error);
               }
+            }
+          }
+
+          // If no cached price, fetch it
+          if (cachedPrice === null) {
+            try {
+              const price = await fetchTokenPrice(initialInputToken);
+              if (isMounted.current && price !== null) {
+                setCurrentTokenPrice(price);
+                currentPriceRef.current = price;
+                swapDataCache.cacheTokenData(initialInputToken.address, initialInputToken, price);
+              }
+            } catch (error) {
+              console.warn('[SwapScreen] Failed to fetch price:', error);
+            }
+          }
         }
       }
     } catch (error) {
       console.error('[SwapScreen] Error initializing tokens:', error);
       setPendingTokenOps({ input: false, output: false });
     }
-  }, [userPublicKey, routeParams, setPendingTokenOps]);
+  }, [userPublicKey, routeParams, setPendingTokenOps, connected]);
 
   // Fetch token balance
   const fetchBalance = useCallback(async (tokenToUse?: TokenInfo | null) => {
@@ -519,11 +575,29 @@ export function useSwapLogic(
         setInputToken(completeToken);
         setPendingTokenOps(prev => ({ ...prev, input: false }));
 
-        // Reset input value and fetch new balance in sequence
+        // Cache this token for future use
+        swapDataCache.cacheTokenData(completeToken.address, completeToken);
+
+        // Reset input value and check cache first
         setInputValue('0');
-        setCurrentBalance(null);
-        setCurrentTokenPrice(null);
-        currentPriceRef.current = null;
+        
+        // Try to get cached data first
+        const cachedPrice = swapDataCache.getTokenPrice(completeToken.address);
+        if (cachedPrice !== null) {
+          setCurrentTokenPrice(cachedPrice);
+          currentPriceRef.current = cachedPrice;
+        } else {
+          setCurrentTokenPrice(null);
+          currentPriceRef.current = null;
+        }
+
+        const cachedBalance = userPublicKey && connected ? 
+          swapDataCache.getUserBalance(userPublicKey.toString(), completeToken.address) : null;
+        if (cachedBalance !== null) {
+          setCurrentBalance(cachedBalance);
+        } else {
+          setCurrentBalance(null);
+        }
 
         // Show the modal as closed immediately
         setShowSelectTokenModal(false);
@@ -532,19 +606,28 @@ export function useSwapLogic(
         setTimeout(async () => {
           if (isMounted.current && userPublicKey) {
             try {
-              // First fetch balance
-              const newBalance = await fetchBalance(completeToken);
+              // Only fetch if not already cached
+              if (cachedBalance === null && userPublicKey && connected) {
+                const newBalance = await fetchBalance(completeToken);
+                if (!isMounted.current) return;
+                
+                if (newBalance !== null) {
+                  // Cache the balance
+                  swapDataCache.cacheUserBalance(userPublicKey.toString(), completeToken.address, newBalance);
+                }
+              }
               
-              if (!isMounted.current) return;
-              
-              // Then fetch price (sequentially to avoid race conditions)
-              if (newBalance !== null) {
+              // Only fetch price if not already cached
+              if (cachedPrice === null) {
                 const price = await getTokenPrice(completeToken);
                 
                 if (!isMounted.current) return;
                 
                 if (price !== null) {
                   currentPriceRef.current = price;
+                  
+                  // Cache the price
+                  swapDataCache.cacheTokenData(completeToken.address, completeToken, price);
                   
                   // Update price state with debounce
                   priceUpdateTimer.current = setTimeout(() => {
@@ -560,6 +643,13 @@ export function useSwapLogic(
                     }
                   }, PRICE_UPDATE_DEBOUNCE / 2);
                 }
+              } else {
+                // If we have cached price, trigger output calculation immediately
+                setTimeout(() => {
+                  if (isMounted.current && parseFloat(inputValue) > 0) {
+                    estimateSwap();
+                  }
+                }, 300);
               }
             } catch (error) {
               console.error('[SwapScreen] Error during token change updates:', error);
@@ -580,6 +670,9 @@ export function useSwapLogic(
         // Update output token state
         setOutputToken(completeToken);
         setPendingTokenOps(prev => ({ ...prev, output: false }));
+
+        // Cache this token for future use
+        swapDataCache.cacheTokenData(completeToken.address, completeToken);
 
         // Close the modal immediately
       setShowSelectTokenModal(false);
@@ -834,7 +927,7 @@ export function useSwapLogic(
         outputToken,
         inputValue,
         userPublicKey,
-        sendTransaction,
+        signTransaction,
         {
           statusCallback: (status) => {
             console.log('[SwapScreen] Status update:', status);
@@ -947,7 +1040,7 @@ export function useSwapLogic(
     inputValue,
     inputToken,
     outputToken,
-    sendTransaction,
+    signTransaction,
     fetchBalance,
     estimatedOutputAmount,
     loading

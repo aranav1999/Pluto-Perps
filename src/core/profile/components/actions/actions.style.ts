@@ -17,7 +17,6 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.darkerBackground,
-    paddingTop: 80, // Account for transparent header
   },
   // Section header styles for transaction groups
   sectionHeader: {

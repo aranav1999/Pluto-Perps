@@ -240,6 +240,8 @@ export default function MainTabs() {
             <View style={styles.tabBarOverlay} />
           </BlurView>
         ),
+        // Add lazy loading to prevent unnecessary renders
+        lazy: true,
       }}
       backBehavior="none" // Disable back navigation behavior
     >
@@ -268,6 +270,12 @@ export default function MainTabs() {
               useLottie={true}
             />
           ),
+        }}
+        listeners={{
+          focus: () => {
+            // Optional: Reset any focus-specific state if needed
+            console.log('HomeScreen focused');
+          },
         }}
       />
       <Tab.Screen

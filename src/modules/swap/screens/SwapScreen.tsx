@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useEmbeddedSolanaWallet } from '@privy-io/expo';
+import { Connection, clusterApiUrl, Transaction, VersionedTransaction } from '@solana/web3.js';
 
 import { styles } from './SwapScreen.styles';
 import SelectTokenModal from '../components/SelectTokenModal';
@@ -20,6 +22,8 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
+import { HELIUS_STAKED_URL, CLUSTER } from '@env';
+import { ENDPOINTS } from '@/shared/config/constants';
 
 // Import our new components and hook
 import {
@@ -43,7 +47,43 @@ type SwapScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'S
 export default function SwapScreen() {
   const navigation = useNavigation<SwapScreenNavigationProp>();
   const route = useRoute<SwapScreenRouteProp>();
-  const { publicKey: userPublicKey, connected, sendTransaction } = useWallet();
+  const { publicKey: userPublicKey, connected } = useWallet();
+
+  // Use Privy's embedded Solana wallet for signing
+  const { wallets } = useEmbeddedSolanaWallet();
+
+  // Create connection for signTransaction
+  const connection = new Connection(
+    HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as any),
+    'confirmed'
+  );
+
+  // Create signTransaction function that matches the expected interface using Privy's embedded wallet
+  const privySignTransaction = async ({ transaction, connection }: { transaction: Transaction | VersionedTransaction; connection: Connection }) => {
+    if (!wallets || wallets.length === 0) {
+      throw new Error('No Privy embedded wallet available');
+    }
+
+    const wallet = wallets[0];
+    const provider = await wallet.getProvider();
+
+    if (!provider) {
+      throw new Error('Failed to get wallet provider');
+    }
+
+    console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
+
+    // Use the provider's request method to sign the transaction
+    const result = await provider.request({
+      method: 'signTransaction',
+      params: {
+        transaction,
+      },
+    });
+
+    // Return the signed transaction from the result
+    return result.signedTransaction;
+  };
 
   // Scroll control refs and state
   const scrollViewRef = useRef<ScrollView>(null);
@@ -104,7 +144,7 @@ export default function SwapScreen() {
     isInCooldown,
     handleCooldownComplete,
     hasInsufficientBalance,
-  } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, sendTransaction, navigation);
+  } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, privySignTransaction, navigation);
 
   // Handle scroll boundaries - prevent scrolling beyond content limits
   const handleScroll = (event: any) => {

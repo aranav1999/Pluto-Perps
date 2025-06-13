@@ -91,16 +91,18 @@ const customTransition: StackNavigationOptions = {
     open: {
       animation: 'timing' as const,
       config: {
-        duration: 1, // Nearly instant transition for seamless blending
+        duration: 0, // Completely instant transition to prevent any flicker
       },
     },
     close: {
       animation: 'timing' as const,
       config: {
-        duration: 1,
+        duration: 0, // Completely instant transition to prevent any flicker
       },
     },
   },
+  // Prevent gesture conflicts that might cause flickers
+  gestureEnabled: false,
 };
 
 export default function RootNavigator() {

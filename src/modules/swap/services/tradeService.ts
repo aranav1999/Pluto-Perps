@@ -1,6 +1,6 @@
 import { Connection, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { TokenInfo } from '../../data-module/types/tokenTypes';
-import { JupiterService } from './jupiterService';
+import { JupiterService, SignTransactionFunction } from './jupiterService';
 
 export type SwapProvider = 'Jupiter';
 
@@ -22,18 +22,14 @@ export interface SwapCallback {
  */
 export class TradeService {
   /**
-   * Executes a token swap using Jupiter
+   * Executes a token swap using Jupiter with Privy signTransaction and Jupiter Ultra execute endpoint
    */
   static async executeSwap(
     inputToken: TokenInfo,
     outputToken: TokenInfo,
     inputAmount: string,
     walletPublicKey: PublicKey,
-    sendTransaction: (
-      transaction: Transaction | VersionedTransaction,
-      connection: Connection, 
-      options?: { statusCallback?: (status: string) => void, confirmTransaction?: boolean }
-    ) => Promise<string>,
+    signTransaction: SignTransactionFunction,
     callbacks?: SwapCallback,
     provider: SwapProvider = 'Jupiter',
     options?: {
@@ -45,13 +41,13 @@ export class TradeService {
       let swapResponse: TradeResponse;
 
       // Use JupiterService for Jupiter swaps
-      console.log('[TradeService] 🪐 Using JupiterService for swap');
+      console.log('[TradeService] 🪐 Using JupiterService for swap with Privy signTransaction');
       swapResponse = await JupiterService.executeSwap(
         inputToken,
         outputToken,
         inputAmount,
         walletPublicKey,
-        sendTransaction,
+        signTransaction,
         callbacks
       );
       console.log('[TradeService] 🪐 Jupiter swap response:', JSON.stringify(swapResponse));

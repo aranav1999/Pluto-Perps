@@ -26,6 +26,8 @@ import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
 // Import notification service
 import notificationService from './src/shared/services/notificationService';
 import { usePortfolioInitializer } from './src/shared/hooks/usePortfolioInitializer';
+import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
+import { swapDataCache } from './src/shared/services/swapDataCache';
 
 
 // Loading component for PersistGate
@@ -47,23 +49,35 @@ const PortfolioInitializer = () => {
   return null;
 };
 
+// Component that handles swap cache management (must be inside Redux provider)
+const SwapCacheManager = () => {
+  useSwapCacheManager();
+  return null;
+};
+
 export default function App() {
   const config = DefaultCustomizationConfig;
-  // Initialize notification service
+  // Initialize services
   useEffect(() => {
-    const initNotifications = async () => {
+    const initServices = async () => {
       try {
+        // Initialize swap data cache first (preload tokens)
+        await swapDataCache.initialize();
+        console.log('🔄 Swap data cache ready');
+        
+        // Then initialize notifications
         await notificationService.initialize();
         console.log('🔔 Notification service ready');
       } catch (error) {
-        console.error('❌ Failed to initialize notifications:', error);
+        console.error('❌ Failed to initialize services:', error);
       }
     };
 
-    initNotifications();
+    initServices();
 
     // Cleanup on unmount
     return () => {
+      swapDataCache.cleanup();
       notificationService.cleanup();
     };
   }, []);
@@ -93,6 +107,7 @@ export default function App() {
                         },
                       }}>
                       <PortfolioInitializer />
+                      <SwapCacheManager />
                       <NavigationContainer ref={navigationRef}>
                         <RootNavigator />
                       </NavigationContainer>

@@ -177,9 +177,11 @@ export default function LoginScreen() {
         }),
       );
 
-      // Reset authentication state after successful login
-      console.log('[LoginScreen] Login successful, resetting isAuthenticating to FALSE');
-      setIsAuthenticating(false);
+      // Small delay to ensure smooth navigation transition
+      setTimeout(() => {
+        console.log('[LoginScreen] Login successful, resetting isAuthenticating to FALSE');
+        setIsAuthenticating(false);
+      }, 300);
     } catch (error) {
       console.error('Error handling wallet connection:', error);
       Alert.alert(

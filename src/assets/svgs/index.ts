@@ -96,6 +96,8 @@ import CheckIcon from './CheckIcon';
 import LogoutIcon from './LogoutIcon';
 import QRScannerIcon from './QRScannerIcon';
 import ExternalLinkIcon from './ExternalLinkIcon';
+import EmptyWalletIcon from './EmptyWalletIcon';
+import EmptyWalletDog from './EmptyWalletDog';
 
 export default {
   SolanaDot,
@@ -196,4 +198,6 @@ export default {
   LogoutIcon,
   QRScannerIcon,
   ExternalLinkIcon,
+  EmptyWalletIcon,
+  EmptyWalletDog,
 };

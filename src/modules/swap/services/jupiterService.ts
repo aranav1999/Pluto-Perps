@@ -18,6 +18,7 @@ import { TokenInfo } from '@/modules/data-module';
  * - 💰 Automatic 0.5% referral fees
  * - 🔄 Support for both aggregator and RFQ swaps
  * - 🛡️ Enhanced error handling and validation
+ * - ✍️ Uses Privy signTransaction with Jupiter Ultra execute endpoint
  * 
  * Configuration:
  * - Referral Account: From JUPITER_ULTRA_REFERRAL_ACCOUNT env variable
@@ -135,11 +136,21 @@ export interface JupiterQuoteData {
 }
 
 /**
+ * Interface for the signTransaction function that should be passed to executeSwap
+ */
+export interface SignTransactionFunction {
+  (params: {
+    transaction: Transaction | VersionedTransaction;
+    connection: Connection;
+  }): Promise<Transaction | VersionedTransaction>;
+}
+
+/**
  * JupiterService - Provides methods for interacting with Jupiter Ultra API
  * 
  * This service handles Jupiter Ultra operations like:
  * - Getting swap orders (quotes)
- * - Executing swaps
+ * - Executing swaps using Privy signTransaction + Jupiter Ultra execute endpoint
  * - Managing fees and referral accounts
  */
 export class JupiterService {
@@ -553,22 +564,31 @@ export class JupiterService {
   }
 
   /**
-   * Executes a token swap using Jupiter Ultra API
+   * Executes a token swap using Jupiter Ultra API with Privy signTransaction and Jupiter Ultra execute endpoint
+   * 
+   * NEW FLOW (Updated):
+   * 1. Get order from Jupiter Ultra API (includes transaction to sign)
+   * 2. Handle RFQ swaps directly (gasless, no signing needed)
+   * 3. For aggregator swaps:
+   *    a. Deserialize the transaction from Jupiter Ultra
+   *    b. Sign transaction using Privy's embedded wallet provider.request method
+   *    c. Convert signed transaction to base64
+   *    d. Send signed transaction to Jupiter Ultra execute endpoint
+   *    e. Return the execution result with signature
+   * 
+   * This replaces the old flow of signing + sending transactions directly to the network.
+   * Now Jupiter Ultra handles the network submission after we provide the signed transaction.
    */
   static async executeSwap(
     inputToken: TokenInfo,
     outputToken: TokenInfo,
     inputAmount: string,
     walletPublicKey: PublicKey,
-    sendTransaction: (
-      transaction: Transaction | VersionedTransaction,
-      connection: Connection, 
-      options?: { statusCallback?: (status: string) => void, confirmTransaction?: boolean }
-    ) => Promise<string>,
+    signTransaction: SignTransactionFunction,
     callbacks?: SwapCallback
   ): Promise<JupiterSwapResponse> {
     try {
-      console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution');
+      console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution with Privy signTransaction');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
       
       // Status update helper
@@ -631,7 +651,7 @@ export class JupiterService {
         throw new Error('No transaction in Ultra order response for aggregator swap');
       }
 
-      console.log('[JupiterService] 🔄 Processing aggregator swap using regular transaction flow');
+      console.log('[JupiterService] 🔄 Processing aggregator swap using Privy signTransaction + Jupiter Ultra execute');
       updateStatus('Preparing transaction for signing...');
 
       // Deserialize the transaction from Ultra API
@@ -651,44 +671,54 @@ export class JupiterService {
         }
       }
 
-      // Sign the transaction using wallet provider
+      // Sign the transaction using Privy's signTransaction
       updateStatus('Please approve the swap transaction...');
       
       try {
-        const customStatusCallback = (status: string) => {
-          console.log(`[JupiterService] Transaction status: ${status}`);
-          TransactionService.filterStatusUpdate(status, (filteredStatus) => {
-            callbacks?.statusCallback?.(filteredStatus);
-          });
-        };
-
-        updateStatus('Processing transaction...');
+        console.log('[JupiterService] ✍️ Signing transaction with Privy signTransaction');
         
-        const signature = await sendTransaction(
+        const signedTransaction = await signTransaction({
           transaction,
-          connection,
-          {
-            statusCallback: customStatusCallback,
-            confirmTransaction: true,
-          }
-        );
+          connection
+        });
         
-        console.log('[JupiterService] Transaction executed with signature:', signature);
+        console.log('[JupiterService] ✅ Transaction signed successfully');
         
-        // Show success notification
-        TransactionService.showSuccess(signature, 'swap');
-        updateStatus('Swap successful!');
+        // Convert signed transaction to base64 for Jupiter Ultra execute endpoint
+        let signedTransactionBase64: string;
+        
+        if (signedTransaction instanceof VersionedTransaction) {
+          signedTransactionBase64 = Buffer.from(signedTransaction.serialize()).toString('base64');
+        } else {
+          signedTransactionBase64 = Buffer.from(signedTransaction.serialize()).toString('base64');
+        }
+        
+        console.log('[JupiterService] 📡 Sending signed transaction to Jupiter Ultra execute endpoint');
+        updateStatus('Executing swap...');
+        
+        // Execute the swap using Jupiter Ultra execute endpoint
+        const executeResponse = await this.executeOrder(signedTransactionBase64, orderData.requestId);
+        
+        if (executeResponse.status === 'Success' && executeResponse.signature) {
+          console.log('[JupiterService] ✅ Swap executed successfully! Signature:', executeResponse.signature);
+          
+          // Show success notification
+          TransactionService.showSuccess(executeResponse.signature, 'swap');
+          updateStatus('Swap successful!');
 
-        // Return swap result
-        return {
-          success: true,
-          signature,
-          inputAmount: inputLamports,
-          outputAmount: parseFloat(orderData.outAmount)
-        };
+          // Return swap result
+          return {
+            success: true,
+            signature: executeResponse.signature,
+            inputAmount: inputLamports,
+            outputAmount: parseFloat(orderData.outAmount)
+          };
+        } else {
+          throw new Error(`Swap execution failed: ${executeResponse.error || 'Unknown error'} (Code: ${executeResponse.code})`);
+        }
         
       } catch (executeError) {
-        console.error('[JupiterService] Error during transaction execution:', executeError);
+        console.error('[JupiterService] Error during transaction signing or execution:', executeError);
         throw new Error(this.getUserFriendlyError(executeError));
       }
       

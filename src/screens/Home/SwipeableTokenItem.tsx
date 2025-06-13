@@ -1,0 +1,527 @@
+import React, { useCallback, useState, useEffect, useRef } from 'react';
+import { View, Text, TouchableOpacity, Image, Animated, Platform, StyleSheet, Vibration } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import ImageColors from 'react-native-image-colors';
+import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
+import Icons from '@/assets/svgs';
+import COLORS from '@/assets/colors';
+import { styles } from './HomeScreen.styles';
+import { formatPrice, formatTokenAmount, formatUsdValue } from './HomeScreenUtils';
+import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+
+type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
+
+// Token Image Skeleton Component
+const TokenImageSkeleton = () => {
+  const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
+  const pulseAnimatedValue = useRef(new Animated.Value(0.6)).current;
+
+  useEffect(() => {
+    const shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerAnimatedValue, {
+        toValue: 1,
+        duration: 1500,
+        useNativeDriver: true,
+      }),
+    );
+
+    const pulseAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnimatedValue, {
+          toValue: 0.6,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    shimmerAnimation.start();
+    pulseAnimation.start();
+
+    return () => {
+      shimmerAnimation.stop();
+      pulseAnimation.stop();
+    };
+  }, [shimmerAnimatedValue, pulseAnimatedValue]);
+
+  const translateX = shimmerAnimatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-40, 40],
+  });
+
+  return (
+    <Animated.View style={[styles.homeTokenImageSkeleton, { opacity: pulseAnimatedValue }]}>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.homeTokenImageShimmer,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </Animated.View>
+  );
+};
+
+interface SwipeableTokenItemProps {
+  token: any;
+  index: number;
+  isLast: boolean;
+  onTokenPress: (token: any) => void;
+}
+
+// SwipeableTokenItem component with optimized re-render prevention
+export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPress }: SwipeableTokenItemProps) => {
+  const navigation = useNavigation<HomeScreenNavigationProp>();
+  
+  // Swipe gesture state
+  const translateX = useRef(new Animated.Value(0)).current;
+  const quickSellOpacity = useRef(new Animated.Value(0)).current;
+  const quickSellScale = useRef(new Animated.Value(0.8)).current;
+  const [isSwipeActive, setIsSwipeActive] = useState(false);
+  const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
+
+  // Image and gradient state - initialize with loaded state for better UX
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
+  const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
+    'transparent',
+    'rgba(255, 255, 255, 0.02)',
+    'rgba(255, 255, 255, 0.04)',
+    'rgba(255, 255, 255, 0.02)',
+    'transparent'
+  ]);
+
+  // Animation values for smooth skeleton to image transition
+  const skeletonOpacity = useRef(new Animated.Value(1)).current;
+  const imageOpacity = useRef(new Animated.Value(0)).current;
+
+  // Normalize token address for proper price history lookup - stable reference
+  const tokenAddress = React.useMemo(() => {
+    // Handle SOL token variants
+    if (token.symbol === 'SOL' ||
+      token.address === 'So11111111111111111111111111111111111111112' ||
+      token.address === 'native' ||
+      token.address === 'solana') {
+      return 'So11111111111111111111111111111111111111112';
+    }
+    return token.address;
+  }, [token._stableKey, token.address]); // Use stable key instead of symbol
+
+  // Stable token data to prevent unnecessary re-renders
+  const stableTokenData = React.useMemo(() => ({
+    symbol: token.symbol,
+    logoURI: token.logoURI,
+    name: token.name,
+    priceInUSD: token._stablePrice || token.priceInUSD,
+    balance: token._stableBalance || token.balance,
+    balanceInUSD: token.balanceInUSD,
+    change24hPercent: token.change24hPercent
+  }), [token._stableKey, token.symbol, token.logoURI, token.name, token._stablePrice, token._stableBalance, token.balanceInUSD, token.change24hPercent]);
+
+  const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
+  const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
+
+  // Extract dominant colors from token image - optimized
+  const extractImageColors = useCallback(async (imageUri: string) => {
+    try {
+      console.log(`[SwipeableTokenItem] Extracting colors for ${stableTokenData.symbol}:`, imageUri);
+
+      const result = await ImageColors.getColors(imageUri, {
+        fallback: '#FFFFFF',
+        cache: true,
+        key: imageUri,
+      });
+
+      let primaryColor = '#FFFFFF';
+      let secondaryColor = '#FFFFFF';
+
+      if (Platform.OS === 'android') {
+        const androidResult = result as any;
+        primaryColor = androidResult.dominant || '#FFFFFF';
+        secondaryColor = androidResult.vibrant || androidResult.dominant || '#FFFFFF';
+      } else {
+        const iosResult = result as any;
+        primaryColor = iosResult.primary || '#FFFFFF';
+        secondaryColor = iosResult.secondary || iosResult.primary || '#FFFFFF';
+      }
+
+      console.log(`[SwipeableTokenItem] Colors for ${stableTokenData.symbol}:`, { primaryColor, secondaryColor });
+
+      // Create more subtle gradient colors centered in the card
+      const gradientColors: [string, string, ...string[]] = [
+        'transparent', // Fully transparent at edges
+        `${primaryColor}08`, // Very subtle at 3.1% opacity
+        `${primaryColor}12`, // Slightly more visible at 7% opacity in center
+        `${secondaryColor}08`, // Back to subtle at 3.1% opacity
+        'transparent' // Fade to transparent at other edge
+      ];
+
+      // Update colors
+      setDominantColors(gradientColors);
+    } catch (error) {
+      console.warn(`[SwipeableTokenItem] Failed to extract colors for ${stableTokenData.symbol}:`, error);
+      // Keep default gradient on error
+    }
+  }, [stableTokenData.symbol]);
+
+  // Extract colors when token image is available - optimized to reduce re-renders
+  useEffect(() => {
+    if (stableTokenData.logoURI && !imageError) {
+      let imageUrl = stableTokenData.logoURI;
+
+      // Ensure HTTPS for better compatibility
+      if (imageUrl.startsWith('http://')) {
+        imageUrl = imageUrl.replace('http://', 'https://');
+      }
+
+      extractImageColors(imageUrl);
+    }
+  }, [stableTokenData.logoURI, imageError, extractImageColors]); // Added extractImageColors dependency
+
+  // Reset animation values when token changes - optimized
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageError(false);
+    skeletonOpacity.setValue(1);
+    imageOpacity.setValue(0);
+  }, [stableTokenData.logoURI, skeletonOpacity, imageOpacity]); // Use stable data
+
+  const handleImageLoad = useCallback(() => {
+    setImageLoaded(true);
+    console.log(`[SwipeableTokenItem] Image loaded successfully for ${stableTokenData.symbol}`);
+
+    // Smooth transition from skeleton to image
+    Animated.parallel([
+      Animated.timing(skeletonOpacity, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(imageOpacity, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [stableTokenData.symbol, skeletonOpacity, imageOpacity]);
+
+  const handleImageError = useCallback((error: any) => {
+    console.warn(`[SwipeableTokenItem] Failed to load image for ${stableTokenData.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
+    setImageError(true);
+
+    // Fade out skeleton when error occurs
+    Animated.timing(skeletonOpacity, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [stableTokenData.symbol, skeletonOpacity]);
+
+  // Handle swipe gesture
+  const onGestureEvent = Animated.event(
+    [{ nativeEvent: { translationX: translateX } }],
+    {
+      useNativeDriver: false,
+      listener: (event: any) => {
+        const { translationX: tx } = event.nativeEvent;
+
+        // Only allow left swipe (negative values)
+        if (tx > 0) {
+          translateX.setValue(0);
+          return;
+        }
+
+        // Clamp the translation to prevent over-swiping
+        const clampedTx = Math.max(tx, -120);
+        translateX.setValue(clampedTx);
+
+        // Show quick sell button when past activation threshold
+        if (clampedTx <= ACTIVATION_THRESHOLD && !isSwipeActive) {
+          setIsSwipeActive(true);
+          Animated.parallel([
+            Animated.timing(quickSellOpacity, {
+              toValue: 1,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickSellScale, {
+              toValue: 1,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
+          setIsSwipeActive(false);
+          Animated.parallel([
+            Animated.timing(quickSellOpacity, {
+              toValue: 0,
+              duration: 150,
+              useNativeDriver: true,
+            }),
+            Animated.spring(quickSellScale, {
+              toValue: 0.8,
+              tension: 100,
+              friction: 8,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+
+        // Trigger vibration when reaching threshold
+        if (clampedTx <= SWIPE_THRESHOLD && !hasTriggeredVibration) {
+          setHasTriggeredVibration(true);
+          if (Platform.OS === 'ios') {
+            Vibration.vibrate();
+          } else {
+            Vibration.vibrate(50);
+          }
+        } else if (clampedTx > SWIPE_THRESHOLD) {
+          setHasTriggeredVibration(false);
+        }
+      }
+    }
+  );
+
+  const onHandlerStateChange = (event: any) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      const { translationX: tx } = event.nativeEvent;
+
+      // If swiped past threshold, navigate to swap screen
+      if (tx <= SWIPE_THRESHOLD) {
+        // Navigate to SwapScreen with this token as input (quick sell)
+        navigation.navigate('SwapScreen', {
+          inputToken: {
+            address: token.address,
+            symbol: stableTokenData.symbol,
+            name: stableTokenData.name || stableTokenData.symbol,
+            logoURI: stableTokenData.logoURI,
+          },
+          showBackButton: true,
+          shouldInitialize: true,
+        });
+
+        // Reset the swipe state
+        setIsSwipeActive(false);
+        setHasTriggeredVibration(false);
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
+        Animated.parallel([
+          Animated.timing(quickSellOpacity, {
+            toValue: 0,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.spring(quickSellScale, {
+            toValue: 0.8,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      } else {
+        // Spring back to original position
+        setIsSwipeActive(false);
+        setHasTriggeredVibration(false);
+        Animated.spring(translateX, {
+          toValue: 0,
+          tension: 100,
+          friction: 8,
+          useNativeDriver: false,
+        }).start();
+        Animated.parallel([
+          Animated.timing(quickSellOpacity, {
+            toValue: 0,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.spring(quickSellScale, {
+            toValue: 0.8,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
+    }
+  };
+
+  return (
+    <View style={styles.tokenRowContainer}>
+      {/* Quick Sell Button - Only shows in the revealed area */}
+      <Animated.View
+        style={[
+          styles.quickSellButton,
+          {
+            opacity: quickSellOpacity,
+            transform: [{ scale: quickSellScale }],
+          }
+        ]}
+      >
+        <View style={styles.quickSellContainer}>
+          <LinearGradient
+            colors={['#FF6B35', '#FF5722']}
+            style={styles.quickSellGradient}
+          >
+            <Icons.SendIdle width={16} height={16} color={COLORS.white} />
+            <Text style={styles.quickSellText}>Quick Sell</Text>
+          </LinearGradient>
+        </View>
+      </Animated.View>
+
+      {/* Main Token Row with Swipe Gesture */}
+      <PanGestureHandler
+        onGestureEvent={onGestureEvent}
+        onHandlerStateChange={onHandlerStateChange}
+        activeOffsetX={[-10, 10]}
+        failOffsetY={[-5, 5]}
+      >
+        <Animated.View
+          style={[
+            {
+              transform: [{ translateX }],
+            }
+          ]}
+        >
+          <TouchableOpacity
+            style={[
+              styles.tokenItem,
+              isLast && styles.lastTokenItem
+            ]}
+            onPress={() => onTokenPress(token)}
+            activeOpacity={0.7}
+          >
+            {/* Dynamic Gradient Background */}
+            <LinearGradient
+              colors={dominantColors}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.tokenGradientBackground}
+            />
+
+            <View style={styles.tokenLeft}>
+              <View style={styles.tokenIconContainer}>
+                {stableTokenData.logoURI && !imageError ? (
+                  <>
+                    {/* Skeleton - shows initially and fades out when image loads */}
+                    <Animated.View
+                      style={[
+                        styles.tokenIconPlaceholder,
+                        {
+                          position: 'absolute',
+                          zIndex: 1,
+                          opacity: skeletonOpacity
+                        }
+                      ]}
+                      pointerEvents="none"
+                    >
+                      <TokenImageSkeleton />
+                    </Animated.View>
+
+                    {/* Actual Image - fades in when loaded */}
+                    <Animated.View
+                      style={{
+                        opacity: imageOpacity,
+                      }}
+                    >
+                      <Image
+                        source={{
+                          uri: stableTokenData.logoURI,
+                          ...(Platform.OS === 'android' && {
+                            cache: 'force-cache',
+                            headers: {
+                              'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                            },
+                          }),
+                        }}
+                        style={styles.tokenIcon}
+                        onLoad={handleImageLoad}
+                        onError={handleImageError}
+                        resizeMode="cover"
+                      />
+                    </Animated.View>
+                  </>
+                ) : (
+                  <View style={styles.tokenIconPlaceholder}>
+                    <Text style={styles.tokenIconText}>
+                      {(stableTokenData.symbol && typeof stableTokenData.symbol === 'string') ? stableTokenData.symbol.charAt(0).toUpperCase() : '?'}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.tokenInfo}>
+                <View style={styles.tokenNameRow}>
+                  <Text style={styles.tokenName}>
+                    {stableTokenData.symbol || 'Unknown Token'}
+                  </Text>
+                </View>
+                <View style={styles.tokenPriceRow}>
+                  <Text style={styles.tokenPrice}>
+                    ${stableTokenData.priceInUSD ? formatPrice(stableTokenData.priceInUSD) : '0.0000'}
+                  </Text>
+                  {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
+                    <Text style={[
+                      styles.tokenChange,
+                      { color: stableTokenData.change24hPercent >= 0 ? COLORS.brandPrimary : '#FF5252' }
+                    ]}>
+                      {stableTokenData.change24hPercent >= 0 ? '+' : ''}{stableTokenData.change24hPercent.toFixed(2)}%
+                    </Text>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            {/* Background Price Graph - isolated component that manages its own state */}
+            <View style={styles.tokenBackgroundGraph}>
+              <IsolatedTokenGraph
+                tokenAddress={tokenAddress}
+                width="100%"
+                height={30}
+                delayMs={2000 + (index * 500)} // Stagger graph loading
+              />
+            </View>
+
+            <View style={styles.tokenRight}>
+              <Text style={styles.tokenValue}>
+                ${stableTokenData.balanceInUSD ? formatUsdValue(stableTokenData.balanceInUSD) : '0.000'}
+              </Text>
+              <Text style={styles.tokenAmount}>
+                {formatTokenAmount(stableTokenData.balance)} {stableTokenData.symbol || 'TOKEN'}
+              </Text>
+            </View>
+
+            {/* Abstract Separator */}
+            {!isLast && (
+              <View style={styles.tokenSeparator} />
+            )}
+          </TouchableOpacity>
+        </Animated.View>
+      </PanGestureHandler>
+    </View>
+  );
+}, (prevProps, nextProps) => {
+  // Only re-render if critical token data changes
+  return (
+    prevProps.token._stableKey === nextProps.token._stableKey &&
+    prevProps.token._stablePrice === nextProps.token._stablePrice &&
+    prevProps.token._stableBalance === nextProps.token._stableBalance &&
+    prevProps.token.balanceInUSD === nextProps.token.balanceInUSD &&
+    prevProps.token.change24hPercent === nextProps.token.change24hPercent &&
+    prevProps.index === nextProps.index &&
+    prevProps.isLast === nextProps.isLast
+  );
+});
+
+SwipeableTokenItem.displayName = 'SwipeableTokenItem'; 

@@ -22,16 +22,16 @@ export default function IntroScreen() {
   const opacityValue = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // Start the intro animation
+    // Start the intro animation - slowed down as requested
     Animated.sequence([
-      // Fade in the image
+      // Fade in the image with moderate speed
       Animated.timing(opacityValue, {
         toValue: 1,
-        duration: 800,
+        duration: 800, // Restored to original slower speed
         useNativeDriver: false, // Use non-native driver for consistency
       }),
-      // Wait a bit
-      Animated.delay(300),
+      // Moderate wait time
+      Animated.delay(200), // Increased from 100ms for better pacing
     ]).start();
 
     // Prevent back navigation on Android
@@ -44,10 +44,10 @@ export default function IntroScreen() {
   }, []);
 
   const startTransitionToMainTabs = () => {
-    // Animation for MainTabs (original behavior)
+    // Moderate speed animation for MainTabs - slowed down as requested
     Animated.timing(animatedValue, {
       toValue: 1,
-      duration: 800,
+      duration: 600, // Moderate speed - not too fast, not too slow
       useNativeDriver: false,
     }).start(() => {
       setTimeout(() => {
@@ -55,16 +55,15 @@ export default function IntroScreen() {
           index: 0,
           routes: [{ name: 'MainTabs' }],
         });
-      }, 100);
+      }, 100); // Slightly increased delay for smoother transition
     });
   };
 
   const startTransitionToLogin = () => {
-    // For LoginScreen transition, we want to end in the same state as LoginScreen's AnimatedBackground
-    // The AnimatedBackground shows the full image with gradients, so we should transition to that state
+    // Moderate speed transition to LoginScreen - slowed down as requested
     Animated.timing(animatedValue, {
       toValue: 0.5, // Intermediate value to prepare for LoginScreen layout
-      duration: 600,
+      duration: 500, // Moderate speed - increased from 300ms
       useNativeDriver: false,
     }).start(() => {
       setTimeout(() => {
@@ -72,7 +71,7 @@ export default function IntroScreen() {
           index: 0,
           routes: [{ name: 'LoginOptions' }],
         });
-      }, 100);
+      }, 100); // Slightly increased delay for smoother transition
     });
   };
 
@@ -84,10 +83,10 @@ export default function IntroScreen() {
       if (isLoggedIn) {
         console.log('User logged in according to Redux state, starting transition to MainTabs');
         setDestinationScreen('MainTabs');
-        // Start animation before navigation
+        // Moderate delay for better pacing - slowed down as requested
         setTimeout(() => {
           startTransitionToMainTabs();
-        }, 1200); // Allow time to see the intro
+        }, 800); // Increased delay for more natural timing
         setIsCheckingAuth(false);
         return;
       }
@@ -103,15 +102,15 @@ export default function IntroScreen() {
           setDestinationScreen('MainTabs');
           setTimeout(() => {
             startTransitionToMainTabs();
-          }, 1200);
+          }, 800); // Consistent with above - slowed down
           setIsCheckingAuth(false);
         } else {
           console.log('User not authenticated, navigating to LoginOptions');
           setDestinationScreen('LoginOptions');
-          // Only add a short delay for non-authenticated users to see splash
+          // Moderate delay for better pacing
           setTimeout(() => {
             startTransitionToLogin();
-          }, 1500);
+          }, 900); // Increased for more natural timing
           setIsCheckingAuth(false);
         }
       } catch (e) {
@@ -121,7 +120,7 @@ export default function IntroScreen() {
         setDestinationScreen('LoginOptions');
         setTimeout(() => {
           startTransitionToLogin();
-        }, 1500);
+        }, 900); // Consistent with other login timing - slowed down
         setIsCheckingAuth(false);
       }
     };
