@@ -144,6 +144,67 @@ export interface JupiterQuoteData {
  */
 export class JupiterService {
   /**
+   * Converts technical Jupiter API errors into user-friendly messages
+   */
+  private static getUserFriendlyError(error: any, statusCode?: number): string {
+    const errorStr = typeof error === 'string' ? error : error?.message || error?.error || String(error);
+    const lowerError = errorStr.toLowerCase();
+    
+    // Handle specific Jupiter API errors
+    if (lowerError.includes('failed to get quotes')) {
+      return 'Unable to get swap quotes at the moment. Please try again in a few seconds.';
+    }
+    
+    if (lowerError.includes('no route found') || lowerError.includes('no routes')) {
+      return 'No swap route available for this token pair. Try a different token or amount.';
+    }
+    
+    if (lowerError.includes('insufficient liquidity')) {
+      return 'Insufficient liquidity for this swap. Try reducing the amount or choosing different tokens.';
+    }
+    
+    if (lowerError.includes('price impact too high') || lowerError.includes('slippage')) {
+      return 'Price impact is too high for this swap. Try reducing the amount or increasing slippage tolerance.';
+    }
+    
+    if (lowerError.includes('minimum amount') || lowerError.includes('amount too small')) {
+      return 'Swap amount is too small. Please increase the amount and try again.';
+    }
+    
+    // Handle HTTP status codes
+    if (statusCode) {
+      if (statusCode === 429) {
+        return 'Too many requests. Please wait a moment and try again.';
+      }
+      
+      if (statusCode === 503 || statusCode === 502 || statusCode === 504) {
+        return 'Jupiter service is temporarily unavailable. Please try again in a few moments.';
+      }
+      
+      if (statusCode === 400) {
+        return 'Invalid swap parameters. Please check your token selection and amount.';
+      }
+      
+      if (statusCode >= 500) {
+        return 'Jupiter service error. Please try again later.';
+      }
+    }
+    
+    // Handle network errors
+    if (lowerError.includes('network') || lowerError.includes('fetch') || lowerError.includes('timeout')) {
+      return 'Network connection issue. Please check your internet and try again.';
+    }
+    
+    // Handle rate limiting
+    if (lowerError.includes('rate limit') || lowerError.includes('too many requests')) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
+    
+    // Default user-friendly message
+    return 'Swap failed. Please try again or contact support if the issue persists.';
+  }
+
+  /**
    * Gets a swap order from Jupiter Ultra API
    */
   static async getOrder(
@@ -213,18 +274,20 @@ export class JupiterService {
       
       if (!response.ok) {
         console.error('[JupiterService] ❌ Ultra API Error Response:', responseText);
-        let errorMessage = `Jupiter Ultra order failed: ${response.status}`;
         
+        // Parse the error response
+        let errorData: any = {};
         try {
-          const errorData = JSON.parse(responseText);
-          if (errorData.error) {
-            errorMessage += ` - ${errorData.error}`;
-          }
+          errorData = JSON.parse(responseText);
         } catch {
-          errorMessage += ` - ${responseText}`;
+          // If we can't parse, use the raw text
         }
         
-        throw new Error(errorMessage);
+        // Generate user-friendly error message
+        const rawError = errorData.error || responseText;
+        const userFriendlyMessage = this.getUserFriendlyError(rawError, response.status);
+        
+        throw new Error(userFriendlyMessage);
       }
       
       let orderData: JupiterUltraOrderResponse;
@@ -254,7 +317,11 @@ export class JupiterService {
       return orderData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error getting Jupiter Ultra order:', error);
-      throw error;
+      // Re-throw with user-friendly message if it's not already processed
+      if (error instanceof Error && error.message.includes('Jupiter Ultra order failed')) {
+        throw error; // Already processed
+      }
+      throw new Error(this.getUserFriendlyError(error));
     }
   }
 
@@ -283,7 +350,8 @@ export class JupiterService {
       
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(`Jupiter Ultra execute failed: ${response.status} - ${errorText}`);
+        const userFriendlyMessage = this.getUserFriendlyError(errorText, response.status);
+        throw new Error(userFriendlyMessage);
       }
       
       const executeData: JupiterUltraExecuteResponse = await response.json();
@@ -292,7 +360,7 @@ export class JupiterService {
       return executeData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error executing Jupiter Ultra order:', error);
-      throw error;
+      throw new Error(this.getUserFriendlyError(error));
     }
   }
 
@@ -330,7 +398,7 @@ export class JupiterService {
       return quoteData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error getting Jupiter Ultra quote:', error);
-      throw error;
+      throw error; // Let the original error bubble up since it's already user-friendly
     }
   }
 
@@ -563,7 +631,7 @@ export class JupiterService {
         throw new Error('No transaction in Ultra order response for aggregator swap');
       }
 
-      console.log('[JupiterService] 🔄 Processing aggregator swap');
+      console.log('[JupiterService] 🔄 Processing aggregator swap using regular transaction flow');
       updateStatus('Preparing transaction for signing...');
 
       // Deserialize the transaction from Ultra API
@@ -583,13 +651,10 @@ export class JupiterService {
         }
       }
 
-      // For Ultra API, we need to implement the proper flow:
-      // 1. Sign the transaction
-      // 2. Send to Ultra API execute endpoint
+      // Sign the transaction using wallet provider
       updateStatus('Please approve the swap transaction...');
       
       try {
-        // Create a wrapper that captures both signing and execution
         const customStatusCallback = (status: string) => {
           console.log(`[JupiterService] Transaction status: ${status}`);
           TransactionService.filterStatusUpdate(status, (filteredStatus) => {
@@ -597,12 +662,7 @@ export class JupiterService {
           });
         };
 
-        updateStatus('Signing transaction...');
-        
-        // For now, we'll use the regular transaction flow since implementing
-        // manual signing + Ultra API execute would require significant changes
-        // to the wallet provider system
-        console.log('[JupiterService] 💡 Using direct transaction execution (not Ultra execute endpoint)');
+        updateStatus('Processing transaction...');
         
         const signature = await sendTransaction(
           transaction,
@@ -620,30 +680,28 @@ export class JupiterService {
         updateStatus('Swap successful!');
 
         // Return swap result
-        const response: JupiterSwapResponse = {
+        return {
           success: true,
           signature,
           inputAmount: inputLamports,
           outputAmount: parseFloat(orderData.outAmount)
         };
         
-        console.log(`[JupiterService] 🎉 Swap completed successfully`);
-        return response;
-        
       } catch (executeError) {
         console.error('[JupiterService] Error during transaction execution:', executeError);
-        throw executeError;
+        throw new Error(this.getUserFriendlyError(executeError));
       }
       
     } catch (err) {
       console.error('[JupiterService] Jupiter Ultra trade error:', err);
       
-      // Show error notification
-      TransactionService.showError(err as Error);
+      // Show error notification with user-friendly message
+      const friendlyError = this.getUserFriendlyError(err);
+      TransactionService.showError(friendlyError);
       
       return {
         success: false,
-        error: err instanceof Error ? err : new Error(String(err)),
+        error: friendlyError,
         inputAmount: 0,
         outputAmount: 0
       };
@@ -775,9 +833,9 @@ export class JupiterService {
         } else {
           return { isValid: false, error: 'No route found for this token pair' };
         }
-             } catch (routeError: any) {
-         return { isValid: false, error: `Route validation failed: ${routeError.message}` };
-       }
+      } catch (routeError: any) {
+        return { isValid: false, error: `Route validation failed: ${routeError.message}` };
+      }
     } catch (error) {
       console.error('[JupiterService] Error validating token pair:', error);
       return { isValid: false, error: 'Validation error occurred' };
@@ -797,78 +855,5 @@ export class JupiterService {
         execute: ENDPOINTS.jupiter.ultra.execute,
       }
     };
-  }
-
-  /**
-   * Debug method to test with exact parameters from Jupiter documentation
-   * Uses the same parameters as shown in the docs for comparison
-   */
-  static async debugTestUltraAPI(): Promise<void> {
-    try {
-      console.log('[JupiterService] 🐛 Debug test with Jupiter docs example...');
-      
-      // Use exact parameters from Jupiter documentation
-      const params = new URLSearchParams({
-        inputMint: 'So11111111111111111111111111111111111111112', // SOL
-        outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
-        amount: '100000000', // 0.1 SOL - same as docs
-        taker: 'jdocuPgEAjMfihABsPgKEvYtsmMzjUHeq9LX4Hvs7f3' // Example from docs
-      });
-      
-      const testUrl = `${ENDPOINTS.jupiter.ultra.order}?${params.toString()}`;
-      console.log('[JupiterService] 🔗 Test URL (from docs):', testUrl);
-      
-      const response = await fetch(testUrl, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-        },
-      });
-      
-      const responseText = await response.text();
-      console.log('[JupiterService] 📊 Response status:', response.status);
-      console.log('[JupiterService] 📊 Response headers:', Object.fromEntries(response.headers.entries()));
-      console.log('[JupiterService] 📊 Response body:', responseText);
-      
-      if (response.ok) {
-        const data = JSON.parse(responseText);
-        console.log('[JupiterService] ✅ Debug test successful!');
-        console.log('[JupiterService] 📊 Response summary:', {
-          requestId: data.requestId,
-          swapType: data.swapType,
-          outAmount: data.outAmount,
-          hasTransaction: !!data.transaction
-        });
-      } else {
-        console.error('[JupiterService] ❌ Debug test failed with status:', response.status);
-      }
-      
-    } catch (error) {
-      console.error('[JupiterService] ❌ Debug test error:', error);
-    }
-  }
-
-  /**
-   * Simple test without any extra parameters to isolate issues
-   */
-  static async simpleUltraTest(): Promise<boolean> {
-    try {
-      console.log('[JupiterService] 🔧 Simple Ultra API test...');
-      
-      // Minimal parameters - no referral, no taker
-      const testUrl = `${ENDPOINTS.jupiter.ultra.order}?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=50000000`;
-      console.log('[JupiterService] 🔗 Simple test URL:', testUrl);
-      
-      const response = await fetch(testUrl);
-      const responseText = await response.text();
-      
-      console.log('[JupiterService] Status:', response.status);
-      console.log('[JupiterService] Response:', responseText);
-      
-      return response.ok;
-    } catch (error) {
-      console.error('[JupiterService] Simple test error:', error);
-      return false;
-    }
   }
 } 

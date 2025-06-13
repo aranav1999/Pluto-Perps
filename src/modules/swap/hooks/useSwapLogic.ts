@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Linking } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
+import { useIsFocused } from '@react-navigation/native';
+import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 
 import {
   TokenInfo,
@@ -620,15 +622,12 @@ export function useSwapLogic(
     }
 
     // Validate wallet connection
-    if (!connected || !userPublicKey || !inputToken) {
-      if (isMounted.current) {
-        Alert.alert(
-          "Wallet Not Connected",
-          "Please connect your wallet to view your balance."
-        );
+          if (!connected || !userPublicKey || !inputToken) {
+        if (isMounted.current) {
+          TransactionService.showError("Wallet not connected. Please connect your wallet to view your balance.");
+        }
+        return;
       }
-      return;
-    }
 
     // If we already have a balance, use it
     if (currentBalance !== null && currentBalance > 0) {
@@ -654,13 +653,10 @@ export function useSwapLogic(
       if (balance !== null && balance > 0 && isMounted.current) {
         console.log("[SwapScreen] Setting max amount from fetched balance:", balance);
         setInputValue(String(balance));
-      } else if (isMounted.current) {
-        console.log("[SwapScreen] Balance fetch returned:", balance);
-        Alert.alert(
-          "Balance Unavailable",
-          `Could not get your ${inputToken.symbol} balance. Please check your wallet connection.`
-        );
-      }
+              } else if (isMounted.current) {
+          console.log("[SwapScreen] Balance fetch returned:", balance);
+          TransactionService.showError(`Could not get your ${inputToken.symbol} balance. Please check your wallet connection.`);
+        }
     } catch (error) {
       console.error("[SwapScreen] Error in MAX button handler:", error);
       if (isMounted.current) {
@@ -795,19 +791,19 @@ export function useSwapLogic(
 
     if (!connected || !userPublicKey) {
       console.log('[SwapScreen] Error: Wallet not connected');
-      Alert.alert('Wallet not connected', 'Please connect your wallet first.');
+      TransactionService.showError('Wallet not connected. Please connect your wallet first.');
       return;
     }
 
     if (!inputToken || !outputToken) {
       console.log('[SwapScreen] Error: Tokens not initialized');
-      Alert.alert('Tokens not loaded', 'Please wait for tokens to load or select tokens first.');
+      TransactionService.showError('Tokens not loaded. Please wait for tokens to load or select tokens first.');
       return;
     }
 
     if (isNaN(parseFloat(inputValue)) || parseFloat(inputValue) <= 0) {
       console.log('[SwapScreen] Error: Invalid amount input:', inputValue);
-      Alert.alert('Invalid amount', 'Please enter a valid amount to swap.');
+      TransactionService.showError('Invalid amount. Please enter a valid amount to swap.');
       return;
     }
 
@@ -815,7 +811,7 @@ export function useSwapLogic(
     const inputAmount = parseFloat(inputValue);
     if (currentBalance !== null && inputAmount > currentBalance) {
       console.log('[SwapScreen] Error: Insufficient balance');
-      Alert.alert('Insufficient Balance', `You don't have enough ${inputToken.symbol} for this swap.`);
+      TransactionService.showError(`Insufficient balance. You don't have enough ${inputToken.symbol} for this swap.`);
       return;
     }
 
@@ -884,18 +880,11 @@ export function useSwapLogic(
       console.error('[SwapScreen] Error details:', JSON.stringify(err, null, 2));
 
       if (isMounted.current) {
-        // Format error message for user
-        let errorMessage = 'Swap failed. ';
         let mayHaveSucceeded = false;
+        let errorMessage = err.message || 'Swap failed';
 
-        if (err.message.includes('signature verification')) {
-          errorMessage += 'Please try again.';
-        } else if (err.message.includes('0x1771')) {
-          errorMessage += 'Insufficient balance or price impact too high.';
-        } else if (err.message.includes('ExceededSlippage') || err.message.includes('0x1774')) {
-          errorMessage += 'Price impact too high. Try increasing your slippage tolerance.';
-        } else if (err.message.includes('confirmation failed') || err.message.includes('may have succeeded')) {
-          // Handle the case where transaction might have succeeded
+        // Handle special case where transaction might have succeeded
+        if (err.message && (err.message.includes('confirmation failed') || err.message.includes('may have succeeded'))) {
           mayHaveSucceeded = true;
 
           // Extract signature if available
@@ -903,10 +892,10 @@ export function useSwapLogic(
           const signature = signatureMatch ? signatureMatch[1] : null;
 
           if (signature && signature !== 'Unknown') {
-            errorMessage = 'Transaction sent but confirmation timed out. ';
+            errorMessage = 'Transaction sent but confirmation timed out.';
             setSolscanTxSig(signature);
 
-            // Show an alert for timeout cases
+            // Show an alert for timeout cases (this needs interactive buttons)
             Alert.alert(
               'Transaction Status Uncertain',
               'Your transaction was sent but confirmation timed out. It may have succeeded. You can check the status on Solscan.',
@@ -931,20 +920,19 @@ export function useSwapLogic(
               ]
             );
 
-            // Return early so we don't show the standard error alert
+            // Return early so we don't show the standard error notification
             return;
           } else {
-            errorMessage += 'Your transaction may have succeeded but confirmation timed out. Check your wallet for changes.';
+            errorMessage = 'Your transaction may have succeeded but confirmation timed out. Check your wallet for changes.';
           }
-        } else {
-          errorMessage += err.message;
         }
 
         console.log('[SwapScreen] Setting error message:', errorMessage);
         setErrorMsg(errorMessage);
 
+        // Show the error via TransactionNotification (JupiterService already provides user-friendly messages)
         if (!mayHaveSucceeded) {
-          Alert.alert('Swap Failed', errorMessage);
+          TransactionService.showError(errorMessage);
         }
       }
     } finally {
