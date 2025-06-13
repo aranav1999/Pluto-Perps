@@ -633,4 +633,122 @@ export const styles = StyleSheet.create({
     lineHeight: TYPOGRAPHY.lineHeight.md * 1.2,
     opacity: 0.85,
   },
+  // Star animation styles
+  star: {
+    position: 'absolute',
+    zIndex: 1,
+  },
+  star2: {
+    top: screenHeight * 0.12,
+    right: '25%',
+  },
+  star3: {
+    top: screenHeight * 0.18,
+    left: '75%',
+  },
+  star4: {
+    top: screenHeight * 0.06,
+    left: '65%',
+  },
+  star5: {
+    top: screenHeight * 0.22,
+    left: '35%',
+  },
+  star6: {
+    top: screenHeight * 0.09,
+    right: '45%',
+  },
+  star7: {
+    top: screenHeight * 0.14,
+    left: '20%',
+  },
+  star8: {
+    top: screenHeight * 0.05,
+    right: '15%',
+  },
+  star9: {
+    top: screenHeight * 0.2,
+    right: '65%',
+  },
+  star10: {
+    top: screenHeight * 0.11,
+    left: '45%',
+  },
+  star11: {
+    top: screenHeight * 0.08,
+    left: '25%',
+  },
+  star12: {
+    top: screenHeight * 0.16,
+    right: '35%',
+  },
+  star13: {
+    top: screenHeight * 0.13,
+    left: '55%',
+  },
+  star14: {
+    top: screenHeight * 0.19,
+    left: '15%',
+  },
+  star15: {
+    top: screenHeight * 0.07,
+    right: '55%',
+  },
+  starDot: {
+    width: 2,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    shadowColor: 'rgba(58, 193, 225, 0.8)',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 20,
+    elevation: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(137, 234, 246, 0.6)',
+  },
+  // Shooting star styles
+  upperHalfTouchArea: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: screenHeight * 0.5,
+    zIndex: 2,
+  },
+  shootingStarContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+    zIndex: 1,
+  },
+  shootingStarHead: {
+    position: 'absolute',
+    width: 8,
+    height: 2,
+    backgroundColor: 'rgba(137, 234, 246, 0.95)',
+    shadowColor: 'rgba(58, 193, 225, 0.8)',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 12,
+    elevation: 4,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 1,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 1,
+  },
+  shootingStarTrail: {
+    position: 'absolute',
+    width: 12,
+    height: 1.2,
+    backgroundColor: 'rgba(137, 234, 246, 0.4)',
+    shadowColor: 'rgba(58, 193, 225, 0.2)',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+    elevation: 2,
+    borderRadius: 50,
+  },
 }); 
