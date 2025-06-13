@@ -216,10 +216,7 @@ export default function SwapScreen() {
             <ScrollView
               ref={scrollViewRef}
               style={styles.scrollViewContainer}
-              contentContainerStyle={[
-                styles.scrollableContent,
-                showBackButton && { marginTop: 40 } // Reduced margin when back button is shown
-              ]}
+              contentContainerStyle={styles.scrollableContent}
               onScroll={handleScroll}
               onContentSizeChange={handleContentSizeChange}
               onLayout={handleScrollViewLayout}

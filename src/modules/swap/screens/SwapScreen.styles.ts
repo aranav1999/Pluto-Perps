@@ -4,6 +4,21 @@ import TYPOGRAPHY from '@/assets/typography';
 
 const { width, height } = Dimensions.get('window');
 
+// Responsive helper functions to ensure consistent UI across different screen sizes
+// Fixed: Removed conditional marginTop for showBackButton to ensure consistent spacing
+// whether SwapScreen is accessed directly or via swipe from HomeScreen
+const getResponsivePadding = (baseSize: number) => {
+  if (height < 700) return baseSize * 0.7; // Smaller screens (iPhone SE, etc.)
+  if (height > 900) return baseSize * 1.2; // Larger screens (iPad, Pro Max, etc.)
+  return baseSize; // Default size for standard phones
+};
+
+const getResponsiveSpacing = (baseSize: number) => {
+  if (width < 400) return baseSize * 0.8; // Smaller width screens
+  if (width > 450) return baseSize * 1.1; // Larger width screens
+  return baseSize; // Default size
+};
+
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -20,14 +35,14 @@ export const styles = StyleSheet.create({
   contentContainer: {
     flexGrow: 1, // Changed from flex: 1 to work with ScrollView contentContainerStyle
     paddingBottom: 320, // Space for keypad and swap button
-    paddingTop: 60, // Reduced top padding
-    paddingHorizontal: 20,
+    paddingTop: getResponsivePadding(60), // Increased spacing between app header and token cards
+    paddingHorizontal: getResponsiveSpacing(20),
     minHeight: '100%', // Ensure content takes full height when not scrolling
   },
   scrollableContent: {
-    paddingTop: 60, // Reduced top padding
-    paddingHorizontal: 20,
-    paddingBottom: 40, // Extra padding at bottom for content spacing
+    paddingTop: getResponsivePadding(60), // Increased spacing between app header and token cards
+    paddingHorizontal: getResponsiveSpacing(20),
+    paddingBottom: getResponsiveSpacing(40), // Extra padding at bottom for content spacing
   },
   header: {
     flexDirection: 'row',
@@ -84,10 +99,10 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.md,
   },
   swapContainer: {
-    marginBottom: 20,
+    marginBottom: getResponsiveSpacing(20),
     backgroundColor: COLORS.lightBackground,
     borderRadius: 16,
-    padding: 16,
+    padding: getResponsiveSpacing(16),
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
     position: 'relative', // For proper positioning of the swap button
@@ -95,11 +110,11 @@ export const styles = StyleSheet.create({
   tokenRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
-    paddingVertical: 8,
+    marginBottom: getResponsiveSpacing(8),
+    paddingVertical: getResponsiveSpacing(8),
     borderRadius: 12,
     backgroundColor: COLORS.lighterBackground,
-    padding: 12,
+    padding: getResponsiveSpacing(12),
   },
   tokenIcon: {
     width: 36,
@@ -124,6 +139,7 @@ export const styles = StyleSheet.create({
   valueContainer: {
     alignItems: 'flex-end',
     maxWidth: width * 0.35, // Prevent overflow by limiting width
+    minWidth: width * 0.25, // Ensure minimum width for consistency
   },
   valueLabel: {
     color: COLORS.greyMid,
@@ -169,8 +185,8 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    paddingTop: 15,
-    paddingHorizontal: 15,
+    paddingTop: getResponsiveSpacing(15),
+    paddingHorizontal: getResponsiveSpacing(15),
     borderTopWidth: 1,
     borderColor: COLORS.borderDarkColor,
     position: 'absolute',
@@ -181,12 +197,12 @@ export const styles = StyleSheet.create({
   keypadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: getResponsiveSpacing(8),
     alignItems: 'center',
   },
   keypadButton: {
-    width: (width - 120) / 4, // Adjusted for 4 buttons including action button
-    height: 45,
+    width: (width - getResponsiveSpacing(120)) / 4, // Responsive width for 4 buttons
+    height: getResponsivePadding(45),
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 22,
@@ -197,8 +213,8 @@ export const styles = StyleSheet.create({
     fontWeight: String(TYPOGRAPHY.medium) as any,
   },
   keypadActionButton: {
-    width: (width - 120) / 4,
-    height: 45,
+    width: (width - getResponsiveSpacing(120)) / 4,
+    height: getResponsivePadding(45),
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 12,
@@ -225,11 +241,11 @@ export const styles = StyleSheet.create({
   },
   swapActionButton: {
     backgroundColor: COLORS.white,
-    marginHorizontal: 20,
-    paddingVertical: 18,
+    marginHorizontal: getResponsiveSpacing(20),
+    paddingVertical: getResponsivePadding(18),
     borderRadius: 20,
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: getResponsiveSpacing(20),
     position: 'absolute',
     bottom: 280, // Position above keypad with proper gap
     left: 0,
@@ -281,6 +297,71 @@ export const styles = StyleSheet.create({
     color: COLORS.brandPrimary,
     marginLeft: 8,
     fontSize: TYPOGRAPHY.size.sm,
+  },
+  // Compact Status Display inline after swap details
+  compactStatusContainer: {
+    backgroundColor: COLORS.lightBackground,
+    borderRadius: 16,
+    paddingVertical: getResponsiveSpacing(12),
+    paddingHorizontal: getResponsiveSpacing(16),
+    marginHorizontal: getResponsiveSpacing(20),
+    marginTop: getResponsiveSpacing(16),
+    marginBottom: getResponsiveSpacing(20),
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  compactDogContainer: {
+    position: 'relative',
+    marginRight: getResponsiveSpacing(12),
+  },
+  compactGlowEffect: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.brandPrimary,
+    top: -2,
+    left: -2,
+    zIndex: 0,
+  },
+  compactDogAnimation: {
+    width: 40,
+    height: 40,
+    zIndex: 1,
+  },
+  compactStatusTextContainer: {
+    flex: 1,
+    marginRight: getResponsiveSpacing(12),
+  },
+  compactStatusPrimary: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    marginBottom: 2,
+  },
+  compactStatusSecondary: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    lineHeight: 16,
+  },
+  compactProgressIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: getResponsiveSpacing(4),
+  },
+  compactProgressDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.greyDark,
   },
   errorContainer: {
     marginVertical: 12,

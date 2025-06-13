@@ -14,12 +14,14 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import LottieView from 'lottie-react-native';
 
 import { styles } from '../screens/SwapScreen.styles';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { TokenInfo } from '@/modules/data-module';
 import { SwapProvider } from '../services/tradeService';
+import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 
 const { width } = Dimensions.get('window');
 
@@ -492,7 +494,7 @@ export const SwapInfo = ({
   </View>
 );
 
-// Status Display Component
+// Enhanced Status Display Component with Dog Animation
 export const StatusDisplay = ({
   loading,
   resultMsg,
@@ -501,26 +503,341 @@ export const StatusDisplay = ({
   loading: boolean;
   resultMsg: string;
   errorMsg: string;
-}) => (
-  <>
-    {loading && (
-      <View style={styles.statusContainer}>
-        <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-        <Text style={styles.statusText} numberOfLines={2} ellipsizeMode="tail">
-          {resultMsg || 'Processing...'}
-        </Text>
-      </View>
-    )}
+}) => {
+  // Animation values for smooth transitions
+  const dogAnimationOpacity = useRef(new Animated.Value(0)).current;
+  const statusContentOpacity = useRef(new Animated.Value(0)).current;
+  const statusContentScale = useRef(new Animated.Value(0.8)).current;
+  const pulseAnimation = useRef(new Animated.Value(1)).current;
+  
+  // State for preventing flickering with persistence
+  const [currentStatus, setCurrentStatus] = useState('');
+  const [currentStage, setCurrentStage] = useState('routing');
+  const [stableStatus, setStableStatus] = useState({ primary: '', secondary: '', stage: 'routing' });
+  const statusTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const stageProgressRef = useRef<{ [key: string]: boolean }>({
+    preparation: false,
+    signing: false,
+    complete: false
+  });
+  
+  // Enhanced status parsing for better user experience
+  const getDetailedStatus = (status: string) => {
+    if (!status) return { primary: '', secondary: '', stage: '' };
+    
+    // Map actual Jupiter service status messages to detailed explanations
+    const statusMap: { [key: string]: { primary: string; secondary: string; stage: string } } = {
+      'Getting swap order...': {
+        primary: 'Preparing Transaction 🔧',
+        secondary: 'Getting the best swap rate from Jupiter aggregator',
+        stage: 'preparation'
+      },
+      'Processing RFQ swap...': {
+        primary: 'Processing Swap 🤝',
+        secondary: 'Executing gasless RFQ swap for you',
+        stage: 'signing'
+      },
+      'Preparing transaction for signing...': {
+        primary: 'Preparing Transaction 🔧',
+        secondary: 'Building your swap transaction with optimal settings',
+        stage: 'preparation'
+      },
+      'Please approve the swap transaction...': {
+        primary: 'Approval Required 🔐',
+        secondary: 'Please approve the transaction in your wallet',
+        stage: 'signing'
+      },
+      'Executing swap...': {
+        primary: 'Executing Swap 📡',
+        secondary: 'Processing your transaction on Solana blockchain',
+        stage: 'signing'
+      },
+      'RFQ swap successful!': {
+        primary: 'Swap Complete! 🎉',
+        secondary: 'Your RFQ swap was executed successfully',
+        stage: 'complete'
+      },
+      'Swap successful!': {
+        primary: 'Swap Complete! 🎉',
+        secondary: 'Your tokens have been successfully exchanged',
+        stage: 'complete'
+      },
+      'Fetching your balance...': {
+        primary: 'Preparing Transaction 🔧',
+        secondary: 'Verifying your current token balance',
+        stage: 'preparation'
+      }
+    };
 
-    {errorMsg ? (
-      <View style={styles.errorContainer}>
-        <Text style={styles.errorText} numberOfLines={2} ellipsizeMode="tail">
-          {errorMsg}
-        </Text>
-      </View>
-    ) : null}
-  </>
-);
+    // Check for exact matches first
+    if (statusMap[status]) {
+      return statusMap[status];
+    }
+    
+    // Check for partial matches with actual Jupiter service patterns
+    const lowerStatus = status.toLowerCase();
+    if (lowerStatus.includes('getting') || lowerStatus.includes('order') || lowerStatus.includes('balance') || lowerStatus.includes('fetching')) {
+      return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+    }
+    if (lowerStatus.includes('preparing') || lowerStatus.includes('building')) {
+      return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+    }
+    if (lowerStatus.includes('approve') || lowerStatus.includes('sign') || lowerStatus.includes('executing') || lowerStatus.includes('processing')) {
+      return { primary: 'Processing Swap 📡', secondary: status, stage: 'signing' };
+    }
+    if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
+      return { primary: 'Swap Complete! 🎉', secondary: status, stage: 'complete' };
+    }
+    
+    // Default fallback
+    return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+  };
+
+  // Debounced status updates to prevent flickering
+  useEffect(() => {
+    if (resultMsg && resultMsg !== currentStatus) {
+      const newStatus = getDetailedStatus(resultMsg);
+      
+      // Clear any pending timer
+      if (statusTimerRef.current) {
+        clearTimeout(statusTimerRef.current);
+      }
+      
+      // Update immediately for first status or significant stage changes
+      const isStageChange = newStatus.stage !== stableStatus.stage;
+      const isFirstStatus = !stableStatus.primary;
+      
+      if (isFirstStatus || isStageChange) {
+        setCurrentStatus(resultMsg);
+        setCurrentStage(newStatus.stage);
+        setStableStatus(newStatus);
+        
+        // Mark current and previous stages as completed
+        const stageOrder = ['preparation', 'signing', 'complete']; // Reduced to 3 stages
+        const currentStageIndex = stageOrder.indexOf(newStatus.stage);
+        
+        const newProgress = { ...stageProgressRef.current };
+        for (let i = 0; i <= currentStageIndex; i++) {
+          newProgress[stageOrder[i]] = true;
+        }
+        stageProgressRef.current = newProgress;
+      } else {
+        // For same stage updates, debounce to prevent flickering
+        statusTimerRef.current = setTimeout(() => {
+          setCurrentStatus(resultMsg);
+          setStableStatus(newStatus);
+        }, 1200); // 1.2 second minimum display time
+      }
+    }
+  }, [resultMsg, currentStatus, stableStatus]);
+
+  // Clean up timer on unmount
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) {
+        clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
+  const detailedStatus = stableStatus.primary ? stableStatus : getDetailedStatus(resultMsg);
+
+  // Smooth dog animation effects (no rotation)
+  useEffect(() => {
+    if (loading) {
+      // Start dog animation with smooth effects
+      Animated.parallel([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 1,
+          duration: 800,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(statusContentOpacity, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.spring(statusContentScale, {
+          toValue: 1,
+          tension: 50,
+          friction: 12,
+          useNativeDriver: true,
+        }),
+      ]).start();
+
+      // Gentle pulse effect - very smooth and subtle
+      const pulseSequence = () => {
+        Animated.sequence([
+          Animated.timing(pulseAnimation, {
+            toValue: 1.03,
+            duration: 2000,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnimation, {
+            toValue: 1,
+            duration: 2000,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          if (loading) pulseSequence();
+        });
+      };
+
+      pulseSequence();
+    } else {
+      // Hide dog animation when not loading with smooth fade out
+      Animated.parallel([
+        Animated.timing(dogAnimationOpacity, {
+          toValue: 0,
+          duration: 500,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(statusContentOpacity, {
+          toValue: 0,
+          duration: 400,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [loading, detailedStatus.stage, dogAnimationOpacity, statusContentOpacity, statusContentScale, pulseAnimation]);
+
+  // Reset status state when loading stops or error occurs
+  useEffect(() => {
+    if (!loading || errorMsg) {
+      setCurrentStatus('');
+      setCurrentStage('routing');
+      setStableStatus({ primary: '', secondary: '', stage: 'preparation' });
+      stageProgressRef.current = {
+        preparation: false,
+        signing: false,
+        complete: false
+      };
+      
+      // Clear any pending timers
+      if (statusTimerRef.current) {
+        clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = null;
+      }
+    }
+  }, [loading, errorMsg]);
+
+
+
+  return (
+    <>
+      {loading && (
+        <Animated.View 
+          style={[
+            styles.compactStatusContainer,
+            {
+              opacity: statusContentOpacity,
+              transform: [{ scale: statusContentScale }],
+            }
+          ]}
+        >
+          {/* Compact Dog Animation */}
+          <Animated.View
+            style={[
+              styles.compactDogContainer,
+              {
+                opacity: dogAnimationOpacity,
+                              transform: [
+                { scale: pulseAnimation }
+              ],
+              }
+            ]}
+          >
+
+            
+            {/* Small dog animation */}
+            <LottieView
+              source={dogWakingAnimation}
+              autoPlay={loading}
+              loop={loading}
+              style={styles.compactDogAnimation}
+              speed={1.0}
+            />
+          </Animated.View>
+
+          {/* Compact Status Text */}
+          <View style={styles.compactStatusTextContainer}>
+            <Text style={styles.compactStatusPrimary} numberOfLines={1} ellipsizeMode="tail">
+              {detailedStatus.primary}
+            </Text>
+            <Text style={styles.compactStatusSecondary} numberOfLines={1} ellipsizeMode="tail">
+              {detailedStatus.secondary}
+            </Text>
+          </View>
+          
+          {/* Compact Progress Dots - Only 3 stages */}
+          <View style={styles.compactProgressIndicator}>
+            {['preparation', 'signing', 'complete'].map((stage, index) => {
+              const stageOrder = ['preparation', 'signing', 'complete'];
+              const currentStageIndex = stageOrder.indexOf(detailedStatus.stage);
+              const isCompleted = index < currentStageIndex;
+              const isCurrent = index === currentStageIndex;
+              const isPending = index > currentStageIndex;
+              
+              return (
+                <Animated.View
+                  key={stage}
+                  style={[
+                    styles.compactProgressDot,
+                    {
+                      backgroundColor: 
+                        isCompleted 
+                          ? COLORS.brandPrimary 
+                          : isCurrent 
+                            ? COLORS.brandPrimary
+                            : COLORS.greyDark + '30',
+                      opacity: isPending ? 0.4 : 1,
+                      transform: [
+                        {
+                          scale: isCurrent 
+                            ? pulseAnimation.interpolate({
+                                inputRange: [1, 1.03],
+                                outputRange: [1.1, 1.2],
+                              })
+                            : isCompleted 
+                              ? 1
+                              : 0.9
+                        }
+                      ]
+                    }
+                  ]}
+                />
+              );
+            })}
+          </View>
+        </Animated.View>
+      )}
+
+
+
+      {errorMsg ? (
+        <Animated.View 
+          style={[
+            styles.errorContainer,
+            {
+              opacity: statusContentOpacity,
+              transform: [{ scale: statusContentScale }],
+            }
+          ]}
+        >
+          <Text style={styles.errorText} numberOfLines={3} ellipsizeMode="tail">
+            {errorMsg}
+          </Text>
+        </Animated.View>
+      ) : null}
+    </>
+  );
+};
 
 // Enhanced Keypad Component with percentage options
 export const Keypad = ({ 
