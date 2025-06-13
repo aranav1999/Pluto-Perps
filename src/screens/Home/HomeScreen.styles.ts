@@ -614,4 +614,18 @@ export const styles = StyleSheet.create({
     opacity: 0.03,
     zIndex: -2,
   },
+  // Hidden tokens message styles
+  hiddenTokensMessage: {
+    alignItems: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 24,
+  },
+  hiddenTokensText: {
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    color: COLORS.greyMid,
+    textAlign: 'center',
+    lineHeight: TYPOGRAPHY.lineHeight.md * 1.2,
+    opacity: 0.85,
+  },
 }); 

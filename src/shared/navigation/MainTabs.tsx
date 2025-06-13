@@ -3,6 +3,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Platform, StyleSheet, Animated, Easing } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -272,6 +273,10 @@ export default function MainTabs() {
           ),
         }}
         listeners={{
+          tabPress: () => {
+            // Add light haptic feedback
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          },
           focus: () => {
             // Optional: Reset any focus-specific state if needed
             console.log('HomeScreen focused');
@@ -288,6 +293,8 @@ export default function MainTabs() {
         }}
         listeners={{
           tabPress: () => {
+            // Add light haptic feedback
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             // Increment the trigger counter to force animation
             swapAnimationTrigger++;
           },
@@ -319,6 +326,12 @@ export default function MainTabs() {
             />
           ),
         }}
+        listeners={{
+          tabPress: () => {
+            // Add light haptic feedback
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          },
+        }}
       />
       <Tab.Screen
         name="Search"
@@ -330,6 +343,8 @@ export default function MainTabs() {
         }}
         listeners={{
           tabPress: () => {
+            // Add light haptic feedback
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             // Increment the trigger counter to force animation
             searchAnimationTrigger++;
           },

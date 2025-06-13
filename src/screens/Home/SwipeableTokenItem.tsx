@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Image, Animated, Platform, StyleSheet, Vibration } from 'react-native';
+import { View, Text, TouchableOpacity, Image, Animated, Platform, StyleSheet } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
@@ -279,11 +280,8 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
         // Trigger vibration when reaching threshold
         if (clampedTx <= SWIPE_THRESHOLD && !hasTriggeredVibration) {
           setHasTriggeredVibration(true);
-          if (Platform.OS === 'ios') {
-            Vibration.vibrate();
-          } else {
-            Vibration.vibrate(50);
-          }
+          // Medium haptic feedback for swipe to sell
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         } else if (clampedTx > SWIPE_THRESHOLD) {
           setHasTriggeredVibration(false);
         }

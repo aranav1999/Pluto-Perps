@@ -97,8 +97,8 @@ export default function HomeScreen() {
     }));
   }, [stablePortfolioData.tokens, hiddenTokens]);
 
-  // Stable reference for visible tokens count to prevent unnecessary effects
-  const visibleTokensCount = visibleBirdeyeTokens.length;
+  // Stable reference for portfolio tokens count to prevent unnecessary effects
+  const portfolioTokensCount = stablePortfolioData.tokens?.length || 0;
 
   // Animation values for smooth entrance of holdings section
   const holdingsSectionOpacity = useRef(new Animated.Value(0)).current;
@@ -231,7 +231,7 @@ export default function HomeScreen() {
 
   // Smooth entrance animation for holdings section when tokens are available
   useEffect(() => {
-    if (visibleTokensCount > 0 && !loading) {
+    if (portfolioTokensCount > 0 && !loading) {
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -250,7 +250,7 @@ export default function HomeScreen() {
 
       return () => clearTimeout(timer);
     }
-  }, [visibleTokensCount, loading, holdingsSectionOpacity, holdingsSectionTranslateY]);
+  }, [portfolioTokensCount, loading, holdingsSectionOpacity, holdingsSectionTranslateY]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
@@ -475,7 +475,7 @@ export default function HomeScreen() {
             </View>
 
             {/* Additional Tokens from Birdeye - with smooth entrance animation */}
-            {visibleBirdeyeTokens.length > 0 ? (
+            {stablePortfolioData.tokens && stablePortfolioData.tokens.length > 0 ? (
               <Animated.View 
                 style={[
                   styles.additionalTokensSection,
@@ -488,18 +488,26 @@ export default function HomeScreen() {
                 <Text style={styles.additionalTokensTitle}>All Holdings</Text>
 
                 <View style={styles.tokensContainer}>
-                                  {visibleBirdeyeTokens.map((token, index) => (
-                  <SwipeableTokenItem
-                    key={token._stableKey || token.address || index}
-                    token={token}
-                    index={index}
-                    isLast={index === visibleBirdeyeTokens.length - 1}
-                    onTokenPress={handleTokenPress}
-                  />
-                ))}
+                  {visibleBirdeyeTokens.map((token, index) => (
+                    <SwipeableTokenItem
+                      key={token._stableKey || token.address || index}
+                      token={token}
+                      index={index}
+                      isLast={index === visibleBirdeyeTokens.length - 1}
+                      onTokenPress={handleTokenPress}
+                    />
+                  ))}
+                  {/* Show message when all tokens are hidden */}
+                  {visibleBirdeyeTokens.length === 0 && (
+                    <View style={styles.hiddenTokensMessage}>
+                      <Text style={styles.hiddenTokensText}>
+                        All tokens are hidden. Use "Manage tokens" to show them.
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
-                {/* Manage Tokens Button - Only show when tokens exist */}
+                {/* Manage Tokens Button - Always show when tokens exist in portfolio */}
                 <TouchableOpacity
                   style={styles.manageTokensButton}
                   onPress={() => setIsManageTokensVisible(true)}

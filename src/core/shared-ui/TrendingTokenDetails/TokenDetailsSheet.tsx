@@ -12,7 +12,6 @@ import {
     Animated,
     Easing,
     PanResponder,
-    Vibration,
     Platform,
 } from 'react-native';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
@@ -275,12 +274,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                        Math.abs(dx) < horizontalThreshold;
             },
             onPanResponderGrant: () => {
-                // Light haptic feedback on drag start
-                if (Platform.OS === 'ios') {
-                    Vibration.vibrate(5);
-                } else {
-                    Vibration.vibrate(10);
-                }
+                // No haptic feedback on drag start
             },
             onPanResponderMove: (_, { dy }) => {
                 const clampedDy = Math.max(0, dy);
@@ -296,13 +290,6 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 const shouldClose = dy > 80 || vy > 0.6;
                 
                 if (shouldClose) {
-                    // Satisfying haptic feedback on close
-                    if (Platform.OS === 'ios') {
-                        Vibration.vibrate(15);
-                    } else {
-                        Vibration.vibrate(25);
-                    }
-                    
                     // Smooth close animation
                     Animated.parallel([
                         Animated.timing(panY, {

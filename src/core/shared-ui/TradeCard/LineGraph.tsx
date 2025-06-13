@@ -15,7 +15,6 @@ import {
   StyleSheet,
   Text,
   Platform,
-  Vibration,
 } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import {
@@ -33,6 +32,7 @@ import {
   Polygon,
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 
@@ -146,8 +146,17 @@ const LineGraph: React.FC<LineGraphProps> = ({
   // Track if we're currently hovering to change line color
   const [isHovering, setIsHovering] = useState(false);
 
-  // Track last haptic feedback time for throttling
-  const lastHapticRef = useRef(0);
+  // Track current data point index for haptic feedback
+  const currentPointIndexRef = useRef<number>(-1);
+
+  // Track last haptic position for distance-based feedback
+  const lastHapticPositionRef = useRef<number>(-1);
+  const lastHapticTimeRef = useRef<number>(-1);
+  const lastPositionRef = useRef<number>(-1);
+  const lastTimeRef = useRef<number>(-1);
+  const hapticIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const isDraggingRef = useRef<boolean>(false);
+  const hapticDistanceThreshold = 3; // Trigger haptic every 3 pixels moved - MUCH more responsive
 
   // Keep track of old data length to see if the data truly changed
   const prevDataLengthRef = useRef(data.length);
@@ -185,20 +194,41 @@ const LineGraph: React.FC<LineGraphProps> = ({
     [dataRange],
   );
 
-  // Light haptic feedback with throttling
-  const triggerLightHaptic = useCallback(() => {
-    const now = Date.now();
-    // Throttle haptic feedback to every 50ms (20 times per second max)
-    if (now - lastHapticRef.current > 50) {
-      lastHapticRef.current = now;
-      if (Platform.OS === 'ios') {
-        // Light impact feedback on iOS
-        Vibration.vibrate(1);
-      } else {
-        // Very short vibration on Android
-        Vibration.vibrate(8);
-      }
+  // Simple distance-based haptic feedback - like iOS scroll wheels
+  const triggerDistanceBasedHaptic = useCallback((currentX: number) => {
+    if (lastHapticPositionRef.current === -1) {
+      // First touch
+      lastHapticPositionRef.current = currentX;
+      Haptics.selectionAsync();
+      return;
     }
+
+    // Calculate distance moved since last haptic
+    const distanceMoved = Math.abs(currentX - lastHapticPositionRef.current);
+    
+    // Trigger haptic on EVERY movement - true scroll wheel feel
+    if (distanceMoved >= 0.5) {
+      // Trigger multiple immediate haptics based on distance
+      const hapticCount = Math.min(5, Math.max(1, Math.floor(distanceMoved * 2)));
+      
+      // Fire haptics immediately without delays
+      for (let i = 0; i < hapticCount; i++) {
+        Haptics.selectionAsync();
+      }
+      
+      lastHapticPositionRef.current = currentX;
+    }
+  }, []);
+
+  // Start simple haptic tracking
+  const startSimpleHaptics = useCallback(() => {
+    // Reset tracking
+    lastHapticPositionRef.current = -1;
+  }, []);
+
+  const stopSimpleHaptics = useCallback(() => {
+    // Reset tracking
+    lastHapticPositionRef.current = -1;
   }, []);
 
   // Called each time the user moves or presses
@@ -225,6 +255,9 @@ const LineGraph: React.FC<LineGraphProps> = ({
         const timestamp = timestamps && timestamps[index] ? timestamps[index] : undefined;
         onPriceHover(dataPoint, timestamp);
       }
+
+      // Return the index for haptic feedback
+      return index;
     },
     [data, displayData, usableChartWidth, interpolateY, onPriceHover, timestamps],
   );
@@ -234,24 +267,35 @@ const LineGraph: React.FC<LineGraphProps> = ({
     return PanResponder.create({
       // Always try to become responder for touches in this area
       onStartShouldSetPanResponder: () => true,
-      // Only respond to horizontal movements or very minimal vertical movement
+      // Respond to ANY movement - ultra sensitive for scroll wheel feel
       onMoveShouldSetPanResponder: (_, { dx, dy }) => {
-        const horizontalThreshold = 2;
-        const verticalThreshold = 8;
-        return Math.abs(dx) > horizontalThreshold && Math.abs(dy) < verticalThreshold;
+        // Capture even the tiniest movements
+        return Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001;
       },
-      // Grant responder and prevent parent from intercepting
+      // Grant responder and start continuous haptic stream
       onPanResponderGrant: evt => {
         setIsHovering(true);
-        calculateHoverPosition(evt.nativeEvent.locationX);
+        const index = calculateHoverPosition(evt.nativeEvent.locationX);
+        // Start continuous haptic stream
+        startSimpleHaptics();
+        triggerDistanceBasedHaptic(evt.nativeEvent.locationX);
       },
       onPanResponderMove: evt => {
-        calculateHoverPosition(evt.nativeEvent.locationX);
-        triggerLightHaptic();
+        const index = calculateHoverPosition(evt.nativeEvent.locationX);
+        // Track movement to adjust haptic stream speed
+        triggerDistanceBasedHaptic(evt.nativeEvent.locationX);
       },
       onPanResponderRelease: () => {
         setIsHovering(false);
         setTooltipPos(null);
+        // Stop continuous haptic stream
+        stopSimpleHaptics();
+        // Reset all tracking
+        currentPointIndexRef.current = -1;
+        lastHapticPositionRef.current = -1;
+        lastHapticTimeRef.current = -1;
+        lastPositionRef.current = -1;
+        lastTimeRef.current = -1;
         // Reset the price to original when hovering stops
         if (onPriceHover) {
           onPriceHover(null);
@@ -260,6 +304,14 @@ const LineGraph: React.FC<LineGraphProps> = ({
       onPanResponderTerminate: () => {
         setIsHovering(false);
         setTooltipPos(null);
+        // Stop continuous haptic stream
+        stopSimpleHaptics();
+        // Reset all tracking
+        currentPointIndexRef.current = -1;
+        lastHapticPositionRef.current = -1;
+        lastHapticTimeRef.current = -1;
+        lastPositionRef.current = -1;
+        lastTimeRef.current = -1;
         // Reset the price to original when hovering stops
         if (onPriceHover) {
           onPriceHover(null);
@@ -270,7 +322,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
       // Prevent other components from becoming responder
       onShouldBlockNativeResponder: () => true,
     });
-  }, [calculateHoverPosition, onPriceHover, triggerLightHaptic]);
+  }, [calculateHoverPosition, onPriceHover, startSimpleHaptics, stopSimpleHaptics, triggerDistanceBasedHaptic]);
 
   // Animate from old data to new data only if the array truly changed
   useLayoutEffect(() => {
