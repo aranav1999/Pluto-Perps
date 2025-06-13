@@ -936,7 +936,7 @@ function SideDrawer({
                       </Text>
                     </View>
                   </View>
-                  <Icons.Arrow width={14} height={14} color={COLORS.greyMid} />
+                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
                 </TouchableOpacity>
 
                 {/* My Launched Tokens Option */}
@@ -955,7 +955,7 @@ function SideDrawer({
                       </Text>
                     </View>
                   </View>
-                  <Icons.Arrow width={14} height={14} color={COLORS.greyMid} />
+                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
                 </TouchableOpacity>
               </View>
             </Animated.View>

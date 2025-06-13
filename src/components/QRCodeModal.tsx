@@ -190,12 +190,12 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                     data={walletAddress}
                                     style={{
                                         backgroundColor: COLORS.white,
-                                        padding: 20,
+                                        padding: 8,
                                     }}
-                                    pieceSize={8}
-                                    pieceBorderRadius={2}
-                                    isPiecesGlued={false}
-                                    color={COLORS.background}
+                                    pieceSize={6}
+                                    pieceBorderRadius={0}
+                                    isPiecesGlued={true}
+                                    color={COLORS.black}
                                 />
                             </View>
 
@@ -325,22 +325,19 @@ const styles = StyleSheet.create({
     },
     qrWrapper: {
         backgroundColor: COLORS.white,
-        borderRadius: 16,
         overflow: 'hidden',
-        width: 260,
-        height: 260,
+        width: 240,
+        height: 240,
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
         shadowColor: COLORS.black,
         shadowOffset: {
             width: 0,
-            height: 4,
+            height: 8,
         },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
-        elevation: 8,
+        shadowOpacity: 0.15,
+        shadowRadius: 12,
+        elevation: 12,
     },
     qrGlow: {
         position: 'absolute',
@@ -348,9 +345,8 @@ const styles = StyleSheet.create({
         left: -8,
         right: -8,
         bottom: -8,
-        // backgroundColor: COLORS.brandPrimary,
-        borderRadius: 24,
-        opacity: 0.05,
+        backgroundColor: COLORS.brandPrimary,
+        opacity: 0.08,
         zIndex: -1,
     },
     qrDescription: {
@@ -412,10 +408,12 @@ const styles = StyleSheet.create({
         minHeight: 48,
     },
     shareButton: {
-        backgroundColor: COLORS.brandBlue,
+        backgroundColor: COLORS.lightBackground,
         borderRadius: 12,
         paddingVertical: 12,
         paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
         flex: 1,
         minHeight: 48,
     },

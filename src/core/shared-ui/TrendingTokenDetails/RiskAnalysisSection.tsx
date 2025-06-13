@@ -130,7 +130,7 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                     {riskReport.topHolders.slice(0, 5).map((holder, index) => (
                         <View key={index} style={styles.holderItem}>
                             <Text style={styles.holderAddress} numberOfLines={1}>
-                                {holder.address.substring(0, 8)}...{holder.address.substring(holder.address.length - 8)}
+                                {holder.address.substring(0, 4)}...{holder.address.substring(holder.address.length - 4)}
                             </Text>
                             <View style={styles.holderBarContainer}>
                                 <View

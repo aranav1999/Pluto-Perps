@@ -147,20 +147,20 @@ const styles = StyleSheet.create({
         marginBottom: 8,
     },
     holderAddress: {
-        width: 120,
+        width: 80,
         fontSize: TYPOGRAPHY.size.xs,
         color: COLORS.white,
     },
     holderBarContainer: {
         flex: 1,
-        height: 6,
+        height: 8,
         backgroundColor: COLORS.darkerBackground,
-        borderRadius: 3,
-        marginHorizontal: 8,
+        borderRadius: 4,
+        marginHorizontal: 12,
     },
     holderBar: {
         height: '100%',
-        borderRadius: 3,
+        borderRadius: 4,
         backgroundColor: COLORS.brandPrimary,
     },
     insiderBar: {
