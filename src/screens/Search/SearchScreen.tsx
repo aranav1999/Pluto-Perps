@@ -331,6 +331,7 @@ export default function SearchScreen() {
     const translateX = useRef(new Animated.Value(0)).current;
     const quickBuyOpacity = useRef(new Animated.Value(0)).current;
     const quickBuyScale = useRef(new Animated.Value(0.8)).current;
+    const shimmerTranslateX = useRef(new Animated.Value(-200)).current;
     const [isSwipeActive, setIsSwipeActive] = useState(false);
     const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
@@ -381,6 +382,14 @@ export default function SearchScreen() {
                 useNativeDriver: true,
               }),
             ]).start();
+
+            // Start shimmer animation
+            shimmerTranslateX.setValue(-200);
+            Animated.timing(shimmerTranslateX, {
+              toValue: 200,
+              duration: 800,
+              useNativeDriver: true,
+            }).start();
           } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
             setIsSwipeActive(false);
             Animated.parallel([
@@ -434,6 +443,7 @@ export default function SearchScreen() {
           // Reset the swipe state
           setIsSwipeActive(false);
           setHasTriggeredVibration(false);
+          shimmerTranslateX.setValue(-200);
           Animated.timing(translateX, {
             toValue: 0,
             duration: 300,
@@ -456,6 +466,7 @@ export default function SearchScreen() {
           // Spring back to original position
           setIsSwipeActive(false);
           setHasTriggeredVibration(false);
+          shimmerTranslateX.setValue(-200);
           Animated.spring(translateX, {
             toValue: 0,
             tension: 100,
@@ -598,10 +609,34 @@ export default function SearchScreen() {
         >
           <View style={styles.quickBuyContainer}>
             <LinearGradient
-              colors={['#4CAF50', '#45a049']}
+              colors={['#00C851', '#00A843', '#007E33', '#005A24']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
               style={styles.quickBuyGradient}
             >
-              <Icons.RocketIcon width={20} height={20} color={COLORS.black} />
+              {/* Shimmer overlay effect */}
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  transform: [{ translateX: shimmerTranslateX }],
+                }}
+              >
+                <LinearGradient
+                  colors={['transparent', 'rgba(255, 255, 255, 0.4)', 'transparent']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{
+                    width: 100,
+                    height: '100%',
+                    transform: [{ skewX: '-20deg' }],
+                  }}
+                />
+              </Animated.View>
+              <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
               <Text style={styles.quickBuyText}>Quick Buy</Text>
             </LinearGradient>
           </View>
@@ -943,7 +978,7 @@ export default function SearchScreen() {
                       { transform: [{ scale: pulseAnim }] }
                     ]}
                   >
-                    <Icons.RocketIcon width={20} height={20} color="#FF6B35" />
+                    <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
                   </Animated.View>
                   <Text style={styles.trendingTitle}>Trending Now</Text>
                 </View>
@@ -1389,27 +1424,32 @@ const styles = StyleSheet.create({
     height: 50,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 12,
-    shadowColor: '#4CAF50',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
+    borderRadius: 16,
+    shadowColor: '#00C851',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 8,
   },
   quickBuyGradient: {
     width: '100%',
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: 16,
     flexDirection: 'row',
     paddingHorizontal: 8,
+    position: 'relative',
+    overflow: 'hidden',
   },
   quickBuyText: {
     fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
-    marginLeft: 4,
+    marginLeft: 6,
+    textShadowColor: 'rgba(0, 0, 0, 0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   tokenImageSkeleton: {
     width: 32,

@@ -76,20 +76,20 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
         const padding = 16;
         const usableWidth = width - (padding * 2);
         const usableHeight = height - 32;
-        
+
         const result = [];
         const startY = height * 0.75; // Start from bottom
         const endY = height * 0.25;   // End near top
-        
+
         for (let i = 0; i < pointCount; i++) {
             const progress = i / (pointCount - 1);
             const x = padding + progress * usableWidth;
-            
+
             // Create upward trend with realistic variations
             const trendY = startY + (endY - startY) * progress;
             const volatility = Math.sin(i * 0.8) * 12 + Math.cos(i * 1.3) * 8;
             const microMovement = Math.sin(i * 2.1) * 4;
-            
+
             const y = Math.max(16, Math.min(height - 16, trendY + volatility + microMovement));
             result.push({ x, y });
         }
@@ -99,18 +99,18 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
     // Create smooth path
     const pathData = React.useMemo(() => {
         if (points.length < 2) return '';
-        
+
         let path = `M ${points[0].x} ${points[0].y}`;
-        
+
         for (let i = 1; i < points.length; i++) {
             const current = points[i];
             const previous = points[i - 1];
-            
+
             // Create smooth bezier curves
             const controlX = (previous.x + current.x) / 2;
             path += ` Q ${controlX} ${previous.y} ${current.x} ${current.y}`;
         }
-        
+
         return path;
     }, [points]);
 
@@ -121,10 +121,10 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
     });
 
     return (
-        <Animated.View style={{ 
-            width, 
-            height, 
-            justifyContent: 'center', 
+        <Animated.View style={{
+            width,
+            height,
+            justifyContent: 'center',
             alignItems: 'center',
             backgroundColor: COLORS.lightBackground,
             opacity: fadeAnim,
@@ -155,7 +155,7 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
                         <Stop offset="1" stopColor="#8E8E93" stopOpacity={0.15} />
                     </SvgLinearGradient>
                 </Defs>
-                
+
                 {/* Main skeleton line */}
                 <Path
                     d={pathData}
@@ -165,7 +165,7 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 />
-                
+
                 {/* Subtle dots at key points */}
                 {points.filter((_, i) => i % 5 === 0 && i > 0).map((point, i) => (
                     <Circle
@@ -177,7 +177,7 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
                         fillOpacity={0.3}
                     />
                 ))}
-                
+
                 {/* End point highlight */}
                 <Circle
                     cx={points[points.length - 1]?.x}
@@ -225,7 +225,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // State for tracking hovered price from graph
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
-    
+
     // Animation values for smooth transitions
     const chartFadeAnim = useRef(new Animated.Value(1)).current;
     const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
@@ -269,9 +269,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 const verticalThreshold = 5;
                 const horizontalThreshold = 20;
                 // Respond to downward movements with reasonable tolerance
-                return Math.abs(dy) > verticalThreshold && 
-                       dy > 0 && 
-                       Math.abs(dx) < horizontalThreshold;
+                return Math.abs(dy) > verticalThreshold &&
+                    dy > 0 &&
+                    Math.abs(dx) < horizontalThreshold;
             },
             onPanResponderGrant: () => {
                 // No haptic feedback on drag start
@@ -279,7 +279,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             onPanResponderMove: (_, { dy }) => {
                 const clampedDy = Math.max(0, dy);
                 panY.setValue(clampedDy);
-                
+
                 // Smooth opacity transition
                 const opacityProgress = clampedDy / (height * 0.3);
                 const newOpacity = Math.max(0.2, 1 - opacityProgress * 0.8);
@@ -288,7 +288,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             onPanResponderRelease: (_, { dy, vy }) => {
                 // More sensitive close detection
                 const shouldClose = dy > 80 || vy > 0.6;
-                
+
                 if (shouldClose) {
                     // Smooth close animation
                     Animated.parallel([
@@ -335,7 +335,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         if (visible) {
             panY.setValue(0);
             opacity.setValue(1);
-            
+
             // Entrance animation
             Animated.parallel([
                 Animated.spring(panY, {
@@ -437,10 +437,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             </TouchableWithoutFeedback>
 
             <Animated.View style={[
-                styles.container, 
-                { 
+                styles.container,
+                {
                     transform: [{ translateY: panY }],
-                    opacity: opacity 
+                    opacity: opacity
                 }
             ]}>
                 {/* Draggable Header Area */}
@@ -477,7 +477,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 </View>
 
-                <ScrollView 
+                <ScrollView
                     style={styles.content}
                     showsVerticalScrollIndicator={false}
                     bounces={false}
@@ -559,28 +559,28 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 ) : null}
                             </View>
 
-                        <View style={styles.timeframeContainer}>
-                            {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
-                                <TouchableOpacity
-                                    key={tf}
-                                    style={[
-                                        styles.timeframeButton,
-                                        selectedTimeframe === tf && styles.selectedTimeframe,
-                                        loading && styles.disabledButton
-                                    ]}
-                                    onPress={() => !loading && handleTimeframeChange(tf as any)}
-                                    disabled={loading}
-                                >
-                                    <Text style={[
-                                        styles.timeframeText,
-                                        selectedTimeframe === tf && styles.selectedTimeframeText,
-                                        loading && styles.disabledText
-                                    ]}>
-                                        {tf}
-                                    </Text>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
+                            <View style={styles.timeframeContainer}>
+                                {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
+                                    <TouchableOpacity
+                                        key={tf}
+                                        style={[
+                                            styles.timeframeButton,
+                                            selectedTimeframe === tf && styles.selectedTimeframe,
+                                            loading && styles.disabledButton
+                                        ]}
+                                        onPress={() => !loading && handleTimeframeChange(tf as any)}
+                                        disabled={loading}
+                                    >
+                                        <Text style={[
+                                            styles.timeframeText,
+                                            selectedTimeframe === tf && styles.selectedTimeframeText,
+                                            loading && styles.disabledText
+                                        ]}>
+                                            {tf}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
                         </View>
                     </View>
 
@@ -607,7 +607,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.infoItem}>
                                 <Text style={styles.infoLabel}>Mint</Text>
                                 <Text style={styles.infoValue} numberOfLines={1}>
-                                    {token.address.substring(0, 6)}...{token.address.substring(token.address.length - 6)}
+                                    {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>

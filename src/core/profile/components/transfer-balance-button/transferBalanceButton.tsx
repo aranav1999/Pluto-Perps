@@ -711,7 +711,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                   <TouchableOpacity
                     style={[
                       modalOverlayStyles.modalButton,
-                      { backgroundColor: COLORS.brandBlue },
+                      { backgroundColor: '#2563EB' },
                       !!transactionStatus && { opacity: 0.5 },
                     ]}
                     onPress={handleSendTransaction}

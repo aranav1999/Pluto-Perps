@@ -81,11 +81,12 @@ interface SwipeableTokenItemProps {
 // SwipeableTokenItem component with optimized re-render prevention
 export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPress }: SwipeableTokenItemProps) => {
   const navigation = useNavigation<HomeScreenNavigationProp>();
-  
+
   // Swipe gesture state
   const translateX = useRef(new Animated.Value(0)).current;
   const quickSellOpacity = useRef(new Animated.Value(0)).current;
   const quickSellScale = useRef(new Animated.Value(0.8)).current;
+  const shimmerTranslateX = useRef(new Animated.Value(-200)).current;
   const [isSwipeActive, setIsSwipeActive] = useState(false);
   const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
@@ -260,6 +261,14 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
               useNativeDriver: true,
             }),
           ]).start();
+
+          // Start shimmer animation
+          shimmerTranslateX.setValue(-200);
+          Animated.timing(shimmerTranslateX, {
+            toValue: 200,
+            duration: 800,
+            useNativeDriver: true,
+          }).start();
         } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
           setIsSwipeActive(false);
           Animated.parallel([
@@ -310,6 +319,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
         // Reset the swipe state
         setIsSwipeActive(false);
         setHasTriggeredVibration(false);
+        shimmerTranslateX.setValue(-200);
         Animated.timing(translateX, {
           toValue: 0,
           duration: 300,
@@ -332,6 +342,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
         // Spring back to original position
         setIsSwipeActive(false);
         setHasTriggeredVibration(false);
+        shimmerTranslateX.setValue(-200);
         Animated.spring(translateX, {
           toValue: 0,
           tension: 100,
@@ -369,10 +380,34 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
       >
         <View style={styles.quickSellContainer}>
           <LinearGradient
-            colors={['#FF6B35', '#FF5722']}
+            colors={['#FF4081', '#E91E63', '#AD1457', '#880E4F']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
             style={styles.quickSellGradient}
           >
-            <Icons.SendIdle width={16} height={16} color={COLORS.white} />
+            {/* Shimmer overlay effect */}
+            <Animated.View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                transform: [{ translateX: shimmerTranslateX }],
+              }}
+            >
+              <LinearGradient
+                colors={['transparent', 'rgba(255, 255, 255, 0.4)', 'transparent']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{
+                  width: 100,
+                  height: '100%',
+                  transform: [{ skewX: '-20deg' }],
+                }}
+              />
+            </Animated.View>
+            <Icons.SendIdle width={18} height={18} color={COLORS.white} />
             <Text style={styles.quickSellText}>Quick Sell</Text>
           </LinearGradient>
         </View>

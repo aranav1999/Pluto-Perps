@@ -176,10 +176,10 @@ export const styles = StyleSheet.create({
         fontWeight: '500',
     },
     section: {
-        marginBottom: 32,
+        marginBottom: -4,
     },
     chartSection: {
-        marginBottom: 32,
+        marginBottom: 24,
     },
     chartContainer: {
         height: 300,
@@ -264,7 +264,7 @@ export const styles = StyleSheet.create({
         letterSpacing: -0.3,
     },
     infoSection: {
-        marginBottom: 32,
+        marginBottom: 24,
         backgroundColor: COLORS.lightBackground,
         borderRadius: 20,
         padding: 24,
@@ -295,7 +295,7 @@ export const styles = StyleSheet.create({
         fontWeight: '600',
     },
     performanceSection: {
-        marginBottom: 32,
+        marginBottom: 24,
         backgroundColor: COLORS.lightBackground,
         borderRadius: 20,
         padding: 24,
@@ -326,7 +326,7 @@ export const styles = StyleSheet.create({
         fontWeight: '600',
     },
     securitySection: {
-        marginBottom: 32,
+        marginBottom: 24,
         backgroundColor: COLORS.lightBackground,
         borderRadius: 16,
         padding: 20,
