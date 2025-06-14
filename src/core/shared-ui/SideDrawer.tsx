@@ -595,375 +595,417 @@ function SideDrawer({
           />
         </TouchableWithoutFeedback>
 
-      <Animated.View
-        style={[
-          styles.drawerContainer,
-          {
-            transform: [
-              { translateX: slideAnim },
-              { scale: Animated.multiply(scaleAnim, mainContentScale) },
-            ],
-          },
-        ]}>
-        {/* Header Section */}
-        <View style={styles.headerSection}>
-          <View style={styles.walletCircle}>
-            <Text style={styles.walletInitials}>W1</Text>
-          </View>
+        <Animated.View
+          style={[
+            styles.drawerContainer,
+            {
+              transform: [
+                {translateX: slideAnim},
+                {scale: Animated.multiply(scaleAnim, mainContentScale)},
+              ],
+            },
+          ]}>
+          {/* Header Section */}
+          <View style={styles.headerSection}>
+            <View style={styles.walletCircle}>
+              <Text style={styles.walletInitials}>W1</Text>
+            </View>
 
-          <Text style={styles.walletTitle}>Wallet 1</Text>
-          <Text style={styles.walletBalance}>
-            ${displayTotalValue.toFixed(2)}
-          </Text>
-
-          <View style={styles.addressContainer}>
-            <Text style={styles.walletAddress}>
-              {formatWalletAddress(walletAddress)}
+            <Text style={styles.walletTitle}>Wallet 1</Text>
+            <Text style={styles.walletBalance}>
+              ${displayTotalValue.toFixed(2)}
             </Text>
-            <TouchableOpacity
-              onPress={handleCopyAddress}
-              style={styles.copyButton}
-              activeOpacity={0.7}>
-              <View style={styles.copyButtonContainer}>
-                <Animated.View
-                  style={[
-                    styles.copyButtonBackground,
-                    {
-                      opacity: buttonBackgroundOpacity,
-                    },
-                  ]}
-                />
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    opacity: copyIconOpacity,
-                    transform: [{ scale: copyIconScale }],
-                  }}>
-                  <Icons.copyIcon
-                    width={16}
-                    height={16}
-                    color={COLORS.greyMid}
+
+            <View style={styles.addressContainer}>
+              <Text style={styles.walletAddress}>
+                {formatWalletAddress(walletAddress)}
+              </Text>
+              <TouchableOpacity
+                onPress={handleCopyAddress}
+                style={styles.copyButton}
+                activeOpacity={0.7}>
+                <View style={styles.copyButtonContainer}>
+                  <Animated.View
+                    style={[
+                      styles.copyButtonBackground,
+                      {
+                        opacity: buttonBackgroundOpacity,
+                      },
+                    ]}
                   />
-                </Animated.View>
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    opacity: checkIconOpacity,
-                    transform: [{ scale: checkIconScale }],
-                  }}>
-                  <Icons.CheckIcon width={16} height={16} color="#22C55E" />
-                </Animated.View>
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      opacity: copyIconOpacity,
+                      transform: [{scale: copyIconScale}],
+                    }}>
+                    <Icons.copyIcon
+                      width={16}
+                      height={16}
+                      color={COLORS.greyMid}
+                    />
+                  </Animated.View>
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      opacity: checkIconOpacity,
+                      transform: [{scale: checkIconScale}],
+                    }}>
+                    <Icons.CheckIcon width={16} height={16} color="#22C55E" />
+                  </Animated.View>
+                </View>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Menu Items */}
+          <View style={styles.menuSection}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handleOpenExportDrawer}>
+              <View style={styles.menuLeft}>
+                <Icons.walletIcon width={20} height={20} color={COLORS.white} />
+                <Text style={styles.menuText}>Export Wallet</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handleNavigateToExplorer}>
+              <View style={styles.menuLeft}>
+                <Icons.searchIcon width={20} height={20} color={COLORS.white} />
+                <Text style={styles.menuText}>Explorer</Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Launch Token Button - Now opens token options drawer */}
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handleOpenTokenOptionsDrawer}
+              activeOpacity={0.7}>
+              <View style={styles.menuLeft}>
+                <Icons.RocketIcon
+                  width={20}
+                  height={20}
+                  color={COLORS.brandBlue}
+                />
+                <Text style={styles.launchTokenText}>Launch Token</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handlePrivacyPolicy}>
+              <View style={styles.menuLeft}>
+                <Icons.PrivacyIcon
+                  width={20}
+                  height={20}
+                  color={COLORS.white}
+                />
+                <Text style={styles.menuText}>Privacy Policy</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handleTermsOfUse}>
+              <View style={styles.menuLeft}>
+                <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
+                <Text style={styles.menuText}>Terms of Use</Text>
               </View>
             </TouchableOpacity>
           </View>
-        </View>
 
-        {/* Menu Items */}
-        <View style={styles.menuSection}>
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleOpenExportDrawer}>
-            <View style={styles.menuLeft}>
-              <Icons.walletIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.menuText}>Export Wallet</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleNavigateToExplorer}>
-            <View style={styles.menuLeft}>
-              <Icons.searchIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.menuText}>Explorer</Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Launch Token Button - Now opens token options drawer */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleOpenTokenOptionsDrawer}
-            activeOpacity={0.7}>
-            <View style={styles.menuLeft}>
-              <Icons.RocketIcon width={20} height={20} color={COLORS.brandBlue} />
-              <Text style={styles.launchTokenText}>Launch Token</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handlePrivacyPolicy}>
-            <View style={styles.menuLeft}>
-              <Icons.PrivacyIcon
-                width={20}
-                height={20}
-                color={COLORS.white}
-              />
-              <Text style={styles.menuText}>Privacy Policy</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleTermsOfUse}>
-            <View style={styles.menuLeft}>
-              <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.menuText}>Terms of Use</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Logout Section - positioned at bottom of middle section */}
-        <View style={styles.logoutSection}>
-          <TouchableOpacity
-            style={styles.logoutMenuItem}
-            onPress={() => {
-              onClose();
-              onLogout();
-            }}
-            activeOpacity={0.7}>
-            <View style={styles.menuLeft}>
-              <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
-              <Text style={styles.logoutMenuText}>Logout</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Bottom Section */}
-        <View style={styles.bottomSection}>
-          <View style={styles.bottomActions}>
+          {/* Logout Section - positioned at bottom of middle section */}
+          <View style={styles.logoutSection}>
             <TouchableOpacity
-              style={[styles.bottomButton, styles.reviewButton]}
-              onPress={handleReview}
+              style={styles.logoutMenuItem}
+              onPress={() => {
+                onClose();
+                onLogout();
+              }}
               activeOpacity={0.7}>
-              <View style={styles.buttonContent}>
-                <View style={styles.starIcon}>
-                  <Text style={styles.starText}>★</Text>
-                </View>
-                <Text
-                  style={[styles.bottomButtonText, styles.reviewButtonText]}>
-                  Rate Us
-                </Text>
+              <View style={styles.menuLeft}>
+                <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
+                <Text style={styles.logoutMenuText}>Logout</Text>
               </View>
             </TouchableOpacity>
+          </View>
 
-            <TouchableOpacity
-              style={[styles.bottomButton, styles.helpButton]}
-              onPress={handleGetHelp}
-              activeOpacity={0.7}>
-              <View style={styles.buttonContent}>
-                <Icons.ChatIcon
+          {/* Bottom Section */}
+          <View style={styles.bottomSection}>
+            <View style={styles.bottomActions}>
+              <TouchableOpacity
+                style={[styles.bottomButton, styles.reviewButton]}
+                onPress={handleReview}
+                activeOpacity={0.7}>
+                <View style={styles.buttonContent}>
+                  <View style={styles.starIcon}>
+                    <Text style={styles.starText}>★</Text>
+                  </View>
+                  <Text
+                    style={[styles.bottomButtonText, styles.reviewButtonText]}>
+                    Rate Us
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.bottomButton, styles.helpButton]}
+                onPress={handleGetHelp}
+                activeOpacity={0.7}>
+                <View style={styles.buttonContent}>
+                  <Icons.ChatIcon
+                    width={20}
+                    height={20}
+                    color={COLORS.brandPrimary}
+                  />
+                  <Text
+                    style={[styles.bottomButtonText, styles.helpButtonText]}>
+                    Get Help
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* Social Links */}
+            <View style={styles.socialLinks}>
+              <TouchableOpacity
+                style={styles.socialButton}
+                onPress={() => handleSocialLink('https://x.com/solanaappkit')}>
+                <Icons.TwitterIcon
                   width={20}
                   height={20}
                   color={COLORS.brandPrimary}
                 />
-                <Text
-                  style={[styles.bottomButtonText, styles.helpButtonText]}>
-                  Get Help
-                </Text>
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.socialButton}
+                onPress={() =>
+                  handleSocialLink('https://t.me/+Y7PELDpOY2IxNjll')
+                }>
+                <Icons.TelegramIcon
+                  width={20}
+                  height={20}
+                  color={COLORS.brandPrimary}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.socialButton}
+                onPress={() => handleSocialLink('https://plutomobile.app/')}>
+                <Icons.WebsiteIcon
+                  width={20}
+                  height={20}
+                  color={COLORS.brandPrimary}
+                />
+              </TouchableOpacity>
+            </View>
           </View>
+        </Animated.View>
 
-          {/* Social Links */}
-          <View style={styles.socialLinks}>
-            <TouchableOpacity
-              style={styles.socialButton}
-              onPress={() => handleSocialLink('https://x.com/solanaappkit')}>
-              <Icons.TwitterIcon
-                width={20}
-                height={20}
-                color={COLORS.brandPrimary}
+        {/* Export Wallet Bottom Sheet Drawer */}
+        {showExportDrawer && (
+          <Modal
+            transparent
+            visible={showExportDrawer}
+            onRequestClose={handleCloseExportDrawer}
+            animationType="none">
+            {/* Backdrop */}
+            <TouchableWithoutFeedback onPress={handleCloseExportDrawer}>
+              <Animated.View
+                style={[
+                  styles.exportBackdrop,
+                  {
+                    opacity: exportBackdropOpacity,
+                  },
+                ]}
               />
-            </TouchableOpacity>
+            </TouchableWithoutFeedback>
 
-            <TouchableOpacity
-              style={styles.socialButton}
-              onPress={() => handleSocialLink('https://t.me/solanaappkit')}>
-              <Icons.TelegramIcon
-                width={20}
-                height={20}
-                color={COLORS.brandPrimary}
-              />
-            </TouchableOpacity>
+            {/* Bottom Sheet Container */}
+            <PanGestureHandler
+              onGestureEvent={onGestureEvent}
+              onHandlerStateChange={onHandlerStateChange}>
+              <Animated.View
+                style={[
+                  styles.exportBottomSheet,
+                  {
+                    transform: [
+                      {translateY: exportDrawerTranslateY},
+                      {translateY: dragY},
+                    ],
+                  },
+                ]}>
+                {/* Drag Handle */}
+                <View style={styles.dragHandle} />
 
-            <TouchableOpacity
-              style={styles.socialButton}
-              onPress={() => handleSocialLink('https://plutomobile.app/')}>
-              <Icons.WebsiteIcon
-                width={20}
-                height={20}
-                color={COLORS.brandPrimary}
-              />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Animated.View>
-
-      {/* Export Wallet Bottom Sheet Drawer */}
-      {showExportDrawer && (
-        <Modal
-          transparent
-          visible={showExportDrawer}
-          onRequestClose={handleCloseExportDrawer}
-          animationType="none">
-          {/* Backdrop */}
-          <TouchableWithoutFeedback onPress={handleCloseExportDrawer}>
-            <Animated.View
-              style={[
-                styles.exportBackdrop,
-                {
-                  opacity: exportBackdropOpacity,
-                },
-              ]}
-            />
-          </TouchableWithoutFeedback>
-
-          {/* Bottom Sheet Container */}
-          <PanGestureHandler
-            onGestureEvent={onGestureEvent}
-            onHandlerStateChange={onHandlerStateChange}>
-            <Animated.View
-              style={[
-                styles.exportBottomSheet,
-                {
-                  transform: [
-                    { translateY: exportDrawerTranslateY },
-                    { translateY: dragY },
-                  ],
-                },
-              ]}>
-              {/* Drag Handle */}
-              <View style={styles.dragHandle} />
-
-              {/* WebView Container */}
-              <View style={styles.webViewContainer}>
-                {isWebViewLoading && (
-                  <View style={styles.loadingContainer}>
-                    <ActivityIndicator
-                      size="large"
-                      color={COLORS.brandPrimary}
-                    />
-                    <Text style={styles.loadingText}>Loading...</Text>
-                  </View>
+                {/* WebView Container */}
+                <View style={styles.webViewContainer}>
+                  {isWebViewLoading && (
+                    <View style={styles.loadingContainer}>
+                      <ActivityIndicator
+                        size="large"
+                        color={COLORS.brandPrimary}
+                      />
+                      <Text style={styles.loadingText}>Loading...</Text>
+                    </View>
                 )}
 
-                <WebView
-                  source={{
-                    uri: 'https://privy-export.netlify.app/',
-                  }}
-                  userAgent="Mozilla/5.0 (Mobile; rv:1.0) Gecko/1.0 Firefox/1.0"
-                  style={styles.webView}
-                  onLoadStart={() => setIsWebViewLoading(true)}
-                  onLoadEnd={() => setIsWebViewLoading(false)}
-                  onError={syntheticEvent => {
-                    const { nativeEvent } = syntheticEvent;
-                    console.warn('WebView error: ', nativeEvent);
-                    setIsWebViewLoading(false);
-                  }}
-                  startInLoadingState={true}
-                  javaScriptEnabled={true}
-                  domStorageEnabled={true}
-                  allowsInlineMediaPlayback={true}
-                  mediaPlaybackRequiresUserAction={false}
-                  scalesPageToFit={false}
-                  userScalable={false}
-                  initialScale={1.0}
-                  showsHorizontalScrollIndicator={false}
-                  showsVerticalScrollIndicator={false}
-                />
-              </View>
-            </Animated.View>
-          </PanGestureHandler>
-        </Modal>
-      )}
+                  <WebView
+                    source={{
+                      uri: 'https://privy-export.netlify.app/',
+                    }}
+                    userAgent="Mozilla/5.0 (Mobile; rv:1.0) Gecko/1.0 Firefox/1.0"
+                    style={styles.webView}
+                    onLoadStart={() => setIsWebViewLoading(true)}
+                    onLoadEnd={() => setIsWebViewLoading(false)}
+                    onError={syntheticEvent => {
+                      const {nativeEvent} = syntheticEvent;
+                      console.warn('WebView error: ', nativeEvent);
+                      setIsWebViewLoading(false);
+                    }}
+                    startInLoadingState={true}
+                    javaScriptEnabled={true}
+                    domStorageEnabled={true}
+                    allowsInlineMediaPlayback={true}
+                    mediaPlaybackRequiresUserAction={false}
+                    scalesPageToFit={false}
+                    userScalable={false}
+                    initialScale={1.0}
+                    showsHorizontalScrollIndicator={false}
+                    showsVerticalScrollIndicator={false}
+                    injectedJavaScript={`
+                      // Set dark color scheme for keyboard
+                      const style = document.createElement('style');
+                      style.innerHTML = \`
+                        * {
+                          color-scheme: dark;
+                        }
+                        html {
+                          color-scheme: dark;
+                        }
+                        input, textarea, select {
+                          color-scheme: dark;
+                        }
+                      \`;
+                      document.head.appendChild(style);
+                      
+                      // Also add meta tag for color scheme
+                      const meta = document.createElement('meta');
+                      meta.name = 'color-scheme';
+                      meta.content = 'dark';
+                      document.head.appendChild(meta);
+                      
+                      true; // Required for injectedJavaScript
+                    `}
+                  />
+                </View>
+              </Animated.View>
+            </PanGestureHandler>
+          </Modal>
+        )}
 
-      {/* Token Options Bottom Sheet Drawer */}
-      {showTokenOptionsDrawer && (
-        <Modal
-          transparent
-          visible={showTokenOptionsDrawer}
-          onRequestClose={handleCloseTokenOptionsDrawer}
-          animationType="none">
-          {/* Backdrop */}
-          <TouchableWithoutFeedback onPress={handleCloseTokenOptionsDrawer}>
-            <Animated.View
-              style={[
-                styles.exportBackdrop,
-                {
-                  opacity: tokenOptionsBackdropOpacity,
-                },
-              ]}
-            />
-          </TouchableWithoutFeedback>
+        {/* Token Options Bottom Sheet Drawer */}
+        {showTokenOptionsDrawer && (
+          <Modal
+            transparent
+            visible={showTokenOptionsDrawer}
+            onRequestClose={handleCloseTokenOptionsDrawer}
+            animationType="none">
+            {/* Backdrop */}
+            <TouchableWithoutFeedback onPress={handleCloseTokenOptionsDrawer}>
+              <Animated.View
+                style={[
+                  styles.exportBackdrop,
+                  {
+                    opacity: tokenOptionsBackdropOpacity,
+                  },
+                ]}
+              />
+            </TouchableWithoutFeedback>
 
-          {/* Bottom Sheet Container */}
-          <PanGestureHandler
-            onGestureEvent={onTokenOptionsGestureEvent}
-            onHandlerStateChange={onTokenOptionsHandlerStateChange}>
-            <Animated.View
-              style={[
-                styles.tokenOptionsBottomSheet,
-                {
-                  transform: [
-                    { translateY: tokenOptionsTranslateY },
-                    { translateY: tokenOptionsDragY },
-                  ],
-                },
-              ]}>
-              {/* Drag Handle */}
-              <View style={styles.dragHandle} />
+            {/* Bottom Sheet Container */}
+            <PanGestureHandler
+              onGestureEvent={onTokenOptionsGestureEvent}
+              onHandlerStateChange={onTokenOptionsHandlerStateChange}>
+              <Animated.View
+                style={[
+                  styles.tokenOptionsBottomSheet,
+                  {
+                    transform: [
+                      {translateY: tokenOptionsTranslateY},
+                      {translateY: tokenOptionsDragY},
+                    ],
+                  },
+                ]}>
+                {/* Drag Handle */}
+                <View style={styles.dragHandle} />
 
-              {/* Content */}
-              <View style={styles.tokenOptionsContent}>
-                <Text style={styles.tokenOptionsTitle}>Token Options</Text>
-                <Text style={styles.tokenOptionsSubtitle}>
-                  Choose an option to continue
-                </Text>
+                {/* Content */}
+                <View style={styles.tokenOptionsContent}>
+                  <Text style={styles.tokenOptionsTitle}>Token Options</Text>
+                  <Text style={styles.tokenOptionsSubtitle}>
+                    Choose an option to continue
+                  </Text>
 
-                {/* Launch via PumpFun Option */}
-                <TouchableOpacity
-                  style={styles.tokenOption}
-                  onPress={handleLaunchViaPumpFun}
-                  activeOpacity={0.6}>
-                  <View style={styles.tokenOptionLeft}>
-                    <View style={styles.tokenOptionIcon}>
-                      <Icons.RocketIcon width={22} height={22} color={COLORS.brandBlue} />
+                  {/* Launch via PumpFun Option */}
+                  <TouchableOpacity
+                    style={styles.tokenOption}
+                    onPress={handleLaunchViaPumpFun}
+                    activeOpacity={0.6}>
+                    <View style={styles.tokenOptionLeft}>
+                      <View style={styles.tokenOptionIcon}>
+                        <Icons.RocketIcon
+                          width={22}
+                          height={22}
+                          color={COLORS.brandBlue}
+                        />
+                      </View>
+                      <View style={styles.tokenOptionInfo}>
+                        <Text style={styles.tokenOptionTitle}>
+                          Launch via PumpFun
+                        </Text>
+                        <Text style={styles.tokenOptionDescription}>
+                          Create and launch a new token on Pump.fun
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.tokenOptionInfo}>
-                      <Text style={styles.tokenOptionTitle}>Launch via PumpFun</Text>
-                      <Text style={styles.tokenOptionDescription}>
-                        Create and launch a new token on Pump.fun
-                      </Text>
-                    </View>
-                  </View>
-                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
-                </TouchableOpacity>
+                    {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
+                  </TouchableOpacity>
 
-                {/* My Launched Tokens Option */}
-                <TouchableOpacity
-                  style={styles.tokenOption}
-                  onPress={handleViewMyTokens}
-                  activeOpacity={0.6}>
-                  <View style={styles.tokenOptionLeft}>
-                    <View style={styles.tokenOptionIcon}>
-                      <Icons.walletIcon width={22} height={22} color={COLORS.brandBlue} />
+                  {/* My Launched Tokens Option */}
+                  <TouchableOpacity
+                    style={styles.tokenOption}
+                    onPress={handleViewMyTokens}
+                    activeOpacity={0.6}>
+                    <View style={styles.tokenOptionLeft}>
+                      <View style={styles.tokenOptionIcon}>
+                        <Icons.walletIcon
+                          width={22}
+                          height={22}
+                          color={COLORS.brandBlue}
+                        />
+                      </View>
+                      <View style={styles.tokenOptionInfo}>
+                        <Text style={styles.tokenOptionTitle}>
+                          My Launched Tokens
+                        </Text>
+                        <Text style={styles.tokenOptionDescription}>
+                          View and manage your launched tokens
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.tokenOptionInfo}>
-                      <Text style={styles.tokenOptionTitle}>My Launched Tokens</Text>
-                      <Text style={styles.tokenOptionDescription}>
-                        View and manage your launched tokens
-                      </Text>
-                    </View>
-                  </View>
-                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
-                </TouchableOpacity>
-              </View>
-            </Animated.View>
-          </PanGestureHandler>
-        </Modal>
-      )}
-    </Modal>
-  );
+                    {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
+                  </TouchableOpacity>
+                </View>
+              </Animated.View>
+            </PanGestureHandler>
+          </Modal>
+        )}
+      </Modal>
+    );
 }
 
 export default SideDrawer;
