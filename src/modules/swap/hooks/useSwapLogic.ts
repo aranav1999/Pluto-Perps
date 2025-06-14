@@ -154,20 +154,20 @@ export function useSwapLogic(
           }
         }
       } else {
-        // Try to get USDC from cache first
+        // Try to get SEND from cache first
         initialOutputToken = swapDataCache.getDefaultOutputToken();
         if (!initialOutputToken) {
-          // Cache not ready, fetch USDC
-          console.log('[SwapScreen] Cache not ready, fetching USDC token...');
+          // Cache not ready, fetch SEND
+          console.log('[SwapScreen] Cache not ready, fetching SEND token...');
           setPendingTokenOps({ input: false, output: true });
           try {
-            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+            initialOutputToken = await fetchTokenMetadata('SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa');
           } catch (err) {
-            console.error('[SwapScreen] Error fetching USDC token:', err);
-            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+            console.error('[SwapScreen] Error fetching SEND token:', err);
+            initialOutputToken = await fetchTokenMetadata('SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa');
           }
         } else {
-          console.log('[SwapScreen] Using cached USDC token - instant load!');
+          console.log('[SwapScreen] Using cached SEND token - instant load!');
         }
       }
 
