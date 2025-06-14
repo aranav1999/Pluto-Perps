@@ -6,6 +6,7 @@ export { default as transactionHistoryReducer } from './reducer';
 export {
   fetchTransactionHistory,
   autoFetchTransactionHistory,
+  loadMoreTransactions,
   clearTransactionHistory,
   clearAllTransactionHistory,
   clearError,
@@ -28,4 +29,13 @@ export {
 export {
   fetchWalletTransactionHistory,
   processTransactionHistory,
-} from './service'; 
+} from './service';
+
+// Types
+export type {
+  BirdeyeTokenInfo,
+  BirdeyeTransaction,
+  TransactionHistoryState,
+  FetchTransactionHistoryPayload,
+  TransactionHistoryResponse,
+} from './types'; 

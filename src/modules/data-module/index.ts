@@ -53,6 +53,7 @@ export * from './hooks/useFetchTokens';
 export * from './hooks/useCoingecko';
 export * from './hooks/useTokenDetails';
 export { useTokenSearch } from './hooks/useTokenSearch';
+export { usePortfolioTokenSearch } from './hooks/usePortfolioTokenSearch';
 
 // Export utilities
 export * from './utils/tokenUtils';

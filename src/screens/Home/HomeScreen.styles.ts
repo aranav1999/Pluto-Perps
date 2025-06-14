@@ -713,7 +713,7 @@ export const styles = StyleSheet.create({
     left: 0,
     width: '100%',
     height: screenHeight * 0.5,
-    zIndex: 2,
+    zIndex: 0, // At background level
   },
   shootingStarContainer: {
     position: 'absolute',
@@ -749,5 +749,20 @@ export const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
     borderRadius: 50,
+  },
+  shootingStarTouchOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: screenHeight * 0.4,
+    zIndex: 1,
+  },
+  backgroundTouchArea: {
+    position: 'absolute',
+    top: 80, // Below header
+    left: 0,
+    width: '100%',
+    height: screenHeight * 0.3, // Cover upper background area
   },
 }); 

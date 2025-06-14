@@ -232,11 +232,41 @@ export const styles = StyleSheet.create({
     marginTop: 2,
   },
   usdValue: {
-    fontFamily: TYPOGRAPHY.fontFamily,
-    fontSize: TYPOGRAPHY.size.xs,
-    letterSpacing: TYPOGRAPHY.letterSpacing,
+    fontSize: 12,
     color: COLORS.greyMid,
-    marginTop: 1,
+    marginTop: 2,
+  },
+  
+  // Load More Pagination Styles
+  loadMoreContainer: {
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  loadMoreLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  loadMoreText: {
+    fontSize: 14,
+    color: COLORS.greyMid,
+    marginLeft: 8,
+  },
+  loadMoreButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    backgroundColor: `${COLORS.brandBlue}10`,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: `${COLORS.brandBlue}30`,
+    gap: 8,
+  },
+  loadMoreButtonText: {
+    fontSize: 14,
+    color: COLORS.brandBlue,
     fontWeight: '500',
   },
 }); 

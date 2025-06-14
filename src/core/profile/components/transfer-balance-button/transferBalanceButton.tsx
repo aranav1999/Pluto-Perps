@@ -32,7 +32,7 @@ import {
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { TokenInfo, fetchTokenBalance, DEFAULT_SOL_TOKEN } from '@/modules/data-module';
-import SelectTokenModal from '@/modules/swap/components/SelectTokenModal';
+import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { ENDPOINTS } from '@/shared/config/constants';
@@ -101,6 +101,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
+  
+  // Get portfolio tokens from Redux state for portfolio-based token search
+  const portfolioTokens = useAppSelector(state => state.portfolio.birdeyeData.tokens);
 
   const { wallet, address, isMWA } = useWallet();
 
@@ -729,10 +732,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       </Modal>
 
       {/* Token Selection Modal */}
-      <SelectTokenModal
+      <SelectPortfolioTokenModal
         visible={showSelectTokenModal}
         onClose={() => setShowSelectTokenModal(false)}
         onTokenSelected={handleTokenSelected}
+        portfolioTokens={portfolioTokens || []}
       />
     </View>
   );

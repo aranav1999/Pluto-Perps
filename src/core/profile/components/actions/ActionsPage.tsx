@@ -411,9 +411,12 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   const {
     transactions: birdeyeTransactions,
     loading: birdeyeLoading,
+    loadingMore: birdeyeLoadingMore,
     error: birdeyeError,
+    hasMore: birdeyeHasMore,
     refreshHistory,
     autoFetch,
+    loadMore,
   } = useTransactionHistory(walletAddress);
 
   // Convert Birdeye transactions to Action format for UI compatibility
@@ -456,6 +459,19 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
       setTimeout(() => setIsRefreshing(false), 500);
     }
   }, [walletAddress, refreshHistory, onExternalRefresh]);
+
+  // Handle load more
+  const handleLoadMore = useCallback(() => {
+    if (!walletAddress || !birdeyeHasMore || birdeyeLoadingMore) return;
+    
+    console.log('Loading more transactions...');
+    loadMore();
+  }, [walletAddress, birdeyeHasMore, birdeyeLoadingMore, loadMore]);
+
+  // Handle scroll to bottom for infinite scroll
+  const handleEndReached = useCallback(() => {
+    handleLoadMore();
+  }, [handleLoadMore]);
 
   // Group actions by date
   const groupedActions = useMemo(() => {
@@ -526,6 +542,27 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
     );
   }
 
+  // Footer component for load more
+  const renderFooter = () => {
+    if (!birdeyeHasMore) return null;
+    
+    return (
+      <View style={styles.loadMoreContainer}>
+        {birdeyeLoadingMore ? (
+          <View style={styles.loadMoreLoading}>
+            <ActivityIndicator size="small" color={COLORS.brandBlue} />
+            <Text style={styles.loadMoreText}>Loading more transactions...</Text>
+          </View>
+        ) : (
+          <TouchableOpacity style={styles.loadMoreButton} onPress={handleLoadMore}>
+            <Text style={styles.loadMoreButtonText}>Load More</Text>
+            <FontAwesome5 name="chevron-down" size={12} color={COLORS.brandBlue} />
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
       <SectionList
@@ -553,6 +590,9 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
             tintColor={COLORS.brandBlue}
           />
         }
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.1}
+        ListFooterComponent={renderFooter}
       />
 
       <ActionDetailModal

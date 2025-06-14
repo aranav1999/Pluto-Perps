@@ -476,6 +476,7 @@ export default function HomeScreen() {
 
   // Handle tap on upper half
   const handleUpperHalfTap = (event: any) => {
+    console.log('🌟 Shooting star tap detected!', event.nativeEvent);
     const { locationX, locationY } = event.nativeEvent;
     
     // Add very light and subtle haptic feedback
@@ -585,7 +586,7 @@ export default function HomeScreen() {
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
         <SafeAreaView style={styles.container}>
           {/* Background Image with Fade Effect */}
-          <View style={styles.backgroundContainer}>
+          <View style={styles.backgroundContainer} pointerEvents="none">
             <ImageBackground
               source={PlutoImage2}
               style={styles.backgroundImage}
@@ -606,6 +607,7 @@ export default function HomeScreen() {
                 ]}
                 locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
                 style={styles.gradientOverlay}
+                pointerEvents="none"
               />
             </ImageBackground>
 
@@ -620,6 +622,7 @@ export default function HomeScreen() {
               ]}
               locations={[0, 0.3, 0.6, 0.85, 1]}
               style={styles.bottomFade}
+              pointerEvents="none"
             />
           </View>
 
@@ -627,97 +630,91 @@ export default function HomeScreen() {
           <Animated.View style={[styles.star, styles.star2, { 
             opacity: star2Opacity, 
             transform: [{ scale: star2Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star3, { 
             opacity: star3Opacity, 
             transform: [{ scale: star3Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star4, { 
             opacity: star4Opacity, 
             transform: [{ scale: star4Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star5, { 
             opacity: star5Opacity, 
             transform: [{ scale: star5Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star6, { 
             opacity: star6Opacity, 
             transform: [{ scale: star6Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star7, { 
             opacity: star7Opacity, 
             transform: [{ scale: star7Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star8, { 
             opacity: star8Opacity, 
             transform: [{ scale: star8Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star9, { 
             opacity: star9Opacity, 
             transform: [{ scale: star9Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star10, { 
             opacity: star10Opacity, 
             transform: [{ scale: star10Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star11, { 
             opacity: star11Opacity, 
             transform: [{ scale: star11Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star12, { 
             opacity: star12Opacity, 
             transform: [{ scale: star12Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star13, { 
             opacity: star13Opacity, 
             transform: [{ scale: star13Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star14, { 
             opacity: star14Opacity, 
             transform: [{ scale: star14Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
           <Animated.View style={[styles.star, styles.star15, { 
             opacity: star15Opacity, 
             transform: [{ scale: star15Glow }] 
-          }]}>
+          }]} pointerEvents="none">
             <View style={styles.starDot} />
           </Animated.View>
 
-          {/* Touchable area for upper half */}
-          <Pressable
-            style={styles.upperHalfTouchArea}
-            onPress={handleUpperHalfTap}
-          />
-
           {/* Shooting Stars */}
           {shootingStars.map(star => (
-            <View key={star.id} style={styles.shootingStarContainer}>
+            <View key={star.id} style={styles.shootingStarContainer} pointerEvents="none">
               {/* Render trail segments (back to front) */}
               {star.segments.map((segment, index) => (
                 <Animated.View
@@ -893,6 +890,20 @@ export default function HomeScreen() {
               </View>
             )}
           </ScrollView>
+
+          {/* Touchable area for shooting stars - positioned on top of all content */}
+          <Pressable
+            style={[styles.upperHalfTouchArea, {
+              position: 'absolute',
+              top: 80, // Below header
+              left: 0,
+              width: '100%',
+              height: SCREEN_HEIGHT * 0.4,
+              zIndex: 999, // Very high z-index to be on top
+            }]}
+            onPress={handleUpperHalfTap}
+            pointerEvents="box-none"
+          />
         </SafeAreaView>
       </Animated.View>
 

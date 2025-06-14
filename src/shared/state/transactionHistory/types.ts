@@ -28,6 +28,7 @@ export interface BirdeyeTransaction {
 export interface TransactionHistoryState {
   data: Record<string, BirdeyeTransaction[]>; // Indexed by wallet address
   loading: Record<string, boolean>;
+  loadingMore: Record<string, boolean>; // For pagination loading
   error: Record<string, string | null>;
   lastFetched: Record<string, number>;
   hasMore: Record<string, boolean>; // For pagination
@@ -37,6 +38,7 @@ export interface FetchTransactionHistoryPayload {
   walletAddress: string;
   forceRefresh?: boolean;
   limit?: number;
+  loadMore?: boolean; // For pagination
 }
 
 export interface TransactionHistoryResponse {

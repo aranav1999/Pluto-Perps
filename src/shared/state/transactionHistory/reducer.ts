@@ -10,6 +10,7 @@ import { fetchWalletTransactionHistory, processTransactionHistory } from './serv
 const initialState: TransactionHistoryState = {
   data: {},
   loading: {},
+  loadingMore: {},
   error: {},
   lastFetched: {},
   hasMore: {},
@@ -19,7 +20,7 @@ const initialState: TransactionHistoryState = {
 export const fetchTransactionHistory = createAsyncThunk(
   'transactionHistory/fetchTransactionHistory',
   async (payload: FetchTransactionHistoryPayload, { getState, rejectWithValue }) => {
-    const { walletAddress, forceRefresh = false, limit = 50 } = payload;
+    const { walletAddress, forceRefresh = false, limit = 50, loadMore = false } = payload;
     
     if (!walletAddress) {
       return rejectWithValue('Wallet address is required');
@@ -31,17 +32,28 @@ export const fetchTransactionHistory = createAsyncThunk(
     const currentTime = Date.now();
     const cacheTime = 2 * 60 * 1000; // 2 minutes cache
 
-    // Check if we should skip fetch due to recent cache
-    const hasRecentData = state.transactionHistory.data[walletAddress]?.length > 0;
-    const isFresh = currentTime - lastFetched < cacheTime;
+    // For load more, always fetch new data
+    if (!loadMore) {
+      // Check if we should skip fetch due to recent cache (only for initial load)
+      const hasRecentData = state.transactionHistory.data[walletAddress]?.length > 0;
+      const isFresh = currentTime - lastFetched < cacheTime;
 
-    if (hasRecentData && isFresh && !forceRefresh) {
-      console.log('Using cached transaction history data');
-      return state.transactionHistory.data[walletAddress] || [];
+      if (hasRecentData && isFresh && !forceRefresh) {
+        console.log('Using cached transaction history data');
+        return {
+          transactions: state.transactionHistory.data[walletAddress] || [],
+          hasMore: state.transactionHistory.hasMore[walletAddress] || false,
+          isLoadMore: false,
+        };
+      }
     }
 
     try {
-      const response = await fetchWalletTransactionHistory(walletAddress, limit);
+      // For pagination, calculate the offset based on existing data
+      const existingTransactions = state.transactionHistory.data[walletAddress] || [];
+      const offset = loadMore ? existingTransactions.length : 0;
+      
+      const response = await fetchWalletTransactionHistory(walletAddress, limit, offset);
       
       // Process transactions to group related swaps
       const processedTransactions = processTransactionHistory(response.data.items);
@@ -49,10 +61,35 @@ export const fetchTransactionHistory = createAsyncThunk(
       return {
         transactions: processedTransactions,
         hasMore: response.data.has_next,
+        isLoadMore: loadMore,
       };
     } catch (error: any) {
       return rejectWithValue(error.message || 'Failed to fetch transaction history');
     }
+  }
+);
+
+// Load more transactions
+export const loadMoreTransactions = createAsyncThunk(
+  'transactionHistory/loadMoreTransactions',
+  async (walletAddress: string, { dispatch, getState }) => {
+    if (!walletAddress) return;
+
+    const state = getState() as { transactionHistory: TransactionHistoryState };
+    const hasMore = state.transactionHistory.hasMore[walletAddress];
+    const loading = state.transactionHistory.loading[walletAddress];
+    const loadingMore = state.transactionHistory.loadingMore[walletAddress];
+
+    // Don't load more if there's no more data or already loading
+    if (!hasMore || loading || loadingMore) {
+      return;
+    }
+
+    return dispatch(fetchTransactionHistory({ 
+      walletAddress, 
+      loadMore: true,
+      limit: 30 // Smaller limit for load more
+    }));
   }
 );
 
@@ -88,6 +125,7 @@ const transactionHistorySlice = createSlice({
       const walletAddress = action.payload;
       delete state.data[walletAddress];
       delete state.loading[walletAddress];
+      delete state.loadingMore[walletAddress];
       delete state.error[walletAddress];
       delete state.lastFetched[walletAddress];
       delete state.hasMore[walletAddress];
@@ -97,6 +135,7 @@ const transactionHistorySlice = createSlice({
     clearAllTransactionHistory: (state) => {
       state.data = {};
       state.loading = {};
+      state.loadingMore = {};
       state.error = {};
       state.lastFetched = {};
       state.hasMore = {};
@@ -119,15 +158,32 @@ const transactionHistorySlice = createSlice({
     builder
       .addCase(fetchTransactionHistory.pending, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
-        state.loading[walletAddress] = true;
+        const isLoadMore = action.meta.arg.loadMore;
+        
+        if (isLoadMore) {
+          state.loadingMore[walletAddress] = true;
+        } else {
+          state.loading[walletAddress] = true;
+        }
         state.error[walletAddress] = null;
       })
       .addCase(fetchTransactionHistory.fulfilled, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
+        const isLoadMore = action.meta.arg.loadMore;
         
         if (typeof action.payload === 'object' && 'transactions' in action.payload) {
           // New data from API
-          state.data[walletAddress] = action.payload.transactions;
+          const newTransactions = action.payload.transactions;
+          
+          if (isLoadMore || action.payload.isLoadMore) {
+            // Append new transactions to existing ones
+            const existingTransactions = state.data[walletAddress] || [];
+            state.data[walletAddress] = [...existingTransactions, ...newTransactions];
+          } else {
+            // Replace with new transactions
+            state.data[walletAddress] = newTransactions;
+          }
+          
           state.hasMore[walletAddress] = action.payload.hasMore;
           state.lastFetched[walletAddress] = Date.now();
         } else {
@@ -136,10 +192,12 @@ const transactionHistorySlice = createSlice({
         }
         
         state.loading[walletAddress] = false;
+        state.loadingMore[walletAddress] = false;
       })
       .addCase(fetchTransactionHistory.rejected, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
         state.loading[walletAddress] = false;
+        state.loadingMore[walletAddress] = false;
         state.error[walletAddress] = action.payload as string || 'Failed to fetch transaction history';
       });
   },

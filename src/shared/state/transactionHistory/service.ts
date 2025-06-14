@@ -27,6 +27,31 @@ const shouldFilterTransaction = (transaction: { quote?: { address?: string; symb
 };
 
 /**
+ * Check if a transfer should be filtered out (too small or system-generated)
+ */
+const shouldFilterSmallTransfer = (transferData: any): boolean => {
+  // Filter out very small SOL transfers (likely fees/rent)
+  if (transferData.transferType === 'SOL') {
+    const solAmount = transferData.ui_amount || 0;
+    if (Math.abs(solAmount) < 0.001) { // Less than 0.001 SOL
+      console.log(`🚫 Filtering out small SOL transfer: ${solAmount} SOL`);
+      return true;
+    }
+  }
+
+  // Filter out very small token transfers (likely dust)
+  if (transferData.transferType === 'TOKEN') {
+    const tokenAmount = transferData.ui_amount || 0;
+    if (Math.abs(tokenAmount) < 0.0001) { // Very small token amounts
+      console.log(`🚫 Filtering out small token transfer: ${tokenAmount} ${transferData.symbol}`);
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
  * Fetch swap transactions from Birdeye API
  */
 const fetchBirdeyeSwapTransactions = async (
@@ -106,21 +131,55 @@ const fetchHeliusTransferTransactions = async (
 
     const data = await response.json();
     
-    // Convert Helius transactions to Birdeye-compatible format for transfers only
+    // Convert Helius transactions to Birdeye-compatible format for ONLY direct transfers
     const transferTransactions = data
       .filter((tx: any) => {
-        // Only include actual transfers, not swaps (swaps are handled by Birdeye)
+        // STRICT FILTERING: Only include direct transfers
         const hasNativeTransfers = tx.nativeTransfers && tx.nativeTransfers.length > 0;
         const hasTokenTransfers = tx.tokenTransfers && tx.tokenTransfers.length > 0;
-        const hasSwapEvents = tx.events?.swap;
         
-        // Include transfers but exclude swaps
-        return (hasNativeTransfers || hasTokenTransfers) && !hasSwapEvents;
+        // Exclude ANY transaction that has swap events
+        const hasSwapEvents = tx.events?.swap;
+        if (hasSwapEvents) {
+          return false;
+        }
+        
+        // Exclude transactions with multiple operations (likely complex transactions)
+        const hasMultipleTokenTransfers = tx.tokenTransfers && tx.tokenTransfers.length > 1;
+        const hasMultipleNativeTransfers = tx.nativeTransfers && tx.nativeTransfers.length > 1;
+        if (hasMultipleTokenTransfers || hasMultipleNativeTransfers) {
+          console.log(`🚫 Filtering out multi-transfer transaction: ${tx.signature}`);
+          return false;
+        }
+        
+        // Exclude transactions with other complex events
+        if (tx.events && Object.keys(tx.events).length > 0) {
+          console.log(`🚫 Filtering out transaction with events: ${Object.keys(tx.events).join(', ')}`);
+          return false;
+        }
+        
+        // Only include if it's PURELY a transfer (native OR token, not both)
+        const isPureTransfer = (hasNativeTransfers && !hasTokenTransfers) || 
+                              (!hasNativeTransfers && hasTokenTransfers);
+        
+        if (!isPureTransfer) {
+          console.log(`🚫 Filtering out mixed transfer transaction: ${tx.signature}`);
+          return false;
+        }
+        
+        // Additional check: ensure it's a simple transfer transaction
+        const instructionCount = tx.instructions ? tx.instructions.length : 0;
+        if (instructionCount > 3) { // Simple transfers should have very few instructions
+          console.log(`🚫 Filtering out complex transaction with ${instructionCount} instructions: ${tx.signature}`);
+          return false;
+        }
+        
+        return true;
       })
       .map((tx: any) => convertHeliusToTransferTransaction(tx, walletAddress))
       .filter(Boolean); // Remove null values
 
-    console.log(`Helius transfers fetched: ${data.length}, converted: ${transferTransactions.length}`);
+    console.log(`Helius transfers fetched: ${data.length}, after strict filtering: ${transferTransactions.length}`);
     return transferTransactions;
     
   } catch (error: any) {
@@ -134,7 +193,43 @@ const fetchHeliusTransferTransactions = async (
  */
 const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddress: string): any | null => {
   try {
-    const { signature, timestamp, nativeTransfers, tokenTransfers } = heliusTransaction;
+    const { signature, timestamp, nativeTransfers, tokenTransfers, description, type } = heliusTransaction;
+    
+    // Additional strict filtering based on transaction type and description
+    if (type && type !== 'TRANSFER' && type !== 'transfer') {
+      console.log(`🚫 Filtering out non-transfer type: ${type}`);
+      return null;
+    }
+    
+    // Filter out transactions that are clearly system-generated or part of other operations
+    if (description) {
+      const desc = description.toLowerCase();
+      
+      // Filter out common system transactions
+      if (desc.includes('create account') || 
+          desc.includes('system program') ||
+          desc.includes('rent exemption') ||
+          desc.includes('account creation') ||
+          desc.includes('initialize account') ||
+          desc.includes('swap') ||
+          desc.includes('exchange') ||
+          desc.includes('trade') ||
+          desc.includes('pool') ||
+          desc.includes('stake') ||
+          desc.includes('unstake') ||
+          desc.includes('claim') ||
+          desc.includes('harvest') ||
+          desc.includes('withdraw') ||
+          desc.includes('deposit') ||
+          desc.includes('mint') ||
+          desc.includes('burn') ||
+          desc.includes('close account') ||
+          desc.includes('token program') ||
+          desc.includes('associated token')) {
+        console.log(`🚫 Filtering out system/operation transaction: ${description}`);
+        return null;
+      }
+    }
     
     // Handle SOL transfers
     if (nativeTransfers && nativeTransfers.length > 0) {
@@ -143,6 +238,35 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
       const amount = transfer.amount;
       const fromAddress = transfer.fromUserAccount;
       const toAddress = transfer.toUserAccount;
+      const solAmount = amount / 1_000_000_000;
+      
+      // Filter out very small SOL transfers (fees, rent, etc.)
+      if (Math.abs(solAmount) < 0.00001) {
+        console.log(`🚫 Filtering out small SOL transfer: ${solAmount} SOL`);
+        return null;
+      }
+      
+      // Additional check: ensure this is a direct transfer between two accounts
+      if (!fromAddress || !toAddress || fromAddress === toAddress) {
+        console.log(`🚫 Filtering out invalid transfer addresses`);
+        return null;
+      }
+      
+      // Filter out transfers to/from known system accounts
+      const systemAccounts = [
+        '11111111111111111111111111111111', // System Program
+        'SysvarRent111111111111111111111111111111111', // Rent Sysvar
+        'SysvarC1ock11111111111111111111111111111111', // Clock Sysvar
+        'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', // Token Program
+        'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL', // Associated Token Program
+      ];
+      
+      if (systemAccounts.includes(fromAddress) || systemAccounts.includes(toAddress)) {
+        console.log(`🚫 Filtering out transfer to/from system account`);
+        return null;
+      }
+      
+      console.log(`✅ Direct SOL transfer: ${isSender ? 'SENT' : 'RECEIVED'} ${solAmount} SOL`);
       
       return {
         quote: {
@@ -152,11 +276,11 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
           amount: amount,
           type: 'transfer',
           type_swap: isSender ? 'from' : 'to',
-          ui_amount: amount / 1_000_000_000,
+          ui_amount: solAmount,
           price: 0, // Price will be filled in by token service
           nearest_price: 0,
           change_amount: isSender ? -amount : amount,
-          ui_change_amount: isSender ? -(amount / 1_000_000_000) : (amount / 1_000_000_000)
+          ui_change_amount: isSender ? -solAmount : solAmount
         },
         base: {
           symbol: isSender ? 'SOL' : 'Unknown',
@@ -165,16 +289,16 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
           amount: amount,
           type: 'transfer',
           type_swap: isSender ? 'from' : 'to',
-          ui_amount: amount / 1_000_000_000,
+          ui_amount: solAmount,
           price: 0,
           nearest_price: 0,
           change_amount: isSender ? -amount : amount,
-          ui_change_amount: isSender ? -(amount / 1_000_000_000) : (amount / 1_000_000_000)
+          ui_change_amount: isSender ? -solAmount : solAmount
         },
         base_price: 0,
         quote_price: 0,
         tx_hash: signature,
-        source: 'transfer',
+        source: 'direct_transfer',
         block_unix_time: timestamp || Math.floor(Date.now() / 1000),
         tx_type: 'transfer',
         address: '',
@@ -199,6 +323,31 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
       const decimals = transfer.decimals || 0;
       const fromAddress = transfer.fromUserAccount;
       const toAddress = transfer.toUserAccount;
+      const tokenAmount = amount / Math.pow(10, decimals);
+      
+      // Filter out very small token transfers (dust)
+      if (Math.abs(tokenAmount) < 0.00001) {
+        console.log(`🚫 Filtering out small token transfer: ${tokenAmount} ${transfer.symbol || 'Token'}`);
+        return null;
+      }
+      
+      // Additional check: ensure this is a direct transfer between two accounts
+      if (!fromAddress || !toAddress || fromAddress === toAddress) {
+        console.log(`🚫 Filtering out invalid token transfer addresses`);
+        return null;
+      }
+      
+      // Filter out known system tokens or wrapped tokens that are often used in complex operations
+      const systemTokens = [
+        'So11111111111111111111111111111111111111112', // Wrapped SOL
+      ];
+      
+      if (systemTokens.includes(transfer.mint)) {
+        console.log(`🚫 Filtering out system token transfer: ${transfer.symbol}`);
+        return null;
+      }
+      
+      console.log(`✅ Direct token transfer: ${isSender ? 'SENT' : 'RECEIVED'} ${tokenAmount} ${transfer.symbol || 'Token'}`);
       
       return {
         quote: {
@@ -208,11 +357,11 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
           amount: amount,
           type: 'transfer',
           type_swap: isSender ? 'from' : 'to',
-          ui_amount: amount / Math.pow(10, decimals),
+          ui_amount: tokenAmount,
           price: 0,
           nearest_price: 0,
           change_amount: isSender ? -amount : amount,
-          ui_change_amount: isSender ? -(amount / Math.pow(10, decimals)) : (amount / Math.pow(10, decimals))
+          ui_change_amount: isSender ? -tokenAmount : tokenAmount
         },
         base: {
           symbol: 'Unknown',
@@ -230,7 +379,7 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
         base_price: 0,
         quote_price: 0,
         tx_hash: signature,
-        source: 'transfer',
+        source: 'direct_transfer',
         block_unix_time: timestamp || Math.floor(Date.now() / 1000),
         tx_type: 'transfer',
         address: '',
@@ -260,28 +409,36 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
  */
 export const fetchWalletTransactionHistory = async (
   walletAddress: string,
-  limit: number = 50
+  limit: number = 50,
+  offset: number = 0
 ): Promise<TransactionHistoryResponse> => {
   try {
-    console.log('Fetching comprehensive transaction history for wallet:', walletAddress);
+    console.log(`Fetching comprehensive transaction history for wallet: ${walletAddress}, limit: ${limit}, offset: ${offset}`);
+    
+    // For pagination, we need to adjust our approach since APIs might have different pagination methods
+    // For now, we'll fetch more data and skip the offset locally
+    const adjustedLimit = limit + offset;
     
     // Fetch both swaps and transfers in parallel
     const [swapTransactions, transferTransactions] = await Promise.all([
-      fetchBirdeyeSwapTransactions(walletAddress, Math.floor(limit * 0.7)), // 70% for swaps
-      fetchHeliusTransferTransactions(walletAddress, Math.floor(limit * 0.3)) // 30% for transfers
+      fetchBirdeyeSwapTransactions(walletAddress, Math.floor(adjustedLimit * 0.7)), // 70% for swaps
+      fetchHeliusTransferTransactions(walletAddress, Math.floor(adjustedLimit * 0.3)) // 30% for transfers
     ]);
 
     // Combine and sort by timestamp
     const allTransactions = [...swapTransactions, ...transferTransactions]
-      .sort((a, b) => b.block_unix_time - a.block_unix_time)
-      .slice(0, limit); // Limit final results
+      .sort((a, b) => b.block_unix_time - a.block_unix_time);
 
-    console.log(`Combined transaction history: ${swapTransactions.length} swaps + ${transferTransactions.length} transfers = ${allTransactions.length} total`);
+    // Apply pagination by slicing the results
+    const paginatedTransactions = allTransactions.slice(offset, offset + limit);
+    const hasMore = allTransactions.length > offset + limit;
+
+    console.log(`Combined transaction history: ${swapTransactions.length} swaps + ${transferTransactions.length} transfers = ${allTransactions.length} total, returning ${paginatedTransactions.length} (offset: ${offset})`);
     
     return {
       data: {
-        items: allTransactions,
-        has_next: allTransactions.length >= limit,
+        items: paginatedTransactions,
+        has_next: hasMore,
       },
       success: true,
     };

@@ -152,44 +152,44 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
       };
     } else if (birdeyeData && isSwap) {
       // Handle swap transactions
-      const { quote, base, source, base_price, quote_price, block_unix_time } = birdeyeData;
-      
-      return {
+    const { quote, base, source, base_price, quote_price, block_unix_time } = birdeyeData;
+    
+    return {
         isTransfer: false,
-        inputToken: {
-          symbol: base?.symbol || 'Unknown',
-          address: base?.address || '',
-          amount: Math.abs(base?.ui_amount || 0),
-          rawAmount: Math.abs(base?.change_amount || 0),
-          decimals: base?.decimals || 9,
-          price: base?.price || base_price || 0,
-          usdValue: Math.abs(base?.ui_amount || 0) * (base?.price || base_price || 0),
-          isInput: base?.type_swap === 'from'
-        },
-        outputToken: {
-          symbol: quote?.symbol || 'Unknown',
-          address: quote?.address || '',
-          amount: Math.abs(quote?.ui_amount || 0),
-          rawAmount: Math.abs(quote?.change_amount || 0),
-          decimals: quote?.decimals || 9,
-          price: quote?.price || quote_price || 0,
-          usdValue: Math.abs(quote?.ui_amount || 0) * (quote?.price || quote_price || 0),
-          isOutput: quote?.type_swap === 'to'
-        },
-        dexInfo: {
-          source: source,
-          sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
-          blockTime: block_unix_time,
-          txHash: birdeyeData.tx_hash,
-          poolAddress: birdeyeData.address || '',
-        },
-        priceInfo: {
-          inputPrice: base?.price || base_price || 0,
-          outputPrice: quote?.price || quote_price || 0,
-          nearestInputPrice: base?.nearest_price || 0,
-          nearestOutputPrice: quote?.nearest_price || 0,
-        }
-      };
+      inputToken: {
+        symbol: base?.symbol || 'Unknown',
+        address: base?.address || '',
+        amount: Math.abs(base?.ui_amount || 0),
+        rawAmount: Math.abs(base?.change_amount || 0),
+        decimals: base?.decimals || 9,
+        price: base?.price || base_price || 0,
+        usdValue: Math.abs(base?.ui_amount || 0) * (base?.price || base_price || 0),
+        isInput: base?.type_swap === 'from'
+      },
+      outputToken: {
+        symbol: quote?.symbol || 'Unknown',
+        address: quote?.address || '',
+        amount: Math.abs(quote?.ui_amount || 0),
+        rawAmount: Math.abs(quote?.change_amount || 0),
+        decimals: quote?.decimals || 9,
+        price: quote?.price || quote_price || 0,
+        usdValue: Math.abs(quote?.ui_amount || 0) * (quote?.price || quote_price || 0),
+        isOutput: quote?.type_swap === 'to'
+      },
+      dexInfo: {
+        source: source,
+        sourceName: source?.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()) || 'Unknown DEX',
+        blockTime: block_unix_time,
+        txHash: birdeyeData.tx_hash,
+        poolAddress: birdeyeData.address || '',
+      },
+      priceInfo: {
+        inputPrice: base?.price || base_price || 0,
+        outputPrice: quote?.price || quote_price || 0,
+        nearestInputPrice: base?.nearest_price || 0,
+        nearestOutputPrice: quote?.nearest_price || 0,
+      }
+    };
     }
     
     return null;
@@ -209,12 +209,12 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
         tokenAddresses = [
           transactionDetails.inputToken?.address,
           transactionDetails.outputToken?.address,
-        ].filter(Boolean);
+      ].filter(Boolean);
       }
       
       if (tokenAddresses.length > 0) {
-        const tokenInfo = await getTransactionTokenInfo(tokenAddresses);
-        setBulkTokenInfo(tokenInfo);
+      const tokenInfo = await getTransactionTokenInfo(tokenAddresses);
+      setBulkTokenInfo(tokenInfo);
       }
     } catch (error) {
       console.warn('Failed to load bulk token info:', error);
@@ -589,50 +589,50 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                           </Text>
                         </View>
                         {transactionDetails.dexInfo.poolAddress && (
-                          <View style={styles.dexInfoRow}>
-                            <Text style={styles.dexLabel}>Pool Address</Text>
-                            <TouchableOpacity
+                        <View style={styles.dexInfoRow}>
+                          <Text style={styles.dexLabel}>Pool Address</Text>
+                          <TouchableOpacity
                               onPress={() => copyToClipboard(transactionDetails.dexInfo.poolAddress, 'pool')}
                               style={styles.addressContainer}
-                            >
-                              <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
-                                {truncateAddress(transactionDetails.dexInfo.poolAddress)}
-                              </Text>
+                          >
+                            <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
+                              {truncateAddress(transactionDetails.dexInfo.poolAddress)}
+                            </Text>
                               <FontAwesome5
                                 name={copiedAddress === 'pool' ? 'check' : 'copy'}
                                 size={12}
                                 color={copiedAddress === 'pool' ? '#4caf50' : COLORS.brandBlue}
                                 style={styles.copyIcon}
                               />
-                            </TouchableOpacity>
-                          </View>
+                          </TouchableOpacity>
+                        </View>
                         )}
                       </View>
                     </View>
 
                     {/* Price Analytics for Swaps */}
                     {transactionDetails.priceInfo && (
-                      <View style={styles.priceSection}>
-                        <Text style={styles.sectionSubtitle}>Price Information</Text>
-                        <View style={styles.priceGrid}>
-                          <View style={styles.priceItem}>
-                            <Text style={styles.priceLabel}>
-                              {transactionDetails.inputToken.symbol} Price
-                            </Text>
-                            <Text style={styles.priceValue}>
-                              ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
-                            </Text>
-                          </View>
-                          <View style={styles.priceItem}>
-                            <Text style={styles.priceLabel}>
-                              {transactionDetails.outputToken.symbol} Price
-                            </Text>
-                            <Text style={styles.priceValue}>
-                              ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
-                            </Text>
-                          </View>
+                    <View style={styles.priceSection}>
+                      <Text style={styles.sectionSubtitle}>Price Information</Text>
+                      <View style={styles.priceGrid}>
+                        <View style={styles.priceItem}>
+                          <Text style={styles.priceLabel}>
+                            {transactionDetails.inputToken.symbol} Price
+                          </Text>
+                          <Text style={styles.priceValue}>
+                            ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
+                          </Text>
+                        </View>
+                        <View style={styles.priceItem}>
+                          <Text style={styles.priceLabel}>
+                            {transactionDetails.outputToken.symbol} Price
+                          </Text>
+                          <Text style={styles.priceValue}>
+                            ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
+                          </Text>
                         </View>
                       </View>
+                    </View>
                     )}
                   </View>
                 )}

@@ -3,6 +3,7 @@ import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { 
   fetchTransactionHistory, 
   autoFetchTransactionHistory,
+  loadMoreTransactions,
   clearTransactionHistory,
   clearError,
   triggerRefresh 
@@ -20,6 +21,7 @@ export const useTransactionHistory = (walletAddress?: string) => {
   // Extract data for current wallet
   const transactions = walletAddress ? (transactionHistory.data[walletAddress] || []) : [];
   const loading = walletAddress ? (transactionHistory.loading[walletAddress] || false) : false;
+  const loadingMore = walletAddress ? (transactionHistory.loadingMore[walletAddress] || false) : false;
   const error = walletAddress ? (transactionHistory.error[walletAddress] || null) : null;
   const hasMore = walletAddress ? (transactionHistory.hasMore[walletAddress] || false) : false;
   const lastFetched = walletAddress ? (transactionHistory.lastFetched[walletAddress] || 0) : 0;
@@ -45,6 +47,11 @@ export const useTransactionHistory = (walletAddress?: string) => {
     return fetchHistory(true);
   }, [dispatch, walletAddress, fetchHistory]);
 
+  const loadMore = useCallback(() => {
+    if (!walletAddress) return;
+    return dispatch(loadMoreTransactions(walletAddress));
+  }, [dispatch, walletAddress]);
+
   const clearHistory = useCallback(() => {
     if (!walletAddress) return;
     dispatch(clearTransactionHistory(walletAddress));
@@ -62,6 +69,7 @@ export const useTransactionHistory = (walletAddress?: string) => {
     // Data
     transactions,
     loading,
+    loadingMore,
     error,
     hasMore,
     isStale,
@@ -71,6 +79,7 @@ export const useTransactionHistory = (walletAddress?: string) => {
     fetchHistory,
     autoFetch,
     refreshHistory,
+    loadMore,
     clearHistory,
     clearErrorState,
   };

@@ -4,6 +4,7 @@ import { autoFetchTransactionHistory } from '../transactionHistory/reducer';
 
 /**
  * Middleware that automatically triggers transaction history fetch when user logs in
+ * or when the app starts with an existing session
  */
 export const transactionHistoryMiddleware: Middleware = (store) => (next) => (action) => {
   // Call the next middleware first
@@ -14,12 +15,10 @@ export const transactionHistoryMiddleware: Middleware = (store) => (next) => (ac
     const { address } = action.payload;
     
     if (address) {
-      console.log('Login detected, auto-fetching transaction history for:', address);
+      console.log('Login detected, immediately fetching transaction history for:', address);
       
-      // Dispatch auto-fetch transaction history with a slight delay to ensure auth state is updated
-      setTimeout(() => {
-        store.dispatch(autoFetchTransactionHistory(address));
-      }, 100);
+      // Dispatch auto-fetch transaction history immediately (no delay)
+      (store.dispatch as any)(autoFetchTransactionHistory(address));
     }
   }
 
