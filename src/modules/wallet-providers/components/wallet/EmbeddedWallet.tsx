@@ -10,6 +10,7 @@ import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { loginSuccess } from '@/shared/state/auth/reducer';
 import COLORS from '@/assets/colors';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 import type { Web3MobileWallet } from '@solana-mobile/mobile-wallet-adapter-protocol-web3js';
 import type { Cluster, PublicKey as SolanaPublicKey } from '@solana/web3.js';
@@ -241,6 +242,7 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
   const { auth: authConfig } = useCustomization();
   const navigation = useAppNavigation();
   const dispatch = useAppDispatch();
+  const analytics = useAnalytics();
   
   // Local state to track which button is connecting
   const [connectingButton, setConnectingButton] = useState<string | null>(null);
@@ -284,10 +286,22 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     setConnectingButton('mwa');
     onAuthStart?.(); // Notify parent that auth is starting
     
+    // Track MWA login attempt
+    analytics.trackButtonPress('Continue with MWA', 'LoginScreen');
+    analytics.trackLoginStarted({
+      provider: 'mwa',
+      login_method: 'mwa',
+    });
+    
     try {
       // Check if we're on Android AND if all required modules are available
       if (Platform.OS !== 'android') {
         console.log('MWA not supported on this platform');
+        analytics.trackLoginFailure({
+          provider: 'mwa',
+          login_method: 'mwa',
+          error_message: 'MWA not supported on this platform',
+        });
         setConnectingButton(null);
         setAuthStarted(false);
         onAuthError?.();
@@ -297,6 +311,11 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       // Check if MWA modules are available (might not be in Expo Go)
       if (!transact || !PublicKey || !Buffer) {
         console.log('MWA modules not available in this environment');
+        analytics.trackLoginFailure({
+          provider: 'mwa',
+          login_method: 'mwa',
+          error_message: 'MWA modules not available in this environment',
+        });
         setConnectingButton(null);
         setAuthStarted(false);
         onAuthError?.();
@@ -330,6 +349,26 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
 
         console.log('MWA connection successful, address:', base58Address);
 
+        // Track successful MWA login
+        analytics.trackLoginSuccess({
+          provider: 'mwa',
+          login_method: 'mwa',
+          wallet_address: base58Address,
+        });
+
+        analytics.trackWalletConnected({
+          provider: 'mwa',
+          wallet_address: base58Address,
+          login_method: 'mwa',
+        });
+
+        // Identify user with wallet address
+        analytics.identifyUser(base58Address, {
+          provider: 'mwa',
+          login_method: 'mwa',
+          wallet_address: base58Address,
+        });
+
         // First dispatch the loginSuccess action directly
         dispatch(
           loginSuccess({
@@ -350,12 +389,36 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         }, 100);
       } else {
         console.log('MWA connection failed: No accounts found');
+        analytics.trackLoginFailure({
+          provider: 'mwa',
+          login_method: 'mwa',
+          error_message: 'No accounts found in MWA authorization result',
+        });
         setConnectingButton(null);
         setAuthStarted(false);
         onAuthError?.();
       }
     } catch (error) {
       console.log('MWA connection cancelled or failed:', error);
+      
+      // Track MWA login failure or cancellation
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const isUserCancellation = errorMessage.includes('cancelled') || errorMessage.includes('cancel');
+      
+      if (isUserCancellation) {
+        analytics.trackLoginCancelled({
+          provider: 'mwa',
+          login_method: 'mwa',
+          error_message: errorMessage,
+        });
+      } else {
+        analytics.trackLoginFailure({
+          provider: 'mwa',
+          login_method: 'mwa',
+          error_message: errorMessage,
+        });
+      }
+      
       setConnectingButton(null);
       setAuthStarted(false);
       onAuthError?.();
@@ -407,6 +470,9 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     setConnectingButton('google');
     onAuthStart?.(); // Notify parent that auth is starting
     
+    // Track Google login button press
+    analytics.trackButtonPress('Continue with Google', 'LoginScreen');
+    
     try {
       if (loginWithGoogle) {
         console.log('Logging in with Google and passing navigation');
@@ -426,6 +492,9 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     setConnectingButton('apple');
     onAuthStart?.(); // Notify parent that auth is starting
     
+    // Track Apple login button press
+    analytics.trackButtonPress('Continue with Apple', 'LoginScreen');
+    
     try {
       if (loginWithApple) {
         console.log('Starting Apple login in EmbeddedWallet...');
@@ -433,6 +502,11 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         // Check if we're on iOS
         if (Platform.OS !== 'ios') {
           console.log('Apple login not available on this platform');
+          analytics.trackLoginFailure({
+            provider: 'privy',
+            login_method: 'apple',
+            error_message: 'Apple login not available on this platform',
+          });
           setConnectingButton(null);
           setAuthStarted(false);
           onAuthError?.();
@@ -466,6 +540,9 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     console.log('[EmbeddedWalletAuth] Email login button pressed');
     setConnectingButton('email');
     onAuthStart?.(); // Notify parent that auth is starting
+    
+    // Track Email login button press
+    analytics.trackButtonPress('Continue with Email', 'LoginScreen');
     
     try {
       console.log('Starting email login process...');

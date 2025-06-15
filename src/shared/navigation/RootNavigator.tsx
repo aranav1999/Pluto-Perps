@@ -9,13 +9,11 @@ import { TokenMillScreen } from '@/modules/token-mill';
 import { NftScreen } from '@/modules/nft';
 import { MeteoraScreen } from '@/modules/meteora';
 import LaunchlabsScreen from '@/modules/raydium/screens/LaunchlabsScreen';
-import FollowersFollowingListScreen from '@/core/profile/components/followers-following-listScreen/FollowersFollowingListScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
 import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
 import SendFundsScreen from '@/screens/SendFunds/SendFundsScreen';
 
-import { MercuroScreen } from '@/modules/mercuryo';
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
 import OnrampScreen from '@/modules/moonpay/screens/OnrampScreen';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -142,7 +140,6 @@ export default function RootNavigator() {
           <Stack.Screen name="TokenMill" component={TokenMillScreen} />
           <Stack.Screen name="NftScreen" component={NftScreen} />
           <Stack.Screen name="PumpSwap" component={PumpSwapScreen} />
-          <Stack.Screen name="MercuroScreen" component={MercuroScreen} />
           <Stack.Screen name="LaunchlabsScreen" component={LaunchlabsScreen} />
           <Stack.Screen name="MeteoraScreen" component={MeteoraScreen} />
           <Stack.Screen name="HomeScreen" component={HomeScreen} />

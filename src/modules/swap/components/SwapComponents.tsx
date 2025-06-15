@@ -18,10 +18,10 @@ import LottieView from 'lottie-react-native';
 
 import { styles } from '../screens/SwapScreen.styles';
 import COLORS from '@/assets/colors';
-import Icons from '@/assets/svgs';
 import { TokenInfo } from '@/modules/data-module';
 import { SwapProvider } from '../services/tradeService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 const { width } = Dimensions.get('window');
 
@@ -994,10 +994,24 @@ export const SwapDetailsDropdown = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const animationHeight = useRef(new Animated.Value(0)).current;
   const rotationValue = useRef(new Animated.Value(0)).current;
+  const analytics = useAnalytics();
 
   const toggleExpanded = () => {
     const newExpandedState = !isExpanded;
     setIsExpanded(newExpandedState);
+    
+    // Track swap details modal opened/closed
+    if (newExpandedState) {
+      analytics.trackModalOpened('SwapDetails', {
+        input_token: inputToken?.symbol,
+        output_token: outputToken?.symbol,
+      });
+    } else {
+      analytics.trackModalClosed('SwapDetails', {
+        input_token: inputToken?.symbol,
+        output_token: outputToken?.symbol,
+      });
+    }
 
     // Animate height
     Animated.timing(animationHeight, {
@@ -1095,7 +1109,16 @@ export const SwapDetailsDropdown = ({
           {solscanTxSig && (
             <View style={styles.swapDetailRow}>
               <Text style={styles.swapDetailLabel}>Transaction</Text>
-              <TouchableOpacity onPress={onViewTransaction}>
+              <TouchableOpacity 
+                onPress={() => {
+                  analytics.trackButtonPress('View on Solscan', 'SwapDetailsDropdown', {
+                    transaction_signature: solscanTxSig,
+                    input_token: inputToken?.symbol,
+                    output_token: outputToken?.symbol,
+                  });
+                  onViewTransaction();
+                }}
+              >
                 <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
                   View on Solscan
                 </Text>

@@ -163,7 +163,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 10,
     borderWidth: 1,
-    borderColor: COLORS.lightBackground,
+    borderColor: COLORS.brandPrimary,
     elevation: 5,
     top: '50%',
   },

@@ -27,6 +27,9 @@ const TransactionNotification = () => {
     (state: RootState) => state.notification,
   );
 
+  // Debug logging
+  console.log('[TransactionNotification] State:', { visible, message, type });
+
   // Animation for sliding up/down
   const slideAnim = useRef(new Animated.Value(100)).current;
   // Animation for opacity

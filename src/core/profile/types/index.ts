@@ -5,7 +5,6 @@
 // Import needed types
 import { AssetItem, PortfolioData } from '@/modules/data-module';
 import { StyleProp, ViewStyle } from 'react-native';
-import { ThreadPost } from '../../thread/types';
 import { NftItem } from '@/modules/nft';
 
 // User profile data structure
@@ -47,7 +46,6 @@ export interface ProfileData {
 export interface ProfileProps {
   isOwnProfile?: boolean;
   user?: UserProfileData;
-  posts?: ThreadPost[];
   nfts?: NftItem[];
   loadingNfts?: boolean;
   fetchNftsError?: string | null;
@@ -57,47 +55,6 @@ export interface ProfileProps {
   onDeleteAccountPress?: () => void;
 }
 
-// Profile view component props
-export interface ProfileViewProps {
-  isOwnProfile: boolean;
-  user: UserProfileData;
-  myPosts: ThreadPost[];
-  myNFTs: NftItem[];
-  loadingNfts?: boolean;
-  fetchNftsError?: string | null;
-  onAvatarPress?: () => void;
-  onEditProfile?: () => void;
-  onShareProfile?: () => void;
-  onLogout?: () => void;
-  amIFollowing?: boolean;
-  areTheyFollowingMe?: boolean;
-  onFollowPress?: () => void;
-  onUnfollowPress?: () => void;
-  followersCount?: number;
-  followingCount?: number;
-  onPressFollowers?: () => void;
-  onPressFollowing?: () => void;
-  onPressPost?: (post: ThreadPost) => void;
-  containerStyle?: StyleProp<ViewStyle> | object;
-  myActions?: any[];
-  loadingActions?: boolean;
-  fetchActionsError?: string | null;
-  // Portfolio related props
-  portfolioData?: PortfolioData;
-  onRefreshPortfolio?: () => void;
-  refreshingPortfolio?: boolean;
-  onAssetPress?: (asset: AssetItem) => void;
-  // New loading state prop to prevent flickering
-  isLoading?: boolean;
-  onEditPost?: (post: ThreadPost) => void;
-}
-
-// Extended ProfileViewProps with optional share/logout callbacks
-export interface ExtendedProfileViewProps extends ProfileViewProps {
-  onEditPost?: (post: ThreadPost) => void;
-  onShareProfile?: () => void;
-  onLogout?: () => void;
-}
 
 // User profile info component props
 export interface UserProfileInfoProps {
@@ -156,22 +113,6 @@ export interface UserProfileInfoProps {
   };
 }
 
-// Profile tabs component props
-export interface ProfileTabsProps {
-  myPosts: ThreadPost[];
-  myNFTs: NftItem[];
-  loadingNfts?: boolean;
-  fetchNftsError?: string | null;
-  myActions: any[];
-  loadingActions?: boolean;
-  fetchActionsError?: string | null;
-  onPressPost?: (post: ThreadPost) => void;
-  portfolioData?: PortfolioData;
-  onRefreshPortfolio?: () => void;
-  refreshingPortfolio?: boolean;
-  onAssetPress?: (asset: AssetItem) => void;
-  onEditPost?: (post: ThreadPost) => void;
-}
 
 // Actions page component props
 export interface ActionsPageProps {

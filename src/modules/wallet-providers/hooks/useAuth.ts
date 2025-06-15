@@ -8,6 +8,7 @@ import {useAppSelector} from '@/shared/hooks/useReduxHooks';
 import {VersionedTransaction, PublicKey} from '@solana/web3.js';
 import {useLoginWithOAuth} from '@privy-io/expo';
 import { StandardWallet, LoginMethod, WalletMonitorParams } from '../types';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 /**
  * Summarized usage:
@@ -21,6 +22,7 @@ export function useAuth() {
   const dispatch = useDispatch();
   const navigation = useAppNavigation();
   const authState = useAppSelector(state => state.auth);
+  const analytics = useAnalytics();
 
   // Get wallet address and provider from Redux state
   const storedAddress = authState.address;
@@ -58,14 +60,30 @@ export function useAuth() {
     } : null;
 
     const loginWithGoogle = useCallback(async () => {
+      const startTime = Date.now();
+      
       try {
         console.log('[useAuth] Starting Google OAuth login...');
+        
+        // Track login attempt started
+        analytics.trackLoginStarted({
+          provider: 'privy',
+          login_method: 'google',
+        });
+        
         // Use direct OAuth login instead of handlePrivyLogin
         const result = await loginWithOAuth({ provider: 'google' });
         console.log('[useAuth] OAuth login result:', result);
         
         if (!result) {
-          throw new Error('Google authentication was cancelled or failed');
+          const error = 'Google authentication was cancelled or failed';
+          analytics.trackLoginFailure({
+            provider: 'privy',
+            login_method: 'google',
+            error_message: error,
+            duration_ms: Date.now() - startTime,
+          });
+          throw new Error(error);
         }
         
         console.log('[useAuth] Starting Solana wallet monitoring after successful login');
@@ -92,6 +110,28 @@ export function useAuth() {
             // Set initial username from the wallet address when logging in
             const initialUsername = info.address.substring(0, 6);
             console.log('[useAuth] Setting initial username:', initialUsername);
+            
+            // Track successful login and wallet connection
+            analytics.trackLoginSuccess({
+              provider: 'privy',
+              login_method: 'google',
+              wallet_address: info.address,
+              duration_ms: Date.now() - startTime,
+            });
+
+            analytics.trackWalletConnected({
+              provider: 'privy',
+              wallet_address: info.address,
+              login_method: 'google',
+            });
+
+            // Identify user with wallet address
+            analytics.identifyUser(info.address, {
+              provider: 'privy',
+              login_method: 'google',
+              username: initialUsername,
+              wallet_address: info.address,
+            });
             
             dispatch(loginSuccess({
               provider: 'privy', 
@@ -103,13 +143,31 @@ export function useAuth() {
         });
       } catch (error) {
         console.error('[useAuth] Google login error:', error);
+        
+        // Track login failure
+        analytics.trackLoginFailure({
+          provider: 'privy',
+          login_method: 'google',
+          error_message: error instanceof Error ? error.message : String(error),
+          duration_ms: Date.now() - startTime,
+        });
+        
         throw error; // Re-throw to allow parent component to handle
       }
-    }, [loginWithOAuth, monitorSolanaWallet, solanaWallet, dispatch, navigation]);
+    }, [loginWithOAuth, monitorSolanaWallet, solanaWallet, dispatch, navigation, analytics]);
 
     const loginWithApple = useCallback(async () => {
+      const startTime = Date.now();
+      
       try {
         console.log('[useAuth] Starting Apple login process...');
+        
+        // Track login attempt started
+        analytics.trackLoginStarted({
+          provider: 'privy',
+          login_method: 'apple',
+        });
+        
         // Use direct OAuth login with proper error handling
         const result = await loginWithOAuth({ 
           provider: 'apple',
@@ -120,7 +178,14 @@ export function useAuth() {
         
         // Check if we have a valid authentication result before proceeding
         if (!result) {
-          throw new Error('Apple authentication was cancelled or failed');
+          const error = 'Apple authentication was cancelled or failed';
+          analytics.trackLoginCancelled({
+            provider: 'privy',
+            login_method: 'apple',
+            error_message: error,
+            duration_ms: Date.now() - startTime,
+          });
+          throw new Error(error);
         }
         
         console.log('[useAuth] Starting Solana wallet monitoring after successful login');
@@ -148,6 +213,28 @@ export function useAuth() {
             const initialUsername = info.address.substring(0, 6);
             console.log('[useAuth] Setting initial username:', initialUsername);
             
+            // Track successful login and wallet connection
+            analytics.trackLoginSuccess({
+              provider: 'privy',
+              login_method: 'apple',
+              wallet_address: info.address,
+              duration_ms: Date.now() - startTime,
+            });
+
+            analytics.trackWalletConnected({
+              provider: 'privy',
+              wallet_address: info.address,
+              login_method: 'apple',
+            });
+
+            // Identify user with wallet address
+            analytics.identifyUser(info.address, {
+              provider: 'privy',
+              login_method: 'apple',
+              username: initialUsername,
+              wallet_address: info.address,
+            });
+            
             dispatch(loginSuccess({
               provider: 'privy', 
               address: info.address,
@@ -158,15 +245,52 @@ export function useAuth() {
         });
       } catch (error) {
         console.error('[useAuth] Apple login error:', error);
+        
+        // Track login failure or cancellation
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const isUserCancellation = errorMessage.includes('cancelled') || errorMessage.includes('cancel');
+        
+        if (isUserCancellation) {
+          analytics.trackLoginCancelled({
+            provider: 'privy',
+            login_method: 'apple',
+            error_message: errorMessage,
+            duration_ms: Date.now() - startTime,
+          });
+        } else {
+          analytics.trackLoginFailure({
+            provider: 'privy',
+            login_method: 'apple',
+            error_message: errorMessage,
+            duration_ms: Date.now() - startTime,
+          });
+        }
+        
         throw error; // Re-throw to allow component-level error handling
       }
-    }, [loginWithOAuth, monitorSolanaWallet, solanaWallet, dispatch, navigation]);
+    }, [loginWithOAuth, monitorSolanaWallet, solanaWallet, dispatch, navigation, analytics]);
 
     const loginWithEmail = useCallback(async () => {
+      const startTime = Date.now();
+      
       try {
         console.log('[useAuth] Starting email login process...');
+        
+        // Track login attempt started
+        analytics.trackLoginStarted({
+          provider: 'privy',
+          login_method: 'email',
+        });
+        
         if (!handlePrivyLogin) {
-          throw new Error('Email login not available');
+          const error = 'Email login not available';
+          analytics.trackLoginFailure({
+            provider: 'privy',
+            login_method: 'email',
+            error_message: error,
+            duration_ms: Date.now() - startTime,
+          });
+          throw new Error(error);
         }
         
         await handlePrivyLogin({
@@ -188,6 +312,28 @@ export function useAuth() {
             const initialUsername = info.address.substring(0, 6);
             console.log('[useAuth] Setting initial username:', initialUsername);
             
+            // Track successful login and wallet connection
+            analytics.trackLoginSuccess({
+              provider: 'privy',
+              login_method: 'email',
+              wallet_address: info.address,
+              duration_ms: Date.now() - startTime,
+            });
+
+            analytics.trackWalletConnected({
+              provider: 'privy',
+              wallet_address: info.address,
+              login_method: 'email',
+            });
+
+            // Identify user with wallet address
+            analytics.identifyUser(info.address, {
+              provider: 'privy',
+              login_method: 'email',
+              username: initialUsername,
+              wallet_address: info.address,
+            });
+            
             dispatch(loginSuccess({
               provider: 'privy', 
               address: info.address,
@@ -199,12 +345,28 @@ export function useAuth() {
         });
       } catch (error) {
         console.error('[useAuth] Email login error:', error);
+        
+        // Track login failure
+        analytics.trackLoginFailure({
+          provider: 'privy',
+          login_method: 'email',
+          error_message: error instanceof Error ? error.message : String(error),
+          duration_ms: Date.now() - startTime,
+        });
+        
         throw error; // Re-throw to allow component-level error handling
       }
-    }, [handlePrivyLogin, monitorSolanaWallet, dispatch, navigation]);
+    }, [handlePrivyLogin, monitorSolanaWallet, dispatch, navigation, analytics]);
 
     const logout = useCallback(async () => {
       console.log('[useAuth] Attempting Privy logout...');
+      
+      // Track logout event
+      analytics.trackLogout({
+        provider: 'privy',
+        wallet_address: storedAddress || undefined,
+      });
+      
       try {
         // Wrap the SDK call in a try/catch
         try {
@@ -214,6 +376,9 @@ export function useAuth() {
           console.error('[useAuth] Error during Privy SDK logout (continuing anyway):', sdkError);
           // Continue with Redux state cleanup even if SDK logout fails
         }
+        
+        // Reset PostHog user identification
+        analytics.resetUser();
         
         // Always clean up Redux state
         console.log('[useAuth] Dispatching logoutSuccess.');
@@ -235,7 +400,7 @@ export function useAuth() {
       } catch (error) {
         console.error('[useAuth] Error during Privy logout:', error);
       }
-    }, [handlePrivyLogout, dispatch, navigation]);
+    }, [handlePrivyLogout, dispatch, navigation, analytics, storedAddress]);
 
     return {
       status: '',
@@ -281,9 +446,20 @@ export function useAuth() {
 
     const logout = useCallback(async () => {
       console.log('[useAuth] Attempting MWA logout (dispatching Redux action only)...');
+      
+      // Track logout event
+      analytics.trackLogout({
+        provider: 'mwa',
+        wallet_address: storedAddress || undefined,
+      });
+      
       try {
         // For MWA, just clean up Redux state since there's no SDK to log out from
         console.log('[useAuth] Dispatching logoutSuccess for MWA.');
+        
+        // Reset PostHog user identification
+        analytics.resetUser();
+        
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched for MWA. Resetting navigation.');
         
@@ -302,7 +478,7 @@ export function useAuth() {
       } catch (error) {
         console.error('[useAuth] Error during MWA logout dispatch:', error);
       }
-    }, [dispatch, navigation]);
+    }, [dispatch, navigation, analytics, storedAddress]);
 
     return {
       status: 'authenticated',
@@ -315,6 +491,16 @@ export function useAuth() {
   
   const safeLogout = async () => { 
     console.warn('[useAuth] Logout called but no provider active.');
+    
+    // Track logout event even if no provider active
+    analytics.trackLogout({
+      provider: storedProvider || undefined,
+      wallet_address: storedAddress || undefined,
+    });
+    
+    // Reset PostHog user identification
+    analytics.resetUser();
+    
     // Still dispatch logout action to ensure clean state
     dispatch(logoutSuccess());
     // Navigate to intro screen for safety

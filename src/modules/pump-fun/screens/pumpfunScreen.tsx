@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -19,17 +19,30 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 export default function PumpfunScreen() {
   const { solanaWallet } = useAuth();
   const myWallet = useAppSelector(state => state.auth.address);
   const navigation = useNavigation();
+  const analytics = useAnalytics();
 
   const userPublicKey = solanaWallet?.wallets?.[0]?.publicKey || myWallet || null;
 
+  // Track screen view on mount
+  useEffect(() => {
+    analytics.trackEvent('pumpfun_screen_opened', {
+      user_wallet: userPublicKey || undefined,
+      has_wallet: !!userPublicKey,
+    });
+  }, [analytics, userPublicKey]);
+
   const handleBack = useCallback(() => {
+    analytics.trackButtonPress('back_button', 'PumpfunScreen', {
+      user_wallet: userPublicKey || undefined,
+    });
     navigation.goBack();
-  }, [navigation]);
+  }, [navigation, analytics, userPublicKey]);
 
   if (!userPublicKey) {
     return (

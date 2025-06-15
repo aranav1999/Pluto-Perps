@@ -5,6 +5,7 @@ import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { SwapCallback } from '@/modules/swap/services/tradeService';
 import { TokenInfo } from '@/modules/data-module';
+import { AnalyticsService } from '@/shared/services/analyticsService';
 
 /**
  * ============================================================================
@@ -381,10 +382,19 @@ export class JupiterService {
   static async getQuote(
     inputMint: string, 
     outputMint: string, 
-    inputAmount: number
+    inputAmount: number,
+    analytics?: AnalyticsService
   ): Promise<JupiterQuoteData> {
     try {
       console.log('[JupiterService] 💰 Getting Jupiter Ultra quote...');
+      
+      // Track quote request
+      analytics?.trackQuoteRequested({
+        input_token_address: inputMint,
+        output_token_address: outputMint,
+        input_amount: inputAmount.toString(),
+        swap_provider: 'Jupiter',
+      });
       
       const orderData = await this.getOrder(
         inputMint,
@@ -405,10 +415,33 @@ export class JupiterService {
         _ultraOrderData: orderData,
       };
       
+      // Track quote received
+      analytics?.trackQuoteReceived({
+        input_token_address: inputMint,
+        output_token_address: outputMint,
+        input_amount: inputAmount.toString(),
+        output_amount: orderData.outAmount,
+        swap_provider: 'Jupiter',
+        swap_type: orderData.swapType,
+        price_impact: orderData.priceImpactPct,
+        slippage_bps: orderData.slippageBps,
+        request_id: orderData.requestId,
+      });
+      
       console.log('[JupiterService] ✅ Quote received');
       return quoteData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error getting Jupiter Ultra quote:', error);
+      
+      // Track quote failure
+      analytics?.trackQuoteFailure({
+        input_token_address: inputMint,
+        output_token_address: outputMint,
+        input_amount: inputAmount.toString(),
+        swap_provider: 'Jupiter',
+        error_message: error instanceof Error ? error.message : String(error),
+      });
+      
       throw error; // Let the original error bubble up since it's already user-friendly
     }
   }
@@ -585,11 +618,22 @@ export class JupiterService {
     inputAmount: string,
     walletPublicKey: PublicKey,
     signTransaction: SignTransactionFunction,
-    callbacks?: SwapCallback
+    callbacks?: SwapCallback,
+    analytics?: AnalyticsService
   ): Promise<JupiterSwapResponse> {
     try {
       console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution with Privy signTransaction');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
+      
+      // Track swap execution start
+      analytics?.trackSwapStarted({
+        input_token_symbol: inputToken.symbol,
+        input_token_address: inputToken.address,
+        output_token_symbol: outputToken.symbol,
+        output_token_address: outputToken.address,
+        input_amount: inputAmount,
+        swap_provider: 'Jupiter',
+      });
       
       // Status update helper
       const updateStatus = (status: string) => {
@@ -632,6 +676,20 @@ export class JupiterService {
         const executeResponse = await this.executeOrder('', orderData.requestId);
         
         if (executeResponse.status === 'Success' && executeResponse.signature) {
+          // Track successful RFQ swap
+          analytics?.trackSwapSuccess({
+            input_token_symbol: inputToken.symbol,
+            input_token_address: inputToken.address,
+            output_token_symbol: outputToken.symbol,
+            output_token_address: outputToken.address,
+            input_amount: inputAmount,
+            output_amount: orderData.outAmount,
+            swap_provider: 'Jupiter',
+            swap_type: 'rfq',
+            transaction_signature: executeResponse.signature,
+            request_id: orderData.requestId,
+          });
+          
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('RFQ swap successful!');
           
@@ -642,6 +700,19 @@ export class JupiterService {
             outputAmount: parseFloat(orderData.outAmount)
           };
         } else {
+          // Track RFQ swap failure
+          analytics?.trackSwapFailure({
+            input_token_symbol: inputToken.symbol,
+            input_token_address: inputToken.address,
+            output_token_symbol: outputToken.symbol,
+            output_token_address: outputToken.address,
+            input_amount: inputAmount,
+            swap_provider: 'Jupiter',
+            swap_type: 'rfq',
+            error_message: executeResponse.error || 'Unknown error',
+            request_id: orderData.requestId,
+          });
+          
           throw new Error(`RFQ swap failed: ${executeResponse.error || 'Unknown error'}`);
         }
       }
@@ -684,6 +755,18 @@ export class JupiterService {
         
         console.log('[JupiterService] ✅ Transaction signed successfully');
         
+        // Track transaction signed
+        analytics?.trackSwapSigned({
+          input_token_symbol: inputToken.symbol,
+          input_token_address: inputToken.address,
+          output_token_symbol: outputToken.symbol,
+          output_token_address: outputToken.address,
+          input_amount: inputAmount,
+          swap_provider: 'Jupiter',
+          swap_type: orderData.swapType,
+          request_id: orderData.requestId,
+        });
+        
         // Convert signed transaction to base64 for Jupiter Ultra execute endpoint
         let signedTransactionBase64: string;
         
@@ -702,6 +785,22 @@ export class JupiterService {
         if (executeResponse.status === 'Success' && executeResponse.signature) {
           console.log('[JupiterService] ✅ Swap executed successfully! Signature:', executeResponse.signature);
           
+          // Track successful aggregator swap
+          analytics?.trackSwapSuccess({
+            input_token_symbol: inputToken.symbol,
+            input_token_address: inputToken.address,
+            output_token_symbol: outputToken.symbol,
+            output_token_address: outputToken.address,
+            input_amount: inputAmount,
+            output_amount: orderData.outAmount,
+            swap_provider: 'Jupiter',
+            swap_type: 'aggregator',
+            transaction_signature: executeResponse.signature,
+            request_id: orderData.requestId,
+            price_impact: orderData.priceImpactPct,
+            slippage_bps: orderData.slippageBps,
+          });
+          
           // Show success notification
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('Swap successful!');
@@ -714,6 +813,19 @@ export class JupiterService {
             outputAmount: parseFloat(orderData.outAmount)
           };
         } else {
+          // Track aggregator swap failure
+          analytics?.trackSwapFailure({
+            input_token_symbol: inputToken.symbol,
+            input_token_address: inputToken.address,
+            output_token_symbol: outputToken.symbol,
+            output_token_address: outputToken.address,
+            input_amount: inputAmount,
+            swap_provider: 'Jupiter',
+            swap_type: 'aggregator',
+            error_message: executeResponse.error || 'Unknown error',
+            request_id: orderData.requestId,
+          });
+          
           throw new Error(`Swap execution failed: ${executeResponse.error || 'Unknown error'} (Code: ${executeResponse.code})`);
         }
         
@@ -727,6 +839,18 @@ export class JupiterService {
       
       // Show error notification with user-friendly message
       const friendlyError = this.getUserFriendlyError(err);
+      
+      // Track general swap failure
+      analytics?.trackSwapFailure({
+        input_token_symbol: inputToken.symbol,
+        input_token_address: inputToken.address,
+        output_token_symbol: outputToken.symbol,
+        output_token_address: outputToken.address,
+        input_amount: inputAmount,
+        swap_provider: 'Jupiter',
+        error_message: friendlyError,
+      });
+      
       TransactionService.showError(friendlyError);
       
       return {

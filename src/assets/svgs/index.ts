@@ -48,14 +48,6 @@ import tensor from './Vector.svg';
 import listedNft from './Vector (1).svg';
 import cross from "./Close.svg"
 import arrowRIght from "./Back.svg"
-// Login elements left
-import LeftCircle from './login-elements-left/circle.svg';
-import LeftStar from './login-elements-left/left-star.svg';
-import LeftEllipse from './login-elements-left/left-ellipse.svg';
-import LeftPlus from './login-elements-left/plus.svg';
-import LeftRect from './login-elements-left/rect.svg';
-import YellowBoomerang from './login-elements-left/yellow-boomerang.svg';
-import Setting from './login-elements-left/setting.svg';
 import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
 import copyIcon from './copy.svg'
@@ -77,13 +69,6 @@ import AddFundsIcon from './add-funds-icon.svg';
 import PlusCircleIcon from './plus-circle-icon.svg';
 import ReceiveIcon from './receive-icon.svg';
 
-// Login elements right
-import RightRectangle from './login-elements-right/rectangle-right.svg';
-import RightSwap from './login-elements-right/swap-right.svg';
-import RightBoomerang from './login-elements-right/boomerang-right.svg';
-import RightGrid from './login-elements-right/grid-right.svg';
-import RightZigzag from './login-elements-right/zigzag-right.svg';
-import RightEllipse from './login-elements-right/ellipse-right.svg';
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
 import NftIcon from './NftIcon';
@@ -150,14 +135,6 @@ export default {
   listedNft,
   cross,
   arrowRIght,
-  // Login elements left
-  LeftCircle,
-  LeftStar,
-  LeftEllipse,
-  LeftPlus,
-  LeftRect,
-  YellowBoomerang,
-  Setting,
   ArrowLeft,
   AppLogo,
   copyIcon,
@@ -178,14 +155,6 @@ export default {
   AddFundsIcon,
   PlusCircleIcon,
   ReceiveIcon,
-  
-  // Login elements right
-  RightRectangle,
-  RightSwap,
-  RightBoomerang,
-  RightGrid,
-  RightZigzag,
-  RightEllipse,
   EditIcon,
   GalleryIcon,
   NftIcon,

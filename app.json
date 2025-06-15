@@ -7,7 +7,9 @@
     "orientation": "portrait",
     "icon": "./src/assets/images/PlutoLogo.png",
     "backgroundColor": "#0C101A",
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "android": {
       "package": "com.sendai.plutowallet",
       "adaptiveIcon": {
@@ -29,7 +31,10 @@
         "NSCameraUsageDescription": "We need access to your camera to scan QR codes.",
         "CFBundleURLTypes": [
           {
-            "CFBundleURLSchemes": ["plutowallet", "com.sendai.plutowallet"]
+            "CFBundleURLSchemes": [
+              "plutowallet",
+              "com.sendai.plutowallet"
+            ]
           }
         ]
       },
@@ -81,7 +86,8 @@
           "sounds": [],
           "mode": "production"
         }
-      ]
+      ],
+      "expo-localization"
     ],
     "extra": {
       "eas": {

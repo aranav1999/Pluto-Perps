@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js';
 
 // Default token addresses
 const DEFAULT_SOL_ADDRESS = 'So11111111111111111111111111111111111111112';
-const DEFAULT_USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const DEFAULT_SEND_ADDRESS = 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa';
 
 interface CachedTokenData {
   metadata: TokenInfo;
@@ -41,9 +41,9 @@ class SwapDataCacheService {
 
     try {
       // Preload default tokens with fallbacks
-      const [solResult, usdcResult] = await Promise.allSettled([
+      const [solResult, sendResult] = await Promise.allSettled([
         this.loadTokenData(DEFAULT_SOL_ADDRESS),
-        this.loadTokenData(DEFAULT_USDC_ADDRESS),
+        this.loadTokenData(DEFAULT_SEND_ADDRESS),
       ]);
 
       // Handle SOL token
@@ -64,18 +64,18 @@ class SwapDataCacheService {
         });
       }
 
-      // Handle USDC token
-      if (usdcResult.status === 'fulfilled') {
-        console.log('[SwapDataCache] USDC token preloaded successfully');
+      // Handle SEND token
+      if (sendResult.status === 'fulfilled') {
+        console.log('[SwapDataCache] SEND token preloaded successfully');
       } else {
-        console.warn('[SwapDataCache] USDC token failed to load, using fallback');
-        this.tokenCache.set(DEFAULT_USDC_ADDRESS, {
+        console.warn('[SwapDataCache] SEND token failed to load, using fallback');
+        this.tokenCache.set(DEFAULT_SEND_ADDRESS, {
           metadata: {
-            address: DEFAULT_USDC_ADDRESS,
-            symbol: 'USDC',
-            name: 'USD Coin',
+            address: DEFAULT_SEND_ADDRESS,
+            symbol: 'SEND',
+            name: 'Send Token',
             decimals: 6,
-            logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
+            logoURI: '',
           },
           price: null,
           lastPriceUpdate: 0,
@@ -237,10 +237,10 @@ class SwapDataCacheService {
   }
 
   /**
-   * Get default output token (USDC)
+   * Get default output token (SEND)
    */
   getDefaultOutputToken(): TokenInfo | null {
-    return this.getTokenMetadata(DEFAULT_USDC_ADDRESS);
+    return this.getTokenMetadata(DEFAULT_SEND_ADDRESS);
   }
 
   /**
@@ -249,7 +249,7 @@ class SwapDataCacheService {
   isReady(): boolean {
     return this.isInitialized && 
            this.tokenCache.has(DEFAULT_SOL_ADDRESS) && 
-           this.tokenCache.has(DEFAULT_USDC_ADDRESS);
+           this.tokenCache.has(DEFAULT_SEND_ADDRESS);
   }
 
   /**
@@ -260,7 +260,7 @@ class SwapDataCacheService {
 
     try {
       const publicKey = new PublicKey(userAddress);
-      const defaultTokens = [DEFAULT_SOL_ADDRESS, DEFAULT_USDC_ADDRESS];
+      const defaultTokens = [DEFAULT_SOL_ADDRESS, DEFAULT_SEND_ADDRESS];
       
       await Promise.allSettled(
         defaultTokens.map(async (tokenAddress) => {

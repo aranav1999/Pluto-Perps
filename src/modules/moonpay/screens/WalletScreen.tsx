@@ -24,7 +24,6 @@ import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import AppHeader from '@/core/shared-ui/AppHeader';
-import AccountSettingsDrawer from '@/core/profile/components/AccountSettingsDrawer';
 import { styles } from './WalletScreen.style';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -428,12 +427,6 @@ function WalletScreen({
             </View>
           </View>
         </View>
-
-        <AccountSettingsDrawer
-          isVisible={isSettingsDrawerVisible}
-          onClose={() => setIsSettingsDrawerVisible(false)}
-          onLogout={handleLogout}
-        />
       </View>
     );
   }
@@ -476,12 +469,6 @@ function WalletScreen({
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
-
-        <AccountSettingsDrawer
-          isVisible={isSettingsDrawerVisible}
-          onClose={() => setIsSettingsDrawerVisible(false)}
-          onLogout={handleLogout}
-        />
       </View>
     );
   }
@@ -632,12 +619,6 @@ function WalletScreen({
           </TouchableOpacity>
         </View>
       </ScrollView>
-
-      <AccountSettingsDrawer
-        isVisible={isSettingsDrawerVisible}
-        onClose={() => setIsSettingsDrawerVisible(false)}
-        onLogout={handleLogout}
-      />
     </View>
   );
 }

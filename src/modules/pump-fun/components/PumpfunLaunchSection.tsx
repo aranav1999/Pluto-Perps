@@ -19,6 +19,8 @@ import {PumpfunLaunchSectionProps} from '../types';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { TransactionService } from '@/modules/wallet-providers';
+import { useAnalytics } from '@/shared/services/analyticsService';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 
 export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
   containerStyle,
@@ -27,6 +29,8 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
   launchButtonLabel = 'Launch Token',
 }) => {
   const {launchToken} = usePumpFun();
+  const analytics = useAnalytics();
+  const userWallet = useAppSelector(state => state.auth.address);
 
   const [tokenName, setTokenName] = useState('');
   const [tokenSymbol, setTokenSymbol] = useState('');
@@ -44,25 +48,73 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
 
   // Add a function to toggle social fields visibility
   const toggleSocials = () => {
+    // Track socials toggle
+    analytics.trackButtonPress('toggle_socials', 'PumpfunLaunch', {
+      toggled_to: !showSocials,
+      user_wallet: userWallet,
+    });
     setShowSocials(!showSocials);
   };
 
   const pickImage = async () => {
+    // Track image picker opened
+    analytics.trackButtonPress('select_image', 'PumpfunLaunch', {
+      user_wallet: userWallet,
+    });
+
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: false,
     });
     if (!result.canceled && result.assets.length > 0) {
+      // Track image selected
+      analytics.trackEvent('pumpfun_image_selected', {
+        image_uri: result.assets[0].uri,
+        user_wallet: userWallet,
+      });
       setImageUri(result.assets[0].uri);
+    } else {
+      // Track image selection cancelled
+      analytics.trackEvent('pumpfun_image_selection_cancelled', {
+        user_wallet: userWallet,
+      });
     }
   };
 
   const removeImage = () => {
+    // Track image removed
+    analytics.trackButtonPress('remove_image', 'PumpfunLaunch', {
+      user_wallet: userWallet,
+    });
     setImageUri(null);
   };
 
   const handleLaunch = async () => {
+    // Track launch button pressed with form data
+    analytics.trackButtonPress('launch_token', 'PumpfunLaunch', {
+      token_name: tokenName,
+      token_symbol: tokenSymbol,
+      has_description: !!description,
+      has_image: !!imageUri,
+      has_twitter: !!twitter,
+      has_telegram: !!telegram,
+      has_website: !!website,
+      sol_amount: solAmount,
+      user_wallet: userWallet,
+    });
+
     if (!tokenName || !tokenSymbol || !description || !imageUri) {
+      // Track validation error
+      analytics.trackEvent('pumpfun_launch_validation_error', {
+        missing_fields: {
+          token_name: !tokenName,
+          token_symbol: !tokenSymbol,
+          description: !description,
+          image: !imageUri,
+        },
+        user_wallet: userWallet,
+      });
+
       Alert.alert(
         'Error',
         'Please fill in name, symbol, description, and select an image.',

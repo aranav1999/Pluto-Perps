@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { Connection, clusterApiUrl, Transaction, VersionedTransaction } from '@solana/web3.js';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 import { styles } from './SwapScreen.styles';
 import SelectTokenModal from '../components/SelectTokenModal';
@@ -48,6 +49,7 @@ export default function SwapScreen() {
   const navigation = useNavigation<SwapScreenNavigationProp>();
   const route = useRoute<SwapScreenRouteProp>();
   const { publicKey: userPublicKey, connected } = useWallet();
+  const analytics = useAnalytics();
 
   // Use Privy's embedded Solana wallet for signing
   const { wallets } = useEmbeddedSolanaWallet();
@@ -104,6 +106,14 @@ export default function SwapScreen() {
     }
   };
 
+  // Track screen view when component mounts
+  useEffect(() => {
+    analytics.trackSwapScreenOpened({
+      user_wallet: userPublicKey?.toBase58(),
+      screen_name: 'SwapScreen',
+    });
+  }, [analytics, userPublicKey]);
+
   // Use our custom hook for swap logic with Jupiter as default provider
   const {
     // Token data
@@ -144,7 +154,7 @@ export default function SwapScreen() {
     isInCooldown,
     handleCooldownComplete,
     hasInsufficientBalance,
-  } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, privySignTransaction, navigation);
+  } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, privySignTransaction, navigation, analytics);
 
   // Handle scroll boundaries - prevent scrolling beyond content limits
   const handleScroll = (event: any) => {
@@ -252,7 +262,7 @@ export default function SwapScreen() {
                   style={styles.swapIcon}
                   onPress={handleSwapTokens}
                 >
-                  <Icons.SwapIcon width={36} height={36} />
+                  <Icons.SwapIcon width={36} height={36} style={{ transform: [{ rotate: '90deg' }] }} />
                 </TouchableOpacity>
 
                 {/* Output Token (To) */}

@@ -14,6 +14,7 @@ import {
 } from '@/modules/data-module';
 import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService';
 import { SignTransactionFunction } from '@/modules/swap/services/jupiterService';
+import { AnalyticsService } from '@/shared/services/analyticsService';
 
 // Time after which to assume PumpSwap transactions have succeeded (in milliseconds)
 const PUMPSWAP_SUCCESS_TIMEOUT = 10000; // 10 seconds
@@ -34,7 +35,8 @@ export function useSwapLogic(
   userPublicKey: PublicKey | null,
   connected: boolean,
   signTransaction: SignTransactionFunction,
-  navigation: any
+  navigation: any,
+  analytics?: AnalyticsService
 ) {
   // UI States
   const [inputValue, setInputValue] = useState(routeParams.inputAmount || '0');
@@ -154,20 +156,20 @@ export function useSwapLogic(
           }
         }
       } else {
-        // Try to get USDC from cache first
+        // Try to get SEND from cache first
         initialOutputToken = swapDataCache.getDefaultOutputToken();
         if (!initialOutputToken) {
-          // Cache not ready, fetch USDC
-          console.log('[SwapScreen] Cache not ready, fetching USDC token...');
+          // Cache not ready, fetch SEND
+          console.log('[SwapScreen] Cache not ready, fetching SEND token...');
           setPendingTokenOps({ input: false, output: true });
           try {
-            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+            initialOutputToken = await fetchTokenMetadata('SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa');
           } catch (err) {
-            console.error('[SwapScreen] Error fetching USDC token:', err);
-            initialOutputToken = await fetchTokenMetadata('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+            console.error('[SwapScreen] Error fetching SEND token:', err);
+            initialOutputToken = await fetchTokenMetadata('SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa');
           }
         } else {
-          console.log('[SwapScreen] Using cached USDC token - instant load!');
+          console.log('[SwapScreen] Using cached SEND token - instant load!');
         }
       }
 
@@ -521,6 +523,14 @@ export function useSwapLogic(
     try {
       console.log(`[SwapScreen] Token selected: ${token.symbol || 'Unknown'}`);
 
+      // Track token selection
+      analytics?.trackTokenSelected(
+        selectingWhichSide,
+        token.symbol || 'Unknown',
+        token.address,
+        userPublicKey?.toBase58()
+      );
+
       // Mark token operation as pending
       if (selectingWhichSide === 'input') {
         setPendingTokenOps(prev => ({ ...prev, input: true }));
@@ -710,6 +720,14 @@ export function useSwapLogic(
   const handleMaxButtonClick = useCallback(async () => {
     console.log("[SwapScreen] MAX button clicked, current balance:", currentBalance);
 
+    // Track MAX button press
+    analytics?.trackAmountEntered(
+      String(currentBalance || 0),
+      inputToken?.symbol || 'Unknown',
+      'max',
+      userPublicKey?.toBase58()
+    );
+
     if (isMounted.current) {
       setErrorMsg(''); // Clear any existing error messages
     }
@@ -806,8 +824,17 @@ export function useSwapLogic(
 
     const percentageAmount = (currentBalance * percentage) / 100;
     const formattedAmount = percentageAmount.toFixed(6);
+    
+    // Track percentage button press
+    analytics?.trackAmountEntered(
+      formattedAmount,
+      inputToken?.symbol || 'Unknown',
+      'percentage',
+      userPublicKey?.toBase58()
+    );
+    
     setInputValue(formattedAmount);
-  }, [connected, userPublicKey, currentBalance]);
+  }, [connected, userPublicKey, currentBalance, analytics, inputToken]);
 
   // Function to clear input
   const handleClearPress = useCallback(() => {
@@ -825,6 +852,14 @@ export function useSwapLogic(
         const insufficientMessage = `Insufficient balance. You need ${shortfall.toFixed(6)} more ${inputToken.symbol}.`;
         setErrorMsg(insufficientMessage);
         setHasInsufficientBalance(true);
+        
+        // Track insufficient balance event
+        analytics?.trackInsufficientBalance({
+          input_token_symbol: inputToken.symbol,
+          input_token_address: inputToken.address,
+          input_amount: inputValue,
+          error_message: `Insufficient balance. Need ${shortfall.toFixed(6)} more ${inputToken.symbol}`,
+        });
       } else {
         // Clear error if amount is now sufficient
         setErrorMsg('');
@@ -835,7 +870,7 @@ export function useSwapLogic(
       setErrorMsg('');
       setHasInsufficientBalance(false);
     }
-  }, [inputValue, currentBalance, inputToken]);
+  }, [inputValue, currentBalance, inputToken, analytics]);
 
   // Function to handle keypad input
   const handleKeyPress = (key: string) => {
@@ -870,10 +905,23 @@ export function useSwapLogic(
       if (inputValue.includes('.')) return;
     }
 
+    let newValue: string;
     if (inputValue === '0' && key !== '.') {
-      setInputValue(key);
+      newValue = key;
     } else {
-      setInputValue(prev => prev + key);
+      newValue = inputValue + key;
+    }
+    
+    setInputValue(newValue);
+    
+    // Track amount entry via keypad (debounced to avoid too many events)
+    if (parseFloat(newValue) > 0) {
+      analytics?.trackAmountEntered(
+        newValue,
+        inputToken?.symbol || 'Unknown',
+        'keypad',
+        userPublicKey?.toBase58()
+      );
     }
   };
 
@@ -882,20 +930,53 @@ export function useSwapLogic(
     console.log('[SwapScreen] ⚠️⚠️⚠️ SWAP BUTTON CLICKED ⚠️⚠️⚠️');
     console.log(`[SwapScreen] Provider: Jupiter, Amount: ${inputValue} ${inputToken?.symbol || 'token'}`);
 
+    const swapStartTime = Date.now();
+
+    // Track swap execution started
+    analytics?.trackSwapStarted({
+      input_token_symbol: inputToken?.symbol,
+      input_token_address: inputToken?.address,
+      output_token_symbol: outputToken?.symbol,
+      output_token_address: outputToken?.address,
+      input_amount: inputValue,
+      swap_provider: 'Jupiter',
+    });
+
     if (!connected || !userPublicKey) {
       console.log('[SwapScreen] Error: Wallet not connected');
+      analytics?.trackSwapFailure({
+        error_message: 'Wallet not connected',
+        input_token_symbol: inputToken?.symbol,
+        output_token_symbol: outputToken?.symbol,
+        input_amount: inputValue,
+        swap_provider: 'Jupiter',
+      });
       TransactionService.showError('Wallet not connected. Please connect your wallet first.');
       return;
     }
 
     if (!inputToken || !outputToken) {
       console.log('[SwapScreen] Error: Tokens not initialized');
+      analytics?.trackSwapFailure({
+        error_message: 'Tokens not initialized',
+        input_token_symbol: inputToken?.symbol,
+        output_token_symbol: outputToken?.symbol,
+        input_amount: inputValue,
+        swap_provider: 'Jupiter',
+      });
       TransactionService.showError('Tokens not loaded. Please wait for tokens to load or select tokens first.');
       return;
     }
 
     if (isNaN(parseFloat(inputValue)) || parseFloat(inputValue) <= 0) {
       console.log('[SwapScreen] Error: Invalid amount input:', inputValue);
+      analytics?.trackSwapFailure({
+        error_message: 'Invalid amount input',
+        input_token_symbol: inputToken.symbol,
+        output_token_symbol: outputToken.symbol,
+        input_amount: inputValue,
+        swap_provider: 'Jupiter',
+      });
       TransactionService.showError('Invalid amount. Please enter a valid amount to swap.');
       return;
     }
@@ -904,6 +985,13 @@ export function useSwapLogic(
     const inputAmount = parseFloat(inputValue);
     if (currentBalance !== null && inputAmount > currentBalance) {
       console.log('[SwapScreen] Error: Insufficient balance');
+      analytics?.trackSwapFailure({
+        error_message: `Insufficient balance. Missing ${inputAmount - currentBalance} ${inputToken.symbol}`,
+        input_token_symbol: inputToken.symbol,
+        output_token_symbol: outputToken.symbol,
+        input_amount: inputValue,
+        swap_provider: 'Jupiter',
+      });
       TransactionService.showError(`Insufficient balance. You don't have enough ${inputToken.symbol} for this swap.`);
       return;
     }
@@ -945,7 +1033,9 @@ export function useSwapLogic(
           },
           isComponentMounted: () => isMounted.current
         },
-        'Jupiter'
+        'Jupiter',
+        {},
+        analytics
       );
 
       console.log('[SwapScreen] TradeService.executeSwap response:', JSON.stringify(response));
@@ -954,6 +1044,20 @@ export function useSwapLogic(
       if (response.success && response.signature) {
         if (isMounted.current) {
           console.log('[SwapScreen] Swap successful! Signature:', response.signature);
+          
+          // Track successful swap
+          analytics?.trackSwapSuccess({
+            input_token_symbol: inputToken.symbol,
+            input_token_address: inputToken.address,
+            output_token_symbol: outputToken.symbol,
+            output_token_address: outputToken.address,
+            input_amount: inputValue,
+            output_amount: String(response.outputAmount || 0),
+            swap_provider: 'Jupiter',
+            transaction_signature: response.signature,
+            swap_duration_ms: Date.now() - swapStartTime,
+          });
+          
           setResultMsg(`Swap successful!`);
           setSolscanTxSig(response.signature);
 
@@ -966,6 +1070,19 @@ export function useSwapLogic(
         }
       } else {
         console.log('[SwapScreen] Swap response not successful:', response);
+        
+        // Track swap failure
+        analytics?.trackSwapFailure({
+          input_token_symbol: inputToken.symbol,
+          input_token_address: inputToken.address,
+          output_token_symbol: outputToken.symbol,
+          output_token_address: outputToken.address,
+          input_amount: inputValue,
+          swap_provider: 'Jupiter',
+          error_message: response.error?.toString() || 'Transaction failed',
+          swap_duration_ms: Date.now() - swapStartTime,
+        });
+        
         throw new Error(response.error?.toString() || 'Transaction failed');
       }
     } catch (err: any) {
@@ -1023,6 +1140,18 @@ export function useSwapLogic(
         console.log('[SwapScreen] Setting error message:', errorMessage);
         setErrorMsg(errorMessage);
 
+        // Track swap failure
+        analytics?.trackSwapFailure({
+          input_token_symbol: inputToken?.symbol,
+          input_token_address: inputToken?.address,
+          output_token_symbol: outputToken?.symbol,
+          output_token_address: outputToken?.address,
+          input_amount: inputValue,
+          swap_provider: 'Jupiter',
+          error_message: errorMessage,
+          swap_duration_ms: Date.now() - swapStartTime,
+        });
+
         // Show the error via TransactionNotification (JupiterService already provides user-friendly messages)
         if (!mayHaveSucceeded) {
           TransactionService.showError(errorMessage);
@@ -1043,7 +1172,8 @@ export function useSwapLogic(
     signTransaction,
     fetchBalance,
     estimatedOutputAmount,
-    loading
+    loading,
+    analytics
   ]);
 
   // View transaction on Solscan
@@ -1064,6 +1194,16 @@ export function useSwapLogic(
     }
 
     console.log('[SwapScreen] Swapping input and output tokens.');
+
+    // Track swap tokens flipped
+    analytics?.trackSwapTokensFlipped({
+      input_token_symbol: inputToken?.symbol,
+      input_token_address: inputToken?.address,
+      output_token_symbol: outputToken?.symbol,
+      output_token_address: outputToken?.address,
+      input_amount: inputValue,
+      output_amount: estimatedOutputAmount,
+    });
 
     // Store current values temporarily
     const tempInputToken = inputToken;
@@ -1126,7 +1266,8 @@ export function useSwapLogic(
     userPublicKey,
     fetchTokenBalance, 
     fetchTokenPrice,
-    setPendingTokenOps
+    setPendingTokenOps,
+    analytics
   ]);
 
   // Update effects

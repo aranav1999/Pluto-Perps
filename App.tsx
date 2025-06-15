@@ -17,6 +17,7 @@ import { View, ActivityIndicator, StatusBar } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
 import { PrivyProvider, PrivyElements } from '@privy-io/expo';
+import { PostHogProvider } from 'posthog-react-native';
 
 import TransactionNotification from './src/core/shared-ui/TransactionNotification';
 
@@ -92,36 +93,50 @@ export default function App() {
   return (
     <CustomizationProvider config={config}>
       <SafeAreaProvider>
-        <StatusBar backgroundColor={COLORS.background} barStyle="light-content" translucent={true} />
+        <StatusBar
+          backgroundColor={COLORS.background}
+          barStyle="light-content"
+          translucent={true}
+        />
         <ReduxProvider store={store}>
           <PersistGate loading={<PersistLoading />} persistor={persistor}>
-                <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-                    <PrivyProvider
-                      appId={config.auth.privy.appId}
-                      clientId={config.auth.privy.clientId}
-                      config={{
-                        embedded: {
-                          solana: {
-                            createOnLogin: 'users-without-wallets',
-                          },
-                        },
-                      }}>
-                      <PortfolioInitializer />
-                      <SwapCacheManager />
-                      <NavigationContainer ref={navigationRef}>
-                        <RootNavigator />
-                      </NavigationContainer>
-                      <GlobalUIElements />
-                      <PrivyElements 
-                        config={{
-                          appearance: {
-                            colorScheme: 'dark',
-                            accentColor: COLORS.brandPrimary as `#${string}`,
-                          }
-                        }} 
-                      />
-                    </PrivyProvider>
-                </View>
+            <View style={{flex: 1, backgroundColor: COLORS.background}}>
+              <PrivyProvider
+                appId={config.auth.privy.appId}
+                clientId={config.auth.privy.clientId}
+                config={{
+                  embedded: {
+                    solana: {
+                      createOnLogin: 'users-without-wallets',
+                    },
+                  },
+                }}>
+                <PortfolioInitializer />
+                <SwapCacheManager />
+                <NavigationContainer ref={navigationRef}>
+                  <PostHogProvider
+                    apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                    options={{
+                      host: 'https://us.i.posthog.com',
+                    }}
+                    autocapture={{
+                      captureTouches: true,
+                      captureScreens: true,
+                    }}>
+                    <RootNavigator />
+                  </PostHogProvider>
+                </NavigationContainer>
+                <GlobalUIElements />
+                <PrivyElements
+                  config={{
+                    appearance: {
+                      colorScheme: 'dark',
+                      accentColor: COLORS.brandPrimary as `#${string}`,
+                    },
+                  }}
+                />
+              </PrivyProvider>
+            </View>
           </PersistGate>
         </ReduxProvider>
       </SafeAreaProvider>

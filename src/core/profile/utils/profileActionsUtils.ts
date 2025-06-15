@@ -4,8 +4,6 @@
  */
 
 import COLORS from '@/assets/colors';
-import { Action, TransactionEvents } from '../types/index';
-
 /**
  * Format SOL amount from lamports
  * @param lamports - Amount in lamports

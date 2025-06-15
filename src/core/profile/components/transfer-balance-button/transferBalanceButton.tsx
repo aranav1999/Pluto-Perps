@@ -29,6 +29,10 @@ import {
   setSelectedFeeTier as setFeeTier,
   setTransactionMode as setMode
 } from '@/shared/state/transaction/reducer';
+import {
+  showSuccessNotification,
+  showErrorNotification,
+} from '@/shared/state/notification/reducer';
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { TokenInfo, fetchTokenBalance, DEFAULT_SOL_TOKEN } from '@/modules/data-module';
@@ -36,6 +40,14 @@ import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolio
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { ENDPOINTS } from '@/shared/config/constants';
+import { useAnalytics } from '@/shared/services/analyticsService';
+
+// Import enhanced UI components from SwapComponents
+import {
+  StatusDisplay,
+  Shimmer,
+  CircularCountdown
+} from '@/modules/swap/components/SwapComponents';
 
 export interface TransferBalanceButtonProps {
   amIFollowing?: boolean;
@@ -65,6 +77,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   externalSetModalVisible,
 }) => {
   const dispatch = useAppDispatch();
+  const analytics = useAnalytics();
   const [sendModalVisible, setSendModalVisible] = useState(false);
   const [selectedMode, setSelectedMode] = useState<'jito' | 'priority' | null>('jito');
   const [selectedFeeTier, setSelectedFeeTier] = useState<
@@ -77,6 +90,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [customWalletAddress, setCustomWalletAddress] = useState(recipientAddress);
   const [walletAddressError, setWalletAddressError] = useState('');
   const [fetchingBalance, setFetchingBalance] = useState(false);
+
+  // Enhanced state management for better UX
+  const [loading, setLoading] = useState(false);
+  const [resultMsg, setResultMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [currentStage, setCurrentStage] = useState<'preparation' | 'signing' | 'complete'>('preparation');
 
   // Token-related state
   const [selectedToken, setSelectedToken] = useState<TokenInfo>(() => {
@@ -121,7 +140,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   useEffect(() => {
     if (sendModalVisible) {
-      setTransactionStatus(null);
+      // Reset all status states when modal opens
+      setErrorMsg('');
+      setResultMsg('');
+      setLoading(false);
+      setCurrentStage('preparation');
       setWalletAddressError('');
 
       if (!showCustomWalletInput) {
@@ -132,6 +155,10 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     } else {
       // Reset animation when modal closes
       translateY.setValue(0);
+      // Also reset states when modal closes
+      setErrorMsg('');
+      setResultMsg('');
+      setLoading(false);
     }
   }, [sendModalVisible, recipientAddress, showCustomWalletInput, translateY]);
 
@@ -162,6 +189,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   };
 
   const handlePressSendToWallet = () => {
+    // Track transfer modal opened
+    analytics.trackModalOpened('TransferBalance', {
+      button_label: buttonLabel,
+      has_recipient: !!recipientAddress,
+      show_custom_input: showCustomWalletInput,
+    });
+
     if (!showCustomWalletInput && !recipientAddress) {
       Alert.alert('Error', 'No recipient address available');
       return;
@@ -183,6 +217,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     try {
       const clipboardText = await Clipboard.getStringAsync();
       if (clipboardText) {
+        // Track paste address action
+        analytics.trackButtonPress('paste_address', 'TransferBalance', {
+          has_address: !!clipboardText,
+          user_wallet: address,
+        });
+        
         setCustomWalletAddress(clipboardText);
         setWalletAddressError('');
       }
@@ -195,41 +235,94 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const handleTokenSelected = useCallback((token: TokenInfo) => {
     console.log('[TransferBalanceButton] Token selected:', token.symbol);
 
+    // Track token selection for transfer
+    analytics.trackEvent('transfer_token_selected', {
+      token_symbol: token.symbol,
+      token_address: token.address,
+      previous_token: selectedToken?.symbol,
+      user_wallet: address,
+    });
+
     setSelectedToken(token);
     setShowSelectTokenModal(false);
     setAmountSol(''); // Reset amount when token changes
     setCurrentBalance(null); // Reset balance when token changes
-  }, []); // Remove dependencies that cause stale closures
+  }, [analytics, selectedToken, address]); // Remove dependencies that cause stale closures
 
   const handleSendTransaction = async () => {
+    const startTime = Date.now();
+    
     try {
       const finalRecipientAddress = showCustomWalletInput ? customWalletAddress : recipientAddress;
 
+      // Track transfer attempt
+      analytics.trackEvent('transfer_attempt', {
+        token_symbol: selectedToken?.symbol,
+        token_address: selectedToken?.address,
+        amount: amountSol,
+        recipient_provided: !!finalRecipientAddress,
+        custom_wallet_input: showCustomWalletInput,
+        user_wallet: address,
+      });
+
       if (!validateSolanaAddress(finalRecipientAddress)) {
+        analytics.trackEvent('transfer_validation_error', {
+          error_type: 'invalid_address',
+          token_symbol: selectedToken?.symbol,
+          user_wallet: address,
+        });
         setWalletAddressError('Please enter a valid Solana wallet address');
         return;
       }
 
       if (!finalRecipientAddress || !amountSol) {
+        analytics.trackEvent('transfer_validation_error', {
+          error_type: 'missing_fields',
+          has_address: !!finalRecipientAddress,
+          has_amount: !!amountSol,
+          token_symbol: selectedToken?.symbol,
+          user_wallet: address,
+        });
         Alert.alert('Error', 'Please provide recipient address and amount.');
         return;
       }
 
       const parsedAmount = parseFloat(amountSol);
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        analytics.trackEvent('transfer_validation_error', {
+          error_type: 'invalid_amount',
+          amount_input: amountSol,
+          token_symbol: selectedToken?.symbol,
+          user_wallet: address,
+        });
         Alert.alert('Error', `Invalid ${selectedToken.symbol} amount.`);
         return;
       }
 
       if (!wallet) {
+        analytics.trackEvent('transfer_validation_error', {
+          error_type: 'wallet_not_connected',
+          token_symbol: selectedToken?.symbol,
+          user_wallet: address,
+        });
         Alert.alert('Error', 'Wallet not connected');
         return;
       }
 
       if (!selectedToken) {
+        analytics.trackEvent('transfer_validation_error', {
+          error_type: 'no_token_selected',
+          user_wallet: address,
+        });
         Alert.alert('Error', 'No token selected');
         return;
       }
+
+      // Reset status states
+      setErrorMsg('');
+      setResultMsg('');
+      setLoading(true);
+      setCurrentStage('preparation');
 
       // Always use jito mode
       dispatch(setMode('jito'));
@@ -240,8 +333,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         clusterApiUrl(CLUSTER as Cluster);
       const connection = new Connection(rpcUrl, 'confirmed');
 
-      setTransactionStatus('Preparing transaction...');
-
       const signature = await sendToken({
         wallet,
         recipientAddress: finalRecipientAddress,
@@ -251,19 +342,59 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         onStatusUpdate: status => {
           if (!status.startsWith('Error:')) {
             console.log(`[TransferBalanceButton] ${status}`);
-            setTransactionStatus(status);
+            setResultMsg(status);
+            
+            // Update stage based on status
+            if (status.includes('Preparing') || status.includes('Getting') || status.includes('Fetching')) {
+              setCurrentStage('preparation');
+            } else if (status.includes('approve') || status.includes('sign') || status.includes('Executing') || status.includes('Processing')) {
+              setCurrentStage('signing');
+            } else if (status.includes('success') || status.includes('complete')) {
+              setCurrentStage('complete');
+            }
           } else {
-            setTransactionStatus('Processing transaction...');
+            setResultMsg('Processing transaction...');
+            setCurrentStage('signing');
           }
         },
       });
 
       console.log(`[TransferBalanceButton] sendToken returned signature: ${signature}`);
 
+      const endTime = Date.now();
+      const duration = endTime - startTime;
+
+      // Track successful transfer
+      analytics.trackEvent('transfer_success', {
+        token_symbol: selectedToken.symbol,
+        token_address: selectedToken.address,
+        amount: parsedAmount,
+        recipient_address: finalRecipientAddress,
+        transaction_signature: signature,
+        duration_ms: duration,
+        custom_wallet_input: showCustomWalletInput,
+        user_wallet: address,
+        current_balance: currentBalance,
+      });
+
+      // Show success message
+      setResultMsg('Transfer Complete! 🎉');
+      setCurrentStage('complete');
+      setLoading(false);
+
+      // Dispatch success notification
+      console.log('[TransferBalanceButton] Dispatching success notification');
+      dispatch(showSuccessNotification({
+        message: `Successfully sent ${parsedAmount} ${selectedToken.symbol} to recipient`,
+        signature: signature
+      }));
+      console.log('[TransferBalanceButton] Success notification dispatched');
+
       setTimeout(() => {
         setSendModalVisible(false);
         setAmountSol('');
-        setTransactionStatus(null);
+        setResultMsg('');
+        setLoading(false);
         if (showCustomWalletInput) {
           setCustomWalletAddress('');
         }
@@ -271,15 +402,37 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     } catch (err: any) {
       console.error('Error during transaction initiation:', err);
 
-      setTransactionStatus('Transaction failed');
+      const endTime = Date.now();
+      const duration = endTime - startTime;
+
+      // Track transfer failure
+      analytics.trackEvent('transfer_error', {
+        token_symbol: selectedToken?.symbol,
+        token_address: selectedToken?.address,
+        amount: amountSol,
+        error_message: err.message || 'Unknown error',
+        error_code: err.code,
+        duration_ms: duration,
+        custom_wallet_input: showCustomWalletInput,
+        user_wallet: address,
+      });
+
+      setLoading(false);
+      setResultMsg('');
+      setErrorMsg(err.message || 'Transaction failed. Please try again.');
+
+      // Dispatch error notification
+      console.log('[TransferBalanceButton] Dispatching error notification');
+      dispatch(showErrorNotification({
+        message: err.message || 'Transaction failed. Please try again.'
+      }));
+      console.log('[TransferBalanceButton] Error notification dispatched');
 
       TransactionService.showError(err);
 
       setTimeout(() => {
-        setSendModalVisible(false);
-        setAmountSol('');
-        setTransactionStatus(null);
-      }, 2000);
+        setErrorMsg('');
+      }, 5000);
     }
   };
 
@@ -330,6 +483,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const fetchMaxBalance = async () => {
     console.log('[TransferBalanceButton] MAX clicked for token:', selectedToken?.symbol);
+
+    // Track MAX button usage
+    analytics.trackButtonPress('transfer_max_button', 'TransferBalance', {
+      token_symbol: selectedToken?.symbol,
+      current_amount: amountSol,
+      user_wallet: address,
+    });
 
     if (!wallet || !selectedToken) {
       Alert.alert('Error', 'Wallet or token not available');
@@ -492,6 +652,15 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   };
 
   const handleBackdropPress = () => {
+    // Track modal closed via backdrop
+    analytics.trackModalClosed('TransferBalance', {
+      close_method: 'backdrop',
+      had_amount: !!amountSol,
+      had_recipient: !!(showCustomWalletInput ? customWalletAddress : recipientAddress),
+      selected_token: selectedToken?.symbol,
+      user_wallet: address,
+    });
+    
     setSendModalVisible(false);
   };
 
@@ -574,14 +743,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                     <Text style={modalOverlayStyles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
                       {selectedToken.symbol}
                     </Text>
-                    {currentBalance !== null && (
+                    {loadingTokenData ? (
+                      <Shimmer width={120} height={14} borderRadius={8} style={{ marginTop: 4 }} />
+                    ) : currentBalance !== null ? (
                       <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
                         Balance: {currentBalance.toFixed(6)} {selectedToken.symbol}
                       </Text>
-                    )}
-                    {loadingTokenData && (
-                      <Text style={modalOverlayStyles.tokenBalance}>Loading balance...</Text>
-                    )}
+                    ) : null}
                   </View>
                   <View style={modalOverlayStyles.changeTokenButton}>
                     <Text style={modalOverlayStyles.changeTokenText}>Change</Text>
@@ -690,13 +858,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                   </View>
                 </View>
 
-                {transactionStatus && (
-                  <View style={modalOverlayStyles.statusContainer}>
-                    <Text style={modalOverlayStyles.statusText}>
-                      {transactionStatus}
-                    </Text>
-                  </View>
-                )}
+                {/* Enhanced Status Display */}
+                <StatusDisplay
+                  loading={loading}
+                  resultMsg={resultMsg}
+                  errorMsg={errorMsg}
+                />
 
                 <View style={modalOverlayStyles.buttonRow}>
                   <TouchableOpacity
@@ -704,10 +871,18 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       modalOverlayStyles.modalButton,
                       { backgroundColor: COLORS.lightBackground },
                     ]}
-                    onPress={() => setSendModalVisible(false)}
-                    disabled={
-                      !!transactionStatus && !transactionStatus.includes('Error')
-                    }>
+                    onPress={() => {
+                      // Track modal closed via cancel button
+                      analytics.trackModalClosed('TransferBalance', {
+                        close_method: 'cancel_button',
+                        had_amount: !!amountSol,
+                        had_recipient: !!(showCustomWalletInput ? customWalletAddress : recipientAddress),
+                        selected_token: selectedToken?.symbol,
+                        user_wallet: address,
+                      });
+                      setSendModalVisible(false);
+                    }}
+                    disabled={loading}>
                     <Text style={modalOverlayStyles.modalButtonText}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -718,11 +893,15 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                         borderColor: '#4ECDC4',
                         borderWidth: 1
                       },
-                      !!transactionStatus && { opacity: 0.5 },
+                      loading && { opacity: 0.5 },
                     ]}
                     onPress={handleSendTransaction}
-                    disabled={!!transactionStatus}>
-                    <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>Send</Text>
+                    disabled={loading || !!errorMsg}>
+                    {loading ? (
+                      <ActivityIndicator size="small" color="#4ECDC4" />
+                    ) : (
+                      <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>Send</Text>
+                    )}
                   </TouchableOpacity>
                 </View>
               </ScrollView>

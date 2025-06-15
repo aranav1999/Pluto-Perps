@@ -16,6 +16,7 @@ import { SERVER_URL } from '@env';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import AnimatedBackground from './AnimatedBackground';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 
@@ -25,6 +26,7 @@ export default function LoginScreen() {
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const { auth: authConfig } = useCustomization();
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const analytics = useAnalytics();
 
   // Animation values
   const textFadeIn = useRef(new Animated.Value(0)).current;
@@ -35,15 +37,20 @@ export default function LoginScreen() {
     urlScheme: 'Loading...'
   });
 
-  // Initialize animations
+  // Initialize animations and track screen view
   useEffect(() => {
+    // Track login screen view
+    analytics.trackScreenView('LoginScreen', {
+      user_wallet: undefined, // No wallet on login screen
+    });
+    
     // Text fade in animation
     Animated.timing(textFadeIn, {
       toValue: 1,
       duration: 600,
       useNativeDriver: true,
     }).start();
-  }, []);
+  }, [analytics]);
 
   // Load app info on component mount
   useEffect(() => {
@@ -130,6 +137,12 @@ export default function LoginScreen() {
     console.log('[LoginScreen] Setting isAuthenticating to TRUE');
     setIsAuthenticating(true);
 
+    // Track wallet connection event
+    analytics.trackWalletConnected({
+      provider: info.provider as 'privy' | 'mwa',
+      wallet_address: info.address,
+    });
+
     try {
       // First check if user already exists
       try {
@@ -141,6 +154,14 @@ export default function LoginScreen() {
         });
 
         console.log('User creation response:', response.data);
+        
+        // Track user registration (new user)
+        analytics.trackEvent('user_registered', {
+          provider: info.provider,
+          wallet_address: info.address,
+          username: info.address.slice(0, 6),
+          registration_method: 'wallet_connection',
+        });
       } catch (createError: any) {
         // Log error information once, but don't show response details that might include stack traces
         console.log('User creation error (might be already existing):', createError?.response?.status || createError.message);
@@ -163,10 +184,30 @@ export default function LoginScreen() {
             (createError?.response?.data?.message?.includes('already exists') ||
               createError?.response?.data?.message?.includes('duplicate key')));
 
-        if (!isNonCriticalError) {
+        if (isNonCriticalError) {
+          // Track existing user login
+          analytics.trackEvent('existing_user_login', {
+            provider: info.provider,
+            wallet_address: info.address,
+            login_method: 'wallet_connection',
+          });
+        } else {
           console.warn('Non-critical error creating user. Login will proceed.');
+          // Track user creation error
+          analytics.trackError('user_creation_error', createError.message, createError.stack, {
+            provider: info.provider,
+            wallet_address: info.address,
+            error_status: createError?.response?.status,
+          });
         }
       }
+
+      // Identify user in PostHog
+      analytics.identifyUser(info.address, {
+        provider: info.provider as 'privy' | 'mwa',
+        wallet_address: info.address,
+        username: info.address.slice(0, 6),
+      });
 
       // Proceed with login regardless of whether user creation succeeded
       // This way, existing users can still log in
@@ -177,6 +218,13 @@ export default function LoginScreen() {
         }),
       );
 
+      // Track successful login completion
+      analytics.trackEvent('login_completed', {
+        provider: info.provider,
+        wallet_address: info.address,
+        screen: 'LoginScreen',
+      });
+
       // Small delay to ensure smooth navigation transition
       setTimeout(() => {
         console.log('[LoginScreen] Login successful, resetting isAuthenticating to FALSE');
@@ -184,6 +232,14 @@ export default function LoginScreen() {
       }, 300);
     } catch (error) {
       console.error('Error handling wallet connection:', error);
+      
+      // Track login completion error
+      analytics.trackError('login_completion_error', error instanceof Error ? error.message : String(error), undefined, {
+        provider: info.provider,
+        wallet_address: info.address,
+        screen: 'LoginScreen',
+      });
+      
       Alert.alert(
         'Connection Error',
         'Successfully connected to wallet but encountered an error proceeding to the app.',
@@ -197,12 +253,24 @@ export default function LoginScreen() {
   const handleAuthStart = () => {
     console.log('[LoginScreen] Authentication process starting, setting isAuthenticating to TRUE');
     setIsAuthenticating(true);
+    
+    // Track authentication start
+    analytics.trackEvent('auth_process_started', {
+      screen: 'LoginScreen',
+      provider: authConfig.provider,
+    });
   };
 
   // Reset authentication state if user cancels or if an error occurs
   const handleAuthError = () => {
     console.log('[LoginScreen] Auth error/cancelled, resetting isAuthenticating to FALSE');
     setIsAuthenticating(false);
+    
+    // Track authentication error/cancellation
+    analytics.trackEvent('auth_process_error', {
+      screen: 'LoginScreen',
+      provider: authConfig.provider,
+    });
   };
 
   const renderAuthComponent = () => {
