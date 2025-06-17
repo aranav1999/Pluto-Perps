@@ -15,6 +15,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
+import { useTranslation } from 'react-i18next';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -47,6 +48,7 @@ const formatAddress = (address: string): string => {
 };
 
 const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => {
+    const { t } = useTranslation();
     const navigation = useNavigation();
     const [hasPermission, setHasPermission] = useState<boolean | null>(null);
     const [scanned, setScanned] = useState(false);
@@ -78,10 +80,10 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
     const handleCopyAddress = async () => {
         try {
             await Clipboard.setString(scannedAddress);
-            Alert.alert('✅ Copied!', 'Wallet address copied to clipboard');
+            Alert.alert(t('qrScanner.copied'), t('qrScanner.contentCopied'));
         } catch (error) {
             console.log('Copy failed:', error);
-            Alert.alert('❌ Copy Failed', 'Could not copy to clipboard');
+            Alert.alert(t('qrScanner.copyFailed'), t('qrScanner.couldNotCopy'));
         }
         setShowWalletModal(false);
         setScanned(false);
@@ -125,12 +127,19 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                 const amount = url.searchParams.get('amount');
                 const label = url.searchParams.get('label');
 
+                const labelText = label ? `${t('actionDetail.from')}: ${label}\n` : '';
+                const amountText = amount ? `${t('common.amount')}: ${amount} SOL` : '';
+
                 Alert.alert(
-                    '💰 Solana Pay Request',
-                    `${label ? `From: ${label}\n` : ''}To: ${formatAddress(recipient || '')}\n${amount ? `Amount: ${amount} SOL` : ''}`,
+                    t('qrScanner.solanaPayRequest'),
+                    t('qrScanner.solanaPayDetails', {
+                        label: labelText,
+                        recipient: formatAddress(recipient || ''),
+                        amount: amountText
+                    }),
                     [
                         {
-                            text: 'Pay Now',
+                            text: t('qrScanner.payNow'),
                             onPress: () => {
                                 navigation.goBack();
                                 // @ts-ignore
@@ -142,7 +151,7 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                             },
                         },
                         {
-                            text: 'Cancel',
+                            text: t('common.cancel'),
                             onPress: () => setScanned(false),
                             style: 'cancel',
                         },
@@ -157,11 +166,11 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
         // Check if it's a URL
         if (trimmedData.startsWith('http://') || trimmedData.startsWith('https://')) {
             Alert.alert(
-                '🌐 Web Link Detected',
-                `Open this link?\n\n${trimmedData}`,
+                t('qrScanner.webLinkDetected'),
+                t('qrScanner.openLink', { url: trimmedData }),
                 [
                     {
-                        text: 'Open',
+                        text: t('qrScanner.open'),
                         onPress: () => {
                             navigation.goBack();
                             // @ts-ignore
@@ -172,19 +181,19 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                         },
                     },
                     {
-                        text: 'Copy Link',
+                        text: t('qrScanner.copyLink'),
                         onPress: async () => {
                             try {
                                 await Clipboard.setString(trimmedData);
-                                Alert.alert('✅ Copied!', 'Link copied to clipboard');
+                                Alert.alert(t('qrScanner.copied'), t('qrScanner.linkCopied'));
                             } catch (error) {
-                                Alert.alert('❌ Copy Failed', 'Could not copy to clipboard');
+                                Alert.alert(t('qrScanner.copyFailed'), t('qrScanner.couldNotCopy'));
                             }
                             setScanned(false);
                         },
                     },
                     {
-                        text: 'Cancel',
+                        text: t('common.cancel'),
                         onPress: () => setScanned(false),
                         style: 'cancel',
                     },
@@ -194,28 +203,29 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
         }
 
         // Default behavior for other content
+        const displayContent = trimmedData.substring(0, 100) + (trimmedData.length > 100 ? '...' : '');
         Alert.alert(
-            '📄 QR Code Scanned',
-            `Content: ${trimmedData.substring(0, 100)}${trimmedData.length > 100 ? '...' : ''}`,
+            t('qrScanner.qrCodeScanned'),
+            t('qrScanner.content', { content: displayContent }),
             [
                 {
-                    text: 'Copy',
+                    text: t('common.copy'),
                     onPress: async () => {
                         try {
                             await Clipboard.setString(trimmedData);
-                            Alert.alert('✅ Copied!', 'Content copied to clipboard');
+                            Alert.alert(t('qrScanner.copied'), t('qrScanner.contentCopied'));
                         } catch (error) {
-                            Alert.alert('❌ Copy Failed', 'Could not copy to clipboard');
+                            Alert.alert(t('qrScanner.copyFailed'), t('qrScanner.couldNotCopy'));
                         }
                         setScanned(false);
                     },
                 },
                 {
-                    text: 'Scan Again',
+                    text: t('qrScanner.scanAgain'),
                     onPress: () => setScanned(false),
                 },
                 {
-                    text: 'Done',
+                    text: t('qrScanner.done'),
                     onPress: () => navigation.goBack(),
                 },
             ]
@@ -230,14 +240,14 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
         return (
             <SafeAreaView style={styles.container}>
                 <AppHeader
-                    title="QR Scanner"
+                    title={t('qrScanner.title')}
                     showBackButton={true}
                     onBackPress={handleBackPress}
                     showDefaultRightIcons={false}
                     showQrScanner={false}
                 />
                 <View style={styles.centerContainer}>
-                    <Text style={styles.permissionText}>Requesting camera permission...</Text>
+                    <Text style={styles.permissionText}>{t('qrScanner.requestingPermission')}</Text>
                 </View>
             </SafeAreaView>
         );
@@ -247,19 +257,19 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
         return (
             <SafeAreaView style={styles.container}>
                 <AppHeader
-                    title="QR Scanner"
+                    title={t('qrScanner.title')}
                     showBackButton={true}
                     onBackPress={handleBackPress}
                     showDefaultRightIcons={false}
                     showQrScanner={false}
                 />
                 <View style={styles.centerContainer}>
-                    <Text style={styles.permissionText}>No access to camera</Text>
+                    <Text style={styles.permissionText}>{t('qrScanner.noAccess')}</Text>
                     <TouchableOpacity
                         style={styles.permissionButton}
                         onPress={() => Camera.requestCameraPermissionsAsync()}
                     >
-                        <Text style={styles.permissionButtonText}>Request Permission</Text>
+                        <Text style={styles.permissionButtonText}>{t('qrScanner.requestPermission')}</Text>
                     </TouchableOpacity>
                 </View>
             </SafeAreaView>
@@ -279,7 +289,7 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
 
             {/* Header overlay */}
             <AppHeader
-                title="Scan QR Code"
+                title={t('qrScanner.scanQrCode')}
                 showBackButton={true}
                 onBackPress={handleBackPress}
                 showDefaultRightIcons={false}
@@ -308,10 +318,10 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                     </View>
 
                     <Text style={styles.instructionText}>
-                        Position the QR code within the frame
+                        {t('qrScanner.positionQrCode')}
                     </Text>
                     <Text style={styles.supportedText}>
-                        Supports wallet addresses, Solana Pay, and web links
+                        {t('qrScanner.supportedTypes')}
                     </Text>
                 </View>
 
@@ -326,7 +336,7 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                                 style={styles.scanAgainButton}
                                 onPress={() => setScanned(false)}
                             >
-                                <Text style={styles.scanAgainText}>Scan Again</Text>
+                                <Text style={styles.scanAgainText}>{t('qrScanner.scanAgain')}</Text>
                             </TouchableOpacity>
                         )}
                     </View>
@@ -350,29 +360,28 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                             activeOpacity={1}
                             onPress={() => { }} // Prevent backdrop close when touching content
                         >
-                            <Text style={styles.modalTitle}>🔗 Wallet Address Detected</Text>
+                            <Text style={styles.modalTitle}>{t('qrScanner.walletAddressDetected')}</Text>
                             <Text style={styles.modalMessage}>
-                                Found Solana wallet: {formatAddress(scannedAddress)}{'\n\n'}
-                                What would you like to do?
+                                {t('qrScanner.foundSolanaWallet', { address: formatAddress(scannedAddress) })}
                             </Text>
                             <View style={styles.modalButtons}>
                                 <TouchableOpacity
                                     style={styles.modalButton}
                                     onPress={handleSendFunds}
                                 >
-                                    <Text style={styles.modalButtonText}>Send Funds</Text>
+                                    <Text style={styles.modalButtonText}>{t('qrScanner.sendFunds')}</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
                                     style={styles.modalButton}
                                     onPress={handleCopyAddress}
                                 >
-                                    <Text style={styles.modalButtonText}>Copy Address</Text>
+                                    <Text style={styles.modalButtonText}>{t('qrScanner.copyAddress')}</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
                                     style={styles.modalButton}
                                     onPress={handleScanAgain}
                                 >
-                                    <Text style={styles.modalButtonText}>Scan Again</Text>
+                                    <Text style={styles.modalButtonText}>{t('qrScanner.scanAgain')}</Text>
                                 </TouchableOpacity>
                             </View>
                         </TouchableOpacity>

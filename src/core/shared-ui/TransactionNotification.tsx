@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,21 +9,23 @@ import {
   Dimensions,
   Platform,
 } from 'react-native';
-import {useSelector, useDispatch} from 'react-redux';
-import {RootState} from '@/shared/state/store';
-import {clearNotification} from '@/shared/state/notification/reducer';
+import { useSelector, useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import { RootState } from '@/shared/state/store';
+import { clearNotification } from '@/shared/state/notification/reducer';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 
-const {width} = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
 /**
  * A component that displays transaction success and error notifications as an animated bottom drawer
  * with a sleek, modern design
  */
 const TransactionNotification = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
-  const {visible, message, type} = useSelector(
+  const { visible, message, type } = useSelector(
     (state: RootState) => state.notification,
   );
 
@@ -126,14 +128,14 @@ const TransactionNotification = () => {
 
   // If not visible, don't render
   if (!visible || !message) return null;
-  
+
   // Define appropriate colors for success and error states
   const accentColor = type === 'success' ? '#4CD964' : '#FF3B30';
   const iconColor = type === 'success' ? '#4CD964' : '#FF3B30';
-  const iconBackgroundColor = type === 'success' 
-    ? 'rgba(76, 217, 100, 0.15)' 
+  const iconBackgroundColor = type === 'success'
+    ? 'rgba(76, 217, 100, 0.15)'
     : 'rgba(255, 59, 48, 0.15)';
-  
+
   const statusIcon = type === 'success' ? '✓' : '!';
 
   return (
@@ -141,7 +143,7 @@ const TransactionNotification = () => {
       style={[
         styles.container,
         {
-          transform: [{translateY: slideAnim}, {scale: scaleAnim}],
+          transform: [{ translateY: slideAnim }, { scale: scaleAnim }],
           opacity: opacityAnim,
         },
       ]}>
@@ -152,32 +154,32 @@ const TransactionNotification = () => {
             borderLeftColor: accentColor,
           },
         ]}>
-        <Animated.View 
+        <Animated.View
           style={[
             styles.iconContainer,
             {
               backgroundColor: iconBackgroundColor,
-              transform: [{scale: pulseAnim}]
+              transform: [{ scale: pulseAnim }]
             }
           ]}>
-          <Text style={[styles.iconText, {color: iconColor}]}>
+          <Text style={[styles.iconText, { color: iconColor }]}>
             {statusIcon}
           </Text>
         </Animated.View>
-        
+
         <View style={styles.content}>
           <Text style={styles.title}>
-            {type === 'success' ? 'Transaction Successful' : 'Transaction Failed'}
+            {type === 'success' ? t('notification.transactionSuccessful') : t('notification.transactionFailed')}
           </Text>
           <Text style={styles.message} numberOfLines={2} ellipsizeMode="tail">
             {message}
           </Text>
         </View>
-        
+
         <TouchableOpacity
           style={styles.closeButton}
           onPress={hideNotification}
-          hitSlop={{top: 15, bottom: 15, left: 15, right: 15}}>
+          hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}>
           <Text style={styles.closeButtonText}>×</Text>
         </TouchableOpacity>
       </View>
@@ -205,7 +207,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderColor: COLORS.borderDarkColor,
     shadowColor: COLORS.black,
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25,
     shadowRadius: 16,
     elevation: 12,
