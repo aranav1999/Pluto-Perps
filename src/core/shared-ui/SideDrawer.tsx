@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   Dimensions,
   Switch,
+  ScrollView,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
@@ -605,68 +606,68 @@ function SideDrawer({
         />
       </TouchableWithoutFeedback>
 
-        <Animated.View
-          style={[
-            styles.drawerContainer,
-            {
-              transform: [
-                {translateX: slideAnim},
-                {scale: Animated.multiply(scaleAnim, mainContentScale)},
-              ],
-            },
-          ]}>
-          {/* Header Section */}
-          <View style={styles.headerSection}>
-            <View style={styles.walletCircle}>
-              <Text style={styles.walletInitials}>W1</Text>
-            </View>
+      <Animated.View
+        style={[
+          styles.drawerContainer,
+          {
+            transform: [
+              { translateX: slideAnim },
+              { scale: Animated.multiply(scaleAnim, mainContentScale) },
+            ],
+          },
+        ]}>
+        {/* Header Section */}
+        <View style={styles.headerSection}>
+          <View style={styles.walletCircle}>
+            <Text style={styles.walletInitials}>W1</Text>
+          </View>
 
           <Text style={styles.walletTitle}>{t('sideDrawer.walletTitle')}</Text>
           <Text style={styles.walletBalance}>
             ${displayTotalValue.toFixed(2)}
           </Text>
 
-            <View style={styles.addressContainer}>
-              <Text style={styles.walletAddress}>
-                {formatWalletAddress(walletAddress)}
-              </Text>
-              <TouchableOpacity
-                onPress={handleCopyAddress}
-                style={styles.copyButton}
-                activeOpacity={0.7}>
-                <View style={styles.copyButtonContainer}>
-                  <Animated.View
-                    style={[
-                      styles.copyButtonBackground,
-                      {
-                        opacity: buttonBackgroundOpacity,
-                      },
-                    ]}
+          <View style={styles.addressContainer}>
+            <Text style={styles.walletAddress}>
+              {formatWalletAddress(walletAddress)}
+            </Text>
+            <TouchableOpacity
+              onPress={handleCopyAddress}
+              style={styles.copyButton}
+              activeOpacity={0.7}>
+              <View style={styles.copyButtonContainer}>
+                <Animated.View
+                  style={[
+                    styles.copyButtonBackground,
+                    {
+                      opacity: buttonBackgroundOpacity,
+                    },
+                  ]}
+                />
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: copyIconOpacity,
+                    transform: [{ scale: copyIconScale }],
+                  }}>
+                  <Icons.copyIcon
+                    width={16}
+                    height={16}
+                    color={COLORS.greyMid}
                   />
-                  <Animated.View
-                    style={{
-                      position: 'absolute',
-                      opacity: copyIconOpacity,
-                      transform: [{scale: copyIconScale}],
-                    }}>
-                    <Icons.copyIcon
-                      width={16}
-                      height={16}
-                      color={COLORS.greyMid}
-                    />
-                  </Animated.View>
-                  <Animated.View
-                    style={{
-                      position: 'absolute',
-                      opacity: checkIconOpacity,
-                      transform: [{scale: checkIconScale}],
-                    }}>
-                    <Icons.CheckIcon width={16} height={16} color="#22C55E" />
-                  </Animated.View>
-                </View>
-              </TouchableOpacity>
-            </View>
+                </Animated.View>
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: checkIconOpacity,
+                    transform: [{ scale: checkIconScale }],
+                  }}>
+                  <Icons.CheckIcon width={16} height={16} color="#22C55E" />
+                </Animated.View>
+              </View>
+            </TouchableOpacity>
           </View>
+        </View>
 
         {/* Menu Items */}
         <View style={styles.menuSection}>
@@ -726,27 +727,30 @@ function SideDrawer({
             </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handlePrivacyPolicy}>
-            <View style={styles.menuLeft}>
-              <Icons.PrivacyIcon
-                width={20}
-                height={20}
-                color={COLORS.white}
-              />
-              <Text style={styles.menuText}>{t('sideDrawer.privacyPolicy')}</Text>
-            </View>
-          </TouchableOpacity>
+          {/* Privacy Policy and Terms of Use - Horizontal Layout */}
+          <View style={styles.horizontalMenuContainer}>
+            <TouchableOpacity
+              style={styles.horizontalMenuItem}
+              onPress={handlePrivacyPolicy}>
+              <View style={styles.horizontalMenuLeft}>
+                <Icons.PrivacyIcon
+                  width={18}
+                  height={18}
+                  color={COLORS.white}
+                />
+                <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
+              </View>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleTermsOfUse}>
-            <View style={styles.menuLeft}>
-              <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.menuText}>{t('sideDrawer.termsOfUse')}</Text>
-            </View>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.horizontalMenuItem}
+              onPress={handleTermsOfUse}>
+              <View style={styles.horizontalMenuLeft}>
+                <Icons.TermsIcon width={18} height={18} color={COLORS.white} />
+                <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Logout Section - positioned at bottom of middle section */}
@@ -801,180 +805,170 @@ function SideDrawer({
             </TouchableOpacity>
           </View>
 
-            {/* Social Links */}
-            <View style={styles.socialLinks}>
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => handleSocialLink('https://x.com/solanaappkit')}>
-                <Icons.TwitterIcon
-                  width={20}
-                  height={20}
-                  color={COLORS.brandPrimary}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() =>
-                  handleSocialLink('https://t.me/+Y7PELDpOY2IxNjll')
-                }>
-                <Icons.TelegramIcon
-                  width={20}
-                  height={20}
-                  color={COLORS.brandPrimary}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => handleSocialLink('https://plutomobile.app/')}>
-                <Icons.WebsiteIcon
-                  width={20}
-                  height={20}
-                  color={COLORS.brandPrimary}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Animated.View>
-
-        {/* Export Wallet Bottom Sheet Drawer */}
-        {showExportDrawer && (
-          <Modal
-            transparent
-            visible={showExportDrawer}
-            onRequestClose={handleCloseExportDrawer}
-            animationType="none">
-            {/* Backdrop */}
-            <TouchableWithoutFeedback onPress={handleCloseExportDrawer}>
-              <Animated.View
-                style={[
-                  styles.exportBackdrop,
-                  {
-                    opacity: exportBackdropOpacity,
-                  },
-                ]}
+          {/* Social Links */}
+          <View style={styles.socialLinks}>
+            <TouchableOpacity
+              style={styles.socialButton}
+              onPress={() => handleSocialLink('https://x.com/solanaappkit')}>
+              <Icons.TwitterIcon
+                width={20}
+                height={20}
+                color={COLORS.brandPrimary}
               />
-            </TouchableWithoutFeedback>
+            </TouchableOpacity>
 
-            {/* Bottom Sheet Container */}
-            <PanGestureHandler
-              onGestureEvent={onGestureEvent}
-              onHandlerStateChange={onHandlerStateChange}>
-              <Animated.View
-                style={[
-                  styles.exportBottomSheet,
-                  {
-                    transform: [
-                      {translateY: exportDrawerTranslateY},
-                      {translateY: dragY},
-                    ],
-                  },
-                ]}>
-                {/* Drag Handle */}
-                <View style={styles.dragHandle} />
+            <TouchableOpacity
+              style={styles.socialButton}
+              onPress={() =>
+                handleSocialLink('https://t.me/+Y7PELDpOY2IxNjll')
+              }>
+              <Icons.TelegramIcon
+                width={20}
+                height={20}
+                color={COLORS.brandPrimary}
+              />
+            </TouchableOpacity>
 
-                {/* WebView Container */}
-                <View style={styles.webViewContainer}>
-                  {isWebViewLoading && (
-                    <View style={styles.loadingContainer}>
-                      <ActivityIndicator
-                        size="large"
-                        color={COLORS.brandPrimary}
-                      />
-                      <Text style={styles.loadingText}>Loading...</Text>
-                    </View>
+            <TouchableOpacity
+              style={styles.socialButton}
+              onPress={() => handleSocialLink('https://plutomobile.app/')}>
+              <Icons.WebsiteIcon
+                width={20}
+                height={20}
+                color={COLORS.brandPrimary}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Animated.View>
+
+      {/* Export Wallet Bottom Sheet Drawer */}
+      {showExportDrawer && (
+        <Modal
+          transparent
+          visible={showExportDrawer}
+          onRequestClose={handleCloseExportDrawer}
+          animationType="none">
+          {/* Backdrop */}
+          <TouchableWithoutFeedback onPress={handleCloseExportDrawer}>
+            <Animated.View
+              style={[
+                styles.exportBackdrop,
+                {
+                  opacity: exportBackdropOpacity,
+                },
+              ]}
+            />
+          </TouchableWithoutFeedback>
+
+          {/* Bottom Sheet Container */}
+          <PanGestureHandler
+            onGestureEvent={onGestureEvent}
+            onHandlerStateChange={onHandlerStateChange}>
+            <Animated.View
+              style={[
+                styles.exportBottomSheet,
+                {
+                  transform: [
+                    { translateY: exportDrawerTranslateY },
+                    { translateY: dragY },
+                  ],
+                },
+              ]}>
+              {/* Drag Handle */}
+              <View style={styles.dragHandle} />
+
+              {/* WebView Container */}
+              <View style={styles.webViewContainer}>
+                {isWebViewLoading && (
+                  <View style={styles.loadingContainer}>
+                    <ActivityIndicator
+                      size="large"
+                      color={COLORS.brandPrimary}
+                    />
+                    <Text style={styles.loadingText}>Loading...</Text>
+                  </View>
                 )}
 
-                  <WebView
-                    source={{
-                      uri: 'https://privy-export.netlify.app/',
-                    }}
-                    userAgent="Mozilla/5.0 (Mobile; rv:1.0) Gecko/1.0 Firefox/1.0"
-                    style={styles.webView}
-                    onLoadStart={() => setIsWebViewLoading(true)}
-                    onLoadEnd={() => setIsWebViewLoading(false)}
-                    onError={syntheticEvent => {
-                      const {nativeEvent} = syntheticEvent;
-                      console.warn('WebView error: ', nativeEvent);
-                      setIsWebViewLoading(false);
-                    }}
-                    startInLoadingState={true}
-                    javaScriptEnabled={true}
-                    domStorageEnabled={true}
-                    allowsInlineMediaPlayback={true}
-                    mediaPlaybackRequiresUserAction={false}
-                    scalesPageToFit={false}
-                    userScalable={false}
-                    initialScale={1.0}
-                    showsHorizontalScrollIndicator={false}
-                    showsVerticalScrollIndicator={false}
-                    injectedJavaScript={`
-                      // Set dark color scheme for keyboard
-                      const style = document.createElement('style');
-                      style.innerHTML = \`
-                        * {
-                          color-scheme: dark;
-                        }
-                        html {
-                          color-scheme: dark;
-                        }
-                        input, textarea, select {
-                          color-scheme: dark;
-                        }
-                      \`;
-                      document.head.appendChild(style);
-                      
-                      // Also add meta tag for color scheme
-                      const meta = document.createElement('meta');
-                      meta.name = 'color-scheme';
-                      meta.content = 'dark';
-                      document.head.appendChild(meta);
-                      
-                      true; // Required for injectedJavaScript
-                    `}
-                  />
-                </View>
-              </Animated.View>
-            </PanGestureHandler>
-          </Modal>
-        )}
+                <WebView
+                  source={{
+                    uri: 'https://privy-export.netlify.app/',
+                  }}
+                  userAgent="Mozilla/5.0 (Mobile; rv:1.0) Gecko/1.0 Firefox/1.0"
+                  style={styles.webView}
+                  onLoadStart={() => setIsWebViewLoading(true)}
+                  onLoadEnd={() => setIsWebViewLoading(false)}
+                  onError={syntheticEvent => {
+                    const { nativeEvent } = syntheticEvent;
+                    console.warn('WebView error: ', nativeEvent);
+                    setIsWebViewLoading(false);
+                  }}
+                  startInLoadingState={true}
+                  javaScriptEnabled={true}
+                  domStorageEnabled={true}
+                  allowsInlineMediaPlayback={true}
+                  mediaPlaybackRequiresUserAction={false}
+                  scalesPageToFit={false}
+                  userScalable={false}
+                  initialScale={1.0}
+                  showsHorizontalScrollIndicator={false}
+                  showsVerticalScrollIndicator={false}
+                  injectedJavaScript={`
+                    // Set dark color scheme for keyboard
+                    const style = document.createElement('style');
+                    style.innerHTML = '* { color-scheme: dark; } html { color-scheme: dark; } input, textarea, select { color-scheme: dark; }';
+                    document.head.appendChild(style);
+                    
+                    // Also add meta tag for color scheme
+                    const meta = document.createElement('meta');
+                    meta.name = 'color-scheme';
+                    meta.content = 'dark';
+                    document.head.appendChild(meta);
+                    
+                    true; // Required for injectedJavaScript
+                  `}
+                />
+              </View>
+            </Animated.View>
+          </PanGestureHandler>
+        </Modal>
+      )}
 
-        {/* Token Options Bottom Sheet Drawer */}
-        {showTokenOptionsDrawer && (
-          <Modal
-            transparent
-            visible={showTokenOptionsDrawer}
-            onRequestClose={handleCloseTokenOptionsDrawer}
-            animationType="none">
-            {/* Backdrop */}
-            <TouchableWithoutFeedback onPress={handleCloseTokenOptionsDrawer}>
-              <Animated.View
-                style={[
-                  styles.exportBackdrop,
-                  {
-                    opacity: tokenOptionsBackdropOpacity,
-                  },
-                ]}
-              />
-            </TouchableWithoutFeedback>
+      {/* Token Options Bottom Sheet Drawer */}
+      {showTokenOptionsDrawer && (
+        <Modal
+          transparent
+          visible={showTokenOptionsDrawer}
+          onRequestClose={handleCloseTokenOptionsDrawer}
+          animationType="none">
+          {/* Backdrop */}
+          <TouchableWithoutFeedback onPress={handleCloseTokenOptionsDrawer}>
+            <Animated.View
+              style={[
+                styles.exportBackdrop,
+                {
+                  opacity: tokenOptionsBackdropOpacity,
+                },
+              ]}
+            />
+          </TouchableWithoutFeedback>
 
-            {/* Bottom Sheet Container */}
-            <PanGestureHandler
-              onGestureEvent={onTokenOptionsGestureEvent}
-              onHandlerStateChange={onTokenOptionsHandlerStateChange}>
-              <Animated.View
-                style={[
-                  styles.tokenOptionsBottomSheet,
-                  {
-                    transform: [
-                      {translateY: tokenOptionsTranslateY},
-                      {translateY: tokenOptionsDragY},
-                    ],
-                  },
-                ]}>
-                {/* Drag Handle */}
-                <View style={styles.dragHandle} />
+          {/* Bottom Sheet Container */}
+          <PanGestureHandler
+            onGestureEvent={onTokenOptionsGestureEvent}
+            onHandlerStateChange={onTokenOptionsHandlerStateChange}>
+            <Animated.View
+              style={[
+                styles.tokenOptionsBottomSheet,
+                {
+                  transform: [
+                    { translateY: tokenOptionsTranslateY },
+                    { translateY: tokenOptionsDragY },
+                  ],
+                },
+              ]}>
+              {/* Drag Handle */}
+              <View style={styles.dragHandle} />
 
               {/* Content */}
               <View style={styles.tokenOptionsContent}>

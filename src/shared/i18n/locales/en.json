@@ -304,6 +304,8 @@
     "launchToken": "Launch Token",
     "privacyPolicy": "Privacy Policy",
     "termsOfUse": "Terms of Use",
+    "privacyShort": "Privacy",
+    "termsShort": "Terms",
     "logout": "Logout",
     "rateUs": "Rate Us",
     "getHelp": "Get Help",

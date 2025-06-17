@@ -1,9 +1,12 @@
-import { StyleSheet, Platform } from 'react-native';
+import { StyleSheet, Platform, Dimensions } from 'react-native';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 
 export const DRAWER_WIDTH = 280;
 export const DRAWER_HEIGHT = 640; // Will be calculated dynamically in component
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const isSmallScreen = SCREEN_HEIGHT < 700; // Consider screens under 700px as small
 
 export const styles = StyleSheet.create({
     backdrop: {
@@ -17,7 +20,7 @@ export const styles = StyleSheet.create({
         bottom: 0,
         width: DRAWER_WIDTH,
         backgroundColor: COLORS.background,
-        paddingTop: Platform.OS === 'ios' ? 60 : 40,
+        paddingTop: Platform.OS === 'ios' ? (isSmallScreen ? 50 : 60) : (isSmallScreen ? 30 : 40),
         elevation: 5,
         shadowColor: '#000',
         shadowOffset: { width: 2, height: 0 },
@@ -26,39 +29,39 @@ export const styles = StyleSheet.create({
     },
     headerSection: {
         paddingHorizontal: 20,
-        paddingTop: 20,
-        paddingBottom: 30,
+        paddingTop: isSmallScreen ? 12 : 20,
+        paddingBottom: isSmallScreen ? 20 : 30,
         borderBottomWidth: 1,
         borderBottomColor: COLORS.borderDarkColor,
     },
     walletCircle: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        width: isSmallScreen ? 40 : 48,
+        height: isSmallScreen ? 40 : 48,
+        borderRadius: isSmallScreen ? 20 : 24,
         backgroundColor: COLORS.brandPrimary,
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: 16,
+        marginBottom: isSmallScreen ? 12 : 16,
     },
     walletInitials: {
-        fontSize: 18,
+        fontSize: isSmallScreen ? 16 : 18,
         fontWeight: '700',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
     walletTitle: {
-        fontSize: 28,
+        fontSize: isSmallScreen ? 24 : 28,
         fontWeight: '700',
         color: COLORS.brandPrimary,
         fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 8,
+        marginBottom: isSmallScreen ? 6 : 8,
     },
     walletBalance: {
-        fontSize: 20,
+        fontSize: isSmallScreen ? 18 : 20,
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 16,
+        marginBottom: isSmallScreen ? 12 : 16,
     },
     addressContainer: {
         flexDirection: 'row',
@@ -66,7 +69,7 @@ export const styles = StyleSheet.create({
         gap: 8,
     },
     walletAddress: {
-        fontSize: 14,
+        fontSize: isSmallScreen ? 13 : 14,
         color: COLORS.greyMid,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
@@ -89,22 +92,23 @@ export const styles = StyleSheet.create({
     },
     menuSection: {
         flex: 1,
-        paddingTop: 20,
+        paddingTop: isSmallScreen ? 12 : 20,
+        minHeight: 0, // Allow flex shrinking
     },
     menuItem: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 20,
-        paddingVertical: 16,
+        paddingVertical: isSmallScreen ? 12 : 16,
     },
     menuLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 16,
+        gap: isSmallScreen ? 12 : 16,
     },
     menuText: {
-        fontSize: 16,
+        fontSize: isSmallScreen ? 15 : 16,
         fontWeight: '500',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
@@ -115,8 +119,8 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 20,
-        paddingVertical: 16,
-        marginTop: 12,
+        paddingVertical: isSmallScreen ? 12 : 16,
+        marginTop: isSmallScreen ? 8 : 12,
         marginHorizontal: 16,
         borderRadius: 12,
         backgroundColor: 'rgba(239, 68, 68, 0.1)', // Red background with transparency
@@ -124,25 +128,25 @@ export const styles = StyleSheet.create({
         borderColor: 'rgba(239, 68, 68, 0.3)', // Red border
     },
     logoutMenuText: {
-        fontSize: 16,
+        fontSize: isSmallScreen ? 15 : 16,
         fontWeight: '600',
         color: '#EF4444', // Red color for logout text
         fontFamily: TYPOGRAPHY.fontFamily,
     },
     logoutSection: {
-        paddingBottom: 20,
-        paddingTop: 10,
+        paddingBottom: isSmallScreen ? 12 : 20,
+        paddingTop: isSmallScreen ? 8 : 10,
     },
     bottomSection: {
         paddingHorizontal: 20,
-        paddingBottom: Platform.OS === 'ios' ? 30 : 20,
+        paddingBottom: Platform.OS === 'ios' ? (isSmallScreen ? 20 : 30) : (isSmallScreen ? 12 : 20),
         borderTopWidth: 1,
         borderTopColor: COLORS.borderDarkColor,
     },
     bottomActions: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        paddingVertical: 20,
+        paddingVertical: isSmallScreen ? 12 : 20,
     },
     bottomButton: {
         flexDirection: 'row',
@@ -150,7 +154,7 @@ export const styles = StyleSheet.create({
         gap: 8,
     },
     bottomButtonText: {
-        fontSize: 16,
+        fontSize: isSmallScreen ? 14 : 16,
         fontWeight: '500',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
@@ -158,10 +162,10 @@ export const styles = StyleSheet.create({
     socialLinks: {
         flexDirection: 'row',
         justifyContent: 'space-around',
-        paddingTop: 16,
+        paddingTop: isSmallScreen ? 12 : 16,
     },
     socialButton: {
-        padding: 8,
+        padding: isSmallScreen ? 6 : 8,
     },
     starIcon: {
         width: 20,
@@ -187,8 +191,8 @@ export const styles = StyleSheet.create({
     },
     reviewButton: {
         backgroundColor: COLORS.brandPrimary,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
+        paddingHorizontal: isSmallScreen ? 12 : 16,
+        paddingVertical: isSmallScreen ? 10 : 12,
         borderRadius: 12,
         flex: 0.45,
         elevation: 2,
@@ -199,8 +203,8 @@ export const styles = StyleSheet.create({
     },
     helpButton: {
         backgroundColor: 'rgba(255, 255, 255, 0.1)',
-        paddingHorizontal: 16,
-        paddingVertical: 12,
+        paddingHorizontal: isSmallScreen ? 12 : 16,
+        paddingVertical: isSmallScreen ? 10 : 12,
         borderRadius: 12,
         flex: 0.45,
         borderWidth: 1.5,
@@ -215,16 +219,16 @@ export const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
+        gap: isSmallScreen ? 6 : 8,
     },
     reviewButtonText: {
-        fontSize: 14,
+        fontSize: isSmallScreen ? 13 : 14,
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
     helpButtonText: {
-        fontSize: 14,
+        fontSize: isSmallScreen ? 13 : 14,
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
@@ -338,7 +342,7 @@ export const styles = StyleSheet.create({
         gap: 16,
     },
     launchTokenText: {
-        fontSize: 18, // Slightly larger than regular menu text (16)
+        fontSize: isSmallScreen ? 16 : 18, // Slightly larger than regular menu text (16)
         fontWeight: '700',
         color: COLORS.brandBlue,
         fontFamily: TYPOGRAPHY.fontFamily,
@@ -432,17 +436,49 @@ export const styles = StyleSheet.create({
     languageToggleContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: isSmallScreen ? 6 : 8,
     },
     languageLabel: {
-        fontSize: 14,
+        fontSize: isSmallScreen ? 13 : 14,
         fontWeight: '500',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
-        minWidth: 24,
+        minWidth: isSmallScreen ? 20 : 24,
         textAlign: 'center',
     },
     languageSwitch: {
-        transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }],
+        transform: isSmallScreen 
+            ? [{ scaleX: 0.7 }, { scaleY: 0.7 }] 
+            : [{ scaleX: 0.8 }, { scaleY: 0.8 }],
+    },
+    // Horizontal Menu Layout Styles
+    horizontalMenuContainer: {
+        flexDirection: 'row',
+        paddingHorizontal: 20,
+        paddingVertical: isSmallScreen ? 8 : 12,
+        gap: isSmallScreen ? 8 : 12,
+    },
+    horizontalMenuItem: {
+        flex: 1,
+        paddingVertical: isSmallScreen ? 6 : 8,
+        paddingHorizontal: isSmallScreen ? 8 : 12,
+        borderRadius: 8,
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+    },
+    horizontalMenuLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: isSmallScreen ? 8 : 10,
+        justifyContent: 'center',
+    },
+    horizontalMenuText: {
+        fontSize: isSmallScreen ? 13 : 14,
+        fontWeight: '500',
+        color: COLORS.white,
+        fontFamily: TYPOGRAPHY.fontFamily,
+        textAlign: 'center',
+        flex: 1,
     },
 }); 

@@ -304,6 +304,8 @@
     "launchToken": "发布代币",
     "privacyPolicy": "隐私政策",
     "termsOfUse": "使用条款",
+    "privacyShort": "隐私",
+    "termsShort": "条款",
     "logout": "退出登录",
     "rateUs": "给我们评分",
     "getHelp": "获取帮助",
