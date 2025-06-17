@@ -16,6 +16,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { Connection, clusterApiUrl, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { useTranslation } from 'react-i18next';
 
 import { styles } from './SwapScreen.styles';
 import SelectTokenModal from '../components/SelectTokenModal';
@@ -46,6 +47,7 @@ type SwapScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'S
 
 
 export default function SwapScreen() {
+  const { t } = useTranslation();
   const navigation = useNavigation<SwapScreenNavigationProp>();
   const route = useRoute<SwapScreenRouteProp>();
   const { publicKey: userPublicKey, connected } = useWallet();
@@ -159,10 +161,10 @@ export default function SwapScreen() {
   // Handle scroll boundaries - prevent scrolling beyond content limits
   const handleScroll = (event: any) => {
     const { contentOffset } = event.nativeEvent;
-    
+
     // Calculate maximum scroll position (content height - scroll view height)
     const maxScrollY = Math.max(0, contentHeight - scrollViewHeight);
-    
+
     // Prevent scrolling above the top
     if (contentOffset.y < topThreshold) {
       scrollViewRef.current?.scrollTo({
@@ -213,7 +215,7 @@ export default function SwapScreen() {
           <StatusBar barStyle="light-content" />
 
           <AppHeader
-            title="Swap"
+            title={t('swap.title')}
             showBackButton={route.params?.showBackButton || false}
             showWalletCircle={!route.params?.showBackButton}
             onBackPress={handleBack}
@@ -267,29 +269,29 @@ export default function SwapScreen() {
 
                 {/* Output Token (To) */}
                 <View>
-                                  <TokenRow
-                  token={outputToken}
-                  balance={null}
-                  isInput={false}
-                  value={estimatedOutputAmount || '0'}
-                  fiatValue={outputTokenUsdValue}
-                  onPress={() => {
-                    // Only allow token selection if not already loading
-                    if (pendingTokenOps.input || pendingTokenOps.output) return;
-                    setSelectingWhichSide('output');
-                    setShowSelectTokenModal(true);
-                  }}
-                  isLoading={pendingTokenOps.output || !outputToken || (parseFloat(inputValue) > 0 && !estimatedOutputAmount)}
-                  isCalculatingOutput={isCalculatingOutput}
-                  showCooldown={isInCooldown}
-                  onCooldownComplete={handleCooldownComplete}
-                  hasInsufficientBalance={hasInsufficientBalance}
-                />
+                  <TokenRow
+                    token={outputToken}
+                    balance={null}
+                    isInput={false}
+                    value={estimatedOutputAmount || '0'}
+                    fiatValue={outputTokenUsdValue}
+                    onPress={() => {
+                      // Only allow token selection if not already loading
+                      if (pendingTokenOps.input || pendingTokenOps.output) return;
+                      setSelectingWhichSide('output');
+                      setShowSelectTokenModal(true);
+                    }}
+                    isLoading={pendingTokenOps.output || !outputToken || (parseFloat(inputValue) > 0 && !estimatedOutputAmount)}
+                    isCalculatingOutput={isCalculatingOutput}
+                    showCooldown={isInCooldown}
+                    onCooldownComplete={handleCooldownComplete}
+                    hasInsufficientBalance={hasInsufficientBalance}
+                  />
                 </View>
               </View>
 
               {/* Enhanced Insufficient Balance Warning */}
-              <InsufficientBalanceWarning 
+              <InsufficientBalanceWarning
                 inputToken={inputToken}
                 currentBalance={currentBalance}
                 inputValue={inputValue}
@@ -327,14 +329,14 @@ export default function SwapScreen() {
                 styles.swapActionButtonText,
                 !isSwapButtonEnabled() && styles.swapActionButtonTextDisabled
               ]}>
-                {!connected ? 'Connect Wallet to Swap' :
-                  loading ? 'Swapping...' : 'Swap'}
+                {!connected ? t('swap.connectWalletToSwap') :
+                  loading ? t('swap.swapping') : t('swap.swap')}
               </Text>
             </TouchableOpacity>
 
             {/* Fixed Enhanced Keypad */}
-            <Keypad 
-              onKeyPress={handleKeyPress} 
+            <Keypad
+              onKeyPress={handleKeyPress}
               currentBalance={currentBalance}
               connected={connected}
               inputToken={inputToken}

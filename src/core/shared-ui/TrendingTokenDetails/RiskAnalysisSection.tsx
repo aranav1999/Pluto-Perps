@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { getTokenRiskReport, TokenRiskReport, getRiskScoreColor, getRiskLevelColor, RiskLevel } from '../../../shared/services/rugCheckService';
 import styles from './RiskAnalysisSection.styles';
 import COLORS from '@/assets/colors';
@@ -9,6 +10,7 @@ interface RiskAnalysisSectionProps {
 }
 
 const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress }) => {
+    const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [riskReport, setRiskReport] = useState<TokenRiskReport | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -30,11 +32,11 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                 setRiskReport(report);
             } else {
                 console.log('[RiskAnalysis] No report data received');
-                setError('Unable to retrieve risk data for this token');
+                setError(t('tokenDetails.riskAnalysis.unableToRetrieveRiskData'));
             }
         } catch (err) {
             console.error('[RiskAnalysis] Error fetching risk report:', err);
-            setError('Error loading risk data');
+            setError(t('tokenDetails.riskAnalysis.errorLoadingRiskData'));
         } finally {
             setLoading(false);
         }
@@ -44,7 +46,7 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
         return (
             <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                <Text style={styles.loadingText}>Loading security analysis...</Text>
+                <Text style={styles.loadingText}>{t('tokenDetails.riskAnalysis.loadingSecurityAnalysis')}</Text>
             </View>
         );
     }
@@ -52,7 +54,7 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
     if (error || !riskReport) {
         return (
             <View style={styles.errorContainer}>
-                <Text style={styles.errorText}>{error || 'No risk data available'}</Text>
+                <Text style={styles.errorText}>{error || t('tokenDetails.riskAnalysis.noRiskDataAvailable')}</Text>
             </View>
         );
     }
@@ -63,10 +65,10 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
 
     // Get risk label based on score
     const getRiskLabel = (score: number): string => {
-        if (score < 30) return 'Low Risk';
-        if (score < 60) return 'Medium Risk';
-        if (score < 80) return 'High Risk';
-        return 'Critical Risk';
+        if (score < 30) return t('tokenDetails.riskAnalysis.lowRisk');
+        if (score < 60) return t('tokenDetails.riskAnalysis.mediumRisk');
+        if (score < 80) return t('tokenDetails.riskAnalysis.highRisk');
+        return t('tokenDetails.riskAnalysis.criticalRisk');
     };
 
     return (
@@ -78,29 +80,29 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                         <Text style={styles.scoreValue}>{normalizedScore}</Text>
                     </View>
                     <Text style={[styles.riskLabel, { color: scoreColor }]}>
-                        {riskReport.rugged ? 'RUGGED' : getRiskLabel(normalizedScore)}
+                        {riskReport.rugged ? t('tokenDetails.riskAnalysis.rugged') : getRiskLabel(normalizedScore)}
                     </Text>
                 </View>
 
                 {riskReport.rugged && (
                     <View style={styles.ruggedBadge}>
-                        <Text style={styles.ruggedText}>RUGGED</Text>
+                        <Text style={styles.ruggedText}>{t('tokenDetails.riskAnalysis.rugged')}</Text>
                     </View>
                 )}
             </View>
 
             {/* Risk Explanation */}
             <View style={styles.explanationContainer}>
-                <Text style={styles.explanationTitle}>Security Analysis</Text>
+                <Text style={styles.explanationTitle}>{t('tokenDetails.securityAnalysis')}</Text>
                 <Text style={styles.explanationText}>
-                    {getRiskExplanation(normalizedScore, riskReport.rugged)}
+                    {getRiskExplanation(normalizedScore, riskReport.rugged, t)}
                 </Text>
             </View>
 
             {/* Risk Factors */}
             {riskReport.risks && riskReport.risks.length > 0 && (
                 <View style={styles.riskFactorsContainer}>
-                    <Text style={styles.factorsTitle}>Risk Factors</Text>
+                    <Text style={styles.factorsTitle}>{t('tokenDetails.riskAnalysis.riskFactors')}</Text>
 
                     {riskReport.risks.map((risk, index) => (
                         <View key={index} style={styles.riskItem}>
@@ -122,9 +124,9 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
             {/* Distribution Section */}
             {riskReport.topHolders && riskReport.topHolders.length > 0 && (
                 <View style={styles.holdersContainer}>
-                    <Text style={styles.holdersTitle}>Top Holders</Text>
+                    <Text style={styles.holdersTitle}>{t('tokenDetails.riskAnalysis.topHolders')}</Text>
                     <Text style={styles.holdersSubtitle}>
-                        Total Holders: {riskReport.totalHolders?.toLocaleString() || 'N/A'}
+                        {t('tokenDetails.riskAnalysis.totalHolders')}: {riskReport.totalHolders?.toLocaleString() || t('common.na')}
                     </Text>
 
                     {riskReport.topHolders.slice(0, 5).map((holder, index) => (
@@ -146,7 +148,7 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                             </Text>
                             {holder.insider && (
                                 <View style={styles.insiderBadge}>
-                                    <Text style={styles.insiderText}>INSIDER</Text>
+                                    <Text style={styles.insiderText}>{t('tokenDetails.riskAnalysis.insider')}</Text>
                                 </View>
                             )}
                         </View>
@@ -158,19 +160,19 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
 };
 
 // Helper function to generate risk explanations
-function getRiskExplanation(score: number, isRugged: boolean): string {
+function getRiskExplanation(score: number, isRugged: boolean, t: any): string {
     if (isRugged) {
-        return 'This token has been identified as rugged. This means the project has likely been abandoned or was a scam. Trading is not recommended.';
+        return t('tokenDetails.riskAnalysis.explanations.rugged');
     }
 
     if (score < 30) {
-        return 'This token has a low risk score. It shows strong security indicators and appears to have legitimate tokenomics.';
+        return t('tokenDetails.riskAnalysis.explanations.lowRisk');
     } else if (score < 60) {
-        return 'This token has a medium risk score. While it shows some positive signs, there are potential concerns that should be evaluated carefully.';
+        return t('tokenDetails.riskAnalysis.explanations.mediumRisk');
     } else if (score < 80) {
-        return 'This token has a high risk score. Multiple risk factors have been identified that could indicate potential issues.';
+        return t('tokenDetails.riskAnalysis.explanations.highRisk');
     } else {
-        return 'This token has a critical risk score. Significant red flags have been detected that suggest high risk of loss.';
+        return t('tokenDetails.riskAnalysis.explanations.criticalRisk');
     }
 }
 

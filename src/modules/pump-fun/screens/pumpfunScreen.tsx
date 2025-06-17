@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../wallet-providers/hooks/useAuth';
 import PumpfunLaunchSection from '../components/PumpfunLaunchSection';
@@ -22,6 +23,7 @@ import { AppHeader } from '@/core/shared-ui';
 import { useAnalytics } from '@/shared/services/analyticsService';
 
 export default function PumpfunScreen() {
+  const { t } = useTranslation();
   const { solanaWallet } = useAuth();
   const myWallet = useAppSelector(state => state.auth.address);
   const navigation = useNavigation();
@@ -48,13 +50,13 @@ export default function PumpfunScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <AppHeader
-          title="Pump.fun"
+          title={t('pumpfun.title')}
           showBackButton={true}
           onBackPress={handleBack}
           showDefaultRightIcons={true}
         />
         <View style={styles.centeredMessageContainer}>
-          <Text style={styles.warnText}>Please connect your wallet first!</Text>
+          <Text style={styles.warnText}>{t('pumpfun.connectWalletFirst')}</Text>
         </View>
       </SafeAreaView>
     );
@@ -63,7 +65,7 @@ export default function PumpfunScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <AppHeader
-        title="Pump.fun"
+        title={t('pumpfun.title')}
         showBackButton={true}
         onBackPress={handleBack}
         showDefaultRightIcons={true}
@@ -72,13 +74,13 @@ export default function PumpfunScreen() {
       <ScrollView
         style={styles.scrollContainer}
         contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.sectionTitle}>Create a new coin</Text>
+        <Text style={styles.sectionTitle}>{t('pumpfun.createNewCoin')}</Text>
 
         <PumpfunLaunchSection
           containerStyle={styles.cardContainer}
           inputStyle={styles.input}
           buttonStyle={styles.button}
-          launchButtonLabel="Go Live!"
+          launchButtonLabel={t('pumpfun.goLive')}
         />
       </ScrollView>
     </SafeAreaView>

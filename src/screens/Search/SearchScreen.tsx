@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -170,6 +171,7 @@ const isTrendingToken = (token: DisplayToken): token is TrendingToken => {
 };
 
 export default function SearchScreen() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<SearchScreenNavigationProp>();
   const {
@@ -637,7 +639,7 @@ export default function SearchScreen() {
                 />
               </Animated.View>
               <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.quickBuyText}>Quick Buy</Text>
+              <Text style={styles.quickBuyText}>{t('search.quickBuy')}</Text>
             </LinearGradient>
           </View>
         </Animated.View>
@@ -831,7 +833,7 @@ export default function SearchScreen() {
         <View style={styles.emptyContainer}>
           <Icons.MagnifyingGlass width={48} height={48} color={COLORS.greyMid} />
           <Text style={styles.emptyStateTitle}>
-            {trendingError ? 'Failed to load trending tokens' : 'Search failed'}
+            {trendingError ? t('search.failedToLoadTrending') : t('search.searchFailed')}
           </Text>
           <Text style={styles.emptyStateSubtitle}>
             {trendingError || searchError}
@@ -846,7 +848,7 @@ export default function SearchScreen() {
               }
             }}
           >
-            <Text style={styles.retryButtonText}>Try Again</Text>
+            <Text style={styles.retryButtonText}>{t('common.tryAgain')}</Text>
           </TouchableOpacity>
         </View>
       );
@@ -856,12 +858,12 @@ export default function SearchScreen() {
       <View style={styles.emptyContainer}>
         <Icons.MagnifyingGlass width={48} height={48} color={COLORS.greyMid} />
         <Text style={styles.emptyStateTitle}>
-          {searchQuery.length > 0 ? 'No tokens found' : 'Search Solana Tokens'}
+          {searchQuery.length > 0 ? t('search.noTokensFound') : t('search.searchSolanaTokens')}
         </Text>
         <Text style={styles.emptyStateSubtitle}>
           {searchQuery.length > 0
-            ? 'Try different keywords or check the spelling'
-            : 'Find trending tokens and their market data'
+            ? t('search.noTokensDescription')
+            : t('search.searchSolanaDescription')
           }
         </Text>
       </View>
@@ -875,9 +877,10 @@ export default function SearchScreen() {
     const hasLocalResults = localResults.length > 0 && !isSearchingApi;
 
     if (hasLocalResults) {
+      const plural = filteredTokens.length === 1 ? '' : 's';
       return (
         <Text style={styles.searchStatusText}>
-          Found {filteredTokens.length} trending token{filteredTokens.length === 1 ? '' : 's'}
+          {t('search.foundTrendingTokens', { count: filteredTokens.length, plural })}
         </Text>
       );
     }
@@ -885,15 +888,16 @@ export default function SearchScreen() {
     if (isSearchingApi && searchLoading) {
       return (
         <Text style={styles.searchStatusText}>
-          Searching all tokens...
+          {t('search.searchingAllTokens')}
         </Text>
       );
     }
 
     if (isSearchingApi && !searchLoading && searchResults.length > 0) {
+      const plural = searchResults.length === 1 ? '' : 's';
       return (
         <Text style={styles.searchStatusText}>
-          Found {searchResults.length} token{searchResults.length === 1 ? '' : 's'} from search
+          {t('search.foundSearchResults', { count: searchResults.length, plural })}
         </Text>
       );
     }
@@ -904,7 +908,7 @@ export default function SearchScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <AppHeader
-        title="Search Tokens"
+        title={t('search.title')}
         showBackButton={false}
         showWalletCircle={true}
         showDefaultRightIcons={false}
@@ -917,7 +921,7 @@ export default function SearchScreen() {
             <Icons.MagnifyingGlass width={20} height={20} color={COLORS.greyMid} style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search by name, symbol or CA..."
+              placeholder={t('search.placeholder')}
               placeholderTextColor={COLORS.greyMid}
               value={searchQuery}
               onChangeText={handleSearchChange}
@@ -980,11 +984,11 @@ export default function SearchScreen() {
                   >
                     <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
                   </Animated.View>
-                  <Text style={styles.trendingTitle}>Trending Now</Text>
+                  <Text style={styles.trendingTitle}>{t('search.trendingNow')}</Text>
                 </View>
               </View>
               <Text style={styles.trendingSubtitle}>
-                Top performing tokens in the last 24h
+                {t('search.trendingSubtitle')}
               </Text>
             </View>
           </Animated.View>
@@ -994,16 +998,16 @@ export default function SearchScreen() {
         {filteredTokens.length > 0 && (
           <View style={styles.tableHeader}>
             <View style={styles.rankingColumn}>
-              <Text style={styles.tableHeaderText}>#</Text>
+              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.rank')}</Text>
             </View>
             <View style={[styles.tokenInfoColumn, { paddingRight: 0 }]}>
-              <Text style={styles.tableHeaderText}>Token</Text>
+              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.token')}</Text>
             </View>
             <View style={styles.liquidityColumn}>
-              <Text style={styles.tableHeaderText}>Liq.</Text>
+              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.liquidity')}</Text>
             </View>
             <View style={styles.marketCapColumn}>
-              <Text style={styles.tableHeaderText}>M.Cap</Text>
+              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.marketCap')}</Text>
             </View>
           </View>
         )}

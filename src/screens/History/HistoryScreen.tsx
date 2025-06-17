@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { SafeAreaView, StyleSheet, View, Animated } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import ActionsPage from '@/core/profile/components/actions/ActionsPage';
@@ -60,10 +61,11 @@ const HistorySkeleton = () => {
 };
 
 export default function HistoryScreen() {
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
 
   const walletAddress = useAppSelector((state) => state.auth.address);
-  
+
   // Use the new transaction history system
   const {
     transactions,
@@ -105,11 +107,11 @@ export default function HistoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader 
-        title="Transaction History" 
-        showBackButton={false} 
+      <AppHeader
+        title={t('history.title')}
+        showBackButton={false}
         showWalletCircle={true}
-        showDefaultRightIcons={false} 
+        showDefaultRightIcons={false}
       />
 
       {shouldShowSkeleton ? (

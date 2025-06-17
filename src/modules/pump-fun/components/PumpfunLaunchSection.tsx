@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, { useState } from 'react';
 import {
   Text,
   TextInput,
@@ -10,12 +10,13 @@ import {
   Switch,
   StyleSheet,
 } from 'react-native';
-import Svg, {Path} from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
-import {usePumpFun} from '../hooks/usePumpFun';
+import { useTranslation } from 'react-i18next';
+import { usePumpFun } from '../hooks/usePumpFun';
 // import { PumpfunLaunchStyles } from './Pumpfun.styles'; // Removed old styles
 import PumpfunCard from './PumpfunCard';
-import {PumpfunLaunchSectionProps} from '../types';
+import { PumpfunLaunchSectionProps } from '../types';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { TransactionService } from '@/modules/wallet-providers';
@@ -28,7 +29,8 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
   buttonStyle,
   launchButtonLabel = 'Launch Token',
 }) => {
-  const {launchToken} = usePumpFun();
+  const { t } = useTranslation();
+  const { launchToken } = usePumpFun();
   const analytics = useAnalytics();
   const userWallet = useAppSelector(state => state.auth.address);
 
@@ -116,14 +118,14 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       });
 
       Alert.alert(
-        'Error',
-        'Please fill in name, symbol, description, and select an image.',
+        t('pumpfun.launch.error'),
+        t('pumpfun.launch.fillRequiredFields'),
       );
       return;
     }
 
     setLoading(true);
-    setStatus('Preparing token launch...');
+    setStatus(t('pumpfun.launch.preparingLaunch'));
 
     try {
       await launchToken({
@@ -141,12 +143,12 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
           TransactionService.filterStatusUpdate(newStatus, setStatus);
         },
       });
-      setStatus('Token launched successfully!');
+      setStatus(t('pumpfun.launch.launchSuccess'));
       // Success message will be handled by TransactionService
     } catch (error: any) {
       console.error('Launch error:', error);
       // Don't show raw error in UI
-      setStatus('Transaction failed');
+      setStatus(t('pumpfun.launch.transactionFailed'));
       // Error notification will be handled by TransactionService
     } finally {
       setTimeout(() => {
@@ -161,7 +163,7 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       {/* <Text style={styles.header}>Pumpfun Token Launch</Text> */}
 
       <View style={styles.formField}>
-        <Text style={styles.fieldLabel}>Token Name</Text>
+        <Text style={styles.fieldLabel}>{t('pumpfun.launch.tokenName')}</Text>
         <TextInput
           style={[styles.input, inputStyle]}
           placeholder="..."
@@ -173,7 +175,7 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       </View>
 
       <View style={styles.formField}>
-        <Text style={styles.fieldLabel}>Token Symbol</Text>
+        <Text style={styles.fieldLabel}>{t('pumpfun.launch.tokenSymbol')}</Text>
         <TextInput
           style={[styles.input, inputStyle]}
           placeholder="..."
@@ -185,9 +187,9 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       </View>
 
       <View style={styles.formField}>
-        <Text style={styles.fieldLabel}>Description</Text>
+        <Text style={styles.fieldLabel}>{t('pumpfun.launch.description')}</Text>
         <TextInput
-          style={[styles.input, inputStyle, {height: 80}]}
+          style={[styles.input, inputStyle, { height: 80 }]}
           placeholder="..."
           placeholderTextColor={COLORS.greyMid}
           multiline
@@ -198,7 +200,7 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       </View>
 
       <View style={styles.formField}>
-        <Text style={styles.fieldLabel}>Initial SOL to Buy</Text>
+        <Text style={styles.fieldLabel}>{t('pumpfun.launch.initialSolToBuy')}</Text>
         <TextInput
           style={[styles.input, inputStyle]}
           placeholder="0.001"
@@ -211,23 +213,23 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
       </View>
 
       <View style={styles.formField}>
-        <Text style={styles.fieldLabel}>Token Image</Text>
+        <Text style={styles.fieldLabel}>{t('pumpfun.launch.tokenImage')}</Text>
         <View style={styles.imageUploadContainer}>
           {imageUri ? (
             <View style={styles.imagePreviewContainer}>
-              <Image source={{uri: imageUri}} style={styles.imagePreview} />
+              <Image source={{ uri: imageUri }} style={styles.imagePreview} />
               <View style={styles.imageControlsContainer}>
                 <TouchableOpacity
                   style={styles.imageControlButton}
                   onPress={pickImage}
                   disabled={loading}>
-                  <Text style={styles.imageControlText}>Change</Text>
+                  <Text style={styles.imageControlText}>{t('pumpfun.launch.change')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.imageControlButton, styles.removeButton]}
                   onPress={removeImage}
                   disabled={loading}>
-                  <Text style={styles.imageControlText}>Remove</Text>
+                  <Text style={styles.imageControlText}>{t('pumpfun.launch.remove')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -253,13 +255,13 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
                 </View>
               </View>
               <Text style={styles.uploadText}>
-                drag and drop an image or video
+                {t('pumpfun.launch.dragAndDrop')}
               </Text>
               <TouchableOpacity
                 onPress={pickImage}
                 style={styles.selectFileButton}
                 disabled={loading}>
-                <Text style={styles.selectFileText}>select file</Text>
+                <Text style={styles.selectFileText}>{t('pumpfun.launch.selectFile')}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -273,14 +275,14 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
           onPress={toggleSocials}
           disabled={loading}>
           <Text style={styles.socialsToggleText}>
-            add socials (optional) {showSocials ? '↑' : '↓'}
+            {t('pumpfun.launch.addSocials')} {showSocials ? '↑' : '↓'}
           </Text>
         </TouchableOpacity>
 
         {showSocials && (
           <View style={styles.socialsContainer}>
             <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>Twitter (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('pumpfun.launch.twitter')}</Text>
               <TextInput
                 style={[styles.input, inputStyle]}
                 placeholder="..."
@@ -292,7 +294,7 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
             </View>
 
             <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>Telegram (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('pumpfun.launch.telegram')}</Text>
               <TextInput
                 style={[styles.input, inputStyle]}
                 placeholder="..."
@@ -304,7 +306,7 @@ export const PumpfunLaunchSection: React.FC<PumpfunLaunchSectionProps> = ({
             </View>
 
             <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>Website (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('pumpfun.launch.website')}</Text>
               <TextInput
                 style={[styles.input, inputStyle]}
                 placeholder="..."
@@ -488,7 +490,7 @@ const styles = StyleSheet.create({
     fontFamily: TYPOGRAPHY.fontFamily,
   },
   switchControl: {
-    transform: [{scaleX: 0.8}, {scaleY: 0.8}],
+    transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }],
   },
   verificationOptionsContainer: {
     marginTop: 8,

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import QRCode from 'react-native-qrcode-styled';
 import * as Clipboard from 'expo-clipboard';
 import COLORS from '@/assets/colors';
@@ -28,6 +29,7 @@ interface QRCodeModalProps {
 }
 
 function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
+    const { t } = useTranslation();
     const insets = useSafeAreaInsets();
     const translateY = useRef(new Animated.Value(screenHeight)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -81,17 +83,17 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
     const handleShare = async () => {
         try {
             await Share.share({
-                message: `My Solana wallet address: ${walletAddress}`,
-                title: 'Solana Wallet Address',
+                message: t('qrCode.shareMessage', { address: walletAddress }),
+                title: t('qrCode.shareTitle'),
             });
         } catch (error) {
-            Alert.alert('Error', 'Failed to share wallet address');
+            Alert.alert(t('common.error'), t('qrCode.shareError'));
         }
     };
 
     const handleCopyAddress = async () => {
         await Clipboard.setStringAsync(walletAddress);
-        Alert.alert('Copied!', 'Wallet address copied to clipboard');
+        Alert.alert(t('qrCode.copied'), t('qrCode.copiedMessage'));
     };
 
     const handleBackdropPress = () => {
@@ -179,7 +181,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
 
                     {/* Header */}
                     <View style={styles.header}>
-                        <Text style={styles.title}>Receive Funds</Text>
+                        <Text style={styles.title}>{t('qrCode.title')}</Text>
                     </View>
 
                     {/* QR Code Section */}
@@ -204,13 +206,13 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                         </Animated.View>
 
                         <Text style={styles.qrDescription}>
-                            Scan this QR code to receive SOL and SPL tokens
+                            {t('qrCode.description')}
                         </Text>
                     </View>
 
                     {/* Address Section */}
                     <View style={styles.addressSection}>
-                        <Text style={styles.sectionLabel}>Wallet Address</Text>
+                        <Text style={styles.sectionLabel}>{t('qrCode.walletAddress')}</Text>
                         <TouchableOpacity
                             style={styles.addressContainer}
                             onPress={handleCopyAddress}
@@ -235,7 +237,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                             >
                                 <View style={styles.buttonContent}>
                                     <Icons.copyIcon width={20} height={20} color={COLORS.white} />
-                                    <Text style={styles.buttonText}>Copy</Text>
+                                    <Text style={styles.buttonText}>{t('common.copy')}</Text>
                                 </View>
                             </TouchableOpacity>
 
@@ -246,7 +248,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                             >
                                 <View style={styles.buttonContent}>
                                     <Icons.ShareIdle width={20} height={20} color={COLORS.white} />
-                                    <Text style={styles.buttonText}>Share</Text>
+                                    <Text style={styles.buttonText}>{t('common.share')}</Text>
                                 </View>
                             </TouchableOpacity>
                         </View>
@@ -258,7 +260,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                             <Icons.BlueCheck width={16} height={16} color={COLORS.brandPrimary} />
                         </View>
                         <Text style={styles.securityText}>
-                            Only share this address with trusted sources
+                            {t('qrCode.securityNote')}
                         </Text>
                     </View>
                 </Animated.View>

@@ -30,6 +30,8 @@ import { usePortfolioInitializer } from './src/shared/hooks/usePortfolioInitiali
 import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
 
+// Import i18n configuration
+import './src/shared/i18n';
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -65,7 +67,7 @@ export default function App() {
         // Initialize swap data cache first (preload tokens)
         await swapDataCache.initialize();
         console.log('🔄 Swap data cache ready');
-        
+
         // Then initialize notifications
         await notificationService.initialize();
         console.log('🔔 Notification service ready');

@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Clipboard from 'expo-clipboard';
+import { useTranslation } from 'react-i18next';
 import { styles, modalOverlayStyles } from './transferBalanceButton.style';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { Cluster, Connection, clusterApiUrl, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -76,6 +77,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   externalModalVisible,
   externalSetModalVisible,
 }) => {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const analytics = useAnalytics();
   const [sendModalVisible, setSendModalVisible] = useState(false);
@@ -120,7 +122,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
-  
+
   // Get portfolio tokens from Redux state for portfolio-based token search
   const portfolioTokens = useAppSelector(state => state.portfolio.birdeyeData.tokens);
 
@@ -162,11 +164,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     }
   }, [sendModalVisible, recipientAddress, showCustomWalletInput, translateY]);
 
-  let followLabel = 'Follow';
+  let followLabel = t('transfer.follow');
   if (amIFollowing) {
-    followLabel = 'Following';
+    followLabel = t('transfer.following');
   } else if (!amIFollowing && areTheyFollowingMe) {
-    followLabel = 'Follow Back';
+    followLabel = t('transfer.followBack');
   }
 
   const handlePressFollowButton = () => {
@@ -197,7 +199,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     });
 
     if (!showCustomWalletInput && !recipientAddress) {
-      Alert.alert('Error', 'No recipient address available');
+      Alert.alert(t('common.error'), t('transfer.noRecipientAddress'));
       return;
     }
 
@@ -222,12 +224,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           has_address: !!clipboardText,
           user_wallet: address,
         });
-        
+
         setCustomWalletAddress(clipboardText);
         setWalletAddressError('');
       }
     } catch (error) {
-      console.error('Error pasting from clipboard:', error);
+      console.error(t('transfer.clipboardError'), error);
     }
   };
 
@@ -251,7 +253,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   const handleSendTransaction = async () => {
     const startTime = Date.now();
-    
+
     try {
       const finalRecipientAddress = showCustomWalletInput ? customWalletAddress : recipientAddress;
 
@@ -271,7 +273,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           token_symbol: selectedToken?.symbol,
           user_wallet: address,
         });
-        setWalletAddressError('Please enter a valid Solana wallet address');
+        setWalletAddressError(t('transfer.invalidAddress'));
         return;
       }
 
@@ -283,7 +285,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           token_symbol: selectedToken?.symbol,
           user_wallet: address,
         });
-        Alert.alert('Error', 'Please provide recipient address and amount.');
+        Alert.alert(t('common.error'), t('transfer.provideAddressAndAmount'));
         return;
       }
 
@@ -295,7 +297,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           token_symbol: selectedToken?.symbol,
           user_wallet: address,
         });
-        Alert.alert('Error', `Invalid ${selectedToken.symbol} amount.`);
+        Alert.alert(t('common.error'), t('transfer.invalidAmount', { symbol: selectedToken.symbol }));
         return;
       }
 
@@ -305,7 +307,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           token_symbol: selectedToken?.symbol,
           user_wallet: address,
         });
-        Alert.alert('Error', 'Wallet not connected');
+        Alert.alert(t('common.error'), t('transfer.walletNotConnected'));
         return;
       }
 
@@ -314,7 +316,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           error_type: 'no_token_selected',
           user_wallet: address,
         });
-        Alert.alert('Error', 'No token selected');
+        Alert.alert(t('common.error'), t('transfer.noTokenSelected'));
         return;
       }
 
@@ -333,6 +335,8 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         clusterApiUrl(CLUSTER as Cluster);
       const connection = new Connection(rpcUrl, 'confirmed');
 
+      setTransactionStatus(t('transfer.preparingTransaction'));
+
       const signature = await sendToken({
         wallet,
         recipientAddress: finalRecipientAddress,
@@ -343,7 +347,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           if (!status.startsWith('Error:')) {
             console.log(`[TransferBalanceButton] ${status}`);
             setResultMsg(status);
-            
+
             // Update stage based on status
             if (status.includes('Preparing') || status.includes('Getting') || status.includes('Fetching')) {
               setCurrentStage('preparation');
@@ -353,7 +357,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
               setCurrentStage('complete');
             }
           } else {
-            setResultMsg('Processing transaction...');
+            setResultMsg(t('transfer.preparingTransaction'));
             setCurrentStage('signing');
           }
         },
@@ -492,7 +496,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     });
 
     if (!wallet || !selectedToken) {
-      Alert.alert('Error', 'Wallet or token not available');
+      Alert.alert(t('common.error'), t('transfer.noTokenSelected'));
       return;
     }
 
@@ -502,7 +506,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       // Get fresh balance
       const addr = (wallet as any).address || (wallet as any).publicKey;
       if (!addr) {
-        Alert.alert('Error', 'No wallet address available');
+        Alert.alert(t('common.error'), t('transfer.noRecipientAddress'));
         setFetchingBalance(false);
         return;
       }
@@ -513,7 +517,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       console.log('[TransferBalanceButton] MAX balance for', selectedToken.symbol, ':', freshBalance);
 
       if (!freshBalance || freshBalance <= 0) {
-        Alert.alert('Insufficient Balance', `Your wallet does not have enough ${selectedToken.symbol} to transfer.`);
+        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughTokens', { symbol: selectedToken.symbol }));
         setFetchingBalance(false);
         return;
       }
@@ -529,7 +533,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       }
 
       if (maxTransferAmount <= 0) {
-        Alert.alert('Insufficient Balance', `Your wallet does not have enough ${selectedToken.symbol} to transfer after fees.`);
+        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughAfterFees', { symbol: selectedToken.symbol }));
         setFetchingBalance(false);
         return;
       }
@@ -540,7 +544,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setFetchingBalance(false);
     } catch (error) {
       console.error('[TransferBalanceButton] Error setting max balance:', error);
-      Alert.alert('Error', 'Failed to set max balance. Please try again.');
+      Alert.alert(t('common.error'), t('transfer.failedToSetMax'));
       setFetchingBalance(false);
     }
   };
@@ -660,7 +664,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       selected_token: selectedToken?.symbol,
       user_wallet: address,
     });
-    
+
     setSendModalVisible(false);
   };
 
@@ -723,7 +727,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                 bounces={false}
                 scrollEventThrottle={16}
               >
-                <Text style={modalOverlayStyles.title}>Send {selectedToken.symbol}</Text>
+                <Text style={modalOverlayStyles.title}>{t('transfer.sendToken', { symbol: selectedToken.symbol })}</Text>
 
                 {/* Token Selection Row */}
                 <TouchableOpacity
@@ -747,31 +751,34 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       <Shimmer width={120} height={14} borderRadius={8} style={{ marginTop: 4 }} />
                     ) : currentBalance !== null ? (
                       <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
-                        Balance: {currentBalance.toFixed(6)} {selectedToken.symbol}
+                        {t('common.balance')}: {currentBalance.toFixed(6)} {selectedToken.symbol}
                       </Text>
                     ) : null}
+                    {loadingTokenData && (
+                      <Text style={modalOverlayStyles.tokenBalance}>{t('transfer.loadingBalance')}</Text>
+                    )}
                   </View>
                   <View style={modalOverlayStyles.changeTokenButton}>
-                    <Text style={modalOverlayStyles.changeTokenText}>Change</Text>
+                    <Text style={modalOverlayStyles.changeTokenText}>{t('transfer.change')}</Text>
                   </View>
                 </TouchableOpacity>
 
                 {showCustomWalletInput && (
                   <View style={modalOverlayStyles.inputContainer}>
-                    <Text style={modalOverlayStyles.label}>Recipient Wallet Address</Text>
+                    <Text style={modalOverlayStyles.label}>{t('transfer.recipientAddress')}</Text>
                     <View style={modalOverlayStyles.walletInputContainer}>
                       <TextInput
                         style={[modalOverlayStyles.walletInput, walletAddressError ? modalOverlayStyles.inputError : null]}
                         value={customWalletAddress}
                         onChangeText={handleWalletAddressChange}
-                        placeholder="Enter Solana wallet address"
+                        placeholder={t('transfer.enterAddress')}
                         placeholderTextColor={COLORS.greyMid}
                         multiline={false}
                         numberOfLines={1}
                         keyboardAppearance="dark"
                       />
                       <TouchableOpacity style={modalOverlayStyles.pasteButton} onPress={handlePasteAddress}>
-                        <Text style={modalOverlayStyles.pasteButtonText}>Paste</Text>
+                        <Text style={modalOverlayStyles.pasteButtonText}>{t('transfer.paste')}</Text>
                       </TouchableOpacity>
                     </View>
                     {walletAddressError ? (
@@ -782,7 +789,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
                 <View style={modalOverlayStyles.inputContainer}>
                   <View style={modalOverlayStyles.amountLabelRow}>
-                    <Text style={modalOverlayStyles.label}>Amount ({selectedToken.symbol})</Text>
+                    <Text style={modalOverlayStyles.label}>{t('common.amount')} ({selectedToken.symbol})</Text>
                     <TouchableOpacity
                       style={modalOverlayStyles.maxButton}
                       onPress={fetchMaxBalance}
@@ -791,7 +798,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       {fetchingBalance ? (
                         <ActivityIndicator size="small" color={COLORS.white} />
                       ) : (
-                        <Text style={modalOverlayStyles.maxButtonText}>MAX</Text>
+                        <Text style={modalOverlayStyles.maxButtonText}>{t('transfer.max')}</Text>
                       )}
                     </TouchableOpacity>
                   </View>
@@ -883,7 +890,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       setSendModalVisible(false);
                     }}
                     disabled={loading}>
-                    <Text style={modalOverlayStyles.modalButtonText}>Cancel</Text>
+                    <Text style={modalOverlayStyles.modalButtonText}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[
@@ -900,7 +907,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                     {loading ? (
                       <ActivityIndicator size="small" color="#4ECDC4" />
                     ) : (
-                      <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>Send</Text>
+                      <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>{t('common.send')}</Text>
                     )}
                   </TouchableOpacity>
                 </View>

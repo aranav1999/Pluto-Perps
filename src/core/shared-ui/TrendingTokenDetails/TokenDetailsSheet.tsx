@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useMemo } from 'react';
 import {
     View,
     Text,
@@ -13,11 +13,14 @@ import {
     Easing,
     PanResponder,
     Platform,
+    Alert,
+    StyleSheet,
 } from 'react-native';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTranslation } from 'react-i18next';
 import { styles } from './TokenDetailsSheet.styles';
 import { TokenDetailsSheetProps } from '@/modules/data-module/types/tokenDetails.types';
 import { useTokenDetails } from '@/modules/data-module/hooks/useTokenDetails';
@@ -204,6 +207,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     token,
     sourceScreen,
 }) => {
+    const { t } = useTranslation();
     const navigation = useNavigation<TokenDetailsNavigationProp>();
     const {
         priceHistory,
@@ -459,7 +463,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             />
                             <View style={styles.tokenBadge}>
                                 <Text style={styles.tokenBadgeText}>
-                                    {metadata?.extensions?.coingecko_id ? 'VERIFIED' : 'NEW'}
+                                    {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
                                 </Text>
                             </View>
                         </View>
@@ -472,7 +476,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             onPress={handleSwapPress}
                             activeOpacity={0.8}
                         >
-                            <Text style={styles.swapButtonText}>Swap</Text>
+                            <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -512,7 +516,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Chart Section */}
                     <View style={styles.chartSection}>
-                        <Text style={styles.sectionTitle}>Price Chart</Text>
+                        <Text style={styles.sectionTitle}>{t('tokenDetails.priceChart')}</Text>
                         <View style={styles.chartContainer}>
                             <View style={styles.graphWrapper}>
                                 {/* Chart Skeleton - Always rendered but with opacity animation */}
@@ -552,8 +556,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     }}>
                                         <View style={styles.noDataContainer}>
                                             <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
-                                            <Text style={styles.noDataText}>No price data available</Text>
-                                            <Text style={styles.noDataSubtext}>Chart will appear when data is loaded</Text>
+                                            <Text style={styles.noDataText}>{t('tokenDetails.noDataAvailable')}</Text>
+                                            <Text style={styles.noDataSubtext}>{t('tokenDetails.chartWillAppear')}</Text>
                                         </View>
                                     </Animated.View>
                                 ) : null}
@@ -586,45 +590,45 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Risk Analysis Section */}
                     <View style={styles.section}>
-                        <Text style={styles.sectionTitle}>Security Analysis</Text>
+                        <Text style={styles.sectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
                         <RiskAnalysisSection tokenAddress={token.address} />
                     </View>
 
                     {/* Info Section */}
                     <View style={styles.infoSection}>
-                        <Text style={styles.sectionTitle}>Info</Text>
+                        <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
                         <View style={styles.infoGrid}>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Liquidity</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
                                 <Text style={styles.infoValue}>
                                     ${formatNumber(tokenOverview?.liquidity || tradeData?.liquidity)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Status</Text>
-                                <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? 'Listed' : 'Unlisted'}</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.status')}</Text>
+                                <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? t('tokenDetails.listed') : t('tokenDetails.unlisted')}</Text>
                             </View>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Mint</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.mint')}</Text>
                                 <Text style={styles.infoValue} numberOfLines={1}>
                                     {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Market Cap</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
                                 <Text style={styles.infoValue}>
                                     ${formatNumber(tokenOverview?.market_cap || tokenOverview?.marketCap)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Circulating Supply</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.circulatingSupply')}</Text>
                                 <Text style={styles.infoValue}>
                                     {formatNumber(tokenOverview?.supply?.circulating ||
                                         tokenOverview?.circulatingSupply)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Holders</Text>
+                                <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
                                 <Text style={styles.infoValue}>
                                     {(() => {
                                         const count = riskReport?.totalHolders ||
@@ -639,40 +643,40 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* 24h Performance Section */}
                     <View style={styles.performanceSection}>
-                        <Text style={styles.sectionTitle}>24h Performance</Text>
+                        <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
                         <View style={styles.performanceGrid}>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Volume</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
                                 <Text style={styles.performanceValue}>
                                     ${formatNumber(tradeData?.volume_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Trades</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.trades')}</Text>
                                 <Text style={styles.performanceValue}>
                                     {tradeData?.trade_24h?.toLocaleString() || 'N/A'}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Buy Volume</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.buyVolume')}</Text>
                                 <Text style={styles.performanceValue}>
                                     ${formatNumber(tradeData?.volume_buy_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Sell Volume</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.sellVolume')}</Text>
                                 <Text style={styles.performanceValue}>
                                     ${formatNumber(tradeData?.volume_sell_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Unique Wallets</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.uniqueWallets')}</Text>
                                 <Text style={styles.performanceValue}>
                                     {tradeData?.unique_wallet_24h?.toLocaleString() || 'N/A'}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>Wallet Change</Text>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.walletChange')}</Text>
                                 <Text style={[
                                     styles.performanceValue,
                                     { color: (tradeData?.unique_wallet_24h_change_percent || 0) >= 0 ? COLORS.brandPrimary : COLORS.errorRed }

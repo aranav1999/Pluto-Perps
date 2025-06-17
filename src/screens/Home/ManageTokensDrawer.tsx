@@ -12,6 +12,7 @@ import {
   Dimensions,
   PanResponder,
 } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -45,6 +46,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
   hiddenTokens,
   onToggleToken,
 }) => {
+  const { t } = useTranslation();
   const [slideAnim] = useState(new Animated.Value(screenHeight));
   const [backdropOpacity] = useState(new Animated.Value(0));
   const scrollViewRef = useRef<ScrollView>(null);
@@ -56,7 +58,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
       // Reset animation values to ensure consistent starting position
       slideAnim.setValue(screenHeight);
       backdropOpacity.setValue(0);
-      
+
       // Small delay to ensure reset is complete
       setTimeout(() => {
         // Fade in backdrop with easing
@@ -65,7 +67,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
           duration: 400,
           useNativeDriver: true,
         }).start();
-        
+
         // Slide up drawer with smooth, slower spring configuration
         Animated.spring(slideAnim, {
           toValue: 0,
@@ -112,17 +114,17 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
       const drawerTopY = screenHeight * 0.12;
       const headerHeight = 120;
       const isInHeaderArea = pageY < drawerTopY + headerHeight;
-      
+
       // Always capture in header area when dragging down
       if (isInHeaderArea && gestureState.dy > 5) {
         return true;
       }
-      
+
       // In scroll area, only capture if at top and dragging down
       if (!isInHeaderArea && isScrolledToTop && gestureState.dy > 5) {
         return Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
       }
-      
+
       return false;
     },
     onPanResponderGrant: () => {
@@ -137,7 +139,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
     },
     onPanResponderRelease: (_, gestureState) => {
       const shouldClose = gestureState.dy > 70 || gestureState.vy > 0.25;
-      
+
       if (shouldClose) {
         onClose();
       } else {
@@ -161,7 +163,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
   const formatTokenAmount = (amount: string | number): string => {
     const num = typeof amount === 'string' ? parseFloat(amount) : amount;
     if (isNaN(num)) return '0';
-    
+
     if (num >= 1000000) {
       return (num / 1000000).toFixed(2) + 'M';
     } else if (num >= 1000) {
@@ -186,7 +188,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <TouchableOpacity style={{ flex: 1 }} onPress={onClose} />
         </Animated.View>
-        
+
         <Animated.View
           style={[
             styles.drawer,
@@ -199,19 +201,19 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
           <SafeAreaView style={styles.container}>
             {/* Handle bar */}
             <View style={styles.handleBar} />
-            
+
             {/* Header */}
             <View style={styles.header}>
-              <Text style={styles.title}>Manage Tokens</Text>
+              <Text style={styles.title}>{t('manageTokens.title')}</Text>
               <Text style={styles.subtitle}>
-                Choose which tokens to display
+                {t('manageTokens.subtitle')}
               </Text>
             </View>
 
             {/* Token list */}
-            <ScrollView 
+            <ScrollView
               ref={scrollViewRef}
-              style={styles.tokenList} 
+              style={styles.tokenList}
               showsVerticalScrollIndicator={false}
               onScroll={handleScroll}
               scrollEventThrottle={16}
@@ -223,16 +225,16 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
                 const safeName = token.name || safeSymbol || 'Unknown Token';
                 const safeAddress = token.address || `token-${index}`;
                 const safeBalance = token.balance || 0;
-                
+
                 return (
                   <View key={safeAddress} style={styles.tokenItem}>
                     <View style={styles.tokenLeft}>
                       <View style={styles.tokenIconContainer}>
                         {token.logoURI ? (
-                          <Image 
-                            source={{ uri: token.logoURI }} 
+                          <Image
+                            source={{ uri: token.logoURI }}
                             style={styles.tokenIcon}
-                            onError={() => console.log('Failed to load token image:', token.logoURI)}
+                            onError={() => console.log(t('manageTokens.loadImageError'), token.logoURI)}
                           />
                         ) : (
                           <View style={styles.tokenIconPlaceholder}>
@@ -242,7 +244,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
                           </View>
                         )}
                       </View>
-                      
+
                       <View style={styles.tokenInfo}>
                         <View style={styles.tokenNameRow}>
                           <Text style={styles.tokenName} numberOfLines={1}>
@@ -254,7 +256,7 @@ export const ManageTokensDrawer: React.FC<ManageTokensDrawerProps> = ({
                         </Text>
                       </View>
                     </View>
-                    
+
                     <Switch
                       value={!hiddenTokens.has(safeAddress)}
                       onValueChange={() => onToggleToken(safeAddress)}

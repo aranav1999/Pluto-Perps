@@ -14,8 +14,10 @@ import {
   SafeAreaView,
   ActivityIndicator,
   Dimensions,
+  Switch,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -23,6 +25,7 @@ import Icons from '@/assets/svgs';
 import { styles, DRAWER_WIDTH } from './SideDrawer.styles';
 import { WebView } from 'react-native-webview';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { changeLanguage } from '@/shared/i18n';
 
 interface SideDrawerProps {
   isVisible: boolean;
@@ -40,6 +43,7 @@ function SideDrawer({
   onClose,
   onLogout,
 }: SideDrawerProps) {
+  const { t, i18n } = useTranslation();
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
@@ -545,55 +549,61 @@ function SideDrawer({
     navigation.navigate('LaunchedTokens');
   };
 
-    const handleSmoothClose = () => {
-        // Trigger smooth close animation then call onClose
-        Animated.parallel([
-            Animated.spring(slideAnim, {
-                toValue: -DRAWER_WIDTH,
-                tension: 100,
-                friction: 10,
-                useNativeDriver: true,
-            }),
-            Animated.spring(scaleAnim, {
-                toValue: 0.95,
-                tension: 100,
-                friction: 10,
-                useNativeDriver: true,
-            }),
-            Animated.timing(backdropAnim, {
-                toValue: 0,
-                duration: 280,
-                easing: Easing.in(Easing.cubic),
-                useNativeDriver: true,
-            })
-        ]).start(() => {
-            onClose();
-        });
-    };
+  // Language toggle handler
+  const handleLanguageToggle = async (value: boolean) => {
+    const newLanguage = value ? 'zh' : 'en';
+    await changeLanguage(newLanguage);
+  };
+
+  const handleSmoothClose = () => {
+    // Trigger smooth close animation then call onClose
+    Animated.parallel([
+      Animated.spring(slideAnim, {
+        toValue: -DRAWER_WIDTH,
+        tension: 100,
+        friction: 10,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scaleAnim, {
+        toValue: 0.95,
+        tension: 100,
+        friction: 10,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropAnim, {
+        toValue: 0,
+        duration: 280,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      })
+    ]).start(() => {
+      onClose();
+    });
+  };
 
   if (!renderContent) {
     return null;
   }
 
-    return (
-      <Modal
-        transparent
-        visible={isVisible}
-        onRequestClose={handleSmoothClose}
-        animationType="none">
-        <TouchableWithoutFeedback onPress={handleSmoothClose}>
-          <Animated.View
-            style={[
-              styles.backdrop,
-              {
-                opacity: backdropAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 1],
-                }),
-              },
-            ]}
-          />
-        </TouchableWithoutFeedback>
+  return (
+    <Modal
+      transparent
+      visible={isVisible}
+      onRequestClose={handleSmoothClose}
+      animationType="none">
+      <TouchableWithoutFeedback onPress={handleSmoothClose}>
+        <Animated.View
+          style={[
+            styles.backdrop,
+            {
+              opacity: backdropAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 1],
+              }),
+            },
+          ]}
+        />
+      </TouchableWithoutFeedback>
 
         <Animated.View
           style={[
@@ -611,10 +621,10 @@ function SideDrawer({
               <Text style={styles.walletInitials}>W1</Text>
             </View>
 
-            <Text style={styles.walletTitle}>Wallet 1</Text>
-            <Text style={styles.walletBalance}>
-              ${displayTotalValue.toFixed(2)}
-            </Text>
+          <Text style={styles.walletTitle}>{t('sideDrawer.walletTitle')}</Text>
+          <Text style={styles.walletBalance}>
+            ${displayTotalValue.toFixed(2)}
+          </Text>
 
             <View style={styles.addressContainer}>
               <Text style={styles.walletAddress}>
@@ -658,115 +668,138 @@ function SideDrawer({
             </View>
           </View>
 
-          {/* Menu Items */}
-          <View style={styles.menuSection}>
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={handleOpenExportDrawer}>
-              <View style={styles.menuLeft}>
-                <Icons.walletIcon width={20} height={20} color={COLORS.white} />
-                <Text style={styles.menuText}>Export Wallet</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={handleNavigateToExplorer}>
-              <View style={styles.menuLeft}>
-                <Icons.searchIcon width={20} height={20} color={COLORS.white} />
-                <Text style={styles.menuText}>Explorer</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* Launch Token Button - Now opens token options drawer */}
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={handleOpenTokenOptionsDrawer}
-              activeOpacity={0.7}>
-              <View style={styles.menuLeft}>
-                <Icons.RocketIcon
-                  width={20}
-                  height={20}
-                  color={COLORS.brandBlue}
-                />
-                <Text style={styles.launchTokenText}>Launch Token</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={handlePrivacyPolicy}>
-              <View style={styles.menuLeft}>
-                <Icons.PrivacyIcon
-                  width={20}
-                  height={20}
-                  color={COLORS.white}
-                />
-                <Text style={styles.menuText}>Privacy Policy</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={handleTermsOfUse}>
-              <View style={styles.menuLeft}>
-                <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
-                <Text style={styles.menuText}>Terms of Use</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* Logout Section - positioned at bottom of middle section */}
-          <View style={styles.logoutSection}>
-            <TouchableOpacity
-              style={styles.logoutMenuItem}
-              onPress={() => {
-                onClose();
-                onLogout();
-              }}
-              activeOpacity={0.7}>
-              <View style={styles.menuLeft}>
-                <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
-                <Text style={styles.logoutMenuText}>Logout</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* Bottom Section */}
-          <View style={styles.bottomSection}>
-            <View style={styles.bottomActions}>
-              <TouchableOpacity
-                style={[styles.bottomButton, styles.reviewButton]}
-                onPress={handleReview}
-                activeOpacity={0.7}>
-                <View style={styles.buttonContent}>
-                  <View style={styles.starIcon}>
-                    <Text style={styles.starText}>★</Text>
-                  </View>
-                  <Text
-                    style={[styles.bottomButtonText, styles.reviewButtonText]}>
-                    Rate Us
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.bottomButton, styles.helpButton]}
-                onPress={handleGetHelp}
-                activeOpacity={0.7}>
-                <View style={styles.buttonContent}>
-                  <Icons.ChatIcon
-                    width={20}
-                    height={20}
-                    color={COLORS.brandPrimary}
-                  />
-                  <Text
-                    style={[styles.bottomButtonText, styles.helpButtonText]}>
-                    Get Help
-                  </Text>
-                </View>
-              </TouchableOpacity>
+        {/* Menu Items */}
+        <View style={styles.menuSection}>
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={handleOpenExportDrawer}>
+            <View style={styles.menuLeft}>
+              <Icons.walletIcon width={20} height={20} color={COLORS.white} />
+              <Text style={styles.menuText}>{t('sideDrawer.exportWallet')}</Text>
             </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={handleNavigateToExplorer}>
+            <View style={styles.menuLeft}>
+              <Icons.searchIcon width={20} height={20} color={COLORS.white} />
+              <Text style={styles.menuText}>{t('sideDrawer.explorer')}</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Launch Token Button - Now opens token options drawer */}
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={handleOpenTokenOptionsDrawer}
+            activeOpacity={0.7}>
+            <View style={styles.menuLeft}>
+              <Icons.RocketIcon width={20} height={20} color={COLORS.brandBlue} />
+              <Text style={styles.launchTokenText}>{t('sideDrawer.launchToken')}</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Language Toggle */}
+          <View style={styles.menuItem}>
+            <View style={styles.menuLeft}>
+              <Icons.WebsiteIcon width={20} height={20} color={COLORS.white} />
+              <Text style={styles.menuText}>{t('sideDrawer.language')}</Text>
+            </View>
+            <View style={styles.languageToggleContainer}>
+              <Text style={[styles.languageLabel, { opacity: i18n.language === 'en' ? 1 : 0.5 }]}>
+                EN
+              </Text>
+              <Switch
+                value={i18n.language === 'zh'}
+                onValueChange={handleLanguageToggle}
+                trackColor={{
+                  false: COLORS.borderDarkColor,
+                  true: COLORS.brandPrimary
+                }}
+                thumbColor={COLORS.white}
+                ios_backgroundColor={COLORS.borderDarkColor}
+                style={styles.languageSwitch}
+              />
+              <Text style={[styles.languageLabel, { opacity: i18n.language === 'zh' ? 1 : 0.5 }]}>
+                中文
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={handlePrivacyPolicy}>
+            <View style={styles.menuLeft}>
+              <Icons.PrivacyIcon
+                width={20}
+                height={20}
+                color={COLORS.white}
+              />
+              <Text style={styles.menuText}>{t('sideDrawer.privacyPolicy')}</Text>
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={handleTermsOfUse}>
+            <View style={styles.menuLeft}>
+              <Icons.TermsIcon width={20} height={20} color={COLORS.white} />
+              <Text style={styles.menuText}>{t('sideDrawer.termsOfUse')}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* Logout Section - positioned at bottom of middle section */}
+        <View style={styles.logoutSection}>
+          <TouchableOpacity
+            style={styles.logoutMenuItem}
+            onPress={() => {
+              onClose();
+              onLogout();
+            }}
+            activeOpacity={0.7}>
+            <View style={styles.menuLeft}>
+              <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
+              <Text style={styles.logoutMenuText}>{t('sideDrawer.logout')}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* Bottom Section */}
+        <View style={styles.bottomSection}>
+          <View style={styles.bottomActions}>
+            <TouchableOpacity
+              style={[styles.bottomButton, styles.reviewButton]}
+              onPress={handleReview}
+              activeOpacity={0.7}>
+              <View style={styles.buttonContent}>
+                <View style={styles.starIcon}>
+                  <Text style={styles.starText}>★</Text>
+                </View>
+                <Text
+                  style={[styles.bottomButtonText, styles.reviewButtonText]}>
+                  {t('sideDrawer.rateUs')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.bottomButton, styles.helpButton]}
+              onPress={handleGetHelp}
+              activeOpacity={0.7}>
+              <View style={styles.buttonContent}>
+                <Icons.ChatIcon
+                  width={20}
+                  height={20}
+                  color={COLORS.brandPrimary}
+                />
+                <Text
+                  style={[styles.bottomButtonText, styles.helpButtonText]}>
+                  {t('sideDrawer.getHelp')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
 
             {/* Social Links */}
             <View style={styles.socialLinks}>
@@ -943,69 +976,57 @@ function SideDrawer({
                 {/* Drag Handle */}
                 <View style={styles.dragHandle} />
 
-                {/* Content */}
-                <View style={styles.tokenOptionsContent}>
-                  <Text style={styles.tokenOptionsTitle}>Token Options</Text>
-                  <Text style={styles.tokenOptionsSubtitle}>
-                    Choose an option to continue
-                  </Text>
+              {/* Content */}
+              <View style={styles.tokenOptionsContent}>
+                <Text style={styles.tokenOptionsTitle}>{t('sideDrawer.tokenOptions.title')}</Text>
+                <Text style={styles.tokenOptionsSubtitle}>
+                  {t('sideDrawer.tokenOptions.subtitle')}
+                </Text>
 
-                  {/* Launch via PumpFun Option */}
-                  <TouchableOpacity
-                    style={styles.tokenOption}
-                    onPress={handleLaunchViaPumpFun}
-                    activeOpacity={0.6}>
-                    <View style={styles.tokenOptionLeft}>
-                      <View style={styles.tokenOptionIcon}>
-                        <Icons.RocketIcon
-                          width={22}
-                          height={22}
-                          color={COLORS.brandBlue}
-                        />
-                      </View>
-                      <View style={styles.tokenOptionInfo}>
-                        <Text style={styles.tokenOptionTitle}>
-                          Launch via PumpFun
-                        </Text>
-                        <Text style={styles.tokenOptionDescription}>
-                          Create and launch a new token on Pump.fun
-                        </Text>
-                      </View>
+                {/* Launch via PumpFun Option */}
+                <TouchableOpacity
+                  style={styles.tokenOption}
+                  onPress={handleLaunchViaPumpFun}
+                  activeOpacity={0.6}>
+                  <View style={styles.tokenOptionLeft}>
+                    <View style={styles.tokenOptionIcon}>
+                      <Icons.RocketIcon width={22} height={22} color={COLORS.brandBlue} />
                     </View>
-                    {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
-                  </TouchableOpacity>
+                    <View style={styles.tokenOptionInfo}>
+                      <Text style={styles.tokenOptionTitle}>{t('sideDrawer.tokenOptions.launchViaPumpFun.title')}</Text>
+                      <Text style={styles.tokenOptionDescription}>
+                        {t('sideDrawer.tokenOptions.launchViaPumpFun.description')}
+                      </Text>
+                    </View>
+                  </View>
+                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
+                </TouchableOpacity>
 
-                  {/* My Launched Tokens Option */}
-                  <TouchableOpacity
-                    style={styles.tokenOption}
-                    onPress={handleViewMyTokens}
-                    activeOpacity={0.6}>
-                    <View style={styles.tokenOptionLeft}>
-                      <View style={styles.tokenOptionIcon}>
-                        <Icons.walletIcon
-                          width={22}
-                          height={22}
-                          color={COLORS.brandBlue}
-                        />
-                      </View>
-                      <View style={styles.tokenOptionInfo}>
-                        <Text style={styles.tokenOptionTitle}>
-                          My Launched Tokens
-                        </Text>
-                        <Text style={styles.tokenOptionDescription}>
-                          View and manage your launched tokens
-                        </Text>
-                      </View>
+                {/* My Launched Tokens Option */}
+                <TouchableOpacity
+                  style={styles.tokenOption}
+                  onPress={handleViewMyTokens}
+                  activeOpacity={0.6}>
+                  <View style={styles.tokenOptionLeft}>
+                    <View style={styles.tokenOptionIcon}>
+                      <Icons.walletIcon width={22} height={22} color={COLORS.brandBlue} />
                     </View>
-                    {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
-                  </TouchableOpacity>
-                </View>
-              </Animated.View>
-            </PanGestureHandler>
-          </Modal>
-        )}
-      </Modal>
-    );
+                    <View style={styles.tokenOptionInfo}>
+                      <Text style={styles.tokenOptionTitle}>{t('sideDrawer.tokenOptions.myLaunchedTokens.title')}</Text>
+                      <Text style={styles.tokenOptionDescription}>
+                        {t('sideDrawer.tokenOptions.myLaunchedTokens.description')}
+                      </Text>
+                    </View>
+                  </View>
+                  {/* <Icons.Arrow width={14} height={14} color={COLORS.greyMid} /> */}
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
+          </PanGestureHandler>
+        </Modal>
+      )}
+    </Modal>
+  );
 }
 
 export default SideDrawer;

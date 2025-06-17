@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import LottieView from 'lottie-react-native';
+import { useTranslation } from 'react-i18next';
 
 import { styles } from '../screens/SwapScreen.styles';
 import COLORS from '@/assets/colors';
@@ -26,21 +27,21 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 const { width } = Dimensions.get('window');
 
 // Circular Countdown Timer Component - Ring that progressively empties
-export const CircularCountdown = ({ 
+export const CircularCountdown = ({
   duration = 5000, // Reduced to 5 seconds to match new API cooldown period
-  size = 20, 
-  onComplete 
+  size = 20,
+  onComplete
 }: {
   duration?: number;
   size?: number;
   onComplete?: () => void;
 }) => {
   const progressValue = useRef(new Animated.Value(1)).current; // Start at 1 (full)
-  
+
   useEffect(() => {
     // Reset and animate progress from full (1) to empty (0)
     progressValue.setValue(1);
-    
+
     Animated.timing(progressValue, {
       toValue: 0,
       duration: duration,
@@ -60,15 +61,15 @@ export const CircularCountdown = ({
 
   const totalSegments = 24; // Reduced segments for better performance with faster animation
   const borderWidth = 2;
-  
+
   // Create individual segment
   const createSegment = (index: number) => {
     const segmentAngle = 360 / totalSegments;
     const startAngle = index * segmentAngle - 90; // Start from top
-    
+
     // Each segment disappears when progress reaches its threshold
     const segmentThreshold = (totalSegments - 1 - index) / totalSegments; // Reverse order for clockwise emptying
-    
+
     const opacity = progressValue.interpolate({
       inputRange: [segmentThreshold - 0.02, segmentThreshold],
       outputRange: [1, 0],
@@ -98,12 +99,12 @@ export const CircularCountdown = ({
   for (let i = 0; i < totalSegments; i++) {
     segments.push(createSegment(i));
   }
-  
+
   return (
-    <View style={{ 
-      width: size, 
-      height: size, 
-      justifyContent: 'center', 
+    <View style={{
+      width: size,
+      height: size,
+      justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
     }}>
@@ -118,10 +119,10 @@ export const CircularCountdown = ({
           borderColor: COLORS.greyDark + '15',
         }}
       />
-      
+
       {/* Animated ring segments that disappear progressively clockwise */}
       {segments}
-      
+
       {/* Center circle to clean up the middle */}
       <View
         style={{
@@ -336,6 +337,8 @@ export const TokenRow = memo(({
   onCooldownComplete?: () => void;
   hasInsufficientBalance?: boolean;
 }) => {
+  const { t } = useTranslation();
+
   // If loading, render the skeleton version
   if (isLoading) {
     return (
@@ -345,15 +348,15 @@ export const TokenRow = memo(({
 
   // Render the full content when loaded
   return (
-    <TouchableOpacity 
+    <TouchableOpacity
       style={[
-        styles.tokenRow, 
+        styles.tokenRow,
         hasInsufficientBalance && isInput && {
           borderWidth: 1,
           borderColor: COLORS.errorRed,
           backgroundColor: COLORS.errorRed + '10'
         }
-      ]} 
+      ]}
       onPress={onPress}
     >
       {token?.logoURI ? (
@@ -368,31 +371,31 @@ export const TokenRow = memo(({
       <View style={styles.tokenInfo}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
-            {token?.symbol || 'Select'}
+            {token?.symbol || t('common.select')}
           </Text>
           {hasInsufficientBalance && isInput && (
             <Ionicons name="warning" size={16} color={COLORS.errorRed} />
           )}
         </View>
         {isInput && (
-          <Text 
+          <Text
             style={[
-              styles.tokenBalance, 
+              styles.tokenBalance,
               hasInsufficientBalance && { color: COLORS.errorRed }
-            ]} 
-            numberOfLines={1} 
+            ]}
+            numberOfLines={1}
             ellipsizeMode="tail"
           >
             {balance !== null
-              ? `Balance: ${balance.toFixed(6)} ${token?.symbol || ''}`
-              : 'Loading...'}
-            {hasInsufficientBalance && ' • Insufficient'}
+              ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
+              : t('swap.loading')}
+            {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
           </Text>
         )}
       </View>
       <View style={styles.valueContainer}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
+          <Text style={styles.valueLabel}>{isInput ? t('swap.youPay') : t('swap.youReceive')}</Text>
           {/* Show countdown timer for output when in cooldown */}
           {!isInput && showCooldown && (
             <CircularCountdown
@@ -504,12 +507,14 @@ export const StatusDisplay = ({
   resultMsg: string;
   errorMsg: string;
 }) => {
+  const { t } = useTranslation();
+
   // Animation values for smooth transitions
   const dogAnimationOpacity = useRef(new Animated.Value(0)).current;
   const statusContentOpacity = useRef(new Animated.Value(0)).current;
   const statusContentScale = useRef(new Animated.Value(0.8)).current;
   const pulseAnimation = useRef(new Animated.Value(1)).current;
-  
+
   // State for preventing flickering with persistence
   const [currentStatus, setCurrentStatus] = useState('');
   const [currentStage, setCurrentStage] = useState('routing');
@@ -520,51 +525,51 @@ export const StatusDisplay = ({
     signing: false,
     complete: false
   });
-  
+
   // Enhanced status parsing for better user experience
   const getDetailedStatus = (status: string) => {
     if (!status) return { primary: '', secondary: '', stage: '' };
-    
-    // Map actual Jupiter service status messages to detailed explanations
+
+    // Map actual Jupiter service status messages to detailed explanations using translations
     const statusMap: { [key: string]: { primary: string; secondary: string; stage: string } } = {
       'Getting swap order...': {
-        primary: 'Preparing Transaction 🔧',
-        secondary: 'Getting the best swap rate from Jupiter aggregator',
+        primary: t('swap.status.preparingTransaction'),
+        secondary: t('swap.status.gettingBestRate'),
         stage: 'preparation'
       },
       'Processing RFQ swap...': {
-        primary: 'Processing Swap 🤝',
-        secondary: 'Executing gasless RFQ swap for you',
+        primary: t('swap.status.processingSwap'),
+        secondary: t('swap.status.executingGaslessSwap'),
         stage: 'signing'
       },
       'Preparing transaction for signing...': {
-        primary: 'Preparing Transaction 🔧',
-        secondary: 'Building your swap transaction with optimal settings',
+        primary: t('swap.status.preparingTransaction'),
+        secondary: t('swap.status.buildingTransaction'),
         stage: 'preparation'
       },
       'Please approve the swap transaction...': {
-        primary: 'Approval Required 🔐',
-        secondary: 'Please approve the transaction in your wallet',
+        primary: t('swap.status.approvalRequired'),
+        secondary: t('swap.status.approveInWallet'),
         stage: 'signing'
       },
       'Executing swap...': {
-        primary: 'Executing Swap 📡',
-        secondary: 'Processing your transaction on Solana blockchain',
+        primary: t('swap.status.executingSwap'),
+        secondary: t('swap.status.processingOnBlockchain'),
         stage: 'signing'
       },
       'RFQ swap successful!': {
-        primary: 'Swap Complete! 🎉',
-        secondary: 'Your RFQ swap was executed successfully',
+        primary: t('swap.status.swapComplete'),
+        secondary: t('swap.status.rfqSwapSuccessful'),
         stage: 'complete'
       },
       'Swap successful!': {
-        primary: 'Swap Complete! 🎉',
-        secondary: 'Your tokens have been successfully exchanged',
+        primary: t('swap.status.swapComplete'),
+        secondary: t('swap.status.swapSuccessful'),
         stage: 'complete'
       },
       'Fetching your balance...': {
-        primary: 'Preparing Transaction 🔧',
-        secondary: 'Verifying your current token balance',
+        primary: t('swap.status.preparingTransaction'),
+        secondary: t('swap.status.verifyingBalance'),
         stage: 'preparation'
       }
     };
@@ -573,49 +578,49 @@ export const StatusDisplay = ({
     if (statusMap[status]) {
       return statusMap[status];
     }
-    
+
     // Check for partial matches with actual Jupiter service patterns
     const lowerStatus = status.toLowerCase();
     if (lowerStatus.includes('getting') || lowerStatus.includes('order') || lowerStatus.includes('balance') || lowerStatus.includes('fetching')) {
-      return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+      return { primary: t('swap.status.preparingTransaction'), secondary: status, stage: 'preparation' };
     }
     if (lowerStatus.includes('preparing') || lowerStatus.includes('building')) {
-      return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+      return { primary: t('swap.status.preparingTransaction'), secondary: status, stage: 'preparation' };
     }
     if (lowerStatus.includes('approve') || lowerStatus.includes('sign') || lowerStatus.includes('executing') || lowerStatus.includes('processing')) {
-      return { primary: 'Processing Swap 📡', secondary: status, stage: 'signing' };
+      return { primary: t('swap.status.processingSwap'), secondary: status, stage: 'signing' };
     }
     if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
-      return { primary: 'Swap Complete! 🎉', secondary: status, stage: 'complete' };
+      return { primary: t('swap.status.swapComplete'), secondary: status, stage: 'complete' };
     }
-    
+
     // Default fallback
-    return { primary: 'Preparing Transaction 🔧', secondary: status, stage: 'preparation' };
+    return { primary: t('swap.status.preparingTransaction'), secondary: status, stage: 'preparation' };
   };
 
   // Debounced status updates to prevent flickering
   useEffect(() => {
     if (resultMsg && resultMsg !== currentStatus) {
       const newStatus = getDetailedStatus(resultMsg);
-      
+
       // Clear any pending timer
       if (statusTimerRef.current) {
         clearTimeout(statusTimerRef.current);
       }
-      
+
       // Update immediately for first status or significant stage changes
       const isStageChange = newStatus.stage !== stableStatus.stage;
       const isFirstStatus = !stableStatus.primary;
-      
+
       if (isFirstStatus || isStageChange) {
         setCurrentStatus(resultMsg);
         setCurrentStage(newStatus.stage);
         setStableStatus(newStatus);
-        
+
         // Mark current and previous stages as completed
         const stageOrder = ['preparation', 'signing', 'complete']; // Reduced to 3 stages
         const currentStageIndex = stageOrder.indexOf(newStatus.stage);
-        
+
         const newProgress = { ...stageProgressRef.current };
         for (let i = 0; i <= currentStageIndex; i++) {
           newProgress[stageOrder[i]] = true;
@@ -718,7 +723,7 @@ export const StatusDisplay = ({
         signing: false,
         complete: false
       };
-      
+
       // Clear any pending timers
       if (statusTimerRef.current) {
         clearTimeout(statusTimerRef.current);
@@ -727,12 +732,10 @@ export const StatusDisplay = ({
     }
   }, [loading, errorMsg]);
 
-
-
   return (
     <>
       {loading && (
-        <Animated.View 
+        <Animated.View
           style={[
             styles.compactStatusContainer,
             {
@@ -747,14 +750,12 @@ export const StatusDisplay = ({
               styles.compactDogContainer,
               {
                 opacity: dogAnimationOpacity,
-                              transform: [
-                { scale: pulseAnimation }
-              ],
+                transform: [
+                  { scale: pulseAnimation }
+                ],
               }
             ]}
           >
-
-            
             {/* Small dog animation */}
             <LottieView
               source={dogWakingAnimation}
@@ -774,7 +775,7 @@ export const StatusDisplay = ({
               {detailedStatus.secondary}
             </Text>
           </View>
-          
+
           {/* Compact Progress Dots - Only 3 stages */}
           <View style={styles.compactProgressIndicator}>
             {['preparation', 'signing', 'complete'].map((stage, index) => {
@@ -783,28 +784,28 @@ export const StatusDisplay = ({
               const isCompleted = index < currentStageIndex;
               const isCurrent = index === currentStageIndex;
               const isPending = index > currentStageIndex;
-              
+
               return (
                 <Animated.View
                   key={stage}
                   style={[
                     styles.compactProgressDot,
                     {
-                      backgroundColor: 
-                        isCompleted 
-                          ? COLORS.brandPrimary 
-                          : isCurrent 
+                      backgroundColor:
+                        isCompleted
+                          ? COLORS.brandPrimary
+                          : isCurrent
                             ? COLORS.brandPrimary
                             : COLORS.greyDark + '30',
                       opacity: isPending ? 0.4 : 1,
                       transform: [
                         {
-                          scale: isCurrent 
+                          scale: isCurrent
                             ? pulseAnimation.interpolate({
-                                inputRange: [1, 1.03],
-                                outputRange: [1.1, 1.2],
-                              })
-                            : isCompleted 
+                              inputRange: [1, 1.03],
+                              outputRange: [1.1, 1.2],
+                            })
+                            : isCompleted
                               ? 1
                               : 0.9
                         }
@@ -818,10 +819,8 @@ export const StatusDisplay = ({
         </Animated.View>
       )}
 
-
-
       {errorMsg ? (
-        <Animated.View 
+        <Animated.View
           style={[
             styles.errorContainer,
             {
@@ -840,26 +839,28 @@ export const StatusDisplay = ({
 };
 
 // Enhanced Keypad Component with percentage options
-export const Keypad = ({ 
-  onKeyPress, 
-  currentBalance, 
+export const Keypad = ({
+  onKeyPress,
+  currentBalance,
   connected,
-  inputToken 
-}: { 
+  inputToken
+}: {
   onKeyPress: (key: string) => void;
   currentBalance: number | null;
   connected: boolean;
   inputToken: TokenInfo | null;
 }) => {
+  const { t } = useTranslation();
+
   return (
     <View style={[styles.keypadContainer, Platform.OS === 'android' && androidStyles.keypadContainer]}>
       <View style={styles.keypadRow}>
         {/* Left side - percentage and action buttons */}
-        <TouchableOpacity 
+        <TouchableOpacity
           style={[
             styles.keypadActionButton,
             (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
-          ]} 
+          ]}
           onPress={() => onKeyPress('max')}
           disabled={!connected || currentBalance === null || currentBalance <= 0}
         >
@@ -867,10 +868,10 @@ export const Keypad = ({
             styles.keypadActionButtonText,
             (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonTextDisabled
           ]}>
-            MAX
+            {t('swap.keypad.max')}
           </Text>
         </TouchableOpacity>
-        
+
         {/* Right side - number buttons */}
         <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('1')}>
           <Text style={styles.keypadButtonText}>1</Text>
@@ -882,13 +883,13 @@ export const Keypad = ({
           <Text style={styles.keypadButtonText}>3</Text>
         </TouchableOpacity>
       </View>
-      
+
       <View style={styles.keypadRow}>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={[
             styles.keypadActionButton,
             (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
-          ]} 
+          ]}
           onPress={() => onKeyPress('75%')}
           disabled={!connected || currentBalance === null || currentBalance <= 0}
         >
@@ -899,7 +900,7 @@ export const Keypad = ({
             75%
           </Text>
         </TouchableOpacity>
-        
+
         <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('4')}>
           <Text style={styles.keypadButtonText}>4</Text>
         </TouchableOpacity>
@@ -910,13 +911,13 @@ export const Keypad = ({
           <Text style={styles.keypadButtonText}>6</Text>
         </TouchableOpacity>
       </View>
-      
+
       <View style={styles.keypadRow}>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={[
             styles.keypadActionButton,
             (!connected || currentBalance === null || currentBalance <= 0) && styles.keypadActionButtonDisabled
-          ]} 
+          ]}
           onPress={() => onKeyPress('50%')}
           disabled={!connected || currentBalance === null || currentBalance <= 0}
         >
@@ -927,7 +928,7 @@ export const Keypad = ({
             50%
           </Text>
         </TouchableOpacity>
-        
+
         <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('7')}>
           <Text style={styles.keypadButtonText}>7</Text>
         </TouchableOpacity>
@@ -938,12 +939,12 @@ export const Keypad = ({
           <Text style={styles.keypadButtonText}>9</Text>
         </TouchableOpacity>
       </View>
-      
+
       <View style={styles.keypadRow}>
         <TouchableOpacity style={styles.keypadActionButton} onPress={() => onKeyPress('clear')}>
-          <Text style={styles.keypadActionButtonText}>CLR</Text>
+          <Text style={styles.keypadActionButtonText}>{t('swap.keypad.clear')}</Text>
         </TouchableOpacity>
-        
+
         <TouchableOpacity style={styles.keypadButton} onPress={() => onKeyPress('.')}>
           <Text style={styles.keypadButtonText}>.</Text>
         </TouchableOpacity>
@@ -991,6 +992,7 @@ export const SwapDetailsDropdown = ({
   outputToken: TokenInfo | null;
   loading: boolean;
 }) => {
+  const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
   const animationHeight = useRef(new Animated.Value(0)).current;
   const rotationValue = useRef(new Animated.Value(0)).current;
@@ -1043,12 +1045,12 @@ export const SwapDetailsDropdown = ({
   return (
     <View style={styles.swapDetailsDropdownContainer}>
       {/* Dropdown Toggle Button */}
-      <TouchableOpacity 
-        style={styles.dropdownToggle} 
+      <TouchableOpacity
+        style={styles.dropdownToggle}
         onPress={toggleExpanded}
         activeOpacity={0.7}
       >
-        <Text style={styles.dropdownToggleText}>Swap Details</Text>
+        <Text style={styles.dropdownToggleText}>{t('swap.swapDetails')}</Text>
         <Animated.View style={{ transform: [{ rotate: chevronRotation }] }}>
           <Ionicons name="chevron-down" size={20} color={COLORS.greyMid} />
         </Animated.View>
@@ -1067,21 +1069,21 @@ export const SwapDetailsDropdown = ({
         <View style={styles.dropdownInnerContent}>
           {/* Conversion Rate */}
           <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>Rate</Text>
+            <Text style={styles.swapDetailLabel}>{t('swap.rate')}</Text>
             <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
-              {conversionRate || 'Calculating...'}
+              {conversionRate || t('swap.calculating')}
             </Text>
           </View>
 
           {/* Network Fee */}
           <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>Network Fee</Text>
+            <Text style={styles.swapDetailLabel}>{t('swap.networkFee')}</Text>
             <Text style={styles.swapDetailValue}>~0.00005 SOL</Text>
           </View>
 
           {/* Price Impact */}
           <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>Price Impact</Text>
+            <Text style={styles.swapDetailLabel}>{t('swap.priceImpact')}</Text>
             <Text style={styles.swapDetailValue}>
               <Text style={{ color: COLORS.brandPrimary }}>~0.05%</Text>
             </Text>
@@ -1089,7 +1091,7 @@ export const SwapDetailsDropdown = ({
 
           {/* Provider */}
           <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>Provider</Text>
+            <Text style={styles.swapDetailLabel}>{t('swap.provider')}</Text>
             <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
               Jupiter
             </Text>
@@ -1098,7 +1100,7 @@ export const SwapDetailsDropdown = ({
           {/* Route */}
           {inputToken && outputToken && (
             <View style={styles.swapDetailRow}>
-              <Text style={styles.swapDetailLabel}>Route</Text>
+              <Text style={styles.swapDetailLabel}>{t('swap.route')}</Text>
               <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
                 {inputToken.symbol} → {outputToken.symbol}
               </Text>
@@ -1108,7 +1110,7 @@ export const SwapDetailsDropdown = ({
           {/* Transaction Link */}
           {solscanTxSig && (
             <View style={styles.swapDetailRow}>
-              <Text style={styles.swapDetailLabel}>Transaction</Text>
+              <Text style={styles.swapDetailLabel}>{t('swap.transaction')}</Text>
               <TouchableOpacity 
                 onPress={() => {
                   analytics.trackButtonPress('View on Solscan', 'SwapDetailsDropdown', {
@@ -1120,7 +1122,7 @@ export const SwapDetailsDropdown = ({
                 }}
               >
                 <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
-                  View on Solscan
+                  {t('swap.viewOnSolscan')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1132,30 +1134,34 @@ export const SwapDetailsDropdown = ({
 };
 
 // Enhanced Insufficient Balance Warning Component
-export const InsufficientBalanceWarning = ({ 
-  inputToken, 
-  currentBalance, 
-  inputValue 
-}: { 
+export const InsufficientBalanceWarning = ({
+  inputToken,
+  currentBalance,
+  inputValue
+}: {
   inputToken: TokenInfo | null;
   currentBalance: number | null;
   inputValue: string;
 }) => {
+  const { t } = useTranslation();
   const inputAmount = parseFloat(inputValue);
   const hasInsufficientBalance = inputAmount > 0 && currentBalance !== null && inputToken && inputAmount > currentBalance;
-  
+
   if (!hasInsufficientBalance) return null;
-  
+
   const shortfall = inputAmount - (currentBalance || 0);
-  
+
   return (
     <View style={styles.insufficientBalanceContainer}>
       <View style={styles.insufficientBalanceContent}>
         <Ionicons name="warning" size={20} color={COLORS.errorRed} />
         <View style={styles.insufficientBalanceTextContainer}>
-          <Text style={styles.insufficientBalanceTitle}>Insufficient Balance</Text>
+          <Text style={styles.insufficientBalanceTitle}>{t('swap.insufficientBalance.title')}</Text>
           <Text style={styles.insufficientBalanceText}>
-            You need {shortfall.toFixed(6)} more {inputToken?.symbol} to complete this swap
+            {t('swap.insufficientBalance.description', {
+              amount: shortfall.toFixed(6),
+              symbol: inputToken?.symbol
+            })}
           </Text>
         </View>
       </View>

@@ -428,4 +428,21 @@ export const styles = StyleSheet.create({
         fontFamily: TYPOGRAPHY.fontFamily,
         lineHeight: 16,
     },
+    // Language Toggle Styles
+    languageToggleContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    languageLabel: {
+        fontSize: 14,
+        fontWeight: '500',
+        color: COLORS.white,
+        fontFamily: TYPOGRAPHY.fontFamily,
+        minWidth: 24,
+        textAlign: 'center',
+    },
+    languageSwitch: {
+        transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }],
+    },
 }); 

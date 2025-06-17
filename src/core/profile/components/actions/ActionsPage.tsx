@@ -7,6 +7,7 @@ import {
   SectionList,
   RefreshControl,
 } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import ActionDetailModal from './ActionDetailModal';
 import { FontAwesome5 } from '@expo/vector-icons';
 import {
@@ -16,10 +17,10 @@ import {
   getTransactionTypeInfo,
 } from '../../utils/profileActionsUtils';
 import { Action, ActionsPageProps } from '../../types/index';
-import { 
+import {
   useTransactionHistory,
   convertBirdeyeTransactionsToActions,
-  getBirdeyeTimeAgo 
+  getBirdeyeTimeAgo
 } from '@/shared/state/transactionHistory';
 import { preloadWalletTokenImages } from '@/shared/services/birdeyeBulkTokenService';
 import TokenImage from '@/shared/components/TokenImage';
@@ -58,12 +59,12 @@ function getDisplayAmount(action: Action): {
   // Check enriched data first (preferred)
   if (action.enrichedData) {
     const { direction } = action.enrichedData;
-    color = direction === 'IN' ? COLORS.brandPrimary : 
-           direction === 'OUT' ? COLORS.errorRed : COLORS.white;
+    color = direction === 'IN' ? COLORS.brandPrimary :
+      direction === 'OUT' ? COLORS.errorRed : COLORS.white;
 
     if (action.enrichedType === 'SWAP') {
       const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
-      
+
       // Get Birdeye data for USD value calculation
       if (action.birdeyeData) {
         const birdeyeData = action.birdeyeData;
@@ -95,7 +96,7 @@ function getDisplayAmount(action: Action): {
       const { transferType, amount: txAmount, tokenSymbol } = action.enrichedData;
       amount = txAmount ? txAmount.toFixed(4) : '?';
       symbol = transferType === 'SOL' ? 'SOL' : (tokenSymbol || 'tokens');
-      
+
       // Calculate USD value if available
       if (action.birdeyeData && txAmount) {
         const price = direction === 'IN' ? action.birdeyeData.quote.price : action.birdeyeData.base.price;
@@ -122,10 +123,10 @@ function getDisplayAmount(action: Action): {
 /**
  * Get simplified description for an action
  */
-function getActionDescription(action: Action): string {
+function getActionDescription(action: Action, t: any): string {
   // Handle grouped transactions (new format)
   if (action.enrichedData?.isGroupedTransaction && action.enrichedData?.netIntent) {
-    return `Grouped Swap: ${action.enrichedData.netIntent}`;
+    return t('history.groupedSwap', { intent: action.enrichedData.netIntent });
   }
 
   // Check enriched data first
@@ -135,29 +136,29 @@ function getActionDescription(action: Action): string {
 
     if (action.enrichedType === 'SWAP') {
       const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
-      if (swapType === 'TOKEN_TO_TOKEN') return `Swapped ${inputSymbol} → ${outputSymbol}`;
-      if (swapType === 'SOL_TO_TOKEN') return `Swapped SOL → ${outputSymbol}`;
-      if (swapType === 'TOKEN_TO_SOL') return `Swapped ${inputSymbol} → SOL`;
-      return 'Token Swap';
+      if (swapType === 'TOKEN_TO_TOKEN') return t('history.swappedTokenToToken', { inputSymbol, outputSymbol });
+      if (swapType === 'SOL_TO_TOKEN') return t('history.swappedSolToToken', { outputSymbol });
+      if (swapType === 'TOKEN_TO_SOL') return t('history.swappedTokenToSol', { inputSymbol });
+      return t('history.tokenSwap');
     }
 
     if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
-      if (direction === 'IN') return truncatedCounterparty ? `Received from ${truncatedCounterparty}` : 'Received';
-      if (direction === 'OUT') return truncatedCounterparty ? `Sent to ${truncatedCounterparty}` : 'Sent';
+      if (direction === 'IN') return truncatedCounterparty ? t('history.receivedFrom', { address: truncatedCounterparty }) : t('history.received');
+      if (direction === 'OUT') return truncatedCounterparty ? t('history.sentTo', { address: truncatedCounterparty }) : t('history.sent');
     }
   }
 
   // Fallback to description parsing
   if (action.description) {
     const desc = action.description.toLowerCase();
-    if (desc.includes('transfer')) return 'Transfer';
-    if (desc.includes('swap')) return 'Swap';
-    if (desc.includes('buy')) return 'Buy';
-    if (desc.includes('sell')) return 'Sell';
-    if (desc.includes('stake')) return 'Stake';
+    if (desc.includes('transfer')) return t('history.transfer');
+    if (desc.includes('swap')) return t('history.swap');
+    if (desc.includes('buy')) return t('history.buy');
+    if (desc.includes('sell')) return t('history.sell');
+    if (desc.includes('stake')) return t('history.stake');
   }
 
-  return 'Transaction';
+  return t('history.transaction');
 }
 
 /**
@@ -175,7 +176,7 @@ function getTokenInfo(action: Action): {
   if (action.birdeyeData) {
     const direction = action.enrichedData?.direction;
     const isSwap = action.enrichedType === 'SWAP';
-    
+
     if (isSwap) {
       // For swaps, return both input and output token info
       return {
@@ -231,9 +232,10 @@ const ActionItem: React.FC<{
   action: Action;
   onPress: () => void;
 }> = ({ action, onPress }) => {
+  const { t } = useTranslation();
   const type = action.enrichedType || action.type || action.transactionType || 'TRANSACTION';
   const { icon, color } = getTransactionTypeInfo(type);
-  const description = getActionDescription(action);
+  const description = getActionDescription(action, t);
   const { amount, symbol, color: amountColor, usdValue } = getDisplayAmount(action);
   const timeAgo = action.timestamp ? getTimeAgo(action.timestamp) : '';
   const { tokenAddress, symbol: tokenSymbol, showTokenImage, isSwap, inputToken, outputToken } = getTokenInfo(action);
@@ -242,7 +244,7 @@ const ActionItem: React.FC<{
   const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
   const originalSwapsCount = action.enrichedData?.originalSwapsCount;
   const netIntent = action.enrichedData?.netIntent;
-  
+
   // Direction prefix (not for grouped transactions)
   const direction = action.enrichedData?.direction;
   const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
@@ -287,7 +289,7 @@ const ActionItem: React.FC<{
               <FontAwesome5 name={icon} size={16} color={color} />
             </View>
           )}
-          
+
           {isGroupedTransaction && originalSwapsCount && originalSwapsCount > 1 && (
             <View style={styles.groupedIndicator}>
               <Text style={styles.groupedIndicatorText}>
@@ -335,7 +337,7 @@ function groupSwapTransactions(actions: Action[]): Action[] {
 /**
  * Group actions by date periods
  */
-function groupActionsByDate(actions: Action[]) {
+function groupActionsByDate(actions: Action[], t: any) {
   const today: Action[] = [];
   const thisWeek: Action[] = [];
   const thisMonth: Action[] = [];
@@ -344,7 +346,7 @@ function groupActionsByDate(actions: Action[]) {
   const getActionDate = (action: Action): Date => {
     let timestamp: number;
     if (action.timestamp) {
-      timestamp = typeof action.timestamp === 'number' 
+      timestamp = typeof action.timestamp === 'number'
         ? (action.timestamp < 10000000000 ? action.timestamp * 1000 : action.timestamp)
         : new Date(action.timestamp).getTime();
     } else {
@@ -373,9 +375,9 @@ function groupActionsByDate(actions: Action[]) {
 
   // Convert to sections
   const sections = [];
-  if (today.length > 0) sections.push({ title: 'Today', data: today });
-  if (thisWeek.length > 0) sections.push({ title: 'This Week', data: thisWeek });
-  if (thisMonth.length > 0) sections.push({ title: 'This Month', data: thisMonth });
+  if (today.length > 0) sections.push({ title: t('history.today'), data: today });
+  if (thisWeek.length > 0) sections.push({ title: t('history.thisWeek'), data: thisWeek });
+  if (thisMonth.length > 0) sections.push({ title: t('history.thisMonth'), data: thisMonth });
 
   // Add previous months (newest first)
   const monthKeys = Object.keys(previousMonths).sort((a, b) => {
@@ -404,6 +406,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   externalRefreshing = false,
   onExternalRefresh,
 }) => {
+  const { t } = useTranslation();
   const [selectedAction, setSelectedAction] = useState<Action | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -428,7 +431,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   useEffect(() => {
     if (walletAddress) {
       autoFetch();
-      
+
       // Preload token images for better UX
       preloadWalletTokenImages(walletAddress).catch(err => {
         console.warn('Failed to preload token images:', err);
@@ -463,7 +466,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   // Handle load more
   const handleLoadMore = useCallback(() => {
     if (!walletAddress || !birdeyeHasMore || birdeyeLoadingMore) return;
-    
+
     console.log('Loading more transactions...');
     loadMore();
   }, [walletAddress, birdeyeHasMore, birdeyeLoadingMore, loadMore]);
@@ -477,8 +480,8 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   const groupedActions = useMemo(() => {
     if (!finalActions || finalActions.length === 0) return [];
     const actionsWithGroupedSwaps = groupSwapTransactions(finalActions);
-    return groupActionsByDate(actionsWithGroupedSwaps);
-  }, [finalActions]);
+    return groupActionsByDate(actionsWithGroupedSwaps, t);
+  }, [finalActions, t]);
 
   const currentRefreshingState = externalRefreshing || isRefreshing;
 
@@ -487,7 +490,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={COLORS.brandBlue} />
-        <Text style={styles.emptyText}>Loading transactions...</Text>
+        <Text style={styles.emptyText}>{t('history.loading')}</Text>
       </View>
     );
   }
@@ -507,12 +510,12 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
             {currentRefreshingState ? (
               <>
                 <ActivityIndicator size="small" color={COLORS.white} />
-                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>Retrying...</Text>
+                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>{t('history.retrying')}</Text>
               </>
             ) : (
               <>
                 <FontAwesome5 name="redo" size={14} color={COLORS.white} />
-                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>Retry</Text>
+                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>{t('history.retry')}</Text>
               </>
             )}
           </View>
@@ -528,15 +531,15 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
         <View style={styles.emptyStateIcon}>
           <FontAwesome5 name="history" size={26} color={COLORS.white} />
         </View>
-        <Text style={styles.emptyText}>No transactions yet</Text>
-        <Text style={[styles.emptyText, { 
-          fontSize: 14, 
-          marginTop: 8, 
-          opacity: 0.7, 
-          maxWidth: '80%', 
-          textAlign: 'center' 
+        <Text style={styles.emptyText}>{t('history.noTransactions')}</Text>
+        <Text style={[styles.emptyText, {
+          fontSize: 14,
+          marginTop: 8,
+          opacity: 0.7,
+          maxWidth: '80%',
+          textAlign: 'center'
         }]}>
-          Make your first transaction on Solana to see it here
+          {t('history.noTransactionsDescription')}
         </Text>
       </View>
     );
@@ -545,17 +548,17 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   // Footer component for load more
   const renderFooter = () => {
     if (!birdeyeHasMore) return null;
-    
+
     return (
       <View style={styles.loadMoreContainer}>
         {birdeyeLoadingMore ? (
           <View style={styles.loadMoreLoading}>
             <ActivityIndicator size="small" color={COLORS.brandBlue} />
-            <Text style={styles.loadMoreText}>Loading more transactions...</Text>
+            <Text style={styles.loadMoreText}>{t('history.loadingMore')}</Text>
           </View>
         ) : (
           <TouchableOpacity style={styles.loadMoreButton} onPress={handleLoadMore}>
-            <Text style={styles.loadMoreButtonText}>Load More</Text>
+            <Text style={styles.loadMoreButtonText}>{t('history.loadMore')}</Text>
             <FontAwesome5 name="chevron-down" size={12} color={COLORS.brandBlue} />
           </TouchableOpacity>
         )}
