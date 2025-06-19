@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { createStackNavigator, TransitionPresets, StackNavigationOptions } from '@react-navigation/stack';
+import { Easing } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '../state/store';
 import MainTabs from './MainTabs';
@@ -21,6 +22,7 @@ import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
 import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen, QrScannerScreen } from '@/screens';
+import BrowserScreen from '@/screens/Common/BrowserScreen';
 
 export type RootStackParamList = {
   IntroScreen: undefined;
@@ -53,6 +55,7 @@ export type RootStackParamList = {
   };
   OnrampScreen: undefined;
   WebViewScreen: { uri: string; title: string };
+  BrowserScreen: { uri?: string };
   DeleteAccountConfirmationScreen: undefined;
   HomeScreen: undefined;
   HistoryScreen: undefined;
@@ -103,6 +106,77 @@ const customTransition: StackNavigationOptions = {
   gestureEnabled: false,
 };
 
+// Ultra-smooth liquidy wipe animation for Browser Screen - Perfect blend
+const liquidWipeTransition: StackNavigationOptions = {
+  cardStyleInterpolator: ({ current, layouts }) => {
+    // Silky smooth horizontal slide
+    const translateX = current.progress.interpolate({
+      inputRange: [0, 0.2, 1],
+      outputRange: [layouts.screen.width * 0.3, layouts.screen.width * 0.1, 0],
+      extrapolate: 'clamp',
+    });
+
+    // Subtle scale for organic feel
+    const scale = current.progress.interpolate({
+      inputRange: [0, 0.6, 1],
+      outputRange: [0.96, 0.98, 1],
+      extrapolate: 'clamp',
+    });
+
+    // Ultra-smooth opacity progression
+    const opacity = current.progress.interpolate({
+      inputRange: [0, 0.15, 0.4, 1],
+      outputRange: [0, 0.3, 0.85, 1],
+      extrapolate: 'clamp',
+    });
+
+    // Subtle blur effect for liquid feel
+    const borderRadius = current.progress.interpolate({
+      inputRange: [0, 0.3, 1],
+      outputRange: [20, 8, 0],
+      extrapolate: 'clamp',
+    });
+
+    return {
+      cardStyle: {
+        transform: [
+          { translateX },
+          { scale },
+        ],
+        opacity,
+        borderRadius,
+        shadowOpacity: current.progress.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [0, 0.1, 0],
+          extrapolate: 'clamp',
+        }),
+        shadowRadius: 20,
+        shadowColor: '#3AC1E1',
+        elevation: 8,
+      },
+    };
+  },
+  transitionSpec: {
+    open: {
+      animation: 'timing',
+      config: {
+        duration: 400, // Faster, more responsive
+        easing: Easing.out(Easing.bezier(0.165, 0.84, 0.44, 1)), // Ultra-smooth ease-out
+      },
+    },
+    close: {
+      animation: 'timing',
+      config: {
+        duration: 350, // Snappy close
+        easing: Easing.in(Easing.bezier(0.4, 0, 0.6, 1)), // Smooth ease-in
+      },
+    },
+  },
+  gestureEnabled: true,
+  gestureDirection: 'horizontal',
+  gestureResponseDistance: 100, // More responsive gestures
+};
+
 export default function RootNavigator() {
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const dispatch = useAppDispatch();
@@ -148,6 +222,11 @@ export default function RootNavigator() {
           <Stack.Screen name="WalletScreen" component={WalletScreen} />
           <Stack.Screen name="OnrampScreen" component={OnrampScreen} />
           <Stack.Screen name="WebViewScreen" component={WebViewScreen} />
+          <Stack.Screen 
+            name="BrowserScreen" 
+            component={BrowserScreen} 
+            options={liquidWipeTransition}
+          />
           <Stack.Screen name="DeleteAccountConfirmationScreen" component={DeleteAccountConfirmationScreen} />
           <Stack.Screen name="SwapScreen" component={SwapScreen} />
           <Stack.Screen name="QrScannerScreen" component={QrScannerScreen} />
