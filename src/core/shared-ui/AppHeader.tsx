@@ -52,6 +52,12 @@ interface AppHeaderProps {
   showQrScanner?: boolean;
 
   /**
+   * Whether to show the browser button
+   * @default true
+   */
+  showBrowser?: boolean;
+
+  /**
    * Custom component to render on the left side
    * (replaces back button/wallet circle if provided)
    */
@@ -86,6 +92,11 @@ interface AppHeaderProps {
   onQrScannerPress?: () => void;
 
   /**
+   * Custom function to handle browser icon press
+   */
+  onBrowserPress?: () => void;
+
+  /**
    * Additional styles for the header container
    */
   style?: object;
@@ -107,12 +118,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   showBottomGradient = true,
   showDefaultRightIcons = true,
   showQrScanner = true,
+  showBrowser = true,
   leftComponent,
   rightComponent,
   onBackPress,
   onWalletCirclePress,
   onWalletPress,
   onQrScannerPress,
+  onBrowserPress,
   style,
   gradientColors = ['transparent', COLORS.lightBackground] as readonly [string, string],
 }) => {
@@ -170,6 +183,19 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     }
   };
 
+  // Handle browser press
+  const handleBrowserPress = () => {
+    if (onBrowserPress) {
+      onBrowserPress();
+    } else {
+      // Navigate to integrated BrowserScreen for seamless experience
+      // @ts-ignore - Navigation type is generic
+      navigation.navigate('BrowserScreen', {
+        uri: 'https://www.thesendcoin.com'
+      });
+    }
+  };
+
   // Handle logout
   const handleLogout = () => {
     logout();
@@ -211,9 +237,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       return rightComponent;
     }
 
-    if (showDefaultRightIcons || showQrScanner) {
+    if (showDefaultRightIcons || showQrScanner || showBrowser) {
       return (
         <View style={styles.rightContainer}>
+          {showBrowser && (
+            <TouchableOpacity onPress={handleBrowserPress} style={styles.iconButton}>
+              <Icons.WebsiteIcon width={28} height={28} color={COLORS.white} />
+            </TouchableOpacity>
+          )}
           {showQrScanner && (
             <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButton}>
               <Icons.QRScannerIcon width={28} height={28} color={COLORS.white} />
@@ -232,7 +263,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         {/* Left: Back button, wallet circle, or custom component */}
         {renderLeftComponent()}
 
-        {/* Right: QR scanner or custom component */}
+        {/* Right: Browser, QR scanner or custom component */}
         {renderRightComponent()}
       </View>
 
