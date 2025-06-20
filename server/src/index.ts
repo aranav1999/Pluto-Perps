@@ -15,6 +15,10 @@ import * as UserController from './controllers/userController';
 import { runMigrations, generateMigrationInstructions } from './db/migration';
 import supabase from './db/supabase';
 import jupiterSwapRouter from './routes/swap/jupiterSwapRoutes';
+// New referral system routes
+import referralRoutes from './routes/referralRoutes';
+import socialShareRoutes from './routes/socialShareRoutes';
+import notificationRoutes from './routes/notificationRoutes';
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -45,6 +49,10 @@ app.use('/api/jupiter', jupiterSwapRouter);
 app.use('/api/meteora', meteoraDBCRouter);
 app.use('/api/tokens', tokenRoutes);
 app.use('/api/users', userRoutes);
+// Referral system routes
+app.use('/api/referrals', referralRoutes);
+app.use('/api/social-share', socialShareRoutes);
+app.use('/api/notifications', notificationRoutes);
 // General catch-all route should be last
 app.use('/api', tokenMillRouter);
 
