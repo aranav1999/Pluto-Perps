@@ -1,4 +1,9 @@
 // File: src/index.ts
+import dotenv from 'dotenv';
+
+// Load environment variables from .env file
+dotenv.config();
+
 import express, { Request, Response, RequestHandler } from 'express';
 import { launchRouter } from './routes/pumpfun/pumpfunLaunch';
 // import { buildCompressedNftListingTx } from './utils/compressedNftListing';

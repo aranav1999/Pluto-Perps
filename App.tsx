@@ -33,6 +33,10 @@ import { swapDataCache } from './src/shared/services/swapDataCache';
 // Import i18n configuration
 import './src/shared/i18n';
 
+import * as Linking from 'expo-linking';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { referralService } from '@/modules/referral';
+
 // Loading component for PersistGate
 const PersistLoading = () => (
   <View
@@ -85,6 +89,59 @@ export default function App() {
     };
   }, []);
 
+  // Add deep link handling for referral links
+  useEffect(() => {
+    const handleDeepLink = async (url: string) => {
+      console.log('Deep link received:', url);
+
+      // Parse the URL to extract referral code
+      const parsed = Linking.parse(url);
+
+      // Handle referral invite links: 
+      // Format 1: plutowallet://invite/ABC123 
+      // Format 2: https://pluto.app.link/ABC123 (universal link)
+      // Format 3: https://plutomobile.app/invite/ABC123 (your domain universal link)
+      // Format 4: https://domain.com/invite/ABC123 (web link)
+
+      let referralCode = null;
+
+      if (parsed.path?.startsWith('/invite/')) {
+        // Traditional invite format: /invite/ABC123
+        referralCode = parsed.path.split('/invite/')[1];
+      } else if (parsed.hostname === 'pluto.app.link' || parsed.hostname === 'plutowallet.app.link') {
+        // Universal link format: https://pluto.app.link/ABC123
+        referralCode = parsed.path?.substring(1); // Remove leading slash
+      } else if (parsed.hostname === 'plutomobile.app' && parsed.path?.startsWith('/invite/')) {
+        // Your domain universal link: https://plutomobile.app/invite/ABC123
+        referralCode = parsed.path.split('/invite/')[1];
+      }
+
+      if (referralCode) {
+        console.log('Referral code from link:', referralCode, 'URL:', url);
+
+        // Store referral code for when user completes signup
+        await AsyncStorage.setItem('pendingReferralCode', referralCode);
+
+        // Navigate to sign up or show referral modal if user is already logged in
+        // This will be handled in the auth flow
+      }
+    };
+
+    // Handle app launch from deep link
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        handleDeepLink(url);
+      }
+    });
+
+    // Handle deep links when app is already running
+    const subscription = Linking.addEventListener('url', (event) => {
+      handleDeepLink(event.url);
+    });
+
+    return () => subscription?.remove();
+  }, []);
+
   // Component to render notification and any other global UI elements
   const GlobalUIElements = () => (
     <>
@@ -102,7 +159,7 @@ export default function App() {
         />
         <ReduxProvider store={store}>
           <PersistGate loading={<PersistLoading />} persistor={persistor}>
-            <View style={{flex: 1, backgroundColor: COLORS.background}}>
+            <View style={{ flex: 1, backgroundColor: COLORS.background }}>
               <PrivyProvider
                 appId={config.auth.privy.appId}
                 clientId={config.auth.privy.clientId}

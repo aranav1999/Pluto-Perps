@@ -58,6 +58,12 @@ interface AppHeaderProps {
   showBrowser?: boolean;
 
   /**
+   * Whether to show the referral button
+   * @default true
+   */
+  showReferral?: boolean;
+
+  /**
    * Custom component to render on the left side
    * (replaces back button/wallet circle if provided)
    */
@@ -97,6 +103,11 @@ interface AppHeaderProps {
   onBrowserPress?: () => void;
 
   /**
+   * Custom function to handle referral button press
+   */
+  onReferralPress?: () => void;
+
+  /**
    * Additional styles for the header container
    */
   style?: object;
@@ -119,6 +130,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   showDefaultRightIcons = true,
   showQrScanner = true,
   showBrowser = true,
+  showReferral = true,
   leftComponent,
   rightComponent,
   onBackPress,
@@ -126,6 +138,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   onWalletPress,
   onQrScannerPress,
   onBrowserPress,
+  onReferralPress,
   style,
   gradientColors = ['transparent', COLORS.lightBackground] as readonly [string, string],
 }) => {
@@ -196,6 +209,16 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     }
   };
 
+  // Handle referral press
+  const handleReferralPress = () => {
+    if (onReferralPress) {
+      onReferralPress();
+    } else {
+      // @ts-ignore - Navigation type is generic
+      navigation.navigate('ReferralScreen');
+    }
+  };
+
   // Handle logout
   const handleLogout = () => {
     logout();
@@ -237,9 +260,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       return rightComponent;
     }
 
-    if (showDefaultRightIcons || showQrScanner || showBrowser) {
+    if (showDefaultRightIcons || showQrScanner || showBrowser || showReferral) {
       return (
         <View style={styles.rightContainer}>
+          {showReferral && (
+            <TouchableOpacity onPress={handleReferralPress} style={styles.iconButton}>
+              <Icons.AddFundsIcon width={28} height={28} color={COLORS.white} />
+            </TouchableOpacity>
+          )}
           {showBrowser && (
             <TouchableOpacity onPress={handleBrowserPress} style={styles.iconButton}>
               <Icons.WebsiteIcon width={28} height={28} color={COLORS.white} />
