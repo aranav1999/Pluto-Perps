@@ -1,0 +1,100 @@
+import React from 'react';
+import { View, Text, TouchableOpacity, Animated } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import COLORS from '@/assets/colors';
+import Icons from '@/assets/svgs';
+import { styles } from '../SideDrawer.styles';
+import { WalletHeaderProps } from '../types';
+
+const WalletHeader: React.FC<WalletHeaderProps> = ({
+  walletAddress,
+  displayTotalValue,
+  onCopyAddress,
+  isCopied,
+  copyIconOpacity,
+  checkIconOpacity,
+  checkIconScale,
+  copyIconScale,
+  buttonBackgroundOpacity,
+  copyIconRotation,
+  checkIconRotation,
+}) => {
+  const { t } = useTranslation();
+
+  const formatWalletAddress = (address: string | null) => {
+    if (!address) return 'No address';
+    return `${address.slice(0, 4)}...${address.slice(-4)}`;
+  };
+
+  return (
+    <View style={styles.headerSection}>
+      <View style={styles.walletCircle}>
+        <Text style={styles.walletInitials}>W1</Text>
+      </View>
+
+      <Text style={styles.walletTitle}>{t('sideDrawer.walletTitle')}</Text>
+      <Text style={styles.walletBalance}>
+        ${displayTotalValue.toFixed(2)}
+      </Text>
+
+      <View style={styles.addressContainer}>
+        <Text style={styles.walletAddress}>
+          {formatWalletAddress(walletAddress)}
+        </Text>
+        <TouchableOpacity
+          onPress={onCopyAddress}
+          style={styles.copyButton}
+          activeOpacity={0.7}>
+          <View style={styles.copyButtonContainer}>
+            <Animated.View
+              style={[
+                styles.copyButtonBackground,
+                {
+                  opacity: buttonBackgroundOpacity,
+                },
+              ]}
+            />
+            <Animated.View
+              style={{
+                position: 'absolute',
+                opacity: copyIconOpacity,
+                transform: [
+                  { scale: copyIconScale },
+                  { 
+                    rotate: copyIconRotation.interpolate({
+                      inputRange: [0, 1, 2],
+                      outputRange: ['0deg', '180deg', '360deg']
+                    })
+                  }
+                ],
+              }}>
+              <Icons.copyIcon
+                width={16}
+                height={16}
+                color={COLORS.greyMid}
+              />
+            </Animated.View>
+            <Animated.View
+              style={{
+                position: 'absolute',
+                opacity: checkIconOpacity,
+                transform: [
+                  { scale: checkIconScale },
+                  { 
+                    rotate: checkIconRotation.interpolate({
+                      inputRange: [0, 1, 2],
+                      outputRange: ['0deg', '360deg', '720deg']
+                    })
+                  }
+                ],
+              }}>
+              <Icons.CheckIcon width={16} height={16} color="#22C55E" />
+            </Animated.View>
+          </View>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+};
+
+export default WalletHeader; 

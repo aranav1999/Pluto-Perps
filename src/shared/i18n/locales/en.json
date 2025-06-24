@@ -299,7 +299,7 @@
   },
   "sideDrawer": {
     "walletTitle": "Wallet 1",
-    "exportWallet": "Export Wallet",
+    "manageWalletText": "Manage Wallet",
     "explorer": "Explorer",
     "launchToken": "Launch Token",
     "privacyPolicy": "Privacy Policy",
@@ -319,6 +319,42 @@
       "myLaunchedTokens": {
         "title": "My Launched Tokens",
         "description": "View and manage your launched tokens"
+      }
+    },
+    "manageWallet": {
+      "title": "Manage Wallet",
+      "subtitle": "Choose an option to continue",
+      "exportWallet": {
+        "title": "Export Wallet",
+        "description": "Export your wallet private key or recovery phrase"
+      },
+      "deleteWallet": {
+        "title": "Delete Wallet",
+        "description": "Permanently delete your wallet and all associated data"
+      },
+      "deleteConfirmation": {
+        "title": "Delete Wallet",
+        "message": "This action cannot be undone. Your wallet and all associated data will be permanently deleted. Are you sure you want to continue?",
+        "cancel": "Cancel",
+        "confirm": "Delete"
+      }
+    },
+    "deleteWarning": {
+      "title": "Delete Wallet Warning",
+      "subtitle": "Please transfer your funds before deleting your wallet",
+      "warningTitle": "Important Warning",
+      "warningMessage": "Once you delete your wallet, all funds will be permanently lost if not transferred first. This action cannot be undone.",
+      "transferSection": {
+        "title": "Transfer Your Funds",
+        "description": "Before deleting your wallet, please transfer all your funds to another wallet to avoid losing them permanently."
+      },
+      "transferButton": "Transfer Funds",
+      "deleteButton": "Delete Wallet",
+      "finalConfirmation": {
+        "title": "Final Confirmation",
+        "message": "Are you absolutely sure you want to delete your wallet? This action is irreversible and all remaining funds will be lost.",
+        "cancel": "Cancel",
+        "confirm": "Delete Permanently"
       }
     },
     "language": "Language"

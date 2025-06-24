@@ -8,6 +8,7 @@ import {
   Easing,
   Dimensions,
   Platform,
+  Linking,
 } from 'react-native';
 import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
@@ -25,12 +26,12 @@ const { width } = Dimensions.get('window');
 const TransactionNotification = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
-  const { visible, message, type } = useSelector(
+  const { visible, message, type, signature } = useSelector(
     (state: RootState) => state.notification,
   );
 
   // Debug logging
-  console.log('[TransactionNotification] State:', { visible, message, type });
+  console.log('[TransactionNotification] State:', { visible, message, type, signature });
 
   // Animation for sliding up/down
   const slideAnim = useRef(new Animated.Value(100)).current;
@@ -126,6 +127,15 @@ const TransactionNotification = () => {
     });
   };
 
+  const handleNotificationPress = () => {
+    if (type === 'success' && signature) {
+      const solscanUrl = `https://solscan.io/tx/${signature}`;
+      Linking.openURL(solscanUrl).catch(err => {
+        console.error('Failed to open Solscan URL:', err);
+      });
+    }
+  };
+
   // If not visible, don't render
   if (!visible || !message) return null;
 
@@ -147,13 +157,16 @@ const TransactionNotification = () => {
           opacity: opacityAnim,
         },
       ]}>
-      <View
+      <TouchableOpacity
         style={[
           styles.notification,
           {
             borderLeftColor: accentColor,
           },
-        ]}>
+        ]}
+        onPress={handleNotificationPress}
+        disabled={!(type === 'success' && signature)}
+        activeOpacity={type === 'success' && signature ? 0.7 : 1}>
         <Animated.View
           style={[
             styles.iconContainer,
@@ -174,6 +187,11 @@ const TransactionNotification = () => {
           <Text style={styles.message} numberOfLines={2} ellipsizeMode="tail">
             {message}
           </Text>
+          {type === 'success' && signature && (
+            <Text style={styles.tapHint}>
+              {t('notification.tapToViewOnSolscan', 'Tap to view on Solscan')}
+            </Text>
+          )}
         </View>
 
         <TouchableOpacity
@@ -182,7 +200,7 @@ const TransactionNotification = () => {
           hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}>
           <Text style={styles.closeButtonText}>×</Text>
         </TouchableOpacity>
-      </View>
+      </TouchableOpacity>
     </Animated.View>
   );
 };
@@ -239,6 +257,14 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     color: COLORS.accessoryDarkColor,
     lineHeight: TYPOGRAPHY.lineHeight.sm * 1.1,
+  },
+  tapHint: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.accessoryDarkColor,
+    marginTop: 2,
+    opacity: 0.7,
+    fontStyle: 'italic',
   },
   closeButton: {
     width: 28,

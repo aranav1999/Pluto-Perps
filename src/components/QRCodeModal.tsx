@@ -35,6 +35,15 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
     const backdropOpacity = useRef(new Animated.Value(0)).current;
     const qrScale = useRef(new Animated.Value(0.8)).current;
 
+    // Copy button animation refs
+    const copyIconOpacity = useRef(new Animated.Value(1)).current;
+    const checkIconOpacity = useRef(new Animated.Value(0)).current;
+    const checkIconScale = useRef(new Animated.Value(0)).current;
+    const copyIconScale = useRef(new Animated.Value(1)).current;
+    const buttonBackgroundOpacity = useRef(new Animated.Value(0)).current;
+    const copyIconRotation = useRef(new Animated.Value(0)).current;
+    const checkIconRotation = useRef(new Animated.Value(0)).current;
+
     useEffect(() => {
         if (visible) {
             // Animate drawer up and backdrop in with smoother timing
@@ -75,10 +84,120 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                 }),
             ]).start();
 
-            // Reset QR scale
+            // Reset QR scale and copy animations
             qrScale.setValue(0.8);
+            copyIconOpacity.setValue(1);
+            checkIconOpacity.setValue(0);
+            checkIconScale.setValue(0);
+            copyIconScale.setValue(1);
+            buttonBackgroundOpacity.setValue(0);
+            copyIconRotation.setValue(0);
+            checkIconRotation.setValue(0);
         }
     }, [visible, translateY, backdropOpacity, qrScale]);
+
+    const animateCopyButton = () => {
+        Animated.sequence([
+            Animated.parallel([
+                Animated.spring(copyIconScale, {
+                    toValue: 0.6,
+                    tension: 400,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconOpacity, {
+                    toValue: 0,
+                    duration: 180,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconRotation, {
+                    toValue: 1,
+                    duration: 180,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(buttonBackgroundOpacity, {
+                    toValue: 1,
+                    duration: 150,
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(80),
+                    Animated.parallel([
+                        Animated.spring(checkIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconOpacity, {
+                            toValue: 1,
+                            duration: 250,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconRotation, {
+                            toValue: 1,
+                            duration: 300,
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+            Animated.delay(400), // Reduced from 600ms to 400ms
+            // Make check icon disappearing and copy icon reappearing overlap more
+            Animated.parallel([
+                // Check icon disappearing
+                Animated.parallel([
+                    Animated.spring(checkIconScale, {
+                        toValue: 0,
+                        tension: 200,
+                        friction: 10,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(checkIconOpacity, {
+                        toValue: 0,
+                        duration: 150, // Reduced from 200ms
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(checkIconRotation, {
+                        toValue: 2,
+                        duration: 150, // Reduced from 200ms
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(buttonBackgroundOpacity, {
+                        toValue: 0,
+                        duration: 200, // Reduced from 250ms
+                        useNativeDriver: true,
+                    }),
+                ]),
+                // Copy icon reappearing (starts with small delay)
+                Animated.sequence([
+                    Animated.delay(50), // Small delay so copy icon starts appearing as check icon is disappearing
+                    Animated.parallel([
+                        Animated.spring(copyIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconOpacity, {
+                            toValue: 1,
+                            duration: 200, // Reduced from 250ms
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconRotation, {
+                            toValue: 2,
+                            duration: 200, // Reduced from 250ms
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+        ]).start(() => {
+            // Reset rotation values after animation completes
+            copyIconRotation.setValue(0);
+            checkIconRotation.setValue(0);
+        });
+    };
 
     const handleShare = async () => {
         try {
@@ -93,7 +212,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
 
     const handleCopyAddress = async () => {
         await Clipboard.setStringAsync(walletAddress);
-        Alert.alert(t('qrCode.copied'), t('qrCode.copiedMessage'));
+        animateCopyButton();
     };
 
     const handleBackdropPress = () => {
@@ -213,18 +332,11 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                     {/* Address Section */}
                     <View style={styles.addressSection}>
                         <Text style={styles.sectionLabel}>{t('qrCode.walletAddress')}</Text>
-                        <TouchableOpacity
-                            style={styles.addressContainer}
-                            onPress={handleCopyAddress}
-                            activeOpacity={0.7}
-                        >
+                        <View style={styles.addressContainer}>
                             <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
                                 {walletAddress}
                             </Text>
-                            <View style={styles.copyIcon}>
-                                <Icons.copyIcon width={16} height={16} color={COLORS.brandPrimary} />
-                            </View>
-                        </TouchableOpacity>
+                        </View>
                     </View>
 
                     {/* Action Buttons */}
@@ -236,7 +348,48 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                 activeOpacity={0.8}
                             >
                                 <View style={styles.buttonContent}>
-                                    <Icons.copyIcon width={20} height={20} color={COLORS.white} />
+                                    <View style={styles.copyButtonContainer}>
+                                        <Animated.View
+                                            style={[
+                                                styles.copyButtonBackground,
+                                                {
+                                                    opacity: buttonBackgroundOpacity,
+                                                },
+                                            ]}
+                                        />
+                                        <Animated.View
+                                            style={{
+                                                position: 'absolute',
+                                                opacity: copyIconOpacity,
+                                                transform: [
+                                                    { scale: copyIconScale },
+                                                    { 
+                                                        rotate: copyIconRotation.interpolate({
+                                                            inputRange: [0, 1, 2],
+                                                            outputRange: ['0deg', '180deg', '360deg']
+                                                        })
+                                                    }
+                                                ],
+                                            }}>
+                                            <Icons.copyIcon width={20} height={20} color={COLORS.white} />
+                                        </Animated.View>
+                                        <Animated.View
+                                            style={{
+                                                position: 'absolute',
+                                                opacity: checkIconOpacity,
+                                                transform: [
+                                                    { scale: checkIconScale },
+                                                    { 
+                                                        rotate: checkIconRotation.interpolate({
+                                                            inputRange: [0, 1, 2],
+                                                            outputRange: ['0deg', '360deg', '720deg']
+                                                        })
+                                                    }
+                                                ],
+                                            }}>
+                                            <Icons.CheckIcon width={20} height={20} color="#22C55E" />
+                                        </Animated.View>
+                                    </View>
                                     <Text style={styles.buttonText}>{t('common.copy')}</Text>
                                 </View>
                             </TouchableOpacity>
@@ -374,22 +527,14 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         borderWidth: 1,
         borderColor: COLORS.borderDarkColor,
-        flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
     },
     addressText: {
         fontSize: TYPOGRAPHY.size.sm,
         color: COLORS.white,
         fontFamily: 'monospace',
         lineHeight: 20,
-        flex: 1,
         textAlign: 'center',
-    },
-    copyIcon: {
-        width: 16,
-        height: 16,
-        marginLeft: 8,
     },
     actionsSection: {
         marginBottom: 16,
@@ -424,6 +569,20 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
+    },
+    copyButtonContainer: {
+        position: 'relative',
+        width: 20,
+        height: 20,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    copyButtonBackground: {
+        position: 'absolute',
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: 'rgba(34, 197, 94, 0.15)',
     },
     buttonText: {
         fontSize: TYPOGRAPHY.size.md,

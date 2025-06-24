@@ -39,7 +39,7 @@
         ]
       },
       "appleTeamId": "4XC6BDZAN4",
-      "supportsTablet": true
+      "supportsTablet": false
     },
     "notification": {
       "icon": "./src/assets/images/PlutoLogo.png",

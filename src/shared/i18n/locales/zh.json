@@ -299,7 +299,7 @@
   },
   "sideDrawer": {
     "walletTitle": "钱包 1",
-    "exportWallet": "导出钱包",
+    "manageWalletText": "管理钱包",
     "explorer": "区块链浏览器",
     "launchToken": "发布代币",
     "privacyPolicy": "隐私政策",
@@ -319,6 +319,42 @@
       "myLaunchedTokens": {
         "title": "我发布的代币",
         "description": "查看和管理您发布的代币"
+      }
+    },
+    "manageWallet": {
+      "title": "管理钱包",
+      "subtitle": "选择一个选项继续",
+      "exportWallet": {
+        "title": "导出钱包",
+        "description": "导出您的钱包私钥或助记词"
+      },
+      "deleteWallet": {
+        "title": "删除钱包",
+        "description": "永久删除您的钱包和所有相关数据"
+      },
+      "deleteConfirmation": {
+        "title": "删除钱包",
+        "message": "此操作无法撤销。您的钱包和所有相关数据将被永久删除。您确定要继续吗？",
+        "cancel": "取消",
+        "confirm": "删除"
+      }
+    },
+    "deleteWarning": {
+      "title": "删除钱包警告",
+      "subtitle": "请在删除钱包前转移您的资金",
+      "warningTitle": "重要警告",
+      "warningMessage": "一旦删除钱包，如果没有先转移资金，所有资金将永久丢失。此操作无法撤销。",
+      "transferSection": {
+        "title": "转移您的资金",
+        "description": "在删除钱包之前，请将所有资金转移到另一个钱包，以避免永久丢失。"
+      },
+      "transferButton": "转移资金",
+      "deleteButton": "删除钱包",
+      "finalConfirmation": {
+        "title": "最终确认",
+        "message": "您确定要删除您的钱包吗？此操作不可逆，所有剩余资金将丢失。",
+        "cancel": "取消",
+        "confirm": "永久删除"
       }
     },
     "language": "语言"

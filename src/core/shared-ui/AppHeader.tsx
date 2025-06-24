@@ -240,11 +240,11 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (showDefaultRightIcons || showQrScanner || showBrowser) {
       return (
         <View style={styles.rightContainer}>
-          {showBrowser && (
+          {/* {showBrowser && (
             <TouchableOpacity onPress={handleBrowserPress} style={styles.iconButton}>
               <Icons.WebsiteIcon width={28} height={28} color={COLORS.white} />
             </TouchableOpacity>
-          )}
+          )} */}
           {showQrScanner && (
             <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButton}>
               <Icons.QRScannerIcon width={28} height={28} color={COLORS.white} />

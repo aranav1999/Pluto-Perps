@@ -1,0 +1,80 @@
+export interface SideDrawerProps {
+  isVisible: boolean;
+  onClose: () => void;
+  onLogout: () => void;
+}
+
+export interface ExportWalletDrawerProps {
+  isVisible: boolean;
+  onClose: () => void;
+  translateY: any;
+  backdropOpacity: any;
+  dragY: any;
+  onGestureEvent: any;
+  onHandlerStateChange: any;
+}
+
+export interface TokenOptionsDrawerProps {
+  isVisible: boolean;
+  onClose: () => void;
+  translateY: any;
+  backdropOpacity: any;
+  dragY: any;
+  onGestureEvent: any;
+  onHandlerStateChange: any;
+  onLaunchViaPumpFun?: () => void;
+  onViewMyTokens?: () => void;
+}
+
+export interface ManageWalletDrawerProps {
+  isVisible: boolean;
+  onClose: () => void;
+  translateY: any;
+  backdropOpacity: any;
+  dragY: any;
+  onGestureEvent: any;
+  onHandlerStateChange: any;
+  onExportWallet?: () => void;
+  onDeleteWallet?: () => void;
+}
+
+export interface WalletHeaderProps {
+  walletAddress: string | null;
+  displayTotalValue: number;
+  onCopyAddress: () => void;
+  isCopied: boolean;
+  copyIconOpacity: any;
+  checkIconOpacity: any;
+  checkIconScale: any;
+  copyIconScale: any;
+  buttonBackgroundOpacity: any;
+  copyIconRotation: any;
+  checkIconRotation: any;
+}
+
+export interface MenuItemsProps {
+  onOpenManageWalletDrawer: () => void;
+  onNavigateToExplorer: () => void;
+  onOpenTokenOptionsDrawer: () => void;
+  onPrivacyPolicy: () => void;
+  onTermsOfUse: () => void;
+  onLanguageToggle: (value: boolean) => void;
+  currentLanguage: string;
+}
+
+export interface SocialLinksProps {
+  onReview: () => void;
+  onGetHelp: () => void;
+  onSocialLink: (url: string) => void;
+}
+
+export interface DeleteWalletWarningDrawerProps {
+  isVisible: boolean;
+  onClose: () => void;
+  translateY: any;
+  backdropOpacity: any;
+  dragY: any;
+  onGestureEvent: any;
+  onHandlerStateChange: any;
+  onConfirmDelete: () => void;
+} 
