@@ -20,6 +20,8 @@ export async function createOrUpdateUser(req: Request, res: Response) {
         error: 'Invalid provider. Must be "privy" or "mwa"'
       });
     }
+
+    console.log(`[UserController] createOrUpdateUser called for user: ${userId.substring(0, 8)}... with provider: ${provider}`);
     
     // Use the centralized user service
     const result = await userService.createOrGetUser({
@@ -29,6 +31,8 @@ export async function createOrUpdateUser(req: Request, res: Response) {
       profilePicUrl,
       description
     });
+    
+    console.log(`[UserController] User service returned successfully, isNewUser: ${result.isNewUser}`);
     
     return res.status(200).json({ 
       success: true, 
@@ -59,6 +63,59 @@ export async function createOrUpdateUser(req: Request, res: Response) {
       success: false, 
       error: 'Server error creating/updating user',
       message: error.message 
+    });
+  }
+}
+
+/**
+ * Debug endpoint to test direct user operations
+ */
+export async function debugUserOperations(req: Request, res: Response) {
+  try {
+    const { userId, operation } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing userId'
+      });
+    }
+
+    console.log(`[UserController] Debug operation: ${operation} for user: ${userId.substring(0, 8)}...`);
+
+    let result: any;
+
+    switch (operation) {
+      case 'check_exists':
+        result = await userService.userExists(userId);
+        break;
+      case 'get_user':
+        result = await userService.getUserById(userId);
+        break;
+      case 'upsert_test':
+        result = await userService.createOrGetUserWithUpsert({
+          userId,
+          provider: 'privy',
+          username: userId.substring(0, 6)
+        });
+        break;
+      default:
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid operation. Use: check_exists, get_user, upsert_test'
+        });
+    }
+
+    return res.status(200).json({
+      success: true,
+      operation,
+      result
+    });
+  } catch (error: any) {
+    console.error(`Error in debug operation:`, error);
+    return res.status(500).json({
+      success: false,
+      error: error.message
     });
   }
 }

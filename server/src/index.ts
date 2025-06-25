@@ -65,6 +65,9 @@ app.post('/api/profile/updateUsername', UserController.updateUsername as unknown
 app.post('/api/profile/updateDescription', UserController.updateDescription as unknown as RequestHandler);
 app.delete('/api/profile/delete-account', UserController.deleteAccount as unknown as RequestHandler);
 
+// Add debug endpoint for testing user operations
+app.post('/api/debug/user-operations', UserController.debugUserOperations as unknown as RequestHandler);
+
 // Add route to manually trigger migrations (useful for deployment)
 app.post('/api/admin/run-migrations', async (req, res) => {
   try {
