@@ -262,31 +262,49 @@ const authSlice = createSlice({
         description?: string;
       }>,
     ) {
-      // Preserve existing profile data if available and no new data provided
+      // Set core authentication data
       state.provider = action.payload.provider;
       state.address = action.payload.address;
       state.isLoggedIn = true;
       
-      // Only update these if they are provided or we don't have them
-      if (action.payload.profilePicUrl || !state.profilePicUrl) {
-        state.profilePicUrl = action.payload.profilePicUrl || state.profilePicUrl;
+      console.log('[AuthReducer] Processing login success for user:', action.payload.address.substring(0, 8) + '...');
+      
+      // Handle profile picture URL
+      if (action.payload.profilePicUrl) {
+        state.profilePicUrl = action.payload.profilePicUrl;
+        console.log('[AuthReducer] Updated profile picture URL');
+      } else if (!state.profilePicUrl) {
+        // Keep existing if no new value provided
+        console.log('[AuthReducer] Keeping existing profile picture URL');
       }
       
-      // For username: 
-      // 1. Use provided username if available
-      // 2. Keep existing username if we already have one
-      // 3. Otherwise use first 6 chars of wallet address
+      // Handle username with fallback logic
       if (action.payload.username) {
         state.username = action.payload.username;
+        console.log('[AuthReducer] Updated username:', state.username);
       } else if (!state.username && action.payload.address) {
         // Default username is first 6 characters of wallet address
         state.username = action.payload.address.substring(0, 6);
         console.log('[AuthReducer] Setting default username from wallet address:', state.username);
+      } else {
+        console.log('[AuthReducer] Keeping existing username:', state.username);
       }
       
-      if (action.payload.description || !state.description) {
-        state.description = action.payload.description || state.description;
+      // Handle description
+      if (action.payload.description) {
+        state.description = action.payload.description;
+        console.log('[AuthReducer] Updated description');
+      } else if (!state.description) {
+        // Keep existing if no new value provided
+        console.log('[AuthReducer] No description provided, keeping existing');
       }
+
+      console.log('[AuthReducer] Login success completed. Final state:', {
+        provider: state.provider,
+        address: state.address ? state.address.substring(0, 8) + '...' : null,
+        username: state.username,
+        isLoggedIn: state.isLoggedIn
+      });
     },
     logoutSuccess(state) {
       console.log('[AuthReducer] logoutSuccess: Resetting state.');

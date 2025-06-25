@@ -11,6 +11,7 @@ import { StandardWallet, LoginMethod, WalletMonitorParams } from '../types';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
+import { createOrGetUser } from '@/shared/services/userService';
 
 /**
  * Summarized usage:
@@ -48,6 +49,65 @@ export function useAuth() {
       console.error('[useAuth] Error processing pending referral:', error);
     }
   }, []);
+
+  // Helper function to handle user creation/retrieval consistently across all login flows
+  const handleUserCreation = useCallback(async (walletAddress: string, provider: 'privy' | 'mwa', loginMethod?: string) => {
+    try {
+      console.log('[useAuth] Creating/getting user for wallet:', walletAddress.substring(0, 8) + '...');
+      
+      // Use centralized user service to create or get user
+      const result = await createOrGetUser({
+        userId: walletAddress,
+        provider,
+        username: walletAddress.substring(0, 6), // Default username
+      });
+
+      if (result.success && result.user) {
+        console.log('[useAuth] User creation/retrieval successful:', {
+          isNewUser: result.isNewUser,
+          username: result.user.username
+        });
+
+        // Track user registration or login based on isNewUser flag
+        if (result.isNewUser) {
+          analytics.trackEvent('user_registered', {
+            provider,
+            wallet_address: walletAddress,
+            username: result.user.username,
+            registration_method: loginMethod || 'wallet_connection',
+          });
+        } else {
+          analytics.trackEvent('existing_user_login', {
+            provider,
+            wallet_address: walletAddress,
+            login_method: loginMethod || 'wallet_connection',
+          });
+        }
+
+        return result.user;
+      } else {
+        console.warn('[useAuth] User creation/retrieval failed:', result.error);
+        // Return a basic user object to prevent login failure
+        return {
+          id: walletAddress,
+          username: walletAddress.substring(0, 6),
+          provider,
+          createdAt: new Date().toISOString(),
+          lastLogin: new Date().toISOString(),
+        };
+      }
+    } catch (error: any) {
+      console.error('[useAuth] Error in handleUserCreation:', error);
+      // Return a basic user object to prevent login failure
+      return {
+        id: walletAddress,
+        username: walletAddress.substring(0, 6),
+        provider,
+        createdAt: new Date().toISOString(),
+        lastLogin: new Date().toISOString(),
+      };
+    }
+  }, [analytics]);
 
   // Get wallet address and provider from Redux state
   const storedAddress = authState.address;
@@ -130,11 +190,11 @@ export function useAuth() {
           setStatusMessage: (msg) => {
             console.log('[useAuth] Wallet status:', msg);
           },
-          onWalletConnected: info => {
+          onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
-            // Set initial username from the wallet address when logging in
-            const initialUsername = info.address.substring(0, 6);
-            console.log('[useAuth] Setting initial username:', initialUsername);
+            
+            // Create or get user in database
+            const userData = await handleUserCreation(info.address, 'privy', 'google');
             
             // Track successful login and wallet connection
             analytics.trackLoginSuccess({
@@ -154,14 +214,16 @@ export function useAuth() {
             analytics.identifyUser(info.address, {
               provider: 'privy',
               login_method: 'google',
-              username: initialUsername,
+              username: userData.username,
               wallet_address: info.address,
             });
             
             dispatch(loginSuccess({
               provider: 'privy', 
               address: info.address,
-              username: initialUsername
+              username: userData.username,
+              profilePicUrl: userData.profilePicUrl,
+              description: userData.description,
             }));
 
             // Process any pending referral codes
@@ -236,11 +298,11 @@ export function useAuth() {
           setStatusMessage: (msg) => {
             console.log('[useAuth] Wallet status:', msg);
           },
-          onWalletConnected: info => {
+          onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
-            // Set initial username from the wallet address when logging in
-            const initialUsername = info.address.substring(0, 6);
-            console.log('[useAuth] Setting initial username:', initialUsername);
+            
+            // Create or get user in database
+            const userData = await handleUserCreation(info.address, 'privy', 'apple');
             
             // Track successful login and wallet connection
             analytics.trackLoginSuccess({
@@ -260,14 +322,16 @@ export function useAuth() {
             analytics.identifyUser(info.address, {
               provider: 'privy',
               login_method: 'apple',
-              username: initialUsername,
+              username: userData.username,
               wallet_address: info.address,
             });
             
             dispatch(loginSuccess({
               provider: 'privy', 
               address: info.address,
-              username: initialUsername
+              username: userData.username,
+              profilePicUrl: userData.profilePicUrl,
+              description: userData.description,
             }));
 
             // Process any pending referral codes
@@ -339,11 +403,11 @@ export function useAuth() {
           setStatusMessage: (msg) => {
             console.log('[useAuth] Wallet status:', msg);
           },
-          onWalletConnected: info => {
+          onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected successfully:', info);
-            // Set initial username from the wallet address when logging in
-            const initialUsername = info.address.substring(0, 6);
-            console.log('[useAuth] Setting initial username:', initialUsername);
+            
+            // Create or get user in database
+            const userData = await handleUserCreation(info.address, 'privy', 'email');
             
             // Track successful login and wallet connection
             analytics.trackLoginSuccess({
@@ -363,14 +427,16 @@ export function useAuth() {
             analytics.identifyUser(info.address, {
               provider: 'privy',
               login_method: 'email',
-              username: initialUsername,
+              username: userData.username,
               wallet_address: info.address,
             });
             
             dispatch(loginSuccess({
               provider: 'privy', 
               address: info.address,
-              username: initialUsername
+              username: userData.username,
+              profilePicUrl: userData.profilePicUrl,
+              description: userData.description,
             }));
 
             // Process any pending referral codes

@@ -17,6 +17,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import AnimatedBackground from './AnimatedBackground';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { createOrGetUser } from '@/shared/services/userService';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 
@@ -144,62 +145,43 @@ export default function LoginScreen() {
     });
 
     try {
-      // First check if user already exists
-      try {
-        // Try to create the user entry in the database
-        const response = await axios.post(`${SERVER_BASE_URL}/api/profile/createUser`, {
-          userId: info.address,
-          username: info.address.slice(0, 6), // Initially set to wallet address
-          handle: '@' + info.address.slice(0, 6),
-        });
+      // Use centralized user service to create or get user
+      const userResult = await createOrGetUser({
+        userId: info.address,
+        provider: info.provider as 'privy' | 'mwa',
+        username: info.address.slice(0, 6), // Initially set to wallet address
+      });
 
-        console.log('User creation response:', response.data);
+      if (userResult.success && userResult.user) {
+        console.log('User creation/retrieval successful:', {
+          isNewUser: userResult.isNewUser,
+          username: userResult.user.username
+        });
         
-        // Track user registration (new user)
-        analytics.trackEvent('user_registered', {
-          provider: info.provider,
-          wallet_address: info.address,
-          username: info.address.slice(0, 6),
-          registration_method: 'wallet_connection',
-        });
-      } catch (createError: any) {
-        // Log error information once, but don't show response details that might include stack traces
-        console.log('User creation error (might be already existing):', createError?.response?.status || createError.message);
-
-        // Only show detailed errors in development
-        if (process.env.NODE_ENV === 'development') {
-          console.log('Create user error details:', {
-            status: createError?.response?.status,
-            message: createError?.response?.data?.message || createError.message
+        // Track user registration or login based on isNewUser flag
+        if (userResult.isNewUser) {
+          analytics.trackEvent('user_registered', {
+            provider: info.provider,
+            wallet_address: info.address,
+            username: userResult.user.username,
+            registration_method: 'wallet_connection',
           });
-        }
-
-        // Don't log the full error object to prevent duplicate verbose errors in console
-        // Only log critical errors that aren't related to user already existing
-        const isNonCriticalError =
-          // User already exists (409)
-          createError?.response?.status === 409 ||
-          // Server error but likely just user exists (500 from server but with specific message)
-          (createError?.response?.status === 500 &&
-            (createError?.response?.data?.message?.includes('already exists') ||
-              createError?.response?.data?.message?.includes('duplicate key')));
-
-        if (isNonCriticalError) {
-          // Track existing user login
+        } else {
           analytics.trackEvent('existing_user_login', {
             provider: info.provider,
             wallet_address: info.address,
             login_method: 'wallet_connection',
           });
-        } else {
-          console.warn('Non-critical error creating user. Login will proceed.');
-          // Track user creation error
-          analytics.trackError('user_creation_error', createError.message, createError.stack, {
-            provider: info.provider,
-            wallet_address: info.address,
-            error_status: createError?.response?.status,
-          });
         }
+      } else {
+        console.warn('User creation/retrieval failed, but continuing with login:', userResult.error);
+        
+        // Track as existing user login since we couldn't create/verify
+        analytics.trackEvent('existing_user_login', {
+          provider: info.provider,
+          wallet_address: info.address,
+          login_method: 'wallet_connection',
+        });
       }
 
       // Identify user in PostHog
