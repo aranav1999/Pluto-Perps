@@ -89,5 +89,11 @@
     <string>Light</string>
     <key>UIViewControllerBasedStatusBarAppearance</key>
     <false/>
+    <key>com.apple.developer.associated-domains</key>
+    <array>
+      <string>applinks:pluto.app.link</string>
+      <string>applinks:plutowallet.app.link</string>
+      <string>applinks:plutomobile.app</string>
+    </array>
   </dict>
 </plist>

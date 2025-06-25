@@ -32,18 +32,21 @@ export function useAuth() {
     try {
       const pendingCode = await AsyncStorage.getItem('pendingReferralCode');
       if (pendingCode) {
-        console.log('[useAuth] Processing pending referral code:', pendingCode);
+        console.log('[useAuth] Processing pending referral code:', pendingCode, 'for user:', userAddress);
         
         const result = await referralService.processReferralSignup(userAddress, pendingCode);
         
         if (result.success) {
-          console.log('[useAuth] Referral processed successfully');
+          console.log('[useAuth] ✅ Referral processed successfully! Referral system is working.');
           // Remove the pending code after successful processing
           await AsyncStorage.removeItem('pendingReferralCode');
+          console.log('[useAuth] Removed pending referral code from storage');
         } else {
-          console.warn('[useAuth] Referral processing failed:', result.message);
+          console.warn('[useAuth] ❌ Referral processing failed:', result.message);
           // Keep the code for potential retry
         }
+      } else {
+        console.log('[useAuth] No pending referral code found');
       }
     } catch (error) {
       console.error('[useAuth] Error processing pending referral:', error);
@@ -193,43 +196,59 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            // Create or get user in database
-            const userData = await handleUserCreation(info.address, 'privy', 'google');
-            
-            // Track successful login and wallet connection
-            analytics.trackLoginSuccess({
-              provider: 'privy',
-              login_method: 'google',
-              wallet_address: info.address,
-              duration_ms: Date.now() - startTime,
-            });
+            try {
+              // STEP 1: Create or get user in database FIRST
+              console.log('[useAuth] Creating user in database...');
+              const userData = await handleUserCreation(info.address, 'privy', 'google');
+              
+              if (!userData) {
+                throw new Error('Failed to create user in database');
+              }
+              
+              console.log('[useAuth] User created successfully:', userData.username);
+              
+              // STEP 2: Dispatch login success to update Redux state
+              dispatch(loginSuccess({
+                provider: 'privy', 
+                address: info.address,
+                username: userData.username,
+                profilePicUrl: userData.profilePicUrl,
+                description: userData.description,
+              }));
+              
+              // STEP 3: Now that user exists in DB, process pending referral codes
+              console.log('[useAuth] Processing pending referral codes...');
+              await processPendingReferral(info.address);
+              
+              // STEP 4: Track analytics after successful completion
+              analytics.trackLoginSuccess({
+                provider: 'privy',
+                login_method: 'google',
+                wallet_address: info.address,
+                duration_ms: Date.now() - startTime,
+              });
 
-            analytics.trackWalletConnected({
-              provider: 'privy',
-              wallet_address: info.address,
-              login_method: 'google',
-            });
+              analytics.trackWalletConnected({
+                provider: 'privy',
+                wallet_address: info.address,
+                login_method: 'google',
+              });
 
-            // Identify user with wallet address
-            analytics.identifyUser(info.address, {
-              provider: 'privy',
-              login_method: 'google',
-              username: userData.username,
-              wallet_address: info.address,
-            });
-            
-            dispatch(loginSuccess({
-              provider: 'privy', 
-              address: info.address,
-              username: userData.username,
-              profilePicUrl: userData.profilePicUrl,
-              description: userData.description,
-            }));
-
-            // Process any pending referral codes
-            processPendingReferral(info.address);
-
-            navigation.navigate('MainTabs');
+              // Identify user with wallet address
+              analytics.identifyUser(info.address, {
+                provider: 'privy',
+                login_method: 'google',
+                username: userData.username,
+                wallet_address: info.address,
+              });
+              
+              // STEP 5: Navigate to main app
+              navigation.navigate('MainTabs');
+            } catch (error) {
+              console.error('[useAuth] Error in wallet connection flow:', error);
+              // Still allow login even if referral processing fails
+              navigation.navigate('MainTabs');
+            }
           },
         });
       } catch (error) {
@@ -301,43 +320,59 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            // Create or get user in database
-            const userData = await handleUserCreation(info.address, 'privy', 'apple');
-            
-            // Track successful login and wallet connection
-            analytics.trackLoginSuccess({
-              provider: 'privy',
-              login_method: 'apple',
-              wallet_address: info.address,
-              duration_ms: Date.now() - startTime,
-            });
+            try {
+              // STEP 1: Create or get user in database FIRST
+              console.log('[useAuth] Creating user in database...');
+              const userData = await handleUserCreation(info.address, 'privy', 'apple');
+              
+              if (!userData) {
+                throw new Error('Failed to create user in database');
+              }
+              
+              console.log('[useAuth] User created successfully:', userData.username);
+              
+              // STEP 2: Dispatch login success to update Redux state
+              dispatch(loginSuccess({
+                provider: 'privy', 
+                address: info.address,
+                username: userData.username,
+                profilePicUrl: userData.profilePicUrl,
+                description: userData.description,
+              }));
+              
+              // STEP 3: Now that user exists in DB, process pending referral codes
+              console.log('[useAuth] Processing pending referral codes...');
+              await processPendingReferral(info.address);
+              
+              // STEP 4: Track analytics after successful completion
+              analytics.trackLoginSuccess({
+                provider: 'privy',
+                login_method: 'apple',
+                wallet_address: info.address,
+                duration_ms: Date.now() - startTime,
+              });
 
-            analytics.trackWalletConnected({
-              provider: 'privy',
-              wallet_address: info.address,
-              login_method: 'apple',
-            });
+              analytics.trackWalletConnected({
+                provider: 'privy',
+                wallet_address: info.address,
+                login_method: 'apple',
+              });
 
-            // Identify user with wallet address
-            analytics.identifyUser(info.address, {
-              provider: 'privy',
-              login_method: 'apple',
-              username: userData.username,
-              wallet_address: info.address,
-            });
-            
-            dispatch(loginSuccess({
-              provider: 'privy', 
-              address: info.address,
-              username: userData.username,
-              profilePicUrl: userData.profilePicUrl,
-              description: userData.description,
-            }));
-
-            // Process any pending referral codes
-            processPendingReferral(info.address);
-
-            navigation.navigate('MainTabs');
+              // Identify user with wallet address
+              analytics.identifyUser(info.address, {
+                provider: 'privy',
+                login_method: 'apple',
+                username: userData.username,
+                wallet_address: info.address,
+              });
+              
+              // STEP 5: Navigate to main app
+              navigation.navigate('MainTabs');
+            } catch (error) {
+              console.error('[useAuth] Error in wallet connection flow:', error);
+              // Still allow login even if referral processing fails
+              navigation.navigate('MainTabs');
+            }
           },
         });
       } catch (error) {
@@ -406,43 +441,59 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected successfully:', info);
             
-            // Create or get user in database
-            const userData = await handleUserCreation(info.address, 'privy', 'email');
-            
-            // Track successful login and wallet connection
-            analytics.trackLoginSuccess({
-              provider: 'privy',
-              login_method: 'email',
-              wallet_address: info.address,
-              duration_ms: Date.now() - startTime,
-            });
+            try {
+              // STEP 1: Create or get user in database FIRST
+              console.log('[useAuth] Creating user in database...');
+              const userData = await handleUserCreation(info.address, 'privy', 'email');
+              
+              if (!userData) {
+                throw new Error('Failed to create user in database');
+              }
+              
+              console.log('[useAuth] User created successfully:', userData.username);
+              
+              // STEP 2: Dispatch login success to update Redux state
+              dispatch(loginSuccess({
+                provider: 'privy', 
+                address: info.address,
+                username: userData.username,
+                profilePicUrl: userData.profilePicUrl,
+                description: userData.description,
+              }));
+              
+              // STEP 3: Now that user exists in DB, process pending referral codes
+              console.log('[useAuth] Processing pending referral codes...');
+              await processPendingReferral(info.address);
+              
+              // STEP 4: Track analytics after successful completion
+              analytics.trackLoginSuccess({
+                provider: 'privy',
+                login_method: 'email',
+                wallet_address: info.address,
+                duration_ms: Date.now() - startTime,
+              });
 
-            analytics.trackWalletConnected({
-              provider: 'privy',
-              wallet_address: info.address,
-              login_method: 'email',
-            });
+              analytics.trackWalletConnected({
+                provider: 'privy',
+                wallet_address: info.address,
+                login_method: 'email',
+              });
 
-            // Identify user with wallet address
-            analytics.identifyUser(info.address, {
-              provider: 'privy',
-              login_method: 'email',
-              username: userData.username,
-              wallet_address: info.address,
-            });
-            
-            dispatch(loginSuccess({
-              provider: 'privy', 
-              address: info.address,
-              username: userData.username,
-              profilePicUrl: userData.profilePicUrl,
-              description: userData.description,
-            }));
-
-            // Process any pending referral codes
-            processPendingReferral(info.address);
-            
-            navigation.navigate('MainTabs');
+              // Identify user with wallet address
+              analytics.identifyUser(info.address, {
+                provider: 'privy',
+                login_method: 'email',
+                username: userData.username,
+                wallet_address: info.address,
+              });
+              
+              // STEP 5: Navigate to main app
+              navigation.navigate('MainTabs');
+            } catch (error) {
+              console.error('[useAuth] Error in wallet connection flow:', error);
+              // Still allow login even if referral processing fails
+              navigation.navigate('MainTabs');
+            }
           },
         });
       } catch (error) {

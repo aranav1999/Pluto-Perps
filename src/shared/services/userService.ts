@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { SERVER_URL } from '@env';
 
-const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
+const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
 
 export interface UserData {
   id: string;

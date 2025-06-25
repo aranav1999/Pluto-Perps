@@ -223,9 +223,9 @@ export default function RootNavigator() {
           <Stack.Screen name="WalletScreen" component={WalletScreen} />
           <Stack.Screen name="OnrampScreen" component={OnrampScreen} />
           <Stack.Screen name="WebViewScreen" component={WebViewScreen} />
-          <Stack.Screen
-            name="BrowserScreen"
-            component={BrowserScreen}
+          <Stack.Screen 
+            name="BrowserScreen" 
+            component={BrowserScreen} 
             options={liquidWipeTransition}
           />
           <Stack.Screen name="DeleteAccountConfirmationScreen" component={DeleteAccountConfirmationScreen} />
