@@ -6,6 +6,7 @@ import { TransactionService } from '@/modules/wallet-providers/services/transact
 import { SwapCallback } from '@/modules/swap/services/tradeService';
 import { TokenInfo } from '@/modules/data-module';
 import { AnalyticsService } from '@/shared/services/analyticsService';
+import referralService from '../../referral/services/referralService';
 
 /**
  * ============================================================================
@@ -692,6 +693,13 @@ export class JupiterService {
           
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('RFQ swap successful!');
+
+          // Process first swap for referral rewards (async, non-blocking)
+          this.processFirstSwapReferral(
+            walletPublicKey.toString(),
+            parseFloat(orderData.outAmount),
+            executeResponse.signature
+          );
           
           return {
             success: true,
@@ -804,6 +812,13 @@ export class JupiterService {
           // Show success notification
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('Swap successful!');
+
+          // Process first swap for referral rewards (async, non-blocking)
+          this.processFirstSwapReferral(
+            walletPublicKey.toString(),
+            parseFloat(orderData.outAmount),
+            executeResponse.signature
+          );
 
           // Return swap result
           return {
@@ -1009,5 +1024,36 @@ export class JupiterService {
         execute: ENDPOINTS.jupiter.ultra.execute,
       }
     };
+  }
+
+  /**
+   * Process first swap for referral rewards (async, non-blocking)
+   * This runs in the background and doesn't affect the swap flow
+   */
+  private static async processFirstSwapReferral(
+    userId: string,
+    swapVolume: number,
+    transactionHash: string
+  ): Promise<void> {
+    try {
+      console.log('[JupiterService] Processing first swap referral for user:', userId);
+      
+      // Call referral service asynchronously (don't await)
+      referralService.processFirstSwap(userId, swapVolume, transactionHash)
+        .then(result => {
+          if (result.success) {
+            console.log('[JupiterService] ✅ First swap referral processed successfully:', result.message);
+          } else {
+            console.log('[JupiterService] ℹ️ First swap referral processing:', result.message);
+          }
+        })
+        .catch(error => {
+          console.warn('[JupiterService] ⚠️ First swap referral processing failed:', error);
+          // Don't throw - this is non-critical and shouldn't affect the swap
+        });
+    } catch (error) {
+      console.warn('[JupiterService] ⚠️ Error initiating first swap referral processing:', error);
+      // Don't throw - this is non-critical and shouldn't affect the swap
+    }
   }
 } 

@@ -269,6 +269,43 @@ class ReferralService {
   }
 
   /**
+   * Process first swap for referral rewards (called after successful swap)
+   */
+  async processFirstSwap(userId: string, swapVolume: number, transactionHash: string): Promise<{ success: boolean; message?: string }> {
+    try {
+      console.log('Processing first swap for userId:', userId, 'volume:', swapVolume, 'tx:', transactionHash);
+      
+      const response = await fetch(`${this.baseUrl}/referrals/first-swap`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          userId,
+          swapVolume,
+          transactionHash
+        }),
+      });
+
+      console.log('First swap processing response status:', response.status);
+      const data = await response.json();
+      console.log('First swap processing response data:', data);
+
+      return {
+        success: data.success || false,
+        message: data.message || data.error
+      };
+
+    } catch (error) {
+      console.error('Error processing first swap:', error);
+      return {
+        success: false,
+        message: 'Failed to process first swap'
+      };
+    }
+  }
+
+  /**
    * Private helper methods
    */
   private getMaxProgressForTier(nextTier?: string): number {
