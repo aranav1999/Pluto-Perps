@@ -42,7 +42,7 @@ interface ReferralApiResponse {
 }
 
 class ReferralService {
-  private baseUrl = SERVER_URL || 'http://localhost:8080/api';
+  private baseUrl = `${SERVER_URL || 'http://localhost:8080'}/api`;
 
   // Test method to check API connectivity
   async testApiConnection(): Promise<boolean> {
