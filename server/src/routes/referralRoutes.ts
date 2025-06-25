@@ -1,26 +1,37 @@
-import express from 'express';
-import * as ReferralController from '../controllers/referralController';
+import express, { RequestHandler } from 'express';
+import {
+  generateReferralLink,
+  validateReferralCode,
+  processReferralSignup,
+  processFirstSwap,
+  getUserReferralStats,
+  getUserReferralHistory,
+  getUserMysteryBoxes,
+  unlockMysteryBox,
+  claimMysteryBox,
+  getReferralAnalytics
+} from '../controllers/referralController';
 
 const router = express.Router();
 
 // Referral link management
-router.post('/generate-link', ReferralController.generateReferralLink);
-router.get('/validate/:code', ReferralController.validateReferralCode);
+router.post('/generate-link', generateReferralLink as unknown as RequestHandler);
+router.get('/validate/:code', validateReferralCode as unknown as RequestHandler);
 
 // Referral processing
-router.post('/signup', ReferralController.processReferralSignup);
-router.post('/first-swap', ReferralController.processFirstSwap);
+router.post('/signup', processReferralSignup as unknown as RequestHandler);
+router.post('/first-swap', processFirstSwap as unknown as RequestHandler);
 
 // User referral data
-router.get('/stats/:userId', ReferralController.getUserReferralStats);
-router.get('/history/:userId', ReferralController.getUserReferralHistory);
+router.get('/stats/:userId', getUserReferralStats as unknown as RequestHandler);
+router.get('/history/:userId', getUserReferralHistory as unknown as RequestHandler);
 
 // Mystery boxes
-router.get('/mystery-boxes/:userId', ReferralController.getUserMysteryBoxes);
-router.post('/mystery-boxes/:boxId/unlock', ReferralController.unlockMysteryBox);
-router.post('/mystery-boxes/:boxId/claim', ReferralController.claimMysteryBox);
+router.get('/mystery-boxes/:userId', getUserMysteryBoxes as unknown as RequestHandler);
+router.post('/mystery-boxes/:boxId/unlock', unlockMysteryBox as unknown as RequestHandler);
+router.post('/mystery-boxes/:boxId/claim', claimMysteryBox as unknown as RequestHandler);
 
 // Analytics (admin)
-router.get('/analytics', ReferralController.getReferralAnalytics);
+router.get('/analytics', getReferralAnalytics as unknown as RequestHandler);
 
 export default router;

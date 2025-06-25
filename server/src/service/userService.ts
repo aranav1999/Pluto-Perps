@@ -1,5 +1,4 @@
-import { Knex } from 'knex';
-import knexInstance from '../db/knex'; // Assuming knex instance is exported from here
+import supabase from '../db/supabase';
 
 interface UserServiceError {
   message: string;
@@ -8,7 +7,7 @@ interface UserServiceError {
 
 /**
  * Deletes a user account and all associated data.
- * This function performs operations within a database transaction.
+ * This function performs operations within the database.
  *
  * @param userId - The ID of the user to delete.
  * @returns Promise<void>
@@ -25,42 +24,85 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   console.log(`[UserService] Attempting to delete account for user ID: ${userId}`);
 
   try {
-    await knexInstance.transaction(async (trx) => {
-      // Step 1: (Placeholder) Identify external files for deletion before DB operations.
-      // e.g., profile pictures from cloud storage, attachments.
-      // This list should be compiled here and files deleted after successful DB transaction or handled separately.
-      console.log(`[UserService] TODO: Implement logic to identify external files for user ${userId}`);
+    // Step 1: (Placeholder) Identify external files for deletion before DB operations.
+    // e.g., profile pictures from cloud storage, attachments.
+    console.log(`[UserService] TODO: Implement logic to identify external files for user ${userId}`);
 
-      // Step 2: Delete the user from the 'users' table.
-      // ON DELETE CASCADE on foreign keys in 'posts', 'follows', 'user_wallets',
-      // 'chat_participants', and 'chat_messages' will handle deletion of related data.
-      const deletedUserRows = await trx('users').where({ id: userId }).del();
+    // Step 2: Delete related data first (due to foreign key constraints)
+    console.log(`[UserService] Deleting related data for user ${userId}`);
 
-      if (deletedUserRows === 0) {
-        // This could mean the user was already deleted or never existed.
-        // For idempotency, we might not want to throw an error here but log it.
-        console.warn(`[UserService] User with ID ${userId} not found for deletion, or already deleted.`);
-        // Depending on desired behavior, you could throw an error:
-        // throw { message: 'User not found', statusCode: 404 };
-      }
+    // Delete referrals where user is the referrer
+    await supabase
+      .from('referrals')
+      .delete()
+      .eq('referrer_id', userId);
 
-      console.log(`[UserService] Successfully deleted user record (and cascaded data) for user ID: ${userId}`);
+    // Delete referrals where user is the referred user
+    await supabase
+      .from('referrals')
+      .delete()
+      .eq('referred_user_id', userId);
 
-      // Step 3: (Placeholder) Clean up orphaned chat rooms if necessary.
-      // e.g., if a direct chat room becomes empty.
-      console.log(`[UserService] TODO: Implement logic to clean up orphaned chat rooms related to user ${userId}`);
-      
-      // Step 4: (Placeholder) Delete external files identified in Step 1.
-      // This should happen after DB operations are confirmed successful.
-      console.log(`[UserService] TODO: Implement deletion of external files for user ${userId}`);
-    });
+    // Delete referral links
+    await supabase
+      .from('referral_links')
+      .delete()
+      .eq('referrer_id', userId);
+
+    // Delete mystery boxes
+    await supabase
+      .from('mystery_boxes')
+      .delete()
+      .eq('user_id', userId);
+
+    // Delete social shares
+    await supabase
+      .from('social_shares')
+      .delete()
+      .eq('user_id', userId);
+
+    // Delete notifications
+    await supabase
+      .from('notifications')
+      .delete()
+      .eq('user_id', userId);
+
+    // Delete notification preferences
+    await supabase
+      .from('notification_preferences')
+      .delete()
+      .eq('user_id', userId);
+
+    // Delete tokens created by user
+    await supabase
+      .from('tokens')
+      .delete()
+      .eq('creator_id', userId);
+
+    // Step 3: Delete the user from the 'users' table
+    const { error, count } = await supabase
+      .from('users')
+      .delete({ count: 'exact' })
+      .eq('id', userId);
+
+    if (error) {
+      throw error;
+    }
+
+    if (count === 0) {
+      console.warn(`[UserService] User with ID ${userId} not found for deletion, or already deleted.`);
+    }
+
+    console.log(`[UserService] Successfully deleted user record and related data for user ID: ${userId}`);
+
+    // Step 4: (Placeholder) Delete external files identified in Step 1.
+    console.log(`[UserService] TODO: Implement deletion of external files for user ${userId}`);
 
     console.log(`[UserService] Account deletion process completed successfully for user ID: ${userId}`);
 
-  } catch (error) {
+  } catch (error: any) {
     const serviceError = error as UserServiceError;
     console.error(`[UserService] Error deleting user account for ID ${userId}:`, serviceError.message, serviceError);
-    // Re-throw a generic error or a more specific one if statusCode is available
     throw new Error(`Failed to delete account: ${serviceError.message || 'Internal server error'}`);
   }
 } 

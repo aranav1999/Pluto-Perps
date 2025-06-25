@@ -98,7 +98,7 @@ export class MysteryBoxModel {
       .from('mystery_boxes')
       .update({
         claimed_at: new Date().toISOString(),
-        transaction_hash
+        transaction_hash: transactionHash
       })
       .eq('id', boxId)
       .eq('claimed_at', null) // Only claim if not already claimed

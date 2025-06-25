@@ -597,26 +597,141 @@ Built with ❤️ for the Solana ecosystem by SendAI and Send Arcade.
 
 </div>
 
-# Pluto Wallet
+# Pluto Mobile Wallet
 
-## Recent Improvements
+A comprehensive Solana-based mobile wallet application with advanced DeFi features.
 
-### Fixed Token Price Change Display (NA/NA Issue)
+## Quick Start
 
-**Problem**: The TokenDetailsSheet was showing "NA / NA" for price changes because the Birdeye portfolio API (`/v1/wallet/token_list`) doesn't include 24-hour price change data.
+### Prerequisites
+- Node.js 18+
+- AWS CLI configured
+- Docker installed
 
-**Solution**: 
-1. **Enhanced Portfolio Data Fetching**: Modified `fetchBirdeyePortfolio` to make a second API call to `/defi/multi_price` after getting portfolio data to fetch price change information.
+### Deploy to AWS EC2
 
-2. **Fixed Formatting Functions**: Updated `formatPriceChange` and `formatDollarChange` functions to properly handle `0` values (they were incorrectly showing "N/A" for 0% changes).
+**One-command deployment:**
+```bash
+./deploy.sh
+```
 
-3. **Better API Strategy**: 
-   - Primary API: `/v1/wallet/token_list` for portfolio balances and token info
-   - Secondary API: `/defi/multi_price` for current prices and 24h change data
-   - Fallback: If price change data isn't available, displays "N/A" appropriately
+This will:
+- Build and push Docker image to ECR
+- Create or update EC2 instance
+- Deploy with all environment variables
+- Return your server URL
 
-**APIs Used**:
-- Portfolio: `https://public-api.birdeye.so/v1/wallet/token_list?wallet={address}&chain=solana`
-- Price Changes: `https://public-api.birdeye.so/defi/multi_price?list_address={addresses}&chain=solana`
+For detailed deployment instructions, see [server/DEPLOYMENT.md](server/DEPLOYMENT.md).
 
-**Result**: TokenDetailsSheet now shows proper percentage changes like "+5.23%" or "-2.41%" instead of "N/A / N/A".
+### Development Setup
+
+1. **Clone the repository**
+   ```bash
+   git clone <repository-url>
+   cd pluto-mobile
+   ```
+
+2. **Install dependencies**
+   ```bash
+   # Server
+   cd server
+   npm install
+   
+   # Mobile app
+   cd ../mobile
+   npm install
+   ```
+
+3. **Start development servers**
+   ```bash
+   # Server (from server directory)
+   npm run dev
+   
+   # Mobile app (from mobile directory)
+   npm start
+   ```
+
+## Project Structure
+
+```
+pluto-mobile/
+├── server/              # Backend API server
+│   ├── src/            # Source code
+│   ├── Dockerfile      # Container configuration
+│   ├── deploy-ec2.sh   # AWS deployment script
+│   └── DEPLOYMENT.md   # Deployment guide
+├── mobile/             # React Native mobile app
+├── deploy.sh           # Main deployment script
+└── README.md          # This file
+```
+
+## Features
+
+- **Solana Wallet**: Full wallet functionality
+- **DeFi Integration**: TokenMill, Raydium, Meteora protocols
+- **Social Features**: User profiles, referral system
+- **Token Management**: Create, trade, and manage tokens
+- **Staking & Vesting**: Advanced token economics
+- **Multi-platform**: iOS and Android support
+
+## Backend Services
+
+- **TokenMill**: Custom token creation and management
+- **PumpSwap**: Token swapping via Pump.fun
+- **Raydium**: Liquidity and trading
+- **Meteora**: Dynamic bonding curves
+- **Referral System**: User referrals with mystery boxes
+- **Social Features**: User profiles and interactions
+
+## Environment Variables
+
+The deployment uses production-ready environment variables including:
+- Solana RPC endpoints
+- Database connections
+- Third-party API keys
+- Service configurations
+
+## Deployment
+
+### AWS EC2 (Recommended)
+```bash
+./deploy.sh
+```
+
+### Manual Docker Deployment
+```bash
+cd server
+docker build -t pluto-mobile .
+docker run -p 8080:8080 --env-file .env pluto-mobile
+```
+
+## API Endpoints
+
+Base URL: `http://[your-server-ip]:8080`
+
+- `/api/tokens` - Token management
+- `/api/users` - User profiles
+- `/api/referrals` - Referral system
+- `/api/notifications` - User notifications
+- `/api/jupiter` - Jupiter swap integration
+- `/api/meteora` - Meteora DBC integration
+- `/api/raydium` - Raydium integration
+
+## Support
+
+For deployment issues or questions:
+1. Check [server/DEPLOYMENT.md](server/DEPLOYMENT.md)
+2. Review AWS CloudWatch logs
+3. SSH into instance for debugging
+
+## License
+
+This project is licensed under the ISC License.
+
+## Contributing
+
+1. Fork the repository
+2. Create your feature branch
+3. Commit your changes
+4. Push to the branch
+5. Create a Pull Request

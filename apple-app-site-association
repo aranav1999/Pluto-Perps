@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "4XC6BDZAN4.com.sendai.plutowallet",
+        "paths": [
+          "/invite/*"
+        ]
+      }
+    ]
+  }
+} 

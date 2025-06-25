@@ -359,7 +359,10 @@ export class NotificationModel {
 
     const categoryBreakdown: { [category: string]: number } = {};
     data.forEach(notification => {
-      const category = notification.notification_types?.category || 'unknown';
+      const notificationType = Array.isArray(notification.notification_types) 
+        ? notification.notification_types[0] 
+        : notification.notification_types;
+      const category = notificationType?.category || 'unknown';
       categoryBreakdown[category] = (categoryBreakdown[category] || 0) + 1;
     });
 

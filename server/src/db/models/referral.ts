@@ -94,10 +94,14 @@ export class ReferralModel {
   }
 
   async incrementLinkClicks(code: string): Promise<void> {
+    // First get the current link to get the current clicks count
+    const link = await this.findReferralLinkByCode(code);
+    if (!link) return;
+
     const { error } = await this.supabase
       .from('referral_links')
       .update({ 
-        clicks_count: this.supabase.sql`clicks_count + 1` 
+        clicks_count: (link.clicks_count || 0) + 1
       })
       .eq('referral_code', code.toUpperCase());
 

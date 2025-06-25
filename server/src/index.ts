@@ -1,9 +1,12 @@
 // File: src/index.ts
+import dotenv from 'dotenv';
+
+// Load environment variables from .env file
+dotenv.config();
+
 import express, { Request, Response, RequestHandler } from 'express';
 import { launchRouter } from './routes/pumpfun/pumpfunLaunch';
 // import { buildCompressedNftListingTx } from './utils/compressedNftListing';
-import tokenMillRouter from './routes/tokenmill/tokenMillRoutes';
-import { pumpSwapRouter } from './routes/pumpfun/pumpSwapRoutes';
 import http from 'http';
 import cors from 'cors';
 import meteoraDBCRouter from './routes/meteora/meteoraDBCRoutes';
@@ -43,7 +46,6 @@ const server = http.createServer(app);
 // Use the routes
 app.use('/api/pumpfun', launchRouter);
 app.use('/api/raydium/launchpad', raydiumLaunchpadRoutes);
-app.use('/api/pump-swap', pumpSwapRouter);
 app.use('/api/jupiter', jupiterSwapRouter);
 // Specific routes should come before general routes
 app.use('/api/meteora', meteoraDBCRouter);
@@ -54,7 +56,6 @@ app.use('/api/referrals', referralRoutes);
 app.use('/api/social-share', socialShareRoutes);
 app.use('/api/notifications', notificationRoutes);
 // General catch-all route should be last
-app.use('/api', tokenMillRouter);
 
 // Add profile routes that map to user controller functions
 // This maintains backward compatibility with any existing frontend code

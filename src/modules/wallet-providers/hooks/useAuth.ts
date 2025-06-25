@@ -9,6 +9,8 @@ import {VersionedTransaction, PublicKey} from '@solana/web3.js';
 import {useLoginWithOAuth} from '@privy-io/expo';
 import { StandardWallet, LoginMethod, WalletMonitorParams } from '../types';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { referralService } from '@/modules/referral';
 
 /**
  * Summarized usage:
@@ -23,6 +25,29 @@ export function useAuth() {
   const navigation = useAppNavigation();
   const authState = useAppSelector(state => state.auth);
   const analytics = useAnalytics();
+
+  // Helper function to process pending referral codes
+  const processPendingReferral = useCallback(async (userAddress: string) => {
+    try {
+      const pendingCode = await AsyncStorage.getItem('pendingReferralCode');
+      if (pendingCode) {
+        console.log('[useAuth] Processing pending referral code:', pendingCode);
+        
+        const result = await referralService.processReferralSignup(userAddress, pendingCode);
+        
+        if (result.success) {
+          console.log('[useAuth] Referral processed successfully');
+          // Remove the pending code after successful processing
+          await AsyncStorage.removeItem('pendingReferralCode');
+        } else {
+          console.warn('[useAuth] Referral processing failed:', result.message);
+          // Keep the code for potential retry
+        }
+      }
+    } catch (error) {
+      console.error('[useAuth] Error processing pending referral:', error);
+    }
+  }, []);
 
   // Get wallet address and provider from Redux state
   const storedAddress = authState.address;
@@ -138,6 +163,10 @@ export function useAuth() {
               address: info.address,
               username: initialUsername
             }));
+
+            // Process any pending referral codes
+            processPendingReferral(info.address);
+
             navigation.navigate('MainTabs');
           },
         });
@@ -240,6 +269,10 @@ export function useAuth() {
               address: info.address,
               username: initialUsername
             }));
+
+            // Process any pending referral codes
+            processPendingReferral(info.address);
+
             navigation.navigate('MainTabs');
           },
         });
@@ -339,6 +372,9 @@ export function useAuth() {
               address: info.address,
               username: initialUsername
             }));
+
+            // Process any pending referral codes
+            processPendingReferral(info.address);
             
             navigation.navigate('MainTabs');
           },

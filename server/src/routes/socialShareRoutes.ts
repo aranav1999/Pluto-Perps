@@ -1,15 +1,19 @@
-import express from 'express';
-import * as SocialShareController from '../controllers/socialShareController';
+import express, { RequestHandler } from 'express';
+import {
+  submitSocialShare,
+  getSocialShareStatus,
+  getUserSocialShares,
+  manualVerification
+} from '../controllers/socialShareController';
 
 const router = express.Router();
 
-// Social share verification
-router.post('/submit', SocialShareController.submitSocialShare);
-router.get('/status/:shareId', SocialShareController.getSocialShareStatus);
-router.get('/user/:userId', SocialShareController.getUserSocialShares);
+// Social share submission and tracking
+router.post('/submit', submitSocialShare as unknown as RequestHandler);
+router.get('/status/:shareId', getSocialShareStatus as unknown as RequestHandler);
+router.get('/user/:userId', getUserSocialShares as unknown as RequestHandler);
 
-// Admin endpoints
-router.get('/admin/pending', SocialShareController.getPendingVerifications);
-router.post('/admin/verify/:shareId', SocialShareController.manualVerification);
+// Admin verification
+router.post('/admin/verify/:shareId', manualVerification as unknown as RequestHandler);
 
 export default router;
