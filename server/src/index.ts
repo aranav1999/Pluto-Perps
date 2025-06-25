@@ -68,6 +68,10 @@ app.delete('/api/profile/delete-account', UserController.deleteAccount as unknow
 // Add debug endpoint for testing user operations
 app.post('/api/debug/user-operations', UserController.debugUserOperations as unknown as RequestHandler);
 
+// Add web redirect route for referral links (at root level to match plutomobile.app/invite/:code)
+import { handleReferralWebRedirect } from './controllers/referralController';
+app.get('/invite/:code', handleReferralWebRedirect as unknown as RequestHandler);
+
 // Add route to manually trigger migrations (useful for deployment)
 app.post('/api/admin/run-migrations', async (req, res) => {
   try {

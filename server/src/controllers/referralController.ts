@@ -413,6 +413,117 @@ export async function claimMysteryBox(req: Request, res: Response) {
 }
 
 /**
+ * Handle referral web redirect (for TestFlight compatibility)
+ * This endpoint is called when someone clicks https://plutomobile.app/invite/CODE
+ */
+export async function handleReferralWebRedirect(req: Request, res: Response) {
+  try {
+    const { code } = req.params;
+
+    if (!code) {
+      return res.status(400).send('Missing referral code');
+    }
+
+    // Validate the referral code exists and is active
+    const validation = await referralService.validateReferralCode(code);
+    
+    if (!validation.valid) {
+      return res.status(404).send(validation.expired ? 'Referral code has expired' : 'Invalid referral code');
+    }
+
+    // Create device fingerprint using IP address primarily (more stable across web/app)
+    const userAgent = req.get('User-Agent') || 'unknown';
+    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+                    userAgent.includes('Android') ? 'android' : 'other';
+    const deviceFingerprint = Buffer.from(`${ip}-${deviceOS}`).toString('base64').substring(0, 32);
+
+    // Store the referral click with device fingerprint for automatic matching
+    await referralService.storeReferralClick(code, deviceFingerprint, ip, userAgent);
+
+    // Increment click count
+    await referralService.incrementLinkClicks(code);
+
+    // TestFlight and App Store URLs
+    const testFlightURL = 'https://testflight.apple.com/join/bV7NOYOG'; // Replace with your actual TestFlight ID
+    const appStoreURL = 'https://apps.apple.com/app/pluto-wallet/id123456789'; // Replace when app is live
+    
+    // Create a landing page that shows instructions and redirects
+    const htmlResponse = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Join Pluto Wallet - You're invited!</title>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+                   padding: 20px; text-align: center; background: #0C101A; color: white; margin: 0; }
+            .container { max-width: 400px; margin: 20px auto; }
+            .logo { width: 80px; height: 80px; margin: 20px auto; background: linear-gradient(135deg, #6366f1, #8b5cf6); 
+                   border-radius: 20px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+            h1 { margin: 20px 0; color: #ffffff; }
+            .subtitle { color: #9ca3af; margin-bottom: 30px; }
+            .button { display: inline-block; padding: 15px 30px; background: linear-gradient(135deg, #6366f1, #8b5cf6); 
+                     color: white; text-decoration: none; border-radius: 10px; margin: 10px; font-weight: bold; 
+                     transition: transform 0.2s; }
+            .button:hover { transform: translateY(-2px); }
+            .success { background: #10b981; padding: 15px; border-radius: 8px; margin: 20px 0; }
+            .steps { text-align: left; margin: 20px 0; background: #111827; padding: 20px; border-radius: 10px; }
+            .steps ol { padding-left: 20px; }
+            .steps li { margin: 10px 0; color: #e5e7eb; }
+            .footer { margin-top: 40px; color: #6b7280; font-size: 14px; }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <div class="logo">🚀</div>
+            <h1>You're invited to Pluto Wallet!</h1>
+            <p class="subtitle">The fastest Solana wallet with automatic rewards</p>
+            
+            <div class="success">
+                <strong>✅ Your referral bonus is ready!</strong><br>
+                We'll automatically apply it when you sign up.
+            </div>
+            
+            <div class="steps">
+                <h3>📱 Simple steps:</h3>
+                <ol>
+                    <li><strong>Download the app</strong> from TestFlight (button below)</li>
+                    <li><strong>Create your account</strong> - your bonus will be applied automatically!</li>
+                    <li><strong>Start trading</strong> to unlock your rewards</li>
+                </ol>
+            </div>
+            
+            <a href="${testFlightURL}" class="button">📲 Download from TestFlight</a>
+            <br><br>
+            <small style="color: #9ca3af;">Don't have TestFlight? <a href="${appStoreURL}" style="color: #6366f1;">Get from App Store</a> (when available)</small>
+            
+            <div class="footer">
+                <p>Pluto Wallet - Automatic rewards, no codes needed!</p>
+            </div>
+            
+            <script>
+                // Auto redirect on mobile
+                if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+                    setTimeout(() => {
+                        window.location.href = '${testFlightURL}';
+                    }, 2000);
+                }
+            </script>
+        </div>
+    </body>
+    </html>`;
+
+    res.status(200).send(htmlResponse);
+
+  } catch (error: any) {
+    console.error('Error handling referral web redirect:', error);
+    res.status(500).send('Something went wrong');
+  }
+}
+
+/**
  * Get referral analytics (admin endpoint)
  */
 export async function getReferralAnalytics(req: Request, res: Response) {
@@ -455,6 +566,107 @@ export async function getReferralAnalytics(req: Request, res: Response) {
     res.status(500).json({
       success: false,
       error: 'Failed to get referral analytics',
+      message: error.message
+    });
+  }
+}
+
+/**
+ * Check for pending referral for automatic processing
+ */
+export async function checkPendingReferral(req: Request, res: Response) {
+  try {
+    const { userId } = req.body;
+    const userAgent = req.get('User-Agent') || 'unknown';
+    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing userId'
+      });
+    }
+
+    // Check if this device has a pending referral
+    const pendingReferralCode = await referralService.checkPendingReferral(userAgent, ip);
+    
+    if (pendingReferralCode) {
+      console.log(`Found pending referral for user ${userId}: ${pendingReferralCode}`);
+      
+      // Process the referral automatically
+      const referralResult = await referralService.processReferralSignup(userId, pendingReferralCode);
+      
+      return res.status(200).json({
+        success: true,
+        found: true,
+        referralCode: pendingReferralCode,
+        processed: referralResult.success,
+        message: referralResult.message
+      });
+    } else {
+      return res.status(200).json({
+        success: true,
+        found: false,
+        message: 'No pending referral found for this device'
+      });
+    }
+
+  } catch (error: any) {
+    console.error('Error checking pending referral:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to check pending referral'
+    });
+  }
+}
+
+/**
+ * Track referral click from web (for Next.js app) - NO REDIRECT
+ */
+export async function trackReferralClick(req: Request, res: Response) {
+  try {
+    const { code, userAgent, ipAddress } = req.body;
+
+    if (!code) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing referral code'
+      });
+    }
+
+    // Validate the referral code exists and is active
+    const validation = await referralService.validateReferralCode(code);
+    
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        error: validation.expired ? 'Referral code has expired' : 'Invalid referral code'
+      });
+    }
+
+    // Create device fingerprint using IP address primarily (more stable across web/app)
+    // Use just IP for primary matching, with simplified user agent info as backup
+    const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+                    userAgent.includes('Android') ? 'android' : 'other';
+    const deviceFingerprint = Buffer.from(`${ipAddress}-${deviceOS}`).toString('base64').substring(0, 32);
+
+    // Store the referral click with device fingerprint for automatic matching
+    await referralService.storeReferralClick(code, deviceFingerprint, ipAddress, userAgent);
+
+    // Increment click count
+    await referralService.incrementLinkClicks(code);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Referral click tracked successfully',
+      deviceFingerprint: deviceFingerprint // Optional: for debugging
+    });
+
+  } catch (error: any) {
+    console.error('Error tracking referral click:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to track referral click',
       message: error.message
     });
   }

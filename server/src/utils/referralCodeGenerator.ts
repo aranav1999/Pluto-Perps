@@ -29,12 +29,21 @@ export function validateReferralCode(code: string): boolean {
 }
 
 /**
- * Generate device fingerprint for self-referral prevention
+ * Generate device fingerprint for self-referral prevention and cross-platform matching
+ * Uses IP + simplified OS detection for better web/app compatibility
  * @param userAgent - Browser user agent
  * @param ipAddress - User's IP address
- * @returns SHA-256 hash of device characteristics
+ * @returns Base64 encoded device fingerprint
  */
 export function generateDeviceFingerprint(userAgent?: string, ipAddress?: string): string {
-  const deviceInfo = `${userAgent || 'unknown'}_${ipAddress || 'unknown'}`;
-  return crypto.createHash('sha256').update(deviceInfo).digest('hex');
+  const ua = userAgent || 'unknown';
+  const ip = ipAddress || 'unknown';
+  
+  // Extract OS information that's consistent between web and app
+  const deviceOS = ua.includes('iPhone') || ua.includes('iPad') ? 'ios' : 
+                  ua.includes('Android') ? 'android' : 'other';
+  
+  // Create fingerprint using IP + OS (more stable across web/app)
+  const deviceInfo = `${ip}-${deviceOS}`;
+  return Buffer.from(deviceInfo).toString('base64').substring(0, 32);
 } 

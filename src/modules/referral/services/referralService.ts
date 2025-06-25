@@ -199,6 +199,43 @@ class ReferralService {
   }
 
   /**
+   * Check for pending referral when app starts up (automatic detection)
+   */
+  async checkPendingReferral(userId: string): Promise<{ found: boolean; referralCode?: string; processed?: boolean; message?: string }> {
+    try {
+      console.log('Checking for pending referral for userId:', userId);
+      
+      const response = await fetch(`${this.baseUrl}/referrals/check-pending`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          userId
+        }),
+      });
+
+      console.log('Check pending referral response status:', response.status);
+      const data = await response.json();
+      console.log('Check pending referral response data:', data);
+
+      return {
+        found: data.found || false,
+        referralCode: data.referralCode,
+        processed: data.processed || false,
+        message: data.message
+      };
+
+    } catch (error) {
+      console.error('Error checking pending referral:', error);
+      return {
+        found: false,
+        message: 'Failed to check pending referral'
+      };
+    }
+  }
+
+  /**
    * Process referral signup when user completes registration
    */
   async processReferralSignup(userId: string, referralCode: string): Promise<{ success: boolean; message?: string }> {

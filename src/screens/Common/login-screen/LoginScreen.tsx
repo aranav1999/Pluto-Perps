@@ -18,6 +18,7 @@ import TYPOGRAPHY from '@/assets/typography';
 import AnimatedBackground from './AnimatedBackground';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { createOrGetUser } from '@/shared/services/userService';
+import referralService from '@/modules/referral/services/referralService';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 
@@ -44,7 +45,7 @@ export default function LoginScreen() {
     analytics.trackScreenView('LoginScreen', {
       user_wallet: undefined, // No wallet on login screen
     });
-    
+
     // Text fade in animation
     Animated.timing(textFadeIn, {
       toValue: 1,
@@ -157,7 +158,7 @@ export default function LoginScreen() {
           isNewUser: userResult.isNewUser,
           username: userResult.user.username
         });
-        
+
         // Track user registration or login based on isNewUser flag
         if (userResult.isNewUser) {
           analytics.trackEvent('user_registered', {
@@ -175,7 +176,7 @@ export default function LoginScreen() {
         }
       } else {
         console.warn('User creation/retrieval failed, but continuing with login:', userResult.error);
-        
+
         // Track as existing user login since we couldn't create/verify
         analytics.trackEvent('existing_user_login', {
           provider: info.provider,
@@ -190,6 +191,30 @@ export default function LoginScreen() {
         wallet_address: info.address,
         username: info.address.slice(0, 6),
       });
+
+      // Check for pending referrals (automatic detection)
+      try {
+        console.log('[LoginScreen] Checking for pending referrals for user:', info.address);
+        const referralCheck = await referralService.checkPendingReferral(info.address);
+
+        if (referralCheck.found && referralCheck.processed) {
+          console.log('[LoginScreen] Automatic referral processed successfully:', referralCheck.referralCode);
+
+          // Track successful automatic referral
+          analytics.trackEvent('automatic_referral_processed', {
+            referral_code: referralCheck.referralCode,
+            wallet_address: info.address,
+            is_new_user: userResult?.isNewUser || false,
+          });
+        } else if (referralCheck.found) {
+          console.log('[LoginScreen] Referral found but not processed:', referralCheck.message);
+        } else {
+          console.log('[LoginScreen] No pending referral found for this device');
+        }
+      } catch (error) {
+        console.error('[LoginScreen] Error checking pending referrals:', error);
+        // Don't block login if referral check fails
+      }
 
       // Proceed with login regardless of whether user creation succeeded
       // This way, existing users can still log in
@@ -214,14 +239,14 @@ export default function LoginScreen() {
       }, 300);
     } catch (error) {
       console.error('Error handling wallet connection:', error);
-      
+
       // Track login completion error
       analytics.trackError('login_completion_error', error instanceof Error ? error.message : String(error), undefined, {
         provider: info.provider,
         wallet_address: info.address,
         screen: 'LoginScreen',
       });
-      
+
       Alert.alert(
         'Connection Error',
         'Successfully connected to wallet but encountered an error proceeding to the app.',
@@ -235,7 +260,7 @@ export default function LoginScreen() {
   const handleAuthStart = () => {
     console.log('[LoginScreen] Authentication process starting, setting isAuthenticating to TRUE');
     setIsAuthenticating(true);
-    
+
     // Track authentication start
     analytics.trackEvent('auth_process_started', {
       screen: 'LoginScreen',
@@ -247,7 +272,7 @@ export default function LoginScreen() {
   const handleAuthError = () => {
     console.log('[LoginScreen] Auth error/cancelled, resetting isAuthenticating to FALSE');
     setIsAuthenticating(false);
-    
+
     // Track authentication error/cancellation
     analytics.trackEvent('auth_process_error', {
       screen: 'LoginScreen',

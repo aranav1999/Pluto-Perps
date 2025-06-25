@@ -331,6 +331,83 @@ export class ReferralService {
   }
 
   /**
+   * Increment link clicks for a referral code
+   */
+  async incrementLinkClicks(code: string): Promise<void> {
+    await this.referralModel.incrementLinkClicks(code);
+  }
+
+  /**
+   * Store referral click with device fingerprint for automatic matching
+   */
+  async storeReferralClick(code: string, deviceFingerprint: string, ip: string, userAgent: string): Promise<void> {
+    // Store in a temporary table/cache for matching during signup
+    // This can be implemented using a simple table or Redis cache
+    try {
+      const { error } = await supabase
+        .from('referral_clicks')
+        .insert({
+          referral_code: code,
+          device_fingerprint: deviceFingerprint,
+          ip_address: ip,
+          user_agent: userAgent,
+          clicked_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() // 24 hour expiry
+        });
+
+      if (error) {
+        console.error('Error storing referral click:', error);
+      }
+    } catch (error) {
+      console.error('Error storing referral click:', error);
+    }
+  }
+
+  /**
+   * Check for pending referral based on device fingerprint
+   */
+  async checkPendingReferral(userAgent: string, ip: string): Promise<string | null> {
+    try {
+      // Use same device fingerprinting logic as tracking
+      const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+                      userAgent.includes('Android') ? 'android' : 'other';
+      const deviceFingerprint = Buffer.from(`${ip}-${deviceOS}`).toString('base64').substring(0, 32);
+      
+      const { data, error } = await supabase
+        .from('referral_clicks')
+        .select('referral_code')
+        .eq('device_fingerprint', deviceFingerprint)
+        .gt('expires_at', new Date().toISOString())
+        .order('clicked_at', { ascending: false })
+        .limit(1);
+
+      if (error || !data || data.length === 0) {
+        return null;
+      }
+
+      // Return the most recent referral code for this device
+      return data[0].referral_code;
+    } catch (error) {
+      console.error('Error checking pending referral:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Clean up expired referral clicks
+   */
+  async cleanupExpiredClicks(): Promise<void> {
+    try {
+      await supabase
+        .from('referral_clicks')
+        .delete()
+        .lt('expires_at', new Date().toISOString());
+    } catch (error) {
+      console.error('Error cleaning up expired clicks:', error);
+    }
+  }
+
+  /**
    * Clean up expired referral links
    */
   async cleanupExpiredLinks(): Promise<void> {
