@@ -369,7 +369,8 @@ export class ReferralService {
   async checkPendingReferral(userAgent: string, ip: string): Promise<string | null> {
     try {
       // Use same device fingerprinting logic as tracking
-      const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+      const deviceOS = (userAgent.includes('iPhone') || userAgent.includes('iPad') || 
+                       userAgent.includes('Darwin') || userAgent.includes('CFNetwork')) ? 'ios' : 
                       userAgent.includes('Android') ? 'android' : 'other';
       const deviceFingerprint = Buffer.from(`${ip}-${deviceOS}`).toString('base64').substring(0, 32);
       

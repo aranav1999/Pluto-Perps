@@ -40,7 +40,9 @@ export function generateDeviceFingerprint(userAgent?: string, ipAddress?: string
   const ip = ipAddress || 'unknown';
   
   // Extract OS information that's consistent between web and app
-  const deviceOS = ua.includes('iPhone') || ua.includes('iPad') ? 'ios' : 
+  // Enhanced detection: Darwin/CFNetwork for iOS native apps
+  const deviceOS = (ua.includes('iPhone') || ua.includes('iPad') || 
+                   ua.includes('Darwin') || ua.includes('CFNetwork')) ? 'ios' : 
                   ua.includes('Android') ? 'android' : 'other';
   
   // Create fingerprint using IP + OS (more stable across web/app)

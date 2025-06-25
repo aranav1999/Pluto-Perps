@@ -434,7 +434,8 @@ export async function handleReferralWebRedirect(req: Request, res: Response) {
     // Create device fingerprint using IP address primarily (more stable across web/app)
     const userAgent = req.get('User-Agent') || 'unknown';
     const ip = req.ip || req.connection.remoteAddress || 'unknown';
-    const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+    const deviceOS = (userAgent.includes('iPhone') || userAgent.includes('iPad') || 
+                     userAgent.includes('Darwin') || userAgent.includes('CFNetwork')) ? 'ios' : 
                     userAgent.includes('Android') ? 'android' : 'other';
     const deviceFingerprint = Buffer.from(`${ip}-${deviceOS}`).toString('base64').substring(0, 32);
 
@@ -645,8 +646,9 @@ export async function trackReferralClick(req: Request, res: Response) {
     }
 
     // Create device fingerprint using IP address primarily (more stable across web/app)
-    // Use just IP for primary matching, with simplified user agent info as backup
-    const deviceOS = userAgent.includes('iPhone') || userAgent.includes('iPad') ? 'ios' : 
+    // Enhanced OS detection for both web and native app user agents
+    const deviceOS = (userAgent.includes('iPhone') || userAgent.includes('iPad') || 
+                     userAgent.includes('Darwin') || userAgent.includes('CFNetwork')) ? 'ios' : 
                     userAgent.includes('Android') ? 'android' : 'other';
     const deviceFingerprint = Buffer.from(`${ipAddress}-${deviceOS}`).toString('base64').substring(0, 32);
 

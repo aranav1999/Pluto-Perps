@@ -167,12 +167,37 @@ export default function LoginScreen() {
             username: userResult.user.username,
             registration_method: 'wallet_connection',
           });
+
+          // Check for pending referrals ONLY for new users (after successful user creation)
+          try {
+            console.log('[LoginScreen] New user detected - checking for pending referrals for user:', info.address);
+            const referralCheck = await referralService.checkPendingReferral(info.address);
+
+            if (referralCheck.found && referralCheck.processed) {
+              console.log('[LoginScreen] Automatic referral processed successfully:', referralCheck.referralCode);
+
+              // Track successful automatic referral
+              analytics.trackEvent('automatic_referral_processed', {
+                referral_code: referralCheck.referralCode,
+                wallet_address: info.address,
+                is_new_user: true,
+              });
+            } else if (referralCheck.found) {
+              console.log('[LoginScreen] Referral found but not processed:', referralCheck.message);
+            } else {
+              console.log('[LoginScreen] No pending referral found for this device');
+            }
+          } catch (error) {
+            console.error('[LoginScreen] Error checking pending referrals:', error);
+            // Don't block login if referral check fails
+          }
         } else {
           analytics.trackEvent('existing_user_login', {
             provider: info.provider,
             wallet_address: info.address,
             login_method: 'wallet_connection',
           });
+          console.log('[LoginScreen] Existing user - skipping referral check');
         }
       } else {
         console.warn('User creation/retrieval failed, but continuing with login:', userResult.error);
@@ -183,6 +208,7 @@ export default function LoginScreen() {
           wallet_address: info.address,
           login_method: 'wallet_connection',
         });
+        console.log('[LoginScreen] User creation failed - skipping referral check');
       }
 
       // Identify user in PostHog
@@ -191,30 +217,6 @@ export default function LoginScreen() {
         wallet_address: info.address,
         username: info.address.slice(0, 6),
       });
-
-      // Check for pending referrals (automatic detection)
-      try {
-        console.log('[LoginScreen] Checking for pending referrals for user:', info.address);
-        const referralCheck = await referralService.checkPendingReferral(info.address);
-
-        if (referralCheck.found && referralCheck.processed) {
-          console.log('[LoginScreen] Automatic referral processed successfully:', referralCheck.referralCode);
-
-          // Track successful automatic referral
-          analytics.trackEvent('automatic_referral_processed', {
-            referral_code: referralCheck.referralCode,
-            wallet_address: info.address,
-            is_new_user: userResult?.isNewUser || false,
-          });
-        } else if (referralCheck.found) {
-          console.log('[LoginScreen] Referral found but not processed:', referralCheck.message);
-        } else {
-          console.log('[LoginScreen] No pending referral found for this device');
-        }
-      } catch (error) {
-        console.error('[LoginScreen] Error checking pending referrals:', error);
-        // Don't block login if referral check fails
-      }
 
       // Proceed with login regardless of whether user creation succeeded
       // This way, existing users can still log in
