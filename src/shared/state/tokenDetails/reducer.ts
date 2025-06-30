@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
 import { fetchJupiterTokenData as fetchJupiterTokenDataApi } from '@/modules/data-module/utils/tokenUtils';
 import { getTokenRiskReport, TokenRiskReport } from '@/shared/services/rugCheckService';
+import { BIRDEYE_API_KEY } from '@env';
 
 // SOL token mint address for special handling
 const SOL_MINT = 'So11111111111111111111111111111111111111111';
@@ -352,8 +353,7 @@ export const fetchBirdeyePriceHistory = createAsyncThunk(
         return { tokenMint, data: cached.birdeyePriceHistory, fromCache: true };
       }
 
-      // Use hardcoded API key that was provided by user
-      const BIRDEYE_API_KEY = '9084650ca8444af1b7ddf30c134e0bd5';
+              // Use BIRDEYE_API_KEY from environment variables
 
       // Map timeframe to Birdeye API parameters (using correct formats)
       let timeType = '15m'; // Default to 15-minute intervals for good granularity

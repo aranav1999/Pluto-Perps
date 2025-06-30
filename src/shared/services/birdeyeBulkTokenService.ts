@@ -3,6 +3,8 @@
  * Efficiently fetches multiple token details and images using Birdeye's bulk APIs
  */
 
+import { BIRDEYE_API_KEY } from '@env';
+
 export interface BirdeyeBulkTokenInfo {
   address: string;
   decimals: number;
@@ -45,7 +47,6 @@ const bulkTokenCache = new Map<string, {
 }>();
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const BIRDEYE_API_KEY = '9084650ca8444af1b7ddf30c134e0bd5';
 
 /**
  * Fetch all tokens in a wallet with their metadata and images

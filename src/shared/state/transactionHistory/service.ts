@@ -1,7 +1,5 @@
 import { TransactionHistoryResponse } from './types';
-import { HELIUS_API_KEY, HELIUS_STAKED_API_KEY } from '@env';
-
-const BIRDEYE_API_KEY = '9084650ca8444af1b7ddf30c134e0bd5';
+import { HELIUS_API_KEY, HELIUS_STAKED_API_KEY, BIRDEYE_API_KEY } from '@env';
 const BIRDEYE_BASE_URL = 'https://public-api.birdeye.so';
 
 // List of tokens to filter out (user says they never did USDT transactions)
