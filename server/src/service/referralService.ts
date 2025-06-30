@@ -203,90 +203,109 @@ export class ReferralService {
       }
 
       // Check if already processed
-      if (referral.first_swap_date) {
-        return { success: false, message: 'First swap already processed' };
+      if (referral.first_swap_date && referral.referrer_reward_amount !== null) {
+        return { success: false, message: 'First swap and reward already processed' };
       }
 
-      // Update referral with swap info
-      await this.referralModel.updateReferralSwap(referral.id, swapVolume);
+      let referrerReward = 0;
+      let mysteryBox = null;
 
-      // Unlock mystery box
-      const userBoxes = await this.mysteryBoxModel.findUserMysteryBoxes(userId, false);
-      const mysteryBox = userBoxes.find(box => box.box_type === 'first_swap' && !box.unlocked_at);
-      
-      if (mysteryBox) {
-        await this.mysteryBoxModel.unlockMysteryBox(mysteryBox.id);
+      // Calculate referrer reward BEFORE updating swap info (to avoid race conditions)
+      if (!referral.referrer_reward_amount) {
+        console.log(`[processFirstSwap] Starting referrer reward calculation...`);
+        referrerReward = await this.calculateReferrerReward(referral.referrer_id, swapVolume);
+        console.log(`[processFirstSwap] Referrer reward calculated: ${referrerReward}`);
+        
+        if (referrerReward > 0) {
+          console.log(`[processFirstSwap] Saving reward ${referrerReward} for referral ${referral.id}`);
+          await this.referralModel.updateReferralReward(referral.id, referrerReward);
+          console.log(`[processFirstSwap] Reward saved successfully`);
 
-        // Send notification to user
-        await this.notificationModel.createNotificationByType(
-          userId,
-          'mystery_box_unlocked',
-          'Mystery Box Unlocked!',
-          `Your mystery box has been unlocked! You received ${mysteryBox.amount} SEND tokens.`,
-          {
-            mysteryBoxId: mysteryBox.id,
-            amount: mysteryBox.amount,
-            rarityTier: mysteryBox.rarity_tier
-          },
-          {
-            priority: 'high',
-            actionUrl: '/mystery-boxes'
+          // Send notification to referrer
+          await this.notificationModel.createNotificationByType(
+            referral.referrer_id,
+            'referral_reward',
+            'Referral Reward Earned!',
+            `You earned ${referrerReward} SEND from your friend's first swap!`,
+            {
+              referralId: referral.id,
+              amount: referrerReward,
+              swapVolume: swapVolume
+            },
+            {
+              priority: 'high',
+              actionUrl: '/referrals/rewards'
+            }
+          );
+          console.log(`[processFirstSwap] Notification sent to referrer`);
+
+          // Automatically refresh referrer's stats to reflect swap completion
+          try {
+            const referrals = await this.referralModel.findReferralsByReferrer(referral.referrer_id);
+            const totalReferrals = referrals.length;
+            const activeReferrals = referrals.filter(r => r.status === 'active').length;
+            const completedReferrals = referrals.filter(r => r.status === 'completed').length;
+            const totalRewardsEarned = referrals.reduce((sum, r) => sum + (r.referrer_reward_amount || 0), 0);
+
+            // Get tier info
+            const tiers = await this.getReferralTiers();
+            const currentTier = getCurrentTier(totalReferrals, tiers);
+            const nextTier = getNextTier(totalReferrals, tiers);
+            const referralsToNext = getReferralsToNextTier(totalReferrals, tiers);
+
+            await this.referralModel.updateReferralStats({
+              user_id: referral.referrer_id,
+              total_referrals: totalReferrals,
+              active_referrals: activeReferrals,
+              completed_referrals: completedReferrals,
+              total_rewards_earned: totalRewardsEarned,
+              current_tier: currentTier?.tier_name,
+              next_tier: nextTier?.tier_name,
+              referrals_to_next_tier: referralsToNext
+            });
+
+            console.log(`Updated referrer stats automatically after first swap for user ${referral.referrer_id}`);
+          } catch (error) {
+            console.error('Error updating referrer stats after first swap:', error);
+            // Don't fail the process if stats update fails
           }
-        );
+        } else {
+          console.log(`[processFirstSwap] No reward calculated (${referrerReward}), skipping reward save`);
+        }
+      } else {
+        console.log(`[processFirstSwap] Reward already calculated: ${referral.referrer_reward_amount}`);
+        referrerReward = referral.referrer_reward_amount;
       }
 
-      // Calculate referrer reward
-      const referrerReward = await this.calculateReferrerReward(referral.referrer_id, swapVolume);
-      
-      if (referrerReward > 0) {
-        await this.referralModel.updateReferralReward(referral.id, referrerReward);
+      // Update referral with swap info (only if not already done)
+      if (!referral.first_swap_date) {
+        await this.referralModel.updateReferralSwap(referral.id, swapVolume);
+      }
 
-        // Send notification to referrer
-        await this.notificationModel.createNotificationByType(
-          referral.referrer_id,
-          'referral_reward',
-          'Referral Reward Earned!',
-          `You earned ${referrerReward} SEND from your friend's first swap!`,
-          {
-            referralId: referral.id,
-            amount: referrerReward,
-            swapVolume: swapVolume
-          },
-          {
-            priority: 'high',
-            actionUrl: '/referrals/rewards'
-          }
-        );
+      // Unlock mystery box (only if not already processed)
+      if (!referral.first_swap_date) {
+        const userBoxes = await this.mysteryBoxModel.findUserMysteryBoxes(userId, false);
+        mysteryBox = userBoxes.find(box => box.box_type === 'first_swap' && !box.unlocked_at);
+        
+        if (mysteryBox) {
+          await this.mysteryBoxModel.unlockMysteryBox(mysteryBox.id);
 
-        // Automatically refresh referrer's stats to reflect swap completion
-        try {
-          const referrals = await this.referralModel.findReferralsByReferrer(referral.referrer_id);
-          const totalReferrals = referrals.length;
-          const activeReferrals = referrals.filter(r => r.status === 'active').length;
-          const completedReferrals = referrals.filter(r => r.status === 'completed').length;
-          const totalRewardsEarned = referrals.reduce((sum, r) => sum + (r.referrer_reward_amount || 0), 0);
-
-          // Get tier info
-          const tiers = await this.getReferralTiers();
-          const currentTier = getCurrentTier(totalReferrals, tiers);
-          const nextTier = getNextTier(totalReferrals, tiers);
-          const referralsToNext = getReferralsToNextTier(totalReferrals, tiers);
-
-          await this.referralModel.updateReferralStats({
-            user_id: referral.referrer_id,
-            total_referrals: totalReferrals,
-            active_referrals: activeReferrals,
-            completed_referrals: completedReferrals,
-            total_rewards_earned: totalRewardsEarned,
-            current_tier: currentTier?.tier_name,
-            next_tier: nextTier?.tier_name,
-            referrals_to_next_tier: referralsToNext
-          });
-
-          console.log(`Updated referrer stats automatically after first swap for user ${referral.referrer_id}`);
-        } catch (error) {
-          console.error('Error updating referrer stats after first swap:', error);
-          // Don't fail the process if stats update fails
+          // Send notification to user
+          await this.notificationModel.createNotificationByType(
+            userId,
+            'mystery_box_unlocked',
+            'Mystery Box Unlocked!',
+            `Your mystery box has been unlocked! You received ${mysteryBox.amount} SEND tokens.`,
+            {
+              mysteryBoxId: mysteryBox.id,
+              amount: mysteryBox.amount,
+              rarityTier: mysteryBox.rarity_tier
+            },
+            {
+              priority: 'high',
+              actionUrl: '/mystery-boxes'
+            }
+          );
         }
       }
 
@@ -370,17 +389,29 @@ export class ReferralService {
    * Calculate referrer reward based on current tier
    */
   private async calculateReferrerReward(referrerId: string, swapVolume: number): Promise<number> {
+    console.log(`[calculateReferrerReward] Starting calculation for referrer: ${referrerId}, swapVolume: ${swapVolume}`);
+    
     const stats = await this.referralModel.getReferralStats(referrerId);
+    console.log(`[calculateReferrerReward] Referrer stats:`, stats);
+    
     const tiers = await this.getReferralTiers();
+    console.log(`[calculateReferrerReward] Available tiers:`, tiers.map(t => `${t.tier_name}:${t.min_referrals}-${t.max_referrals}:${t.reward_percentage}%`));
     
     const referralCount = stats?.total_referrals || 0;
+    console.log(`[calculateReferrerReward] Using referral count: ${referralCount}`);
+    
     const currentTier = getCurrentTier(referralCount, tiers);
+    console.log(`[calculateReferrerReward] Current tier:`, currentTier);
     
     if (!currentTier) {
+      console.log(`[calculateReferrerReward] No tier found, returning 0`);
       return 0;
     }
 
-    return calculateRewardAmount(swapVolume, currentTier.reward_percentage);
+    const reward = calculateRewardAmount(swapVolume, currentTier.reward_percentage);
+    console.log(`[calculateReferrerReward] Calculated reward: ${reward}`);
+    
+    return reward;
   }
 
   /**
