@@ -180,6 +180,21 @@ export class ReferralModel {
       .from('referrals')
       .update({
         referrer_reward_amount: rewardAmount,
+        referrer_reward_paid: false,
+        status: 'active'
+      })
+      .eq('id', referralId)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data as Referral;
+  }
+
+  async markRewardAsClaimed(referralId: string): Promise<Referral> {
+    const { data, error } = await this.supabase
+      .from('referrals')
+      .update({
         referrer_reward_paid: true,
         referrer_reward_paid_at: new Date().toISOString(),
         status: 'completed'

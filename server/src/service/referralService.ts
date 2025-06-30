@@ -148,6 +148,37 @@ export class ReferralService {
         }
       );
 
+      // Automatically refresh referrer's stats to reflect new referral
+      try {
+        const referrals = await this.referralModel.findReferralsByReferrer(validation.referrerId);
+        const totalReferrals = referrals.length;
+        const activeReferrals = referrals.filter(r => r.status === 'active').length;
+        const completedReferrals = referrals.filter(r => r.status === 'completed').length;
+        const totalRewardsEarned = referrals.reduce((sum, r) => sum + (r.referrer_reward_amount || 0), 0);
+
+        // Get tier info
+        const tiers = await this.getReferralTiers();
+        const currentTier = getCurrentTier(totalReferrals, tiers);
+        const nextTier = getNextTier(totalReferrals, tiers);
+        const referralsToNext = getReferralsToNextTier(totalReferrals, tiers);
+
+        await this.referralModel.updateReferralStats({
+          user_id: validation.referrerId,
+          total_referrals: totalReferrals,
+          active_referrals: activeReferrals,
+          completed_referrals: completedReferrals,
+          total_rewards_earned: totalRewardsEarned,
+          current_tier: currentTier?.tier_name,
+          next_tier: nextTier?.tier_name,
+          referrals_to_next_tier: referralsToNext
+        });
+
+        console.log(`Updated referrer stats automatically for user ${validation.referrerId}`);
+      } catch (error) {
+        console.error('Error updating referrer stats:', error);
+        // Don't fail the signup if stats update fails
+      }
+
       return { success: true, referral };
 
     } catch (error) {
@@ -226,6 +257,37 @@ export class ReferralService {
             actionUrl: '/referrals/rewards'
           }
         );
+
+        // Automatically refresh referrer's stats to reflect swap completion
+        try {
+          const referrals = await this.referralModel.findReferralsByReferrer(referral.referrer_id);
+          const totalReferrals = referrals.length;
+          const activeReferrals = referrals.filter(r => r.status === 'active').length;
+          const completedReferrals = referrals.filter(r => r.status === 'completed').length;
+          const totalRewardsEarned = referrals.reduce((sum, r) => sum + (r.referrer_reward_amount || 0), 0);
+
+          // Get tier info
+          const tiers = await this.getReferralTiers();
+          const currentTier = getCurrentTier(totalReferrals, tiers);
+          const nextTier = getNextTier(totalReferrals, tiers);
+          const referralsToNext = getReferralsToNextTier(totalReferrals, tiers);
+
+          await this.referralModel.updateReferralStats({
+            user_id: referral.referrer_id,
+            total_referrals: totalReferrals,
+            active_referrals: activeReferrals,
+            completed_referrals: completedReferrals,
+            total_rewards_earned: totalRewardsEarned,
+            current_tier: currentTier?.tier_name,
+            next_tier: nextTier?.tier_name,
+            referrals_to_next_tier: referralsToNext
+          });
+
+          console.log(`Updated referrer stats automatically after first swap for user ${referral.referrer_id}`);
+        } catch (error) {
+          console.error('Error updating referrer stats after first swap:', error);
+          // Don't fail the process if stats update fails
+        }
       }
 
       return { 
@@ -280,8 +342,13 @@ export class ReferralService {
       // Get referral link
       const referralLink = await this.referralModel.findReferralLinkByUser(userId);
 
+      // Get tier information for progress calculation
+      const tiers = await this.getReferralTiers();
+      const nextTier = getNextTier(stats.total_referrals, tiers);
+
       return {
         ...stats,
+        next_tier_min_referrals: nextTier?.min_referrals,
         referralLink: referralLink ? `${process.env.FRONTEND_URL || 'https://pluto-wallet.com'}/invite/${referralLink.referral_code}` : null,
         referralCode: referralLink?.referral_code
       };
