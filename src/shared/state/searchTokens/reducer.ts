@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { BIRDEYE_API_KEY } from '@env';
-import { searchTokens as apiSearchTokens, TokenSearchParams } from '@/modules/data-module/services/tokenService';
+import { searchTokens as apiSearchTokens, searchTokensJupiterUltra, TokenSearchParams } from '@/modules/data-module/services/tokenService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 // Token type for trending tokens (simplified from BirdEye API)
@@ -146,6 +146,35 @@ export const searchTokensApi = createAsyncThunk(
   }
 );
 
+// Async thunk for searching tokens via Jupiter Ultra API (fallback)
+export const searchTokensJupiterUltraApi = createAsyncThunk(
+  'searchTokens/searchJupiterUltraApi',
+  async (query: string, { rejectWithValue }) => {
+    try {
+      if (!query.trim()) {
+        return [];
+      }
+      
+      console.log('🔍 Searching with Jupiter Ultra API as fallback for query:', query);
+      const result = await searchTokensJupiterUltra(query);
+      
+      // Filter out tokens with invalid properties
+      const validTokens = result.filter(token => 
+        token && 
+        token.address && 
+        token.symbol !== null && token.symbol !== undefined &&
+        token.name !== null && token.name !== undefined &&
+        token.decimals !== null && token.decimals !== undefined
+      );
+      
+      console.log('🔍 Jupiter Ultra API returned', validTokens.length, 'valid tokens');
+      return validTokens;
+    } catch (error: any) {
+      return rejectWithValue(error.message || 'Failed to search tokens via Jupiter Ultra');
+    }
+  }
+);
+
 const searchTokensSlice = createSlice({
   name: 'searchTokens',
   initialState,
@@ -230,6 +259,30 @@ const searchTokensSlice = createSlice({
         state.searchError = action.payload as string;
         
         // Keep local filtered results if API search fails
+        if (state.isSearchingApi) {
+          state.filteredTokens = [];
+        }
+      })
+      
+      // Jupiter Ultra API search (fallback)
+      .addCase(searchTokensJupiterUltraApi.pending, (state) => {
+        state.searchLoading = true;
+        state.searchError = null;
+      })
+      .addCase(searchTokensJupiterUltraApi.fulfilled, (state, action) => {
+        state.searchLoading = false;
+        state.searchResults = action.payload;
+        
+        // Update filtered tokens with Jupiter Ultra search results
+        if (state.isSearchingApi) {
+          state.filteredTokens = action.payload;
+        }
+      })
+      .addCase(searchTokensJupiterUltraApi.rejected, (state, action) => {
+        state.searchLoading = false;
+        state.searchError = action.payload as string;
+        
+        // Keep local filtered results if Jupiter Ultra search fails
         if (state.isSearchingApi) {
           state.filteredTokens = [];
         }

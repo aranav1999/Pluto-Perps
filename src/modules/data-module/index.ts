@@ -31,6 +31,7 @@ export {
   estimateTokenUsdValue,
   fetchTokenList,
   searchTokens,
+  searchTokensJupiterUltra,
   toBaseUnits
 } from './services/tokenService';
 

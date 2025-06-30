@@ -362,6 +362,119 @@ export interface TokenSearchParams {
 }
 
 /**
+ * Interface for Jupiter Ultra API token data
+ */
+export interface JupiterUltraToken {
+  id: string;
+  name: string;
+  symbol: string;
+  icon: string;
+  decimals: number;
+  dev: string;
+  circSupply: number;
+  totalSupply: number;
+  tokenProgram: string;
+  mintAuthority: string;
+  freezeAuthority: string;
+  firstPool: {
+    id: string;
+    createdAt: string;
+  };
+  holderCount: number;
+  audit: {
+    topHoldersPercentage: number;
+    devBalancePercentage: number;
+    permanentControlEnabled: boolean;
+    highSingleOwnership: boolean;
+  };
+  organicScore: number;
+  organicScoreLabel: string;
+  isVerified: boolean;
+  tags: string[];
+  fdv: number;
+  mcap: number;
+  usdPrice: number;
+  priceBlockId: number;
+  liquidity: number;
+  stats5m?: any;
+  stats1h?: any;
+  stats6h?: any;
+  stats24h?: {
+    priceChange: number;
+    holderChange: number;
+    liquidityChange: number;
+    volumeChange: number;
+    buyVolume: number;
+    sellVolume: number;
+    buyOrganicVolume: number;
+    sellOrganicVolume: number;
+    numBuys: number;
+    numSells: number;
+    numTraders: number;
+    numOrganicBuyers: number;
+    numNetBuyers: number;
+  };
+  updatedAt: string;
+}
+
+/**
+ * Searches for tokens using Jupiter Ultra API (fallback when other searches return empty)
+ */
+export async function searchTokensJupiterUltra(query: string): Promise<TokenInfo[]> {
+  try {
+    if (!query || query.trim() === '') {
+      return [];
+    }
+
+    console.log(`[TokenService] Searching tokens using Jupiter Ultra API with query: ${query}`);
+    
+    const url = `https://lite-api.jup.ag/ultra/v1/search?query=${encodeURIComponent(query.trim())}`;
+    
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+      }
+    });
+    
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`[TokenService] Jupiter Ultra API error: ${response.status}, ${errorText}`);
+      throw new Error(`Failed to search tokens via Jupiter Ultra: ${response.status}`);
+    }
+    
+    const data: JupiterUltraToken[] = await response.json();
+    
+    if (Array.isArray(data) && data.length > 0) {
+      // Transform Jupiter Ultra tokens to TokenInfo format
+      const transformedTokens = data.map((item: JupiterUltraToken) => ({
+        address: item.id,
+        symbol: item.symbol || 'Unknown',
+        name: item.name || 'Unknown Token',
+        decimals: item.decimals !== undefined ? item.decimals : 9,
+        logoURI: item.icon || '',
+        price: item.usdPrice || 0,
+        marketCap: item.mcap || item.fdv || 0,
+        volume24h: item.stats24h?.buyVolume && item.stats24h?.sellVolume 
+          ? item.stats24h.buyVolume + item.stats24h.sellVolume 
+          : 0,
+        priceChange24h: item.stats24h?.priceChange || 0,
+        liquidity: item.liquidity || 0
+      }));
+
+      console.log(`[TokenService] Jupiter Ultra API returned ${transformedTokens.length} tokens`);
+      return transformedTokens;
+    }
+    
+    console.log(`[TokenService] Jupiter Ultra API returned empty results for query: ${query}`);
+    return [];
+  } catch (error) {
+    console.error('Error searching tokens from Jupiter Ultra API:', error);
+    return [];
+  }
+}
+
+/**
  * Searches for tokens using Birdeye search API
  */
 export async function searchTokens(params: TokenSearchParams): Promise<TokenInfo[]> {
