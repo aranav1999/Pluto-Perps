@@ -357,19 +357,24 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     <View style={[styles.dockContainer, { paddingBottom: Math.max(insets.bottom, 16) }]} pointerEvents="box-none">
       {/* Main tabs dock */}
       <Animated.View style={[styles.mainDock, { width: mainDockWidth }]}>
-        <BlurView tint="systemUltraThinMaterialLight" intensity={80} style={styles.blurContainer}>
-          {/* Pure glass highlight overlay */}
+        <BlurView tint="light" intensity={30} style={styles.blurContainer}>
+          {/* Main glass background */}
+          <View style={styles.glassBackground} />
+          {/* Specular highlight - mimics the inset box-shadow effect */}
           <LinearGradient
             colors={[
-              'rgba(255, 255, 255, 0.12)',
+              'rgba(255, 255, 255, 0.25)',
+              'rgba(255, 255, 255, 0.05)',
               'transparent',
               'transparent',
-              'rgba(255, 255, 255, 0.06)'
+              'rgba(255, 255, 255, 0.08)'
             ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={styles.liquidGlassOverlay}
+            style={styles.specularHighlight}
           />
+          {/* Inner glow border effect */}
+          <View style={styles.innerGlow} />
           {isSearchExpanded ? (
             // Collapsed state - show back/menu button
             <TouchableOpacity
@@ -409,19 +414,24 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
       {/* Search dock */}
       {searchTab && (
         <Animated.View style={[styles.searchDock, { width: searchDockWidth }]}>
-          <BlurView tint="systemUltraThinMaterialLight" intensity={80} style={styles.searchBlurContainer}>
-            {/* Pure glass highlight overlay */}
+          <BlurView tint="light" intensity={30} style={styles.searchBlurContainer}>
+            {/* Main glass background */}
+            <View style={styles.searchGlassBackground} />
+            {/* Specular highlight - mimics the inset box-shadow effect */}
             <LinearGradient
               colors={[
-                'rgba(255, 255, 255, 0.12)',
+                'rgba(255, 255, 255, 0.25)',
+                'rgba(255, 255, 255, 0.05)',
                 'transparent',
                 'transparent',
-                'rgba(255, 255, 255, 0.06)'
+                'rgba(255, 255, 255, 0.08)'
               ]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.searchLiquidGlassOverlay}
+              style={styles.searchSpecularHighlight}
             />
+            {/* Inner glow border effect */}
+            <View style={styles.searchInnerGlow} />
             {isSearchExpanded ? (
               // Expanded search bar
               <View style={styles.expandedSearchContent}>
@@ -504,14 +514,14 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 6,
     },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 8,
-    // Pure glass effect - subtle border
+    shadowOpacity: 0.3,
+    shadowRadius: 15,
+    elevation: 10,
+    // Transparent glass effect - true liquid glass
     borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   searchDock: {
     borderRadius: 18,
@@ -519,20 +529,77 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 6,
     },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 8,
-    // Pure glass effect - subtle border
+    shadowOpacity: 0.3,
+    shadowRadius: 15,
+    elevation: 10,
+    // Transparent glass effect - true liquid glass
     borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   blurContainer: {
     backgroundColor: 'transparent',
   },
   searchBlurContainer: {
     backgroundColor: 'transparent',
+  },
+  // Glass effect layers
+  glassBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 20,
+  },
+  searchGlassBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 18,
+  },
+  specularHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 20,
+    opacity: 0.8,
+  },
+  searchSpecularHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
+    opacity: 0.8,
+  },
+  innerGlow: {
+    position: 'absolute',
+    top: 0.5,
+    left: 0.5,
+    right: 0.5,
+    bottom: 0.5,
+    borderRadius: 19.5,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  searchInnerGlow: {
+    position: 'absolute',
+    top: 0.5,
+    left: 0.5,
+    right: 0.5,
+    bottom: 0.5,
+    borderRadius: 17.5,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   dockContent: {
     flexDirection: 'row',
@@ -606,5 +673,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 8,
+  },
+  depthOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 20,
+  },
+  searchDepthOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
   },
 });
