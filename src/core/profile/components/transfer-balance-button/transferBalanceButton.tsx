@@ -62,6 +62,7 @@ export interface TransferBalanceButtonProps {
   buttonLabel?: string;
   externalModalVisible?: boolean;
   externalSetModalVisible?: (visible: boolean) => void;
+  hideButton?: boolean; // Hide the button completely, only show modal
 }
 
 const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
@@ -76,6 +77,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   buttonLabel = 'Send to Wallet',
   externalModalVisible,
   externalSetModalVisible,
+  hideButton = false,
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -670,13 +672,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
   return (
     <View style={styles.container}>
-      {!showOnlyTransferButton && (
+      {!showOnlyTransferButton && !hideButton && (
         <TouchableOpacity style={styles.btn} onPress={handlePressFollowButton}>
           <Text style={styles.text}>{followLabel}</Text>
         </TouchableOpacity>
       )}
 
-      {(showSendToWalletButton || showOnlyTransferButton) && (
+      {(showSendToWalletButton || showOnlyTransferButton) && !hideButton && (
         <TouchableOpacity
           style={[styles.btn, showOnlyTransferButton && styles.fullWidthBtn]}
           onPress={handlePressSendToWallet}

@@ -51,6 +51,7 @@ import ExternalLinkIcon from './ExternalLinkIcon';
 import EmptyWalletIcon from './EmptyWalletIcon';
 import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
+import CloseIcon from './CloseIcon';
 
 export default {
   Google,
@@ -105,4 +106,5 @@ export default {
   Lightning,
   Graph,
   GiftIcon,
+  CloseIcon,
 };
