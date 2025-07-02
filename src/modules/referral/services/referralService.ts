@@ -29,6 +29,7 @@ interface ReferralApiResponse {
     next_tier: string;
     referrals_to_next_tier: number;
     total_referrals: number;
+    next_tier_min_referrals?: number;
     referralLink: string;
     referralCode: string;
   };
@@ -88,7 +89,8 @@ class ReferralService {
       // Transform API response to frontend format
       const currentReferrals = data.stats.total_referrals || 0;
       const referralsToNextTier = data.stats.referrals_to_next_tier || 0;
-      const maxProgressForNextTier = currentReferrals + referralsToNextTier;
+      // maxTierProgress should be the next tier's minimum requirement, not current + needed
+      const maxProgressForNextTier = data.stats.next_tier_min_referrals || (currentReferrals + referralsToNextTier);
 
       const transformedStats = {
         totalEarned: data.stats.total_rewards_earned || 0,
@@ -98,7 +100,7 @@ class ReferralService {
         currentTier: data.stats.current_tier || 'Bronze',
         nextTier: data.stats.next_tier || 'Silver',
         tierProgress: currentReferrals,
-        maxTierProgress: maxProgressForNextTier, // Use API data instead of hardcoded values
+        maxTierProgress: maxProgressForNextTier, // Fixed: Use next tier's total requirement
         nextTierRequirement: this.getNextTierRequirement(data.stats.next_tier, data.stats.referrals_to_next_tier),
         referralLink: data.stats.referralLink || '',
         referralCode: data.stats.referralCode || ''

@@ -697,7 +697,7 @@ export class JupiterService {
           // Process first swap for referral rewards (async, non-blocking)
           this.processFirstSwapReferral(
             walletPublicKey.toString(),
-            parseFloat(orderData.outAmount),
+            parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals), // Convert from base units to token amount
             executeResponse.signature
           );
           
@@ -816,7 +816,7 @@ export class JupiterService {
           // Process first swap for referral rewards (async, non-blocking)
           this.processFirstSwapReferral(
             walletPublicKey.toString(),
-            parseFloat(orderData.outAmount),
+            parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals), // Convert from base units to token amount
             executeResponse.signature
           );
 

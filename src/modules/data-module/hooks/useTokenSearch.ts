@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { TokenInfo } from '../types/tokenTypes';
-import { fetchTokenList, searchTokens, TokenSearchParams, TokenListParams } from '../services/tokenService';
+import { fetchTokenList, searchTokens, searchTokensJupiterUltra, TokenSearchParams, TokenListParams } from '../services/tokenService';
 
 // Timeout for token fetch operations (in milliseconds)
 const TOKEN_FETCH_TIMEOUT = 15000;
@@ -83,7 +83,7 @@ export function useTokenSearch(
       }
       
       // Prepare parameters based on search type
-      let fetchPromise: Promise<TokenInfo[]>;
+      let result: TokenInfo[];
       if (debouncedQuery.trim() === '') {
         // If no search query, fetch top tokens sorted by volume (consistent with fetchTokenList defaults)
         const params: TokenListParams = {
@@ -93,9 +93,19 @@ export function useTokenSearch(
           limit: 20
         };
         
-        fetchPromise = fetchTokenList(params);
+        const fetchPromise = fetchTokenList(params);
+        
+        // Setup timeout for the fetch operation
+        const timeoutPromise = new Promise<TokenInfo[]>((_, reject) => {
+          timeoutRef.current = setTimeout(() => {
+            reject(new Error('Token fetch timeout, please try again.'));
+          }, TOKEN_FETCH_TIMEOUT);
+        });
+        
+        // Race between fetch and timeout
+        result = await Promise.race([fetchPromise, timeoutPromise]);
       } else {
-        // If we have a search query, use the search API
+        // If we have a search query, use the search API with Jupiter Ultra fallback
         const params: TokenSearchParams = {
           keyword: debouncedQuery,
           sort_by: 'volume_24h_usd',
@@ -104,18 +114,50 @@ export function useTokenSearch(
           limit: 20
         };
         
-        fetchPromise = searchTokens(params);
+        console.log('[useTokenSearch] Searching with Birdeye API for:', debouncedQuery);
+        
+        // First try Birdeye search API
+        const birdeyePromise = searchTokens(params);
+        const timeoutPromise = new Promise<TokenInfo[]>((_, reject) => {
+          timeoutRef.current = setTimeout(() => {
+            reject(new Error('Token fetch timeout, please try again.'));
+          }, TOKEN_FETCH_TIMEOUT);
+        });
+        
+        result = await Promise.race([birdeyePromise, timeoutPromise]);
+        
+        // If Birdeye returns empty results and this is not a loadMore operation, try Jupiter Ultra
+        if (result.length === 0 && !isLoadingMore && debouncedQuery.trim()) {
+          console.log('[useTokenSearch] Birdeye returned empty results, trying Jupiter Ultra as fallback for:', debouncedQuery);
+          
+          try {
+            // Clear previous timeout and setup new one for Jupiter Ultra
+            if (timeoutRef.current) {
+              clearTimeout(timeoutRef.current);
+              timeoutRef.current = null;
+            }
+            
+            const jupiterPromise = searchTokensJupiterUltra(debouncedQuery);
+            const jupiterTimeoutPromise = new Promise<TokenInfo[]>((_, reject) => {
+              timeoutRef.current = setTimeout(() => {
+                reject(new Error('Jupiter Ultra search timeout, please try again.'));
+              }, TOKEN_FETCH_TIMEOUT);
+            });
+            
+            const jupiterResult = await Promise.race([jupiterPromise, jupiterTimeoutPromise]);
+            
+            if (jupiterResult.length > 0) {
+              console.log('[useTokenSearch] Jupiter Ultra returned', jupiterResult.length, 'tokens');
+              result = jupiterResult;
+            } else {
+              console.log('[useTokenSearch] Jupiter Ultra also returned empty results');
+            }
+          } catch (jupiterError) {
+            console.warn('[useTokenSearch] Jupiter Ultra fallback failed:', jupiterError);
+            // Keep the original empty result from Birdeye
+          }
+        }
       }
-      
-      // Setup timeout for the fetch operation
-      const timeoutPromise = new Promise<TokenInfo[]>((_, reject) => {
-        timeoutRef.current = setTimeout(() => {
-          reject(new Error('Token fetch timeout, please try again.'));
-        }, TOKEN_FETCH_TIMEOUT);
-      });
-      
-      // Race between fetch and timeout
-      const result = await Promise.race([fetchPromise, timeoutPromise]);
       
       // Clear timeout if fetch succeeded
       if (timeoutRef.current) {

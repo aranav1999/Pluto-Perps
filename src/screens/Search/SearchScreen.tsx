@@ -27,6 +27,7 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import {
   fetchTrendingTokens,
   searchTokensApi,
+  searchTokensJupiterUltraApi,
   setSearchQuery,
   clearSearch,
   TrendingToken
@@ -270,9 +271,17 @@ export default function SearchScreen() {
       }
 
       // Debounce API search by 500ms
-      searchTimeoutRef.current = setTimeout(() => {
-        console.log('🔍 No local results found, searching API for:', searchQuery);
-        dispatch(searchTokensApi(searchQuery));
+      searchTimeoutRef.current = setTimeout(async () => {
+        console.log('🔍 No local results found, searching Birdeye API for:', searchQuery);
+
+        // First try the regular Birdeye API search
+        const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
+
+        // If Birdeye search returns empty results, try Jupiter Ultra as fallback
+        if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
+          console.log('🔍 Birdeye API returned empty results, trying Jupiter Ultra as fallback for:', searchQuery);
+          dispatch(searchTokensJupiterUltraApi(searchQuery));
+        }
       }, 500);
     }
 
@@ -840,11 +849,16 @@ export default function SearchScreen() {
           </Text>
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={() => {
+            onPress={async () => {
               if (trendingError) {
                 dispatch(fetchTrendingTokens());
               } else if (searchQuery.trim()) {
-                dispatch(searchTokensApi(searchQuery));
+                // Try Birdeye API first, then Jupiter Ultra as fallback
+                const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
+                if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
+                  console.log('🔍 Retry: Birdeye API returned empty results, trying Jupiter Ultra as fallback');
+                  dispatch(searchTokensJupiterUltraApi(searchQuery));
+                }
               }
             }}
           >
