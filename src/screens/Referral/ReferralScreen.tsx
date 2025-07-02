@@ -1,14 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
-    StyleSheet,
     ScrollView,
     TouchableOpacity,
     Pressable,
     Alert,
     Share,
     Clipboard,
+    Animated,
+    Modal,
+    Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -17,29 +19,17 @@ import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import { AppHeader } from '@/core/shared-ui';
 import { referralService } from '@/modules/referral';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
+import { styles } from './ReferralScreen.styles';
+
+const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
 interface ReferralStats {
-    totalEarned: number;
-    weeklyEarnings: number;
-    monthlyEarnings: number;
-    bonuses: number;
-    currentTier: string;
-    nextTier: string;
-    tierProgress: number;
-    maxTierProgress: number;
-    nextTierRequirement: string;
     referralLink: string;
     referralCode: string;
-}
-
-interface RecentEarning {
-    id: string;
-    name: string;
-    timeAgo: string;
-    amount: number;
 }
 
 const ReferralScreen: React.FC = () => {
@@ -50,28 +40,22 @@ const ReferralScreen: React.FC = () => {
     const navigation = useAppNavigation();
 
     const [stats, setStats] = useState<ReferralStats>({
-        totalEarned: 1247.85,
-        weeklyEarnings: 127.50,
-        monthlyEarnings: 127,
-        bonuses: 300,
-        currentTier: 'Silver',
-        nextTier: 'Gold',
-        tierProgress: 12,
-        maxTierProgress: 30,
-        nextTierRequirement: 'refer 18 more friends for 60% commission',
-        referralLink: 'invite.plutomobile.app/ray',
-        referralCode: 'RAY'
+        referralLink: 'wallet.crypto/invite/yourcode',
+        referralCode: 'YOURCODE'
     });
 
-    const [recentEarnings, setRecentEarnings] = useState<RecentEarning[]>([
-        { id: '1', name: 'Sarah J.', timeAgo: '2h ago', amount: 12.5 },
-        { id: '2', name: 'Mike C.', timeAgo: '1d ago', amount: 25 },
-        { id: '3', name: 'Emma W.', timeAgo: '2d ago', amount: 8.75 },
-    ]);
-
-    const [expandedEarnings, setExpandedEarnings] = useState(false);
     const [loading, setLoading] = useState(true);
     const [generatingLink, setGeneratingLink] = useState(false);
+    const [showRewardsDrawer, setShowRewardsDrawer] = useState(false);
+
+    // Copy button animation refs
+    const copyIconOpacity = useRef(new Animated.Value(1)).current;
+    const checkIconOpacity = useRef(new Animated.Value(0)).current;
+    const checkIconScale = useRef(new Animated.Value(0)).current;
+    const copyIconScale = useRef(new Animated.Value(1)).current;
+    const buttonBackgroundOpacity = useRef(new Animated.Value(0)).current;
+    const copyIconRotation = useRef(new Animated.Value(0)).current;
+    const checkIconRotation = useRef(new Animated.Value(0)).current;
 
     // Load referral data on component mount
     useEffect(() => {
@@ -82,6 +66,109 @@ const ReferralScreen: React.FC = () => {
             console.log('ReferralScreen: No user address, user not logged in');
         }
     }, [userAddress]);
+
+    const animateCopyButton = () => {
+        Animated.sequence([
+            Animated.parallel([
+                Animated.spring(copyIconScale, {
+                    toValue: 0.6,
+                    tension: 400,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconOpacity, {
+                    toValue: 0,
+                    duration: 180,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconRotation, {
+                    toValue: 1,
+                    duration: 180,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(buttonBackgroundOpacity, {
+                    toValue: 1,
+                    duration: 150,
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(80),
+                    Animated.parallel([
+                        Animated.spring(checkIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconOpacity, {
+                            toValue: 1,
+                            duration: 250,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconRotation, {
+                            toValue: 1,
+                            duration: 300,
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+            Animated.delay(400),
+            // Make check icon disappearing and copy icon reappearing overlap more
+            Animated.parallel([
+                // Check icon disappearing
+                Animated.parallel([
+                    Animated.spring(checkIconScale, {
+                        toValue: 0,
+                        tension: 200,
+                        friction: 10,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(checkIconOpacity, {
+                        toValue: 0,
+                        duration: 150,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(checkIconRotation, {
+                        toValue: 2,
+                        duration: 150,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(buttonBackgroundOpacity, {
+                        toValue: 0,
+                        duration: 200,
+                        useNativeDriver: true,
+                    }),
+                ]),
+                // Copy icon reappearing (starts with small delay)
+                Animated.sequence([
+                    Animated.delay(50),
+                    Animated.parallel([
+                        Animated.spring(copyIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconOpacity, {
+                            toValue: 1,
+                            duration: 200,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconRotation, {
+                            toValue: 2,
+                            duration: 200,
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+        ]).start(() => {
+            // Reset rotation values after animation completes
+            copyIconRotation.setValue(0);
+            checkIconRotation.setValue(0);
+        });
+    };
 
     const loadReferralData = async () => {
         if (!userAddress) {
@@ -99,28 +186,22 @@ const ReferralScreen: React.FC = () => {
 
             if (!apiConnected) {
                 console.error('ReferralScreen: API not reachable, using mock data');
-                Alert.alert('Connection Error', 'Unable to connect to server. Using mock data.');
                 return;
             }
 
-            console.log('ReferralScreen: Fetching stats and history...');
-            const [statsData, historyData] = await Promise.all([
-                referralService.getUserReferralStats(userAddress),
-                referralService.getUserReferralHistory(userAddress)
-            ]);
-
+            const statsData = await referralService.getUserReferralStats(userAddress);
             console.log('ReferralScreen: Received stats:', statsData);
-            console.log('ReferralScreen: Received history:', historyData);
 
             // Check if referral link is missing and generate one
             if (!statsData.referralLink || !statsData.referralCode) {
                 console.log('ReferralScreen: No referral link found, generating one...');
                 await generateReferralLinkAndUpdateStats();
             } else {
-                setStats(statsData);
+                setStats({
+                    referralLink: statsData.referralLink,
+                    referralCode: statsData.referralCode
+                });
             }
-
-            setRecentEarnings(historyData);
         } catch (error) {
             console.error('ReferralScreen: Error loading referral data:', error);
             // If no referral link exists, try to generate one
@@ -147,11 +228,10 @@ const ReferralScreen: React.FC = () => {
             const linkData = await referralService.generateReferralLink(userAddress, userPublicKey);
 
             // Update stats with new link
-            setStats(prev => ({
-                ...prev,
+            setStats({
                 referralLink: linkData.referralLink,
                 referralCode: linkData.referralCode
-            }));
+            });
 
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (error) {
@@ -175,21 +255,14 @@ const ReferralScreen: React.FC = () => {
             const linkData = await referralService.generateReferralLink(userAddress, userPublicKey);
             console.log('ReferralScreen: Generated link data:', linkData);
 
-            // Fetch updated stats after link generation
-            const updatedStats = await referralService.getUserReferralStats(userAddress);
-            console.log('ReferralScreen: Updated stats after link generation:', updatedStats);
-
-            setStats(updatedStats);
+            setStats({
+                referralLink: linkData.referralLink,
+                referralCode: linkData.referralCode
+            });
+            
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (error) {
             console.error('ReferralScreen: Error generating referral link:', error);
-            // Set stats with empty link to show the UI
-            try {
-                const statsData = await referralService.getUserReferralStats(userAddress);
-                setStats(statsData);
-            } catch (statsError) {
-                console.error('ReferralScreen: Error loading stats after link generation failed:', statsError);
-            }
         } finally {
             setGeneratingLink(false);
         }
@@ -209,7 +282,7 @@ const ReferralScreen: React.FC = () => {
 
             await Clipboard.setString(linkToCopy);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            Alert.alert('Copied!', 'Referral link copied to clipboard');
+            animateCopyButton();
         } catch (error) {
             Alert.alert('Error', 'Failed to copy link');
         }
@@ -247,23 +320,89 @@ const ReferralScreen: React.FC = () => {
         }
     };
 
-    const formatCurrency = (amount: number) => {
-        return `$${amount.toFixed(2)}`;
+    const handleSeeHowRewardsWork = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        setShowRewardsDrawer(true);
     };
 
-    const formatEarning = (amount: number) => {
-        return `+$${amount.toFixed(amount < 1 ? 2 : 0)}`;
-    };
+    // Tier data for rewards
+    const tierData = [
+        { name: 'Rookie', tier: 'Tier 1', referrals: '1-10', reward: '10%' },
+        { name: 'Novice', tier: 'Tier 2', referrals: '11-30', reward: '20%' },
+        { name: 'Expert', tier: 'Tier 3', referrals: '31-60', reward: '30%' },
+        { name: 'Master', tier: 'Tier 4', referrals: '61-100', reward: '40%' },
+        { name: 'Legend', tier: 'Tier 5', referrals: '100+', reward: '50%' },
+    ];
 
-    const getTierProgressPercentage = () => {
-        return (stats.tierProgress / stats.maxTierProgress) * 100;
-    };
+    const RewardsDrawer = () => (
+        <Modal
+            visible={showRewardsDrawer}
+            transparent
+            animationType="slide"
+            onRequestClose={() => setShowRewardsDrawer(false)}
+        >
+            <View style={styles.drawerBackdrop}>
+                <TouchableOpacity 
+                    style={styles.drawerBackdropTouchable}
+                    activeOpacity={1}
+                    onPress={() => setShowRewardsDrawer(false)}
+                />
+                <View style={styles.drawerContainer}>
+                    <ScrollView 
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{ paddingBottom: 24 }}
+                    >
+                        {/* Header */}
+                        <View style={styles.drawerHeader}>
+                            <Text style={styles.drawerTitle}>Tiers & Rewards</Text>
+                            <Text style={styles.drawerSubtitle}>
+                                The more friends you invite, the higher your rewards. Here's exactly what you earn at each tier:
+                            </Text>
+                        </View>
+
+                        {/* Tiers Table */}
+                        <View style={styles.tiersTable}>
+                            {/* Table Header */}
+                            <View style={styles.tableHeader}>
+                                <Text style={styles.tableHeaderText}>Tier</Text>
+                                <Text style={styles.tableHeaderText}>Referrals</Text>
+                                <Text style={styles.tableHeaderText}>Reward</Text>
+                            </View>
+
+                            {/* Table Rows */}
+                            {tierData.map((tier, index) => (
+                                <View key={index} style={styles.tableRow}>
+                                    <View style={styles.tierColumn}>
+                                        <Text style={styles.tierName}>{tier.name}</Text>
+                                        <Text style={styles.tierNumber}>({tier.tier})</Text>
+                                    </View>
+                                    <Text style={styles.referralsText}>{tier.referrals}</Text>
+                                    <Text style={styles.rewardText}>{tier.reward}</Text>
+                                </View>
+                            ))}
+                        </View>
+
+                        {/* Friends Win Section */}
+                        <View style={styles.friendsWinSection}>
+                            <View style={styles.giftIconContainer}>
+                                <Icons.GiftIcon width={24} height={24} />
+                            </View>
+                            <Text style={styles.friendsWinTitle}>Your Friends Win Too!</Text>
+                            <Text style={styles.friendsWinDescription}>
+                                Each friend you invite gets a Mystery Box worth up to $20 — instantly!
+                            </Text>
+                        </View>
+                    </ScrollView>
+                </View>
+            </View>
+        </Modal>
+    );
 
     return (
         <SafeAreaView style={styles.container}>
-            {/* Back Button */}
-            <View style={styles.backButtonContainer}>
-                <TouchableOpacity
+            {/* Header with Back Button */}
+            <View style={styles.header}>
+                <TouchableOpacity 
                     style={styles.backButton}
                     onPress={() => {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -272,484 +411,153 @@ const ReferralScreen: React.FC = () => {
                 >
                     <Icons.ArrowLeft width={24} height={24} color={COLORS.white} />
                 </TouchableOpacity>
+                <View style={styles.headerSpacer} />
             </View>
 
+            {/* Scrollable Content */}
             <ScrollView
                 style={styles.scrollView}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
             >
-                {/* Header */}
-                <View style={styles.header}>
-                    <Text style={styles.totalEarnedAmount}>
-                        {formatCurrency(stats.totalEarned)}
+                {/* Main Title */}
+                <View style={styles.titleSection}>
+                    <Text style={styles.mainTitle}>
+                        Invite friends,{'\n'}Earn cash weekly!
                     </Text>
-                    <Text style={styles.totalEarnedLabel}>Total Earned</Text>
+                    <Text style={styles.subtitle}>
+                        Friends trade. You get paid. 🤑
+                    </Text>
                 </View>
 
-                {/* Weekly Earnings Card */}
-                <View style={styles.weeklyCard}>
-                    <Text style={styles.weeklyAmount}>
-                        {formatCurrency(stats.weeklyEarnings)}
-                    </Text>
-                    <Text style={styles.weeklyLabel}>This Week's Earnings</Text>
-                </View>
-
-                {/* Claim Earnings Button */}
-                <TouchableOpacity
-                    style={styles.claimButton}
-                    onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        Alert.alert('Coming Soon', 'Claim earnings feature will be available soon');
-                    }}
-                >
-                    <Text style={styles.claimButtonText}>$ Claim Earnings</Text>
-                </TouchableOpacity>
-
-                {/* Current Tier Section */}
-                <View style={styles.tierSection}>
-                    <View style={styles.tierHeader}>
-                        <Text style={styles.tierLabel}>Current Tier</Text>
-                        <View style={styles.tierBadge}>
-                            <Text style={styles.tierBadgeText}>
-                                {stats.currentTier} • {Math.round(getTierProgressPercentage())}%
-                            </Text>
-                        </View>
+                {/* Commission Card */}
+                <View style={styles.commissionCard}>
+                    <View style={styles.commissionIcon}>
+                        <Icons.CoinStack width={32} height={32} />
                     </View>
-
-                    {/* Progress Section */}
-                    <View style={styles.progressSection}>
-                        <View style={styles.progressHeader}>
-                            <Text style={styles.progressTitle}>Progress to {stats.nextTier}</Text>
-                            <Text style={styles.progressCount}>
-                                {stats.tierProgress}/{stats.maxTierProgress}
-                            </Text>
-                        </View>
-
-                        <View style={styles.progressBarContainer}>
-                            <View style={styles.progressBarBackground}>
-                                <View
-                                    style={[
-                                        styles.progressBarFill,
-                                        { width: `${getTierProgressPercentage()}%` }
-                                    ]}
-                                />
-                            </View>
-                        </View>
-
-                        <Text style={styles.progressDescription}>
-                            {stats.nextTierRequirement}
+                    <View style={styles.commissionTextContainer}>
+                        <Text style={styles.commissionTitle}>
+                            Earn up to <Text style={styles.commissionPercent}>40%</Text> commission
+                        </Text>
+                        <Text style={styles.commissionSubtitle}>
+                            on your friends' trades
                         </Text>
                     </View>
                 </View>
 
-                {/* Invite Section */}
-                <View style={styles.inviteSection}>
-                    <Text style={styles.inviteTitle}>Invite friends, earn cash</Text>
-                    <Text style={styles.inviteSubtitle}>
-                        Earn fees on every trade your friends make
-                    </Text>
-                </View>
-
-                {/* Earnings Details */}
-                <TouchableOpacity
-                    style={styles.earningsDetailHeader}
-                    onPress={() => setExpandedEarnings(!expandedEarnings)}
-                >
-                    <View style={styles.earningsDetailIcon}>
-                        <Icons.Target width={24} height={24} color={COLORS.white} />
-                    </View>
-                    <Text style={styles.earningsDetailTitle}>Earnings Details</Text>
-                    <Icons.ArrowDown
-                        width={16}
-                        height={16}
-                        color={COLORS.greyMid}
-                        style={{
-                            transform: [{ rotate: expandedEarnings ? '180deg' : '0deg' }]
-                        }}
-                    />
-                </TouchableOpacity>
-
-                {expandedEarnings && (
-                    <View style={styles.earningsDetailContent}>
-                        <View style={styles.earningsRow}>
-                            <View style={styles.earningsCard}>
-                                <Text style={styles.earningsCardAmount}>
-                                    {formatCurrency(stats.monthlyEarnings)}
-                                </Text>
-                                <Text style={styles.earningsCardLabel}>This Month</Text>
-                            </View>
-                            <View style={styles.earningsCard}>
-                                <Text style={styles.earningsCardAmount}>
-                                    {formatCurrency(stats.bonuses)}
-                                </Text>
-                                <Text style={styles.earningsCardLabel}>Bonuses</Text>
-                            </View>
-                        </View>
-                    </View>
-                )}
-
-                {/* Recent Earnings */}
-                <View style={styles.recentEarningsSection}>
-                    <Text style={styles.recentEarningsTitle}>Recent Earnings</Text>
-
-                    {recentEarnings.map((earning) => (
-                        <View key={earning.id} style={styles.earningItem}>
-                            <View style={styles.earningInfo}>
-                                <Text style={styles.earningName}>{earning.name}</Text>
-                                <Text style={styles.earningTime}>{earning.timeAgo}</Text>
-                            </View>
-                            <Text style={styles.earningAmount}>
-                                {formatEarning(earning.amount)}
-                            </Text>
-                        </View>
-                    ))}
-                </View>
-
-                {/* Referral Link Section */}
-                <View style={styles.referralLinkSection}>
-                    <View style={styles.referralLinkContainer}>
+                {/* Invite Link Section */}
+                <View style={styles.inviteLinkSection}>
+                    <Text style={styles.inviteLinkLabel}>Your Invite Link</Text>
+                    <View style={styles.inviteLinkContainer}>
                         {generatingLink ? (
-                            <Text style={styles.referralLinkText}>Generating link...</Text>
+                            <Text style={styles.inviteLinkText}>Generating link...</Text>
                         ) : stats.referralLink ? (
-                            <Text style={styles.referralLinkText}>{stats.referralLink}</Text>
+                            <Text style={styles.inviteLinkText}>{stats.referralLink}</Text>
                         ) : (
-                            <Text style={styles.referralLinkText}>No referral link available</Text>
+                            <Text style={styles.inviteLinkText}>No referral link available</Text>
                         )}
                         <TouchableOpacity
                             style={styles.copyButton}
                             onPress={handleCopyLink}
                             disabled={!stats.referralLink || generatingLink}
                         >
-                            <Icons.copyIcon
-                                width={20}
-                                height={20}
-                                color={(!stats.referralLink || generatingLink) ? COLORS.greyDark : COLORS.greyMid}
-                            />
+                            <View style={styles.copyButtonContainer}>
+                                <Animated.View
+                                    style={[
+                                        styles.copyButtonBackground,
+                                        {
+                                            opacity: buttonBackgroundOpacity,
+                                        },
+                                    ]}
+                                />
+                                <Animated.View
+                                    style={{
+                                        position: 'absolute',
+                                        opacity: copyIconOpacity,
+                                        transform: [
+                                            { scale: copyIconScale },
+                                            { 
+                                                rotate: copyIconRotation.interpolate({
+                                                    inputRange: [0, 1, 2],
+                                                    outputRange: ['0deg', '180deg', '360deg']
+                                                })
+                                            }
+                                        ],
+                                    }}>
+                                    <Icons.copyIcon 
+                                        width={20} 
+                                        height={20} 
+                                        color={(!stats.referralLink || generatingLink) ? COLORS.greyDark : COLORS.brandPrimary} 
+                                    />
+                                </Animated.View>
+                                <Animated.View
+                                    style={{
+                                        position: 'absolute',
+                                        opacity: checkIconOpacity,
+                                        transform: [
+                                            { scale: checkIconScale },
+                                            { 
+                                                rotate: checkIconRotation.interpolate({
+                                                    inputRange: [0, 1, 2],
+                                                    outputRange: ['0deg', '360deg', '720deg']
+                                                })
+                                            }
+                                        ],
+                                    }}>
+                                    <Icons.CheckIcon width={20} height={20} color="#22C55E" />
+                                </Animated.View>
+                            </View>
                         </TouchableOpacity>
                     </View>
                 </View>
 
-                {/* Invite Button */}
-                <TouchableOpacity
-                    style={styles.inviteButton}
-                    onPress={handleInviteFriends}
-                >
-                    <Icons.TradeShare width={20} height={20} color={COLORS.textDark} />
-                    <Text style={styles.inviteButtonText}>Invite Friends</Text>
-                </TouchableOpacity>
+                {/* Features List */}
+                <View style={styles.featuresList}>
+                    <View style={styles.featureItem}>
+                        <View style={styles.featureIconContainer}>
+                            <Icons.CheckCircle width={16} height={16} />
+                        </View>
+                        <Text style={styles.featureText}>Earn while your friends trade</Text>
+                    </View>
+
+                    <View style={styles.featureItem}>
+                        <View style={styles.featureIconContainer}>
+                            <Icons.Lightning width={16} height={16} />
+                        </View>
+                        <Text style={styles.featureText}>Instant rewards payout</Text>
+                    </View>
+
+                    <View style={styles.featureItem}>
+                        <View style={styles.featureIconContainer}>
+                            <Icons.Graph width={16} height={16} />
+                        </View>
+                        <Text style={styles.featureText}>Track referral status live</Text>
+                    </View>
+                </View>
             </ScrollView>
+
+            {/* Fixed Bottom Section */}
+            <View style={styles.bottomSectionWrapper}>
+                <View style={styles.bottomSection}>
+                    {/* See How Rewards Work */}
+                    <TouchableOpacity style={styles.seeHowButton} onPress={handleSeeHowRewardsWork}>
+                        <Icons.infoIcon width={16} height={16} color={COLORS.greyMid} />
+                        <Text style={styles.seeHowText}>See how reward works</Text>
+                    </TouchableOpacity>
+
+                    {/* Invite Friends Button */}
+                    <TouchableOpacity
+                        style={styles.inviteButton}
+                        onPress={handleInviteFriends}
+                    >
+                        <Text style={styles.inviteButtonText}>Invite Friends</Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+
+            <RewardsDrawer />
         </SafeAreaView>
     );
 };
-
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    backButtonContainer: {
-        flexDirection: 'row',
-        justifyContent: 'flex-start',
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        paddingBottom: 10,
-    },
-    backButton: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: COLORS.lighterBackground,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    scrollView: {
-        flex: 1,
-    },
-    scrollContent: {
-        padding: 20,
-        paddingBottom: 100,
-    },
-    header: {
-        alignItems: 'center',
-        marginBottom: 30,
-    },
-    totalEarnedAmount: {
-        fontSize: 48,
-        fontWeight: TYPOGRAPHY.weights.bold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 8,
-    },
-    totalEarnedLabel: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    weeklyCard: {
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 16,
-        padding: 24,
-        alignItems: 'center',
-        marginBottom: 20,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    weeklyAmount: {
-        fontSize: 32,
-        fontWeight: TYPOGRAPHY.weights.bold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 8,
-    },
-    weeklyLabel: {
-        fontSize: TYPOGRAPHY.size.md,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    claimButton: {
-        backgroundColor: COLORS.white,
-        borderRadius: 12,
-        paddingVertical: 16,
-        paddingHorizontal: 24,
-        alignItems: 'center',
-        marginBottom: 30,
-    },
-    claimButtonText: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.textDark,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    tierSection: {
-        marginBottom: 30,
-    },
-    tierHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 20,
-    },
-    tierLabel: {
-        fontSize: TYPOGRAPHY.size.xl,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    tierBadge: {
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 20,
-        paddingVertical: 8,
-        paddingHorizontal: 16,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    tierBadgeText: {
-        fontSize: TYPOGRAPHY.size.sm,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    progressSection: {
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 16,
-        padding: 20,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    progressHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    progressTitle: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    progressCount: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    progressBarContainer: {
-        marginBottom: 16,
-    },
-    progressBarBackground: {
-        height: 8,
-        backgroundColor: COLORS.background,
-        borderRadius: 4,
-        overflow: 'hidden',
-    },
-    progressBarFill: {
-        height: '100%',
-        backgroundColor: COLORS.brandPrimary,
-        borderRadius: 4,
-    },
-    progressDescription: {
-        fontSize: TYPOGRAPHY.size.sm,
-        fontWeight: TYPOGRAPHY.weights.regular,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    inviteSection: {
-        alignItems: 'center',
-        marginBottom: 30,
-        paddingHorizontal: 20,
-    },
-    inviteTitle: {
-        fontSize: TYPOGRAPHY.size.xxl,
-        fontWeight: TYPOGRAPHY.weights.bold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 8,
-        textAlign: 'center',
-    },
-    inviteSubtitle: {
-        fontSize: TYPOGRAPHY.size.md,
-        fontWeight: TYPOGRAPHY.weights.regular,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        textAlign: 'center',
-    },
-    earningsDetailHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: COLORS.borderDarkColor,
-        marginBottom: 20,
-    },
-    earningsDetailIcon: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: COLORS.lighterBackground,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    earningsDetailTitle: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    earningsDetailContent: {
-        marginBottom: 20,
-    },
-    earningsRow: {
-        flexDirection: 'row',
-        gap: 12,
-    },
-    earningsCard: {
-        flex: 1,
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 12,
-        padding: 20,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    earningsCardAmount: {
-        fontSize: TYPOGRAPHY.size.xl,
-        fontWeight: TYPOGRAPHY.weights.bold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 4,
-    },
-    earningsCardLabel: {
-        fontSize: TYPOGRAPHY.size.sm,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    recentEarningsSection: {
-        marginBottom: 30,
-    },
-    recentEarningsTitle: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 16,
-    },
-    earningItem: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: COLORS.borderDarkColor,
-    },
-    earningInfo: {
-        flex: 1,
-    },
-    earningName: {
-        fontSize: TYPOGRAPHY.size.md,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: 4,
-    },
-    earningTime: {
-        fontSize: TYPOGRAPHY.size.sm,
-        fontWeight: TYPOGRAPHY.weights.regular,
-        color: COLORS.greyMid,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    earningAmount: {
-        fontSize: TYPOGRAPHY.size.md,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: '#4ADE80',
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    referralLinkSection: {
-        marginBottom: 20,
-    },
-    referralLinkContainer: {
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 12,
-        padding: 16,
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    referralLinkText: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.size.md,
-        fontWeight: TYPOGRAPHY.weights.medium,
-        color: COLORS.white,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-    copyButton: {
-        padding: 8,
-    },
-    inviteButton: {
-        backgroundColor: COLORS.white,
-        borderRadius: 12,
-        paddingVertical: 16,
-        paddingHorizontal: 24,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-    },
-    inviteButtonText: {
-        fontSize: TYPOGRAPHY.size.lg,
-        fontWeight: TYPOGRAPHY.weights.semiBold,
-        color: COLORS.textDark,
-        fontFamily: TYPOGRAPHY.fontFamily,
-    },
-});
 
 export default ReferralScreen; 

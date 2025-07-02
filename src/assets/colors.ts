@@ -13,6 +13,12 @@ const COLORS = {
 
   // Branding & special use - Updated with cosmic-teal palette
   brandPrimary: '#3AC1E1', // Primary Accent - cosmic teal
+  accentBackground: '#02CAD21A',
+  brandPrimaryLight: 'rgba(58, 193, 225, 0.1)', // 10% opacity
+  brandPrimaryMedium: 'rgba(58, 193, 225, 0.15)', // 15% opacity
+  brandPrimaryBorder: 'rgba(58, 193, 225, 0.2)', // 20% opacity
+  successGreen: '#22C55E', // Green for success states
+  successGreenLight: 'rgba(34, 197, 94, 0.15)', // 15% opacity for success background
   brandPurple: '#275E75', // Midtone Teal
   brandPurpleBg: '#1B4A5A', // Midtone Blue
   brandBlue: '#89EAF6', // Secondary Accent - light teal
