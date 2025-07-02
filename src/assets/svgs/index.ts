@@ -84,6 +84,7 @@ import ExternalLinkIcon from './ExternalLinkIcon';
 import EmptyWalletIcon from './EmptyWalletIcon';
 import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
+import CloseIcon from './CloseIcon';
 
 export default {
   SolanaDot,
@@ -171,4 +172,5 @@ export default {
   EmptyWalletIcon,
   EmptyWalletDog,
   TrashIcon,
+  CloseIcon,
 };

@@ -1,10 +1,11 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Platform, StyleSheet, Animated, Easing, View, TouchableOpacity, Dimensions, TextInput } from 'react-native';
+import { Platform, StyleSheet, Animated, Easing, View, TouchableOpacity, Dimensions, TextInput, Alert } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Voice from '@react-native-voice/voice';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
 
@@ -336,6 +337,73 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     dispatch(clearSearch());
   };
 
+  // Voice search state
+  const [isListening, setIsListening] = useState(false);
+
+  // Voice search event handlers
+  useEffect(() => {
+    Voice.onSpeechStart = () => {
+      console.log('Voice: Speech started');
+      setIsListening(true);
+    };
+
+    Voice.onSpeechEnd = () => {
+      console.log('Voice: Speech ended');
+      setIsListening(false);
+    };
+
+    Voice.onSpeechResults = (e) => {
+      console.log('Voice: Speech results:', e.value);
+      if (e.value && e.value[0]) {
+        dispatch(setSearchQuery(e.value[0]));
+      }
+    };
+
+    Voice.onSpeechError = (e) => {
+      console.log('Voice: Speech error:', e);
+      setIsListening(false);
+      Alert.alert(
+        'Voice Search Error',
+        'Could not recognize speech. Please try again.',
+        [{ text: 'OK', style: 'default' }]
+      );
+    };
+
+    return () => {
+      Voice.destroy().then(Voice.removeAllListeners);
+    };
+  }, [dispatch]);
+
+  // Voice search handler
+  const handleVoiceSearch = async () => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+      // Simple alert for now until voice package is properly configured
+      Alert.alert(
+        'Voice Search',
+        'Tap and hold to search by voice (coming soon)',
+        [{ text: 'OK', style: 'default' }]
+      );
+
+      // TODO: Implement voice search when package is properly configured
+      // if (isListening) {
+      //   await Voice.stop();
+      //   setIsListening(false);
+      // } else {
+      //   await Voice.start('en-US');
+      // }
+    } catch (error) {
+      console.error('Voice search error:', error);
+      setIsListening(false);
+      Alert.alert(
+        'Voice Search Error',
+        'Voice search is not available on this device.',
+        [{ text: 'OK', style: 'default' }]
+      );
+    }
+  };
+
   const renderTabIcon = (routeName: string, focused: boolean, size: number = 24) => {
     switch (routeName) {
       case 'Home':
@@ -476,20 +544,31 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                   />
                 </Animated.View>
                 {searchQuery.length > 0 ? (
-                  <TouchableOpacity onPress={handleClearSearch} style={styles.microphoneButton}>
-                    <Icons.cross
-                      width={18}
-                      height={18}
+                  <TouchableOpacity onPress={handleClearSearch} style={styles.clearSearchButton}>
+                    <Icons.CloseIcon
+                      size={16}
                       color={COLORS.greyMid}
                     />
                   </TouchableOpacity>
                 ) : (
-                  <TouchableOpacity style={styles.microphoneButton}>
-                    <Icons.MediaIcon
-                      width={20}
-                      height={20}
-                      color={COLORS.greyMid}
-                    />
+                  <TouchableOpacity onPress={handleVoiceSearch} style={[
+                    styles.microphoneButton,
+                    isListening && styles.microphoneListening
+                  ]}>
+                    <View style={styles.microphoneIcon}>
+                      <View style={[
+                        styles.microphoneCapsule,
+                        { backgroundColor: isListening ? COLORS.brandPrimary : COLORS.greyMid }
+                      ]} />
+                      <View style={[
+                        styles.microphoneStand,
+                        { backgroundColor: isListening ? COLORS.brandPrimary : COLORS.greyMid }
+                      ]} />
+                      <View style={[
+                        styles.microphoneBase,
+                        { backgroundColor: isListening ? COLORS.brandPrimary : COLORS.greyMid }
+                      ]} />
+                    </View>
                   </TouchableOpacity>
                 )}
               </View>
@@ -707,6 +786,41 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   microphoneButton: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  microphoneListening: {
+    backgroundColor: 'rgba(0, 255, 163, 0.1)',
+    borderRadius: 12,
+    transform: [{ scale: 1.1 }],
+  },
+  microphoneIcon: {
+    width: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  microphoneCapsule: {
+    width: 8,
+    height: 12,
+    borderRadius: 4,
+    marginBottom: 1,
+  },
+  microphoneStand: {
+    width: 1,
+    height: 3,
+    marginBottom: 1,
+  },
+  microphoneBase: {
+    width: 6,
+    height: 1,
+    borderRadius: 0.5,
+  },
+  clearSearchButton: {
     width: 24,
     height: 24,
     alignItems: 'center',
