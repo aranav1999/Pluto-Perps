@@ -37,6 +37,7 @@ import {
   SwapDetailsDropdown,
   InsufficientBalanceWarning
 } from '@/modules/swap/components/SwapComponents';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 import { useSwapLogic, SwapRouteParams } from '@/modules/swap/hooks/useSwapLogic';
 import { SwapProvider } from '@/modules/swap/services/tradeService';
 
@@ -115,6 +116,31 @@ export default function SwapScreen() {
       screen_name: 'SwapScreen',
     });
   }, [analytics, userPublicKey]);
+
+  // Reset slider when swap completes successfully
+  useEffect(() => {
+    console.log('[SwapScreen] Reset useEffect - loading:', loading, 'resultMsg:', resultMsg, 'solscanTxSig:', solscanTxSig);
+
+    // Check for completion based on multiple indicators
+    const isSwapComplete = !loading && (
+      (resultMsg && (resultMsg.includes('successful') || resultMsg.includes('complete'))) ||
+      solscanTxSig // If we have a transaction signature, the swap completed
+    );
+
+    if (isSwapComplete) {
+      console.log('[SwapScreen] Swap detected as complete, triggering reset in 2 seconds');
+      // Wait a moment for user to see the completion, then reset
+      const timer = setTimeout(() => {
+        console.log('[SwapScreen] Executing slider reset');
+        setResetTrigger(prev => prev + 1);
+      }, 2000); // Reset after 2 seconds
+
+      return () => clearTimeout(timer);
+    }
+  }, [loading, resultMsg, solscanTxSig]);
+
+  // State for slider reset trigger
+  const [resetTrigger, setResetTrigger] = useState(0);
 
   // Use our custom hook for swap logic with Jupiter as default provider
   const {
@@ -315,24 +341,22 @@ export default function SwapScreen() {
               />
             </ScrollView>
 
-            {/* Fixed Swap Button */}
-            <TouchableOpacity
-              style={[
-                styles.swapActionButton,
-                !isSwapButtonEnabled() && styles.swapActionButtonDisabled,
-                Platform.OS === 'android' && androidStyles.swapActionButton
-              ]}
-              onPress={handleSwap}
+            {/* Fixed Swipe to Confirm Slider */}
+            <SwipeToConfirmSlider
+              onSwipeComplete={handleSwap}
               disabled={!isSwapButtonEnabled()}
-            >
-              <Text style={[
-                styles.swapActionButtonText,
-                !isSwapButtonEnabled() && styles.swapActionButtonTextDisabled
-              ]}>
-                {!connected ? t('swap.connectWalletToSwap') :
-                  loading ? t('swap.swapping') : t('swap.swap')}
-              </Text>
-            </TouchableOpacity>
+              loading={loading}
+              text={!connected ? t('swap.connectWalletToSwap') : 'Swipe to Swap'}
+              completedText={t('swap.swapping')}
+              resetTrigger={resetTrigger}
+              style={{
+                position: 'absolute',
+                bottom: 280,
+                left: 20,
+                right: 20,
+                marginBottom: 20,
+              }}
+            />
 
             {/* Fixed Enhanced Keypad */}
             <Keypad
