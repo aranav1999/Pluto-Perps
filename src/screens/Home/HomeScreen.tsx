@@ -928,9 +928,9 @@ export default function HomeScreen() {
         />
       )}
 
-      {/* Send Modal */}
+      {/* Send Modal - Hidden button, modal only */}
       <TransferBalanceButton
-        showOnlyTransferButton={true}
+        hideButton={true}
         showCustomWalletInput={true}
         buttonLabel={t('home.send')}
         externalModalVisible={isSendModalVisible}

@@ -263,11 +263,11 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (showDefaultRightIcons || showQrScanner || showBrowser || showReferral) {
       return (
         <View style={styles.rightContainer}>
-          {/* {showReferral && (
+          {showReferral && (
             <TouchableOpacity onPress={handleReferralPress} style={styles.iconButton}>
               <Icons.AddFundsIcon width={28} height={28} color={COLORS.white} />
             </TouchableOpacity>
-          )} */}
+          )}
           {/* {showBrowser && (
             <TouchableOpacity onPress={handleBrowserPress} style={styles.iconButton}>
               <Icons.WebsiteIcon width={28} height={28} color={COLORS.white} />
