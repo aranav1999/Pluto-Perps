@@ -5,8 +5,8 @@ import COLORS from '@/assets/colors';
 
 type AnimatedTabIconProps = {
   focused: boolean;
-  icon: React.ComponentType<{ width: number; height: number }>;
-  iconSelected: React.ComponentType<{ width: number; height: number }>;
+  icon?: React.ComponentType<{ width: number; height: number }>;
+  iconSelected?: React.ComponentType<{ width: number; height: number }>;
   size: number;
   style?: object;
   lottieSource?: any; // Lottie animation source
@@ -103,6 +103,9 @@ function AnimatedTabIcon({
 
   // Fallback to SVG icons
   const IconComponent = focused ? IconSelected : IconDefault;
+  if (!IconComponent) {
+    return null;
+  }
   return (
     <Animated.View style={[focused ? style : null, { transform: [{ scale }] }]}>
       <IconComponent width={size} height={size} />
