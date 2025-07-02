@@ -232,9 +232,15 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [previousTabIndex, setPreviousTabIndex] = useState(0); // Track the tab that was active before search
 
+  // Glass bubble state and animated values
+  const [tabLayouts, setTabLayouts] = useState<{ [key: string]: { x: number; width: number; height: number } }>({});
+  const bubbleX = useRef(new Animated.Value(0)).current;
+  const bubbleWidth = useRef(new Animated.Value(0)).current;
+  const bubbleOpacity = useRef(new Animated.Value(0)).current;
+
   // Animated values for dock transformations
   const mainDockWidth = useRef(new Animated.Value(320)).current;
-  const searchDockWidth = useRef(new Animated.Value(44)).current;
+  const searchDockWidth = useRef(new Animated.Value(48)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
   // Animation functions
@@ -243,7 +249,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
 
     Animated.parallel([
       Animated.spring(mainDockWidth, {
-        toValue: 60,
+        toValue: 66,
         useNativeDriver: false,
         tension: 100,
         friction: 8,
@@ -283,13 +289,61 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
         friction: 8,
       }),
       Animated.spring(searchDockWidth, {
-        toValue: 44,
+        toValue: 48,
         useNativeDriver: false,
         tension: 100,
         friction: 8,
       }),
     ]).start();
   };
+
+  useEffect(() => {
+    if (isSearchExpanded) {
+      Animated.timing(bubbleOpacity, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: false,
+      }).start();
+      return;
+    }
+
+    const focusedRoute = state.routes[state.index];
+    if (!focusedRoute) return;
+
+    const layout = tabLayouts[focusedRoute.name];
+
+    // Ensure we only animate for main tabs that have a layout
+    const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute.name);
+
+    if (layout && isMainTab) {
+      Animated.spring(bubbleX, {
+        toValue: layout.x,
+        useNativeDriver: false,
+        tension: 150,
+        friction: 12,
+      }).start();
+
+      Animated.spring(bubbleWidth, {
+        toValue: layout.width,
+        useNativeDriver: false,
+        tension: 150,
+        friction: 12,
+      }).start();
+
+      Animated.timing(bubbleOpacity, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      // Hide bubble if it's search tab or layout is not ready
+      Animated.timing(bubbleOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: false,
+      }).start();
+    }
+  }, [state.index, tabLayouts, isSearchExpanded]);
 
   const handleTabPress = (routeName: string, index: number) => {
     // Add haptic feedback
@@ -413,8 +467,8 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
           <AnimatedTabIcon
             focused={focused}
             size={size * 1.1}
-            icon={Icons.HomeIcon as React.ComponentType<{ width: number; height: number }>}
-            iconSelected={Icons.HomeIconSelected as React.ComponentType<{ width: number; height: number }>}
+            // icon={Icons.HomeIcon as React.ComponentType<{ width: number; height: number }>}
+            // iconSelected={Icons.HomeIconSelected as React.ComponentType<{ width: number; height: number }>}
             style={iconStyle}
             lottieSource={homeAnimation}
             useLottie={true}
@@ -428,8 +482,8 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
             <AnimatedTabIcon
               focused={focused}
               size={size * 2.1}
-              icon={Icons.ClockIcon as React.ComponentType<{ width: number; height: number }>}
-              iconSelected={Icons.ClockIconSelected as React.ComponentType<{ width: number; height: number }>}
+              // icon={Icons.ClockIcon as React.ComponentType<{ width: number; height: number }>}
+              // iconSelected={Icons.ClockIconSelected as React.ComponentType<{ width: number; height: number }>}
               style={iconStyle}
               lottieSource={historyAnimation}
               useLottie={true}
@@ -443,18 +497,18 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
             <AnimatedTabIcon
               focused={focused}
               size={size * 3}
-              icon={
-                Icons.CryptoIcon as React.ComponentType<{
-                  width: number;
-                  height: number;
-                }>
-              }
-              iconSelected={
-                Icons.CryptoIcon as React.ComponentType<{
-                  width: number;
-                  height: number;
-                }>
-              }
+              // icon={
+              //   Icons.CryptoIcon as React.ComponentType<{
+              //     width: number;
+              //     height: number;
+              //   }>
+              // }
+              // iconSelected={
+              //   Icons.CryptoIcon as React.ComponentType<{
+              //     width: number;
+              //     height: number;
+              //   }>
+              // }
               style={iconStyle}
               lottieSource={perpsAnimation}
               useLottie={true}
@@ -477,7 +531,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     <View style={[styles.dockContainer, { paddingBottom: Math.max(insets.bottom, 16) }]} pointerEvents="box-none">
       {/* Main tabs dock */}
       <Animated.View style={[styles.mainDock, { width: mainDockWidth }]}>
-        <BlurView tint="light" intensity={30} style={styles.blurContainer}>
+        <BlurView tint="dark" intensity={90} style={styles.blurContainer}>
           {/* Main glass background */}
           <View style={styles.glassBackground} />
           {/* Specular highlight - mimics the inset box-shadow effect */}
@@ -511,6 +565,35 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
           ) : (
             // Expanded state - show all 3 icons
             <View style={styles.dockContent}>
+              {/* Animated Glass Bubble */}
+              <Animated.View
+                style={[
+                  styles.glassBubble,
+                  {
+                    width: bubbleWidth,
+                    transform: [{ translateX: bubbleX }],
+                    opacity: bubbleOpacity,
+                  },
+                ]}
+              >
+                <BlurView
+                  tint="light"
+                  intensity={50}
+                  style={styles.bubbleContent}
+                />
+                <LinearGradient
+                  colors={[
+                    'rgba(255, 190, 230, 0.3)', // Pinkish
+                    'rgba(170, 220, 255, 0.4)', // Bluish
+                    'rgba(200, 255, 200, 0.3)', // Greenish
+                    'transparent'
+                  ]}
+                  start={{ x: 0.1, y: 0.1 }}
+                  end={{ x: 0.9, y: 0.9 }}
+                  style={styles.bubbleHighlight}
+                />
+              </Animated.View>
+
               {mainTabs.map((route: any, index: number) => {
                 const originalIndex = state.routes.findIndex((r: any) => r.name === route.name);
                 const isFocused = state.index === originalIndex;
@@ -518,6 +601,12 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                 return (
                   <TouchableOpacity
                     key={route.key}
+                    onLayout={(event) => {
+                      const layout = event.nativeEvent.layout;
+                      if (layout.width > 0) { // Ensure layout is valid
+                        setTabLayouts(layouts => ({ ...layouts, [route.name]: layout }));
+                      }
+                    }}
                     onPress={() => handleTabPress(route.name, originalIndex)}
                     style={styles.dockButton}
                     activeOpacity={0.7}
@@ -534,7 +623,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
       {/* Search dock */}
       {searchTab && (
         <Animated.View style={[styles.searchDock, { width: searchDockWidth }]}>
-          <BlurView tint="light" intensity={30} style={styles.searchBlurContainer}>
+          <BlurView tint="dark" intensity={90} style={styles.searchBlurContainer}>
             {/* Main glass background */}
             <View style={styles.searchGlassBackground} />
             {/* Specular highlight - mimics the inset box-shadow effect */}
@@ -644,7 +733,7 @@ export default function MainTabs() {
 const styles = StyleSheet.create({
   dockContainer: {
     position: 'absolute',
-    bottom: 0,
+    bottom: -10,
     left: 0,
     right: 0,
     flexDirection: 'row',
@@ -656,34 +745,32 @@ const styles = StyleSheet.create({
     elevation: 999,
   },
   mainDock: {
-    borderRadius: 20,
+    borderRadius: 28,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 6,
+      height: 8,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 15,
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
     elevation: 10,
-    // Transparent glass effect - true liquid glass
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   searchDock: {
-    borderRadius: 18,
+    borderRadius: 28,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 6,
+      height: 8,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 15,
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
     elevation: 10,
-    // Transparent glass effect - true liquid glass
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   blurContainer: {
     backgroundColor: 'transparent',
@@ -691,15 +778,14 @@ const styles = StyleSheet.create({
   searchBlurContainer: {
     backgroundColor: 'transparent',
   },
-  // Glass effect layers
   glassBackground: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 20,
+    backgroundColor: 'rgba(45, 45, 45, 0.4)',
+    borderRadius: 28,
   },
   searchGlassBackground: {
     position: 'absolute',
@@ -707,8 +793,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 18,
+    backgroundColor: 'rgba(45, 45, 45, 0.4)',
+    borderRadius: 28,
   },
   specularHighlight: {
     position: 'absolute',
@@ -716,8 +802,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 20,
-    opacity: 0.8,
+    borderRadius: 28,
+    opacity: 0.9,
   },
   searchSpecularHighlight: {
     position: 'absolute',
@@ -725,36 +811,37 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 18,
-    opacity: 0.8,
+    borderRadius: 28,
+    opacity: 0.9,
   },
   innerGlow: {
     position: 'absolute',
-    top: 0.5,
-    left: 0.5,
-    right: 0.5,
-    bottom: 0.5,
-    borderRadius: 19.5,
+    top: 1,
+    left: 1,
+    right: 1,
+    bottom: 1,
+    borderRadius: 27,
     borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   searchInnerGlow: {
     position: 'absolute',
-    top: 0.5,
-    left: 0.5,
-    right: 0.5,
-    bottom: 0.5,
-    borderRadius: 17.5,
+    top: 1,
+    left: 1,
+    right: 1,
+    bottom: 1,
+    borderRadius: 27,
     borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   dockContent: {
     flexDirection: 'row',
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    height: 44,
+    height: 48,
+    position: 'relative',
   },
   dockButton: {
     flex: 1,
@@ -763,14 +850,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   collapsedDockContent: {
-    width: 60,
-    height: 44,
+    width: 66,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchButton: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -793,7 +880,7 @@ const styles = StyleSheet.create({
   expandedSearchContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 44,
+    height: 48,
     paddingHorizontal: 12,
     width: '100%',
   },
@@ -871,5 +958,21 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderRadius: 18,
+  },
+  glassBubble: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    borderRadius: 22,
+    overflow: 'hidden',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  bubbleContent: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  bubbleHighlight: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.8,
   },
 });
