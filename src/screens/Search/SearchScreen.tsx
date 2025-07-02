@@ -929,27 +929,7 @@ export default function SearchScreen() {
       />
 
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
-        {/* Search Input */}
-        <View style={styles.searchContainer}>
-          <View style={styles.searchInputContainer}>
-            <Icons.MagnifyingGlass width={20} height={20} color={COLORS.greyMid} style={styles.searchIcon} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder={t('search.placeholder')}
-              placeholderTextColor={COLORS.greyMid}
-              value={searchQuery}
-              onChangeText={handleSearchChange}
-              autoCorrect={false}
-              autoCapitalize="none"
-              keyboardAppearance="dark"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={handleClearSearch} style={styles.clearButton}>
-                <Icons.cross width={18} height={18} color={COLORS.greyMid} />
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
+
 
         {/* Search Status */}
         {renderSearchStatus()}
@@ -1070,34 +1050,9 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: 40, // Account for transparent header
+    paddingTop: 45, // Increased padding to prevent overlap with header/trending section
   },
-  searchContainer: {
-    paddingVertical: 16,
-  },
-  searchInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-  },
-  searchIcon: {
-    marginRight: 12,
-  },
-  searchInput: {
-    flex: 1,
-    color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.md,
-    fontFamily: TYPOGRAPHY.fontFamily,
-  },
-  clearButton: {
-    padding: 4,
-    marginLeft: 8,
-  },
+
   resultsHeader: {
     paddingBottom: 8,
   },

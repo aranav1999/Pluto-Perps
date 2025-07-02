@@ -5,6 +5,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -220,9 +222,12 @@ const AnimatedSwapIcon = ({ focused, size }: { focused: boolean; size: number })
 // Custom Tab Bar Component
 const CustomTabBar = ({ state, descriptors, navigation }: any) => {
   const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  const { searchQuery } = useAppSelector((state) => state.searchTokens);
 
   // Search expansion state
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
+  const [previousTabIndex, setPreviousTabIndex] = useState(0); // Track the tab that was active before search
 
   // Animated values for dock transformations
   const mainDockWidth = useRef(new Animated.Value(320)).current;
@@ -287,11 +292,17 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     // Add haptic feedback
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    // Handle search expansion
+    // Handle search expansion AND navigation
     if (routeName === 'Search' && !isSearchExpanded) {
+      // Store the current tab index before expanding search
+      setPreviousTabIndex(state.index);
       expandSearch();
       searchAnimationTrigger++;
-      return; // Don't navigate, just expand
+      // Navigate to SearchScreen after a short delay to show the expansion animation
+      setTimeout(() => {
+        navigation.navigate(routeName);
+      }, 200);
+      return;
     }
 
     // Trigger animations based on tab
@@ -301,15 +312,28 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
       swapAnimationTrigger++;
     }
 
-    // Navigate to the tab (only if search is not being expanded)
-    if (!isSearchExpanded) {
-      navigation.navigate(routeName);
-    }
+    // Navigate to the tab
+    navigation.navigate(routeName);
   };
 
   const handleBackPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     collapseSearch();
+
+    // Navigate back to the previously selected tab
+    const previousRoute = state.routes[previousTabIndex];
+    if (previousRoute) {
+      navigation.navigate(previousRoute.name);
+    }
+  };
+
+  // Search input handlers
+  const handleSearchChange = (text: string) => {
+    dispatch(setSearchQuery(text));
+  };
+
+  const handleClearSearch = () => {
+    dispatch(clearSearch());
   };
 
   const renderTabIcon = (routeName: string, focused: boolean, size: number = 24) => {
@@ -443,16 +467,31 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                     style={styles.searchInput}
                     placeholder="Search..."
                     placeholderTextColor={COLORS.greyMid}
+                    value={searchQuery}
+                    onChangeText={handleSearchChange}
                     autoFocus={true}
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    keyboardAppearance="dark"
                   />
                 </Animated.View>
-                <TouchableOpacity style={styles.microphoneButton}>
-                  <Icons.MediaIcon
-                    width={20}
-                    height={20}
-                    color={COLORS.greyMid}
-                  />
-                </TouchableOpacity>
+                {searchQuery.length > 0 ? (
+                  <TouchableOpacity onPress={handleClearSearch} style={styles.microphoneButton}>
+                    <Icons.cross
+                      width={18}
+                      height={18}
+                      color={COLORS.greyMid}
+                    />
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.microphoneButton}>
+                    <Icons.MediaIcon
+                      width={20}
+                      height={20}
+                      color={COLORS.greyMid}
+                    />
+                  </TouchableOpacity>
+                )}
               </View>
             ) : (
               // Collapsed search icon
