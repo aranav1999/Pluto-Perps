@@ -13,12 +13,14 @@ import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
 import historyAnimation from '@/assets/animation/history.json';
+import perpsAnimation from '@/assets/animation/perps.json';
 
 import AnimatedTabIcon from './AnimatedTabIcon';
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
 import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
+import PerpsScreen from '@/screens/perps/PerpsScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -434,6 +436,32 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
             />
           </View>
         );
+      case 'Perps':
+        return (
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 4 }}>
+
+            <AnimatedTabIcon
+              focused={focused}
+              size={size * 3}
+              icon={
+                Icons.CryptoIcon as React.ComponentType<{
+                  width: number;
+                  height: number;
+                }>
+              }
+              iconSelected={
+                Icons.CryptoIcon as React.ComponentType<{
+                  width: number;
+                  height: number;
+                }>
+              }
+              style={iconStyle}
+              lottieSource={perpsAnimation}
+              useLottie={true}
+            />
+          </View>
+
+        );
       case 'Search':
         return <AnimatedSearchIcon focused={focused} size={size * 0.9} />;
       default:
@@ -605,6 +633,7 @@ export default function MainTabs() {
       backBehavior="none"
     >
       <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Perps" component={PerpsScreen} />
       <Tab.Screen name="Swap" component={SwapScreen} />
       <Tab.Screen name="History" component={HistoryScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />
@@ -721,7 +750,7 @@ const styles = StyleSheet.create({
   },
   dockContent: {
     flexDirection: 'row',
-    paddingHorizontal: 24,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'space-evenly',
