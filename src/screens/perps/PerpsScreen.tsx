@@ -11,6 +11,9 @@ import {
   Modal,
   FlatList,
   ActivityIndicator,
+  Dimensions,
+  PanResponder,
+  Animated,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import AppHeader from '@/core/shared-ui/AppHeader';
@@ -84,6 +87,88 @@ const PerpsScreen = () => {
     tokenAddresses,
     setTokenAddresses,
   ] = useState<Record<string, string>>({});
+  const [countdown, setCountdown] = useState('');
+  const pan = React.useRef(new Animated.ValueXY()).current;
+  const panY = React.useRef(0);
+
+  React.useEffect(() => {
+    const listenerId = pan.y.addListener(({ value }) => {
+      panY.current = value;
+    });
+    return () => {
+      pan.y.removeListener(listenerId);
+    };
+  }, [pan.y]);
+
+  const marketModalPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderMove: (e, gestureState) => {
+          pan.setValue({ x: 0, y: Math.max(0, gestureState.dy) });
+        },
+        onPanResponderRelease: (e, gestureState) => {
+          if (gestureState.dy > 150 || gestureState.vy > 0.5) {
+            Animated.timing(pan, {
+              toValue: { x: 0, y: Dimensions.get('window').height },
+              duration: 200,
+              useNativeDriver: false,
+            }).start(() => {
+              setMarketModalVisible(false);
+              setSearchQuery('');
+              pan.setValue({ x: 0, y: 0 });
+            });
+          } else if (gestureState.dy < 5 && gestureState.dx < 5) {
+            setMarketModalVisible(false);
+            setSearchQuery('');
+          } else {
+            Animated.spring(pan, {
+              toValue: { x: 0, y: 0 },
+              useNativeDriver: false,
+            }).start();
+          }
+        },
+      }),
+    [pan],
+  );
+
+  useEffect(() => {
+    if (!selectedMarket || !isPriceModalVisible) return;
+
+    const interval = setInterval(() => {
+      if (!selectedMarket?.next_funding_rate_timestamp) {
+        setCountdown('00:00:00');
+        return;
+      }
+      const now = new Date().getTime();
+      const nextFundingTime = parseInt(
+        selectedMarket.next_funding_rate_timestamp,
+        10,
+      );
+      const diff = nextFundingTime - now;
+
+      if (diff <= 0) {
+        setCountdown('00:00:00');
+        clearInterval(interval);
+        return;
+      }
+
+      const hours = Math.floor(
+        (diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60),
+      );
+      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+
+      setCountdown(
+        `${String(hours).padStart(2, '0')}:${String(minutes).padStart(
+          2,
+          '0',
+        )}:${String(seconds).padStart(2, '0')}`,
+      );
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [selectedMarket, isPriceModalVisible]);
 
   useEffect(() => {
     const fetchMarkets = async () => {
@@ -92,9 +177,12 @@ const PerpsScreen = () => {
         const response = await axios.get<{ contracts: DriftMarket[] }>(
           'https://data.api.drift.trade/contracts',
         );
-        const perpMarkets = response.data.contracts.filter(
-          (m) => m.product_type === 'PERP',
-        );
+        const perpMarkets = response.data.contracts
+          .filter((m) => m.product_type === 'PERP')
+          .sort(
+            (a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume),
+          )
+          .slice(0, 10);
         setMarkets(perpMarkets);
 
         const symbols = perpMarkets.map((m) => m.base_currency);
@@ -170,13 +258,14 @@ const PerpsScreen = () => {
         </View>
       );
     }
+    const tokenAddress = tokenAddresses[selectedMarket.base_currency] || '';
     return (
       <TouchableOpacity
         onPress={() => setMarketModalVisible(true)}
         style={styles.headerLeftContainer}
       >
         <TokenImage
-          tokenAddress="So11111111111111111111111111111111111111112"
+          tokenAddress={tokenAddress}
           symbol={selectedMarket.base_currency}
           size={24}
           style={{ marginRight: 8 }}
@@ -274,40 +363,54 @@ const PerpsScreen = () => {
           activeOpacity={1}
           onPressOut={() => setPriceModalVisible(false)}
         >
-          <View style={styles.modalContent}>
-            <View style={styles.infoContainer}>
-              <InfoRow label="Mark / Oracle" value="157.36 / 157.32" />
-              <InfoRow label="24h Volume" value="$82,75,42,102.79" />
-            </View>
-            <View style={styles.infoContainer}>
-              <InfoRow label="Open Interest" value="$55,85,52,027.20" />
+          {selectedMarket && (
+            <View style={styles.modalContent}>
+              <InfoRow
+                label="Mark / Oracle"
+                value={`${formatPrice(
+                  selectedMarket.last_price,
+                )} / ${formatPrice(selectedMarket.index_price)}`}
+              />
+              <InfoRow
+                label="Open Interest"
+                value={formatUsd(
+                  parseFloat(selectedMarket.open_interest) *
+                    parseFloat(selectedMarket.last_price),
+                )}
+              />
+              <InfoRow
+                label="24h Volume"
+                value={formatUsd(selectedMarket.quote_volume)}
+              />
               <InfoRow
                 label="Funding / Countdown"
-                value="0.0013% 00:37:38"
-                valueColor="#34C759"
+                value={`${(
+                  parseFloat(selectedMarket.funding_rate) * 100
+                ).toFixed(4)}% ${countdown}`}
+                valueColor={
+                  parseFloat(selectedMarket.funding_rate) >= 0
+                    ? '#34C759'
+                    : '#FF3B30'
+                }
               />
             </View>
-          </View>
+          )}
         </TouchableOpacity>
       </Modal>
 
       <Modal
-        animationType="slide"
+        animationType="none"
         transparent={true}
         visible={isMarketModalVisible}
         onRequestClose={() => setMarketModalVisible(false)}
       >
-        <TouchableOpacity
-          style={modalStyles.overlay}
-          activeOpacity={1}
-          onPressOut={() => {
-            setMarketModalVisible(false);
-            setSearchQuery('');
-          }}
-        >
-          <View
-            style={modalStyles.container}
-            onStartShouldSetResponder={() => true}
+        <View style={modalStyles.overlay}>
+          <Animated.View
+            style={[
+              modalStyles.container,
+              { transform: [{ translateY: pan.y }] },
+            ]}
+            {...marketModalPanResponder.panHandlers}
           >
             <View style={modalStyles.handle} />
             <View style={modalStyles.searchContainer}>
@@ -319,20 +422,6 @@ const PerpsScreen = () => {
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
-            </View>
-            <View style={modalStyles.filterContainer}>
-              {['All Markets', 'New & Trending', 'Pre-Launch'].map((filter) => (
-                <TouchableOpacity
-                  key={filter}
-                  style={[
-                    modalStyles.filterButton,
-                    activeFilter === filter && modalStyles.activeFilter,
-                  ]}
-                  onPress={() => setActiveFilter(filter)}
-                >
-                  <Text style={modalStyles.filterText}>{filter}</Text>
-                </TouchableOpacity>
-              ))}
             </View>
 
             <View style={modalStyles.headerRow}>
@@ -354,8 +443,8 @@ const PerpsScreen = () => {
                 keyExtractor={(item) => item.ticker_id}
               />
             )}
-          </View>
-        </TouchableOpacity>
+          </Animated.View>
+        </View>
       </Modal>
 
       <KeyboardAvoidingView
@@ -527,6 +616,7 @@ const styles = StyleSheet.create({
   actionButtonsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    marginBottom: 20,
   },
   actionButton: {
     flex: 1,
@@ -560,13 +650,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 15,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     elevation: 5,
-  },
-  infoContainer: {
-    marginHorizontal: 10,
+    width: Dimensions.get('window').width * 0.9,
   },
   infoRow: {
-    marginBottom: 10,
+    width: '48%',
+    marginBottom: 15,
   },
   infoLabel: {
     color: COLORS.greyMid,
@@ -598,7 +689,10 @@ const modalStyles = StyleSheet.create({
     backgroundColor: COLORS.greyMid,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 20,
+  },
+  draggableArea: {
+    paddingVertical: 20,
+    width: '100%',
   },
   searchContainer: {
     flexDirection: 'row',
@@ -614,23 +708,6 @@ const modalStyles = StyleSheet.create({
     color: COLORS.white,
     marginLeft: 8,
     fontSize: TYPOGRAPHY.size.md,
-  },
-  filterContainer: {
-    flexDirection: 'row',
-    marginBottom: 20,
-  },
-  filterButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    marginRight: 10,
-  },
-  activeFilter: {
-    backgroundColor: '#1E1E1E',
-  },
-  filterText: {
-    color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.sm,
   },
   headerRow: {
     flexDirection: 'row',
