@@ -50,6 +50,7 @@
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We need access to your photos to let you pick images.",
         "NSCameraUsageDescription": "We need access to your camera to scan QR codes.",
+        "NSSpeechRecognitionUsageDescription": "This app uses speech recognition to enable voice search functionality for finding tokens and cryptocurrencies.",
         "CFBundleURLTypes": [
           {
             "CFBundleURLSchemes": [
