@@ -15,6 +15,65 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 
+// PriceText component to handle subscript notation
+const PriceText: React.FC<{ price: number; style?: any; isBalance?: boolean }> = ({ price, style, isBalance = false }) => {
+  // Use appropriate formatting based on whether it's a price or balance
+  const formattedPrice = isBalance ? formatUsdValue(price) : formatPrice(price);
+  const priceChars = formattedPrice.split('');
+
+  // Determine which character index should be subscript (only for prices, not balances)
+  const getSubscriptIndex = (): number => {
+    if (isBalance) return -1; // No subscript for balances
+
+    // Check if the format is "0.0{number}{digits}"
+    if (priceChars.length >= 4 &&
+      priceChars[0] === '0' &&
+      priceChars[1] === '.' &&
+      priceChars[2] === '0' &&
+      /\d/.test(priceChars[3])) {
+      // The digit at index 3 should be subscript if it's >= 3 (indicating leading zeros count)
+      const digit = parseInt(priceChars[3]);
+      if (digit >= 3) {
+        return 3;
+      }
+    }
+    return -1;
+  };
+
+  const subscriptIndex = getSubscriptIndex();
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+      {priceChars.map((char, index) => {
+        // Check if this is the subscript digit
+        if (index === subscriptIndex) {
+          return (
+            <Text
+              key={`subscript-${index}`}
+              style={[
+                style,
+                {
+                  fontSize: style?.fontSize ? style.fontSize * 0.6 : 10,
+                  lineHeight: style?.fontSize ? style.fontSize * 0.8 : 12,
+                  marginBottom: style?.fontSize ? style.fontSize * 0.2 : 2,
+                }
+              ]}
+            >
+              {char}
+            </Text>
+          );
+        } else {
+          return (
+            <Text key={`char-${index}`} style={style}>
+              {char}
+            </Text>
+          );
+        }
+      })}
+    </View>
+  );
+};
+
 // Token Image Skeleton Component
 const TokenImageSkeleton = () => {
   const shimmerAnimatedValue = useRef(new Animated.Value(0)).current;
@@ -501,9 +560,10 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
                   </Text>
                 </View>
                 <View style={styles.tokenPriceRow}>
-                  <Text style={styles.tokenPrice}>
-                    ${stableTokenData.priceInUSD ? formatPrice(stableTokenData.priceInUSD) : '0.0000'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                    <Text style={styles.tokenPrice}>$</Text>
+                    <PriceText price={stableTokenData.priceInUSD || 0} style={styles.tokenPrice} />
+                  </View>
                   {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
                     <Text style={[
                       styles.tokenChange,
@@ -527,9 +587,10 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
             </View>
 
             <View style={styles.tokenRight}>
-              <Text style={styles.tokenValue}>
-                ${stableTokenData.balanceInUSD ? formatUsdValue(stableTokenData.balanceInUSD) : '0.000'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <Text style={styles.tokenValue}>$</Text>
+                <PriceText price={stableTokenData.balanceInUSD || 0} style={styles.tokenValue} isBalance />
+              </View>
               <Text style={styles.tokenAmount}>
                 {formatTokenAmount(stableTokenData.balance)} {stableTokenData.symbol || 'TOKEN'}
               </Text>
