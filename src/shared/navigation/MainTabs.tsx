@@ -743,7 +743,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                     placeholderTextColor={COLORS.greyMid}
                     value={searchQuery}
                     onChangeText={handleSearchChange}
-                    autoFocus={true}
+                    autoFocus={false}
                     autoCorrect={false}
                     autoCapitalize="none"
                     keyboardAppearance="dark"
