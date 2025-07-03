@@ -24,10 +24,20 @@ import { referralService } from '@/modules/referral';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { styles } from './ReferralScreen.styles';
+import ReferralEarningsScreen from './ReferralEarningsScreen';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
 interface ReferralStats {
+    totalEarned: number;
+    weeklyEarnings: number;
+    monthlyEarnings: number;
+    bonuses: number;
+    currentTier: string;
+    nextTier: string;
+    tierProgress: number;
+    maxTierProgress: number;
+    nextTierRequirement: string;
     referralLink: string;
     referralCode: string;
 }
@@ -40,6 +50,15 @@ const ReferralScreen: React.FC = () => {
     const navigation = useAppNavigation();
 
     const [stats, setStats] = useState<ReferralStats>({
+        totalEarned: 0,
+        weeklyEarnings: 0,
+        monthlyEarnings: 0,
+        bonuses: 0,
+        currentTier: 'Bronze',
+        nextTier: 'Silver',
+        tierProgress: 0,
+        maxTierProgress: 20,
+        nextTierRequirement: 'refer more friends for higher commission',
         referralLink: 'wallet.crypto/invite/yourcode',
         referralCode: 'YOURCODE'
     });
@@ -197,10 +216,7 @@ const ReferralScreen: React.FC = () => {
                 console.log('ReferralScreen: No referral link found, generating one...');
                 await generateReferralLinkAndUpdateStats();
             } else {
-                setStats({
-                    referralLink: statsData.referralLink,
-                    referralCode: statsData.referralCode
-                });
+                setStats(statsData);
             }
         } catch (error) {
             console.error('ReferralScreen: Error loading referral data:', error);
@@ -228,10 +244,11 @@ const ReferralScreen: React.FC = () => {
             const linkData = await referralService.generateReferralLink(userAddress, userPublicKey);
 
             // Update stats with new link
-            setStats({
+            setStats(prevStats => ({
+                ...prevStats,
                 referralLink: linkData.referralLink,
                 referralCode: linkData.referralCode
-            });
+            }));
 
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (error) {
@@ -255,10 +272,11 @@ const ReferralScreen: React.FC = () => {
             const linkData = await referralService.generateReferralLink(userAddress, userPublicKey);
             console.log('ReferralScreen: Generated link data:', linkData);
 
-            setStats({
+            setStats(prevStats => ({
+                ...prevStats,
                 referralLink: linkData.referralLink,
                 referralCode: linkData.referralCode
-            });
+            }));
             
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (error) {
@@ -323,6 +341,11 @@ const ReferralScreen: React.FC = () => {
     const handleSeeHowRewardsWork = () => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         setShowRewardsDrawer(true);
+    };
+
+    // Helper function to determine if user has earnings or referrals
+    const hasEarningsOrReferrals = (): boolean => {
+        return stats.totalEarned > 0 || stats.tierProgress > 0;
     };
 
     // Tier data for rewards
@@ -397,6 +420,11 @@ const ReferralScreen: React.FC = () => {
             </View>
         </Modal>
     );
+
+    // If user has earnings or referrals, show the earnings screen
+    if (hasEarningsOrReferrals() && !loading) {
+        return <ReferralEarningsScreen />;
+    }
 
     return (
         <SafeAreaView style={styles.container}>
