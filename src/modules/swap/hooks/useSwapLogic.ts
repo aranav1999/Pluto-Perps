@@ -1010,6 +1010,11 @@ export function useSwapLogic(
     try {
       // Execute the swap using the trade service with the selected provider
       console.log('[SwapScreen] Calling TradeService.executeSwap');
+      
+      // Parse USD value from outputTokenUsdValue (remove $ and convert to number)
+      const usdValue = parseFloat(outputTokenUsdValue.replace('$', '').replace(',', '')) || 0;
+      console.log('[SwapScreen] Passing USD value to trade service:', usdValue);
+      
       const response = await TradeService.executeSwap(
         inputToken,
         outputToken,
@@ -1034,7 +1039,9 @@ export function useSwapLogic(
           isComponentMounted: () => isMounted.current
         },
         'Jupiter',
-        {},
+        {
+          outputUsdValue: usdValue // Pass the USD value from swap screen
+        },
         analytics
       );
 

@@ -620,7 +620,8 @@ export class JupiterService {
     walletPublicKey: PublicKey,
     signTransaction: SignTransactionFunction,
     callbacks?: SwapCallback,
-    analytics?: AnalyticsService
+    analytics?: AnalyticsService,
+    outputUsdValue?: number // Optional USD value from swap screen
   ): Promise<JupiterSwapResponse> {
     try {
       console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution with Privy signTransaction');
@@ -695,9 +696,16 @@ export class JupiterService {
           updateStatus('RFQ swap successful!');
 
           // Process first swap for referral rewards (async, non-blocking)
+          // Use USD value from swap screen if provided, otherwise calculate it
+          let swapUsdValue = outputUsdValue;
+          if (!swapUsdValue) {
+            const outputTokenAmount = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
+            swapUsdValue = await this.calculateOutputUsdValue(outputTokenAmount, outputToken);
+          }
+          
           this.processFirstSwapReferral(
             walletPublicKey.toString(),
-            parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals), // Convert from base units to token amount
+            swapUsdValue, // Pass USD value instead of token amount
             executeResponse.signature
           );
           
@@ -814,9 +822,16 @@ export class JupiterService {
           updateStatus('Swap successful!');
 
           // Process first swap for referral rewards (async, non-blocking)
+          // Use USD value from swap screen if provided, otherwise calculate it
+          let swapUsdValue2 = outputUsdValue;
+          if (!swapUsdValue2) {
+            const outputTokenAmount2 = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
+            swapUsdValue2 = await this.calculateOutputUsdValue(outputTokenAmount2, outputToken);
+          }
+          
           this.processFirstSwapReferral(
             walletPublicKey.toString(),
-            parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals), // Convert from base units to token amount
+            swapUsdValue2, // Pass USD value instead of token amount
             executeResponse.signature
           );
 
@@ -884,6 +899,22 @@ export class JupiterService {
     const val = parseFloat(amount);
     if (isNaN(val)) return 0;
     return val * Math.pow(10, decimals);
+  }
+
+  /**
+   * Calculate USD value of output amount for referral tracking
+   */
+  private static async calculateOutputUsdValue(outputTokenAmount: number, outputToken: TokenInfo): Promise<number> {
+    try {
+      const outputTokenPrice = await this.getTokenPrice(outputToken);
+      const usdValue = outputTokenAmount * outputTokenPrice;
+      console.log(`[JupiterService] Calculated USD value: ${outputTokenAmount} ${outputToken.symbol} × $${outputTokenPrice} = $${usdValue}`);
+      return usdValue;
+    } catch (error) {
+      console.error('[JupiterService] Error calculating output USD value:', error);
+      // Fallback to 0 if price fetch fails - this shouldn't block the referral process
+      return 0;
+    }
   }
 
   /**
