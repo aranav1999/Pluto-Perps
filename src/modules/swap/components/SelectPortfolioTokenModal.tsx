@@ -552,7 +552,7 @@ const SelectPortfolioTokenModal = memo(({
 
             {/* Modal Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Token to Send</Text>
+              <Text style={styles.modalTitle}>Select Token</Text>
             </View>
 
             {/* Search */}

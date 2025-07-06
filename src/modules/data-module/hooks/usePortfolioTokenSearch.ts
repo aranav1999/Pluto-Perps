@@ -77,11 +77,20 @@ export function usePortfolioTokenSearch(
     // Convert all portfolio tokens to TokenInfo format
     const convertedTokens = portfolioTokens.map(convertToTokenInfo);
 
-    // If no search query, return all tokens (sorted by balance USD value)
+    // If no search query, return all tokens with SOL pinned at top, rest sorted by balance USD value
     if (!debouncedQuery.trim()) {
       return convertedTokens.sort((a, b) => {
         const aToken = portfolioTokens.find(t => t.address === a.address);
         const bToken = portfolioTokens.find(t => t.address === b.address);
+        
+        // Pin SOL at the top
+        const aIsSOL = a.symbol === 'SOL' || a.address === 'So11111111111111111111111111111111111111112';
+        const bIsSOL = b.symbol === 'SOL' || b.address === 'So11111111111111111111111111111111111111112';
+        
+        if (aIsSOL && !bIsSOL) return -1;
+        if (!aIsSOL && bIsSOL) return 1;
+        
+        // For non-SOL tokens, sort by balance USD value (highest to lowest)
         return (bToken?.balanceInUSD || 0) - (aToken?.balanceInUSD || 0);
       });
     }
@@ -94,7 +103,17 @@ export function usePortfolioTokenSearch(
       token.name.toLowerCase().includes(query) ||
       token.address.toLowerCase().includes(query)
     ).sort((a, b) => {
-      // Prioritize exact symbol matches
+      const aToken = portfolioTokens.find(t => t.address === a.address);
+      const bToken = portfolioTokens.find(t => t.address === b.address);
+      
+      // Always pin SOL at the top, even in search results
+      const aIsSOL = a.symbol === 'SOL' || a.address === 'So11111111111111111111111111111111111111112';
+      const bIsSOL = b.symbol === 'SOL' || b.address === 'So11111111111111111111111111111111111111112';
+      
+      if (aIsSOL && !bIsSOL) return -1;
+      if (!aIsSOL && bIsSOL) return 1;
+      
+      // For non-SOL tokens, prioritize exact symbol matches
       const aSymbolMatch = a.symbol.toLowerCase() === query;
       const bSymbolMatch = b.symbol.toLowerCase() === query;
       
@@ -108,9 +127,7 @@ export function usePortfolioTokenSearch(
       if (aSymbolStarts && !bSymbolStarts) return -1;
       if (!aSymbolStarts && bSymbolStarts) return 1;
       
-      // Finally sort by balance USD value
-      const aToken = portfolioTokens.find(t => t.address === a.address);
-      const bToken = portfolioTokens.find(t => t.address === b.address);
+      // Finally sort by balance USD value (highest to lowest)
       return (bToken?.balanceInUSD || 0) - (aToken?.balanceInUSD || 0);
     });
   }, [portfolioTokens, debouncedQuery, convertToTokenInfo]);

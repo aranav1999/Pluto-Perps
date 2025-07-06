@@ -19,24 +19,7 @@ export interface BirdeyePortfolioData {
   tokens: BirdeyeToken[];
 }
 
-interface BirdeyeApiResponse {
-  success: boolean;
-  data: {
-    totalValueInUSD: number;
-    items: Array<{
-      address: string;
-      symbol: string;
-      name: string;
-      decimals: number;
-      logoURI?: string;
-      balance: string;
-      balanceInUSD: number;
-      priceInUSD: number;
-      change24h?: number;
-      change24hPercent?: number;
-    }>;
-  };
-}
+
 
 /**
  * Hook to fetch wallet portfolio data using Birdeye API
@@ -59,40 +42,68 @@ export function useBirdeyePortfolio(walletAddress?: string) {
     setError(null);
     
     try {
-      const url = `https://public-api.birdeye.so/v1/wallet/token_list`;
+      const url = `https://public-api.birdeye.so/v1/wallet/token_list?wallet=${walletAddress}&chain=solana`;
       const response = await fetch(url, {
         method: 'GET',
         headers: {
           'X-API-KEY': BIRDEYE_API_KEY,
           'Content-Type': 'application/json',
         },
-        // Add wallet address and network as query parameters
       });
 
       if (!response.ok) {
         throw new Error(`Birdeye API error: ${response.status} ${response.statusText}`);
       }
 
-      const data: BirdeyeApiResponse = await response.json();
+      const data = await response.json();
       
-      if (!data.success) {
-        throw new Error('Birdeye API returned unsuccessful response');
+      // Check if the response indicates success
+      if (data.success === false) {
+        throw new Error(`Birdeye API error: ${data.message || 'Unknown error'}`);
       }
 
+      // Handle Birdeye API response structure (same as Redux implementation)
+      let tokens = [];
+      let totalValue = 0;
+
+      if (data.data) {
+        totalValue = data.data.totalUsd || 0;
+        tokens = data.data.items || [];
+      } else if (Array.isArray(data)) {
+        tokens = data;
+      } else if (data.items) {
+        tokens = data.items;
+        totalValue = data.totalUsd || 0;
+      }
+
+      // Process tokens with proper address normalization
+      const processedTokens = tokens.map((item: any) => {
+        // Normalize SOL address
+        let address = item.address || item.mint || item.token_address;
+        if (item.symbol === 'SOL' || 
+            address === 'So11111111111111111111111111111111111111111' ||
+            address === 'solana' || 
+            address === 'native') {
+          address = 'So11111111111111111111111111111111111111112'; // Use standard SOL address
+        }
+        
+        return {
+          address,
+          symbol: item.symbol || item.token_symbol || 'UNKNOWN',
+          name: item.name || item.token_name || item.symbol || 'Unknown Token',
+          decimals: item.decimals || 9,
+          logoURI: item.logoURI || item.icon || item.image,
+          balance: item.uiAmount ? item.uiAmount.toString() : (item.balance || '0'),
+          balanceInUSD: item.valueUsd || item.usd_value || item.value_usd || 0,
+          priceInUSD: item.priceUsd || item.price || item.price_usd || 0,
+          change24h: 0,
+          change24hPercent: 0,
+        };
+      });
+
       const processedPortfolio: BirdeyePortfolioData = {
-        totalValueInUSD: data.data.totalValueInUSD || 0,
-        tokens: data.data.items?.map(item => ({
-          address: item.address,
-          symbol: item.symbol,
-          name: item.name,
-          decimals: item.decimals,
-          logoURI: item.logoURI,
-          balance: item.balance,
-          balanceInUSD: item.balanceInUSD,
-          priceInUSD: item.priceInUSD,
-          change24h: item.change24h,
-          change24hPercent: item.change24hPercent,
-        })) || [],
+        totalValueInUSD: totalValue,
+        tokens: processedTokens,
       };
 
       setPortfolio(processedPortfolio);

@@ -41,7 +41,7 @@ export const styles = StyleSheet.create({
   },
   scrollableContent: {
     paddingTop: getResponsivePadding(60), // Increased spacing between app header and token cards
-    paddingHorizontal: getResponsiveSpacing(20),
+    paddingHorizontal: getResponsiveSpacing(20), // Keep horizontal padding for other elements
     paddingBottom: getResponsiveSpacing(40), // Extra padding at bottom for content spacing
   },
   header: {
@@ -100,21 +100,23 @@ export const styles = StyleSheet.create({
   },
   swapContainer: {
     marginBottom: getResponsiveSpacing(20),
-    backgroundColor: COLORS.lightBackground,
-    borderRadius: 16,
-    padding: getResponsiveSpacing(16),
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    backgroundColor: 'transparent', // Remove background
+    borderRadius: 0, // Remove border radius
+    padding: 0, // Remove padding for full width
+    marginHorizontal: 0, // Ensure full width
+    borderWidth: 0, // Remove border
     position: 'relative', // For proper positioning of the swap button
+    minHeight: getResponsivePadding(200), // Increase height
   },
   tokenRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: getResponsiveSpacing(8),
-    paddingVertical: getResponsiveSpacing(8),
+    marginBottom: getResponsiveSpacing(16), // Increased spacing between rows
+    paddingVertical: getResponsiveSpacing(20), // Increased vertical padding for height
+    paddingHorizontal: getResponsiveSpacing(20), // Increased horizontal padding
     borderRadius: 12,
     backgroundColor: COLORS.lighterBackground,
-    padding: getResponsiveSpacing(12),
+    marginHorizontal: getResponsiveSpacing(20), // Add horizontal margin for proper spacing
   },
   tokenIcon: {
     width: 36,
@@ -166,6 +168,10 @@ export const styles = StyleSheet.create({
     borderColor: COLORS.brandPrimary,
     elevation: 5,
     top: '50%',
+    backgroundColor: COLORS.background, // Add background color to make it stand out
+    width: 48, // Set explicit width
+    height: 48, // Set explicit height
+    marginTop: -24, // Center it properly
   },
   receiveContainer: {
     flexDirection: 'row',
@@ -303,8 +309,8 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.lightBackground,
     borderRadius: 16,
     paddingVertical: getResponsiveSpacing(12),
-    paddingHorizontal: getResponsiveSpacing(16),
-    marginHorizontal: getResponsiveSpacing(20),
+    paddingHorizontal: getResponsiveSpacing(36), // Increased padding for full-width container
+    marginHorizontal: -getResponsiveSpacing(20), // Full width by negating parent container padding
     marginTop: getResponsiveSpacing(16),
     marginBottom: getResponsiveSpacing(20),
     borderWidth: 1,
@@ -506,7 +512,8 @@ export const styles = StyleSheet.create({
   },
   // Swap Details Dropdown styles
   swapDetailsDropdownContainer: {
-    marginTop: 12,
+    marginTop: -8, // Move it upwards (was 12)
+    marginHorizontal: -20, // Full width by negating parent container padding
     backgroundColor: COLORS.lightBackground,
     borderRadius: 12,
     borderWidth: 1,
@@ -517,7 +524,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 36, // Increased padding for full-width container
     paddingVertical: 12,
     backgroundColor: COLORS.lightBackground,
   },
@@ -531,7 +538,7 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.lightBackground,
   },
   dropdownInnerContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 36, // Increased padding for full-width container
     paddingBottom: 12,
   },
   swapDetailRow: {

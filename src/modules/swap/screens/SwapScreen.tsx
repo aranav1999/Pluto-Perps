@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -20,12 +20,14 @@ import { useTranslation } from 'react-i18next';
 
 import { styles } from './SwapScreen.styles';
 import SelectTokenModal from '../components/SelectTokenModal';
+import SelectPortfolioTokenModal from '../components/SelectPortfolioTokenModal';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
 import { HELIUS_STAKED_URL, CLUSTER } from '@env';
 import { ENDPOINTS } from '@/shared/config/constants';
+import { useBirdeyePortfolio } from '@/modules/data-module/hooks/useBirdeyePortfolio';
 
 // Import our new components and hook
 import {
@@ -56,6 +58,9 @@ export default function SwapScreen() {
 
   // Use Privy's embedded Solana wallet for signing
   const { wallets } = useEmbeddedSolanaWallet();
+
+  // Fetch portfolio tokens for the SelectPortfolioTokenModal
+  const { portfolio } = useBirdeyePortfolio(userPublicKey?.toBase58());
 
   // Create connection for signTransaction
   const connection = new Connection(
@@ -120,6 +125,9 @@ export default function SwapScreen() {
   // State for slider reset trigger
   const [resetTrigger, setResetTrigger] = useState(0);
 
+  // Separate state for portfolio token modal
+  const [showPortfolioTokenModal, setShowPortfolioTokenModal] = useState(false);
+
   // Use our custom hook for swap logic with Jupiter as default provider
   const {
     // Token data
@@ -161,6 +169,16 @@ export default function SwapScreen() {
     handleCooldownComplete,
     hasInsufficientBalance,
   } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, privySignTransaction, navigation, analytics);
+
+  // Wrapper function to handle token selection from both modals
+  const handleTokenSelectionWrapper = useCallback((token: any) => {
+    // Close both modals
+    setShowPortfolioTokenModal(false);
+    setShowSelectTokenModal(false);
+
+    // Call the original handler
+    handleTokenSelected(token);
+  }, [handleTokenSelected, setShowSelectTokenModal]);
 
   // Reset slider when swap completes successfully
   useEffect(() => {
@@ -264,7 +282,7 @@ export default function SwapScreen() {
               overScrollMode="never" // Android: prevent over-scroll glow
             >
               {/* Swap Container with Input and Output */}
-              <View style={styles.swapContainer}>
+              <View style={[styles.swapContainer, { marginHorizontal: -20 }]}>
                 {/* Input Token (From) */}
                 <View>
                   <TokenRow
@@ -277,7 +295,7 @@ export default function SwapScreen() {
                       // Only allow token selection if not already loading
                       if (pendingTokenOps.input || pendingTokenOps.output) return;
                       setSelectingWhichSide('input');
-                      setShowSelectTokenModal(true);
+                      setShowPortfolioTokenModal(true);
                     }}
                     connected={connected}
                     isLoading={pendingTokenOps.input || !inputToken || currentBalance === null || currentTokenPrice === null}
@@ -317,28 +335,32 @@ export default function SwapScreen() {
               </View>
 
               {/* Enhanced Insufficient Balance Warning */}
-              <InsufficientBalanceWarning
-                inputToken={inputToken}
-                currentBalance={currentBalance}
-                inputValue={inputValue}
-              />
+              <View style={{ marginHorizontal: 20 }}>
+                <InsufficientBalanceWarning
+                  inputToken={inputToken}
+                  currentBalance={currentBalance}
+                  inputValue={inputValue}
+                />
+              </View>
 
               {/* Swap Details Dropdown */}
-              <SwapDetailsDropdown
-                conversionRate={conversionRate}
-                solscanTxSig={solscanTxSig}
-                onViewTransaction={viewTransaction}
-                inputToken={inputToken}
-                outputToken={outputToken}
-                loading={loading}
-              />
+              <View style={{ marginHorizontal: 20 }}>
+                <SwapDetailsDropdown
+                  conversionRate={conversionRate}
+                  solscanTxSig={solscanTxSig}
+                  onViewTransaction={viewTransaction}
+                  inputToken={inputToken}
+                  outputToken={outputToken}
+                  loading={loading}
+                />
 
-              {/* Status Messages */}
-              <StatusDisplay
-                loading={loading}
-                resultMsg={resultMsg}
-                errorMsg={errorMsg}
-              />
+                {/* Status Messages */}
+                <StatusDisplay
+                  loading={loading}
+                  resultMsg={resultMsg}
+                  errorMsg={errorMsg}
+                />
+              </View>
             </ScrollView>
 
             {/* Fixed Swipe to Confirm Slider */}
@@ -371,7 +393,15 @@ export default function SwapScreen() {
           <SelectTokenModal
             visible={showSelectTokenModal}
             onClose={() => setShowSelectTokenModal(false)}
-            onTokenSelected={handleTokenSelected}
+            onTokenSelected={handleTokenSelectionWrapper}
+          />
+
+          {/* Portfolio Token Selection Modal */}
+          <SelectPortfolioTokenModal
+            visible={showPortfolioTokenModal}
+            onClose={() => setShowPortfolioTokenModal(false)}
+            onTokenSelected={handleTokenSelectionWrapper}
+            portfolioTokens={portfolio.tokens}
           />
         </SafeAreaView>
       </>

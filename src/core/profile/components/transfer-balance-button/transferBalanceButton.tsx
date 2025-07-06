@@ -850,7 +850,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       <Shimmer width={120} height={14} borderRadius={8} style={{ marginTop: 4 }} />
                     ) : currentBalance !== null ? (
                       <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
-                        {t('common.balance')}: {currentBalance.toFixed(6)} {selectedToken.symbol}
+                        {t('common.balance')}: {currentBalance.toFixed(4)} {selectedToken.symbol}
                       </Text>
                     ) : null}
                     {loadingTokenData && (
