@@ -811,7 +811,7 @@ export default function MainTabs() {
       backBehavior="none"
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Perps" component={PerpsScreen} />
+      {/* <Tab.Screen name="Perps" component={PerpsScreen} /> */}
       <Tab.Screen name="Swap" component={SwapScreen} />
       <Tab.Screen name="History" component={HistoryScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />

@@ -9,7 +9,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { useWalletCustomization } from '@/shared/hooks';
+import { useWalletCustomizationRedux } from '@/shared/hooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import SideDrawer from './SideDrawer';
 import COLORS from '@/assets/colors';
@@ -146,7 +146,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   const navigation = useNavigation();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { logout } = useAuth();
-  const { walletCustomization, isReady } = useWalletCustomization(walletAddress);
+  const { walletCustomization, isReady } = useWalletCustomizationRedux(walletAddress);
 
   // State for settings drawer with improved management
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
@@ -265,11 +265,11 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (showDefaultRightIcons || showQrScanner || showBrowser || showReferral) {
       return (
         <View style={styles.rightContainer}>
-          {showReferral && (
+          {/* {showReferral && (
             <TouchableOpacity onPress={handleReferralPress} style={styles.iconButton}>
               <Icons.AddFundsIcon width={28} height={28} color={COLORS.white} />
             </TouchableOpacity>
-          )}
+          )} */}
           {/* {showBrowser && (
             <TouchableOpacity onPress={handleBrowserPress} style={styles.iconButton}>
               <Icons.WebsiteIcon width={28} height={28} color={COLORS.white} />

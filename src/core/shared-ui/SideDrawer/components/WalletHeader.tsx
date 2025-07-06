@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useWalletCustomization } from '@/shared/hooks';
+import { useWalletCustomizationRedux } from '@/shared/hooks';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { styles } from '../SideDrawer.styles';
@@ -28,7 +28,7 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
 }) => {
   const { t } = useTranslation();
   const navigation = useNavigation<WalletHeaderNavigationProp>();
-  const { walletCustomization, isReady } = useWalletCustomization(walletAddress);
+  const { walletCustomization, isReady } = useWalletCustomizationRedux(walletAddress);
 
   const formatWalletAddress = (address: string | null) => {
     if (!address) return 'No address';

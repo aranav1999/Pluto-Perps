@@ -8,6 +8,7 @@ import tokenDetailsReducer from './tokenDetails/reducer';
 import searchTokensReducer from './searchTokens/reducer';
 import launchedTokensReducer from './launchedTokens/reducer';
 import transactionHistoryReducer from './transactionHistory/reducer';
+import walletCustomizationReducer from './walletCustomization/reducer';
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
 
 // Redux persist imports
@@ -45,6 +46,7 @@ const rootReducer = combineReducers({
   searchTokens: searchTokensReducer,
   launchedTokens: launchedTokensReducer,
   transactionHistory: transactionHistoryReducer,
+  walletCustomization: walletCustomizationReducer,
 });
 
 // Create persisted reducer (only for auth)

@@ -2,4 +2,5 @@
 export * from './useReduxHooks';
 export * from './useAppNavigation';
 export * from './useLaunchedTokens';
-export * from './useWalletCustomization'; 
+export * from './useWalletCustomization';
+export * from './useWalletCustomizationRedux'; 

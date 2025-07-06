@@ -14,12 +14,11 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { useWalletCustomization } from '@/shared/hooks';
+import { useWalletCustomizationRedux } from '@/shared/hooks';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { styles } from './WalletCustomizeScreen.styles';
-import { walletCustomizationService } from '@/shared/services/walletCustomizationService';
 
 type WalletCustomizeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'WalletCustomizeScreen'>;
 
@@ -36,7 +35,7 @@ const WalletCustomizeScreen: React.FC = () => {
     const { t } = useTranslation();
     const navigation = useNavigation<WalletCustomizeScreenNavigationProp>();
     const walletAddress = useAppSelector((state) => state.auth.address);
-    const { walletCustomization, loading, refreshCustomization } = useWalletCustomization(walletAddress);
+    const { walletCustomization, loading, saveCustomization } = useWalletCustomizationRedux(walletAddress);
 
     // State
     const [walletName, setWalletName] = useState('Wallet 1');
@@ -64,14 +63,7 @@ const WalletCustomizeScreen: React.FC = () => {
 
         setSaving(true);
         try {
-            await walletCustomizationService.saveWalletCustomization(
-                walletAddress,
-                walletName.trim(),
-                selectedEmoji
-            );
-
-            // Refresh the wallet customization data in the hook
-            refreshCustomization();
+            await saveCustomization(walletName.trim(), selectedEmoji);
 
             // Show custom success message
             setShowSuccess(true);
