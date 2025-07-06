@@ -1,5 +1,5 @@
 import React from 'react';
-import Svg, { Path, Rect, G } from 'react-native-svg';
+import Svg, { Path, G } from 'react-native-svg';
 
 interface QRScannerIconProps {
     width?: number;
@@ -28,23 +28,12 @@ const QRScannerIcon: React.FC<QRScannerIconProps> = ({
                 {/* Bottom-right corner */}
                 <Path d="M17 21h3a1 1 0 0 0 1-1v-3" />
 
-                {/* Scanning line */}
-                <Path d="M8 12h8" strokeWidth="1.5" opacity="0.8" />
+                {/* Scanning line - horizontal line across the center */}
+                <Path d="M6 12h12" strokeWidth="2" opacity="1" />
 
-                {/* QR code dots pattern */}
-                <Rect x="8" y="8" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="10.5" y="8" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="13" y="8" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="15.5" y="8" width="1.5" height="1.5" fill={color} rx="0.25" />
-
-                <Rect x="8" y="10.25" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="13" y="10.25" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="15.5" y="10.25" width="1.5" height="1.5" fill={color} rx="0.25" />
-
-                <Rect x="8" y="14" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="10.5" y="14" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="13" y="14" width="1.5" height="1.5" fill={color} rx="0.25" />
-                <Rect x="15.5" y="14" width="1.5" height="1.5" fill={color} rx="0.25" />
+                {/* Optional: Add small dots at the ends of the scanning line for better visual */}
+                <Path d="M6 12h0" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
+                <Path d="M18 12h0" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
             </G>
         </Svg>
     );

@@ -359,7 +359,7 @@ const styles = StyleSheet.create({
     swipeText: {
         fontSize: 16,
         fontWeight: '600',
-        color: COLORS.white,
+        color: COLORS.background,
         textAlign: 'left',
     },
     swipeTextDisabled: {

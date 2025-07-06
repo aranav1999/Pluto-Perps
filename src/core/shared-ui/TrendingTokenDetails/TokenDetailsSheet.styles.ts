@@ -121,7 +121,7 @@ export const styles = StyleSheet.create({
     swapButtonText: {
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: '700',
-        color: COLORS.white,
+        color: COLORS.background,
         letterSpacing: 0.3,
     },
     priceContainer: {

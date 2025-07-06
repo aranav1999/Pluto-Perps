@@ -9,6 +9,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useWalletCustomization } from '@/shared/hooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import SideDrawer from './SideDrawer';
 import COLORS from '@/assets/colors';
@@ -145,6 +146,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   const navigation = useNavigation();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { logout } = useAuth();
+  const { walletCustomization, isReady } = useWalletCustomization(walletAddress);
 
   // State for settings drawer with improved management
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
@@ -224,9 +226,9 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     logout();
   };
 
-  // Get first 2 characters of wallet address
-  const getWalletInitials = () => {
-    return "W1";
+  // Get wallet display content
+  const getWalletDisplay = () => {
+    return walletCustomization.walletEmoji;
   };
 
   // Render left component based on props
@@ -235,10 +237,10 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       return leftComponent;
     }
 
-    if (showWalletCircle && walletAddress) {
+    if (showWalletCircle && walletAddress && isReady) {
       return (
         <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle}>
-          <Text style={styles.walletInitials}>{getWalletInitials()}</Text>
+          <Text style={styles.walletEmoji}>{getWalletDisplay()}</Text>
         </TouchableOpacity>
       );
     }
@@ -347,11 +349,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  walletInitials: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.white,
-    fontFamily: TYPOGRAPHY.fontFamily,
+  walletEmoji: {
+    fontSize: 20,
   },
   title: {
     fontSize: 18,

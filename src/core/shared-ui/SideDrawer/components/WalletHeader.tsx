@@ -1,10 +1,16 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useWalletCustomization } from '@/shared/hooks';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { styles } from '../SideDrawer.styles';
 import { WalletHeaderProps } from '../types';
+import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+
+type WalletHeaderNavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const WalletHeader: React.FC<WalletHeaderProps> = ({
   walletAddress,
@@ -18,21 +24,38 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
   buttonBackgroundOpacity,
   copyIconRotation,
   checkIconRotation,
+  onClose,
 }) => {
   const { t } = useTranslation();
+  const navigation = useNavigation<WalletHeaderNavigationProp>();
+  const { walletCustomization, isReady } = useWalletCustomization(walletAddress);
 
   const formatWalletAddress = (address: string | null) => {
     if (!address) return 'No address';
     return `${address.slice(0, 4)}...${address.slice(-4)}`;
   };
 
+  const handleWalletPress = () => {
+    // Close the side drawer if onClose is provided
+    if (onClose) {
+      onClose();
+    }
+    navigation.navigate('WalletCustomizeScreen');
+  };
+
+  // Show default values until data is ready
+  const displayEmoji = isReady ? walletCustomization.walletEmoji : '😀';
+  const displayName = isReady ? walletCustomization.walletName : 'Wallet 1';
+
   return (
     <View style={styles.headerSection}>
-      <View style={styles.walletCircle}>
-        <Text style={styles.walletInitials}>W1</Text>
-      </View>
+      <TouchableOpacity style={styles.walletCircle} onPress={handleWalletPress} activeOpacity={0.7}>
+        <Text style={styles.walletEmoji}>{displayEmoji}</Text>
+      </TouchableOpacity>
 
-      <Text style={styles.walletTitle}>{t('sideDrawer.walletTitle')}</Text>
+      <TouchableOpacity onPress={handleWalletPress} activeOpacity={0.7}>
+        <Text style={styles.walletTitle}>{displayName}</Text>
+      </TouchableOpacity>
       <Text style={styles.walletBalance}>
         ${displayTotalValue.toFixed(2)}
       </Text>
@@ -60,7 +83,7 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
                 opacity: copyIconOpacity,
                 transform: [
                   { scale: copyIconScale },
-                  { 
+                  {
                     rotate: copyIconRotation.interpolate({
                       inputRange: [0, 1, 2],
                       outputRange: ['0deg', '180deg', '360deg']
@@ -80,7 +103,7 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
                 opacity: checkIconOpacity,
                 transform: [
                   { scale: checkIconScale },
-                  { 
+                  {
                     rotate: checkIconRotation.interpolate({
                       inputRange: [0, 1, 2],
                       outputRange: ['0deg', '360deg', '720deg']
