@@ -765,4 +765,126 @@ export const styles = StyleSheet.create({
     width: '100%',
     height: screenHeight * 0.3, // Cover upper background area
   },
+  // Tab styles
+  tabContainer: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 20,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  activeTab: {
+    backgroundColor: COLORS.brandPrimary,
+  },
+  tabText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  activeTabText: {
+    color: COLORS.white,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
+  // Perps content styles
+  perpsContent: {
+    gap: 16,
+  },
+  cashSection: {
+    gap: 16,
+  },
+  cashHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  cashTitle: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xl,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  actionButtons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  transferButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(52, 199, 89, 0.1)',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 4,
+  },
+  transferButtonText: {
+    color: COLORS.brandPrimary,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  balanceContainer: {
+    gap: 12,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  balanceItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  balanceLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  infoIcon: {
+    opacity: 0.7,
+  },
+  balanceValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
+  loadingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 20,
+  },
+  loadingText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+  },
+  noAccountContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+    gap: 12,
+  },
+  noAccountText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  createAccountButton: {
+    backgroundColor: COLORS.brandPrimary,
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+  },
+  createAccountButtonText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
 }); 

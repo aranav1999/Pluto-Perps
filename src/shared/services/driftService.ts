@@ -13,24 +13,33 @@ import {
   PerpPosition,
   SpotPosition,
   PerpMarketAccount,
+  IWallet,
 } from '@drift-labs/sdk';
 import { getAssociatedTokenAddress } from '@solana/spl-token';
-import { Connection } from '@solana/web3.js';
+import { Connection, Transaction, TransactionInstruction } from '@solana/web3.js';
 import axios from 'axios';
 import { DriftMarket } from '../types/drift';
+import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
+import { StandardWallet } from '@/modules/wallet-providers/types';
 
-const SWIFT_API_URL = 'https://swift.drift.trade/v1/orders';
+const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
+
+interface DriftWallet extends IWallet {
+  signMessage(message: Uint8Array): Promise<string>;
+}
 
 export class DriftService {
   private driftClient: DriftClient;
   private connection: Connection;
-  private wallet: Wallet;
+  private wallet: DriftWallet;
+  private standardWallet: StandardWallet;
   private isInitialized = false;
 
-  constructor(connection: Connection, wallet: Wallet) {
+  constructor(connection: Connection, wallet: DriftWallet, standardWallet?: StandardWallet) {
     this.connection = connection;
     this.wallet = wallet;
+    this.standardWallet = standardWallet!; // We'll pass this from the hook
     this.driftClient = new DriftClient({
       connection: this.connection,
       wallet: this.wallet,
@@ -44,14 +53,62 @@ export class DriftService {
       return true;
     }
     console.log('Initializing DriftService...');
-    await this.driftClient.subscribe();
-    this.isInitialized = true;
-    console.log('DriftService initialized and subscribed.');
-    return this.isInitialized;
+    try {
+      await this.driftClient.subscribe();
+      this.isInitialized = true;
+      console.log('DriftService initialized and subscribed.');
+      return this.isInitialized;
+    } catch (error) {
+      console.error('Failed to initialize DriftService:', error);
+      this.isInitialized = false;
+      throw error;
+    }
   }
 
   public getDriftClient(): DriftClient {
     return this.driftClient;
+  }
+
+  public async cleanup(): Promise<void> {
+    if (this.isInitialized) {
+      console.log('Cleaning up DriftService...');
+      try {
+        await this.driftClient.unsubscribe();
+        this.isInitialized = false;
+        console.log('DriftService cleanup completed.');
+      } catch (error) {
+        console.error('Error during DriftService cleanup:', error);
+      }
+    }
+  }
+
+  /**
+   * Helper method to sign and send transactions using the existing TransactionService
+   */
+  private async signAndSendTransaction(instructions: TransactionInstruction[]): Promise<string> {
+    if (!this.standardWallet) {
+      throw new Error('StandardWallet not provided to DriftService');
+    }
+
+    try {
+      const signature = await TransactionService.signAndSendTransaction(
+        {
+          type: 'instructions',
+          instructions,
+          feePayer: this.wallet.publicKey,
+        },
+        this.standardWallet,
+        {
+          connection: this.connection,
+          confirmTransaction: true,
+        }
+      );
+      
+      return signature;
+    } catch (error) {
+      console.error('Error signing and sending transaction:', error);
+      throw error;
+    }
   }
 
   public getPerpMarketAccount(
@@ -71,14 +128,32 @@ export class DriftService {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    return this.driftClient.getUser().exists();
+    try {
+      return await this.driftClient.getUser().exists();
+    } catch (error) {
+      // If user doesn't exist, getUser() throws an error instead of returning false
+      console.log('User account does not exist:', error);
+      return false;
+    }
   }
 
   public async initializeUserAccount(): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    const [txSig] = await this.driftClient.initializeUserAccount();
+    
+    // Get the instructions for initializing user account
+    const [instructions] = await this.driftClient.getInitializeUserAccountIxs();
+    
+    // Use TransactionService to sign and send
+    const txSig = await this.signAndSendTransaction(instructions);
+    
+    // Wait for transaction confirmation and refresh user data
+    await this.connection.confirmTransaction(txSig, 'confirmed');
+    
+    // Refresh the user account data in DriftClient
+    await this.driftClient.fetchAccounts();
+    
     return txSig;
   }
 
@@ -98,6 +173,13 @@ export class DriftService {
     console.log('Drift user account not found, creating one...');
     const txSig = await this.initializeUserAccount();
     console.log(`Initialized user account in transaction: ${txSig}`);
+    
+    // Double-check that the account is now available
+    const userExistsAfterInit = await this.hasUserAccount();
+    if (!userExistsAfterInit) {
+      console.warn('User account may not be immediately available after initialization');
+    }
+    
     return { userExists: false, txSig };
   }
 
@@ -149,6 +231,12 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
+    // Ensure user account exists before depositing
+    const userExists = await this.hasUserAccount();
+    if (!userExists) {
+      throw new Error('User account does not exist. Please initialize account first.');
+    }
+
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
@@ -161,12 +249,15 @@ export class DriftService {
       this.wallet.publicKey,
     );
 
-    const txSig = await this.driftClient.deposit(
+    // Get the instructions for deposit
+    const instructions = await this.driftClient.getDepositTxnIx(
       amountBN,
       spotMarketIndex,
       userTokenAccount,
     );
-    return txSig;
+
+    // Use TransactionService to sign and send
+    return await this.signAndSendTransaction(instructions);
   }
 
   public async withdraw(
@@ -189,12 +280,15 @@ export class DriftService {
       this.wallet.publicKey,
     );
 
-    const txSig = await this.driftClient.withdraw(
+    // Get the instructions for withdraw
+    const instruction = await this.driftClient.getWithdrawIx(
       amountBN,
       spotMarketIndex,
       userTokenAccount,
     );
-    return txSig;
+
+    // Use TransactionService to sign and send
+    return await this.signAndSendTransaction([instruction]);
   }
 
   public async placeSwiftMarketOrder(
@@ -210,7 +304,7 @@ export class DriftService {
         `Placing swift market order: ${direction} ${amount} on market ${marketIndex}`,
       );
 
-      // 1. Define Order an
+      // 1. Define Order parameters
       const oracleInfo =
         this.driftClient.getOracleDataForPerpMarket(marketIndex);
 
@@ -222,13 +316,13 @@ export class DriftService {
         marketIndex,
         marketType: MarketType.PERP,
         direction,
-        baseAssetAmount: new BN(amount * 1e9), // example amount in base asset units
+        baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
         auctionStartPrice: isVariant(direction, 'long') ? lowPrice : highPrice,
         auctionEndPrice: isVariant(direction, 'long') ? highPrice : lowPrice,
-        auctionDuration: 50, // 50 seconds auction
+        auctionDuration: 50, // 50 slots auction
       });
 
-      // 2. Generate and Sign order
+      // 2. Generate and Sign order manually (bypassing SDK's internal signing)
       const slot = await this.connection.getSlot();
 
       const orderMessage = {
@@ -240,34 +334,70 @@ export class DriftService {
         takeProfitOrderParams: null,
       };
 
-      const { orderParams: signedOrderParams, signature } =
-        await this.driftClient.signSignedMsgOrderParamsMessage(orderMessage);
-      
-      const messageB64 = Buffer.from(signedOrderParams as any).toString('base64');
-      const signatureB64 = Buffer.from(signature).toString('base64');
+      const borshBuf = this.driftClient.encodeSignedMsgOrderParamsMessage(orderMessage);
+      const msgToSign = Buffer.from(borshBuf.toString('hex'));
+      console.log('Generated order message buffer, length:', borshBuf.length);
+        
+      const signature = await this.wallet.signMessage(new Uint8Array(msgToSign));
 
-      // 3. Submit to Swift API
+      const requestPayload = {
+        market_index: marketIndex,
+        market_type: 'perp',
+        message: borshBuf.toString('hex'),
+        signature: signature,
+        taker_authority: this.wallet.publicKey.toBase58(),
+      };
+
+      console.log('Swift API request payload prepared');
+      console.log('Payload detailsss:', requestPayload);
+      
+      try {
+      console.log('Sending request to Swift API...');
       const response = await axios.post(
         SWIFT_API_URL,
+        requestPayload,
         {
-          market_index: marketIndex,
-          market_type: 'perp',
-          message: messageB64,
-          signature: signatureB64,
-          taker_pubkey: this.wallet.publicKey.toBase58(),
-        },
-        {
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
         },
       );
-
-      console.log('Order response:', response.data);
-      return response.data;
-    } catch (error) {
-      console.error('Error placing swift market order:', error);
-      if (axios.isAxiosError(error) && error.response) {
-        console.error('API Error Response:', error.response.data);
+      
+      console.log('Swift API request completed successfully');
+      console.log('Response status:', response.status);
+      console.log('Response headers:', response.headers);
+      console.log('Swift order response data:', response.data);
+      
+      // Log specific response details if available
+      if (response.data) {
+        console.log('Response data type:', typeof response.data);
+        console.log('Response data keys:', Object.keys(response.data));
+        
+        // Log specific fields that might be present in the response
+        if (response.data.orderId) {
+          console.log('Order ID:', response.data.orderId);
+        }
+        if (response.data.status) {
+          console.log('Order Status:', response.data.status);
+        }
+        if (response.data.message) {
+          console.log('Response Message:', response.data.message);
+        }
+        if (response.data.error) {
+          console.log('Response Error:', response.data.error);
+        }
       }
+      
+      return response.data;
+      } catch (error) {
+        console.error('Error placing swift market order:', error);
+        if (axios.isAxiosError(error) && error.response) {
+          console.error('Swift API Error Response:', error.response.data);
+        }
+        throw error;
+      }
+    } catch (error) {
       throw error;
     }
   }
@@ -534,11 +664,17 @@ export class DriftService {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    const user = this.getUser();
-    if (!(await user.exists())) {
-      throw new Error("User account doesn't exist.");
+    try {
+      const user = this.getUser();
+      if (!(await user.exists())) {
+        return new BN(0);
+      }
+      return user.getTotalCollateral();
+    } catch (error) {
+      // If user doesn't exist, return 0
+      console.log('User account does not exist, returning 0 balance');
+      return new BN(0);
     }
-    return user.getTotalCollateral();
   }
 
   public async getMarginRequirement(): Promise<BN> {

@@ -6,6 +6,7 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { Platform } from 'react-native';
 import { fetchUserProfile } from '@/shared/state/auth/reducer';
 import { StandardWallet } from '../types';
+import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 
 /**
  * A hook that provides wallet and transaction capabilities
@@ -15,7 +16,8 @@ export function useWallet() {
   // Get Redux auth state
   const authState = useAppSelector(state => state.auth);
   const dispatch = useAppDispatch();
-  
+  const { wallets: solanaWallets } = useEmbeddedSolanaWallet();
+
   // Use a ref to track mount status
   const isMounted = useRef(true);
   
@@ -301,14 +303,29 @@ export function useWallet() {
   };
 
   const signMessage = async (message: Uint8Array) => {
-    const availableWallet = getWallet();
-    if (!availableWallet) throw new Error('Wallet not connected');
-    // Check if the wallet has the signMessage method before calling it
-    if ('signMessage' in availableWallet && typeof availableWallet.signMessage === 'function') {
-      return availableWallet.signMessage(message);
-    } else {
-      throw new Error('Connected wallet does not support signMessage');
+    if (!solanaWallets || solanaWallets.length === 0) {
+      throw new Error('No Privy embedded wallet available');
     }
+
+    const wallet = solanaWallets[0];
+    const provider = await wallet.getProvider();
+
+    if (!provider) {
+      throw new Error('Failed to get wallet provider');
+    }
+
+    console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
+
+    // Use the provider's request method to sign the transaction
+    const result = await provider.request({
+      method: 'signMessage',
+      params: {
+        message: Buffer.from(message).toString('base64'),
+      },
+    });
+
+    // Return the signed transaction from the result
+    return result.signature;
   };
 
   return {

@@ -36,11 +36,11 @@ const SocialLinks: React.FC<SocialLinksProps> = ({
           onPress={onGetHelp}
           activeOpacity={0.7}>
           <View style={styles.buttonContent}>
-            <Icons.ChatIcon
+            {/* <Icons.ChatIcon
               width={20}
               height={20}
               color={COLORS.brandPrimary}
-            />
+            /> */}
             <Text
               style={[styles.bottomButtonText, styles.helpButtonText]}>
               {t('sideDrawer.getHelp')}

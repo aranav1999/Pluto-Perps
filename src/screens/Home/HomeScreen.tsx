@@ -1,8 +1,9 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { SafeAreaView, View, ImageBackground, Text, TouchableOpacity, ScrollView, RefreshControl, Animated, Alert, Pressable, Dimensions } from 'react-native';
+import { SafeAreaView, View, ImageBackground, Text, TouchableOpacity, ScrollView, RefreshControl, Animated, Alert, Pressable, Dimensions, ActivityIndicator } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, CommonActions } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import LottieView from 'lottie-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +22,7 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -40,6 +42,16 @@ interface ShootingStar {
 }
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
+
+type MainTabsParamList = {
+  Home: undefined;
+  Perps: undefined;
+  Swap: undefined;
+  History: undefined;
+  Search: undefined;
+};
+
+type TabNavigationProp = BottomTabNavigationProp<MainTabsParamList>;
 
 export default function HomeScreen() {
   const { t } = useTranslation();
@@ -61,6 +73,16 @@ export default function HomeScreen() {
 
   // State for settings drawer
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
+
+  // State for holdings section tabs
+  const [activeHoldingsTab, setActiveHoldingsTab] = useState<'holdings' | 'perps'>('holdings');
+
+  // Drift-related state
+  const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
+  const [driftUtilizedCollateral, setDriftUtilizedCollateral] = useState<number>(0);
+  const [driftUnrealizedProfit, setDriftUnrealizedProfit] = useState<number>(0);
+  const [isDriftLoading, setIsDriftLoading] = useState(true);
+  const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
 
   // Shooting stars state
   const [shootingStars, setShootingStars] = useState<ShootingStar[]>([]);
@@ -106,6 +128,9 @@ export default function HomeScreen() {
 
   // Privy Solana funding hook
   const { fundWallet } = useFundSolanaWallet();
+
+  // Drift hook
+  const { driftService, isInitializing: isDriftInitializing } = useDrift();
 
   // Get portfolio data from Redux state with memoized selectors
   const portfolioState = useAppSelector((state) => state.portfolio);
@@ -228,6 +253,70 @@ export default function HomeScreen() {
   useEffect(() => {
     fetchPortfolioData();
   }, [fetchPortfolioData]);
+
+  // Load drift data effect
+  useEffect(() => {
+    const loadDriftData = async () => {
+      if (isDriftInitializing) {
+        setIsDriftLoading(true);
+        return;
+      }
+
+      if (!driftService) {
+        setIsDriftLoading(false);
+        return;
+      }
+
+      try {
+        setIsDriftLoading(true);
+        
+        // Check if user account exists
+        const userExists = await driftService.hasUserAccount();
+        setHasDriftUserAccount(userExists);
+
+        if (userExists) {
+          // Get financial data from drift
+          const [
+            totalCollateral,
+            freeCollateral,
+            marginRequirement,
+            unrealizedPnl,
+            unrealizedFundingPnl
+          ] = await Promise.all([
+            driftService.getTotalCollateral(),
+            driftService.getFreeCollateral(),
+            driftService.getMarginRequirement(),
+            driftService.getUnrealizedPerpPnl(),
+            driftService.getUnrealizedFundingPnl()
+          ]);
+
+          // Convert from BN to number (assuming USDC with 6 decimals)
+          const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+          const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+          const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
+          const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
+          const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
+
+          setDriftAvailableCollateral(freeCollateralUsd);
+          setDriftUtilizedCollateral(marginRequirementUsd);
+          setDriftUnrealizedProfit(unrealizedPnlUsd + unrealizedFundingPnlUsd);
+        } else {
+          setDriftAvailableCollateral(0);
+          setDriftUtilizedCollateral(0);
+          setDriftUnrealizedProfit(0);
+        }
+      } catch (error) {
+        console.error('Error loading drift data:', error);
+        setDriftAvailableCollateral(0);
+        setDriftUtilizedCollateral(0);
+        setDriftUnrealizedProfit(0);
+      } finally {
+        setIsDriftLoading(false);
+      }
+    };
+
+    loadDriftData();
+  }, [driftService, isDriftInitializing]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {
@@ -583,6 +672,77 @@ export default function HomeScreen() {
     }, 300);
   }, []);
 
+  // Helper functions for perps data
+  const formatUsd = (value: number): string => {
+    return `$${Math.abs(value).toFixed(2)}`;
+  };
+
+  const getProfitColor = (value: number): string => {
+    if (value > 0) return '#34C759';
+    if (value < 0) return '#FF3B30';
+    return COLORS.greyMid;
+  };
+
+  const getProfitPrefix = (value: number): string => {
+    if (value > 0) return '+';
+    if (value < 0) return '-';
+    return '';
+  };
+
+  const handleDriftDeposit = () => {
+    // Navigate to MainTabs and then to Perps tab with openDeposit parameter
+    console.log('Navigating to Perps tab with deposit modal...');
+    
+    try {
+      // Navigate to MainTabs with Perps as the target screen and openDeposit parameter
+      navigation.dispatch(
+        CommonActions.navigate({
+          name: 'MainTabs',
+          params: {
+            screen: 'Perps',
+            params: {
+              openDeposit: true,
+            },
+          },
+        })
+      );
+    } catch (error) {
+      console.error('Navigation error:', error);
+      Alert.alert(
+        'Navigate to Perps',
+        'Please tap the Perps tab (♾️) at the bottom to access the deposit screen.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
+
+  const handleTransferToSpot = () => {
+    // Navigate to MainTabs and then to Perps tab with openWithdraw parameter
+    console.log('Navigating to Perps tab with withdraw modal...');
+    
+    try {
+      // Navigate to MainTabs with Perps as the target screen and openWithdraw parameter
+      navigation.dispatch(
+        CommonActions.navigate({
+          name: 'MainTabs',
+          params: {
+            screen: 'Perps',
+            params: {
+              openWithdraw: true,
+            },
+          },
+        })
+      );
+    } catch (error) {
+      console.error('Navigation error:', error);
+      Alert.alert(
+        'Navigate to Perps',
+        'Please tap the Perps tab (♾️) at the bottom to access the withdraw screen.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -820,77 +980,195 @@ export default function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Additional Tokens from Birdeye - with smooth entrance animation */}
-            {stablePortfolioData.tokens && stablePortfolioData.tokens.length > 0 ? (
-              <Animated.View
-                style={[
-                  styles.additionalTokensSection,
-                  {
-                    opacity: holdingsSectionOpacity,
-                    transform: [{ translateY: holdingsSectionTranslateY }]
-                  }
-                ]}
-              >
-                <Text style={styles.additionalTokensTitle}>{t('home.allHoldings')}</Text>
+            {/* Holdings Section with Tabs */}
+            <Animated.View
+              style={[
+                styles.additionalTokensSection,
+                {
+                  opacity: holdingsSectionOpacity,
+                  transform: [{ translateY: holdingsSectionTranslateY }]
+                }
+              ]}
+            >
+              {/* Tab Navigation */}
+              <View style={styles.tabContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.tab,
+                    activeHoldingsTab === 'holdings' && styles.activeTab
+                  ]}
+                  onPress={() => setActiveHoldingsTab('holdings')}
+                >
+                  <Text style={[
+                    styles.tabText,
+                    activeHoldingsTab === 'holdings' && styles.activeTabText
+                  ]}>
+                    Holdings
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.tab,
+                    activeHoldingsTab === 'perps' && styles.activeTab
+                  ]}
+                  onPress={() => setActiveHoldingsTab('perps')}
+                >
+                  <Text style={[
+                    styles.tabText,
+                    activeHoldingsTab === 'perps' && styles.activeTabText
+                  ]}>
+                    ♾️ Perps
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-                <View style={styles.tokensContainer}>
-                  {visibleBirdeyeTokens.map((token, index) => (
-                    <SwipeableTokenItem
-                      key={token._stableKey || token.address || index}
-                      token={token}
-                      index={index}
-                      isLast={index === visibleBirdeyeTokens.length - 1}
-                      onTokenPress={handleTokenPress}
-                    />
-                  ))}
-                  {/* Show message when all tokens are hidden */}
-                  {visibleBirdeyeTokens.length === 0 && (
-                    <View style={styles.hiddenTokensMessage}>
-                      <Text style={styles.hiddenTokensText}>
-                        {t('home.hiddenTokensMessage')}
+              {/* Holdings Tab Content */}
+              {activeHoldingsTab === 'holdings' && (
+                <>
+                  {stablePortfolioData.tokens && stablePortfolioData.tokens.length > 0 ? (
+                    <>
+                      <View style={styles.tokensContainer}>
+                        {visibleBirdeyeTokens.map((token, index) => (
+                          <SwipeableTokenItem
+                            key={token._stableKey || token.address || index}
+                            token={token}
+                            index={index}
+                            isLast={index === visibleBirdeyeTokens.length - 1}
+                            onTokenPress={handleTokenPress}
+                          />
+                        ))}
+                        {/* Show message when all tokens are hidden */}
+                        {visibleBirdeyeTokens.length === 0 && (
+                          <View style={styles.hiddenTokensMessage}>
+                            <Text style={styles.hiddenTokensText}>
+                              {t('home.hiddenTokensMessage')}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Manage Tokens Button - Always show when tokens exist in portfolio */}
+                      <TouchableOpacity
+                        style={styles.manageTokensButton}
+                        onPress={() => setIsManageTokensVisible(true)}
+                      >
+                        <View style={styles.manageTokensIcon}>
+                          <View style={styles.listIcon}>
+                            <View style={styles.listLine} />
+                            <View style={styles.listLine} />
+                            <View style={styles.listLine} />
+                          </View>
+                        </View>
+                        <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
+                      </TouchableOpacity>
+                    </>
+                  ) : (
+                    /* Empty Wallet State */
+                    <View style={styles.emptyWalletContainer}>
+                      {/* Subtle background glow effect */}
+                      <View style={styles.emptyWalletGlowContainer} />
+
+                      {/* Empty Wallet Dog Animation */}
+                      <View style={styles.emptyWalletImageContainer}>
+                        <LottieView
+                          source={dogWakingAnimation}
+                          autoPlay={true}
+                          loop={true}
+                          style={{ width: 120, height: 120 }}
+                        />
+                      </View>
+
+                      <Text style={styles.emptyWalletTitle}>{t('home.emptyWallet.title')}</Text>
+                      <Text style={styles.emptyWalletDescription}>
+                        {t('home.emptyWallet.description')}
                       </Text>
                     </View>
                   )}
-                </View>
+                </>
+              )}
 
-                {/* Manage Tokens Button - Always show when tokens exist in portfolio */}
-                <TouchableOpacity
-                  style={styles.manageTokensButton}
-                  onPress={() => setIsManageTokensVisible(true)}
-                >
-                  <View style={styles.manageTokensIcon}>
-                    <View style={styles.listIcon}>
-                      <View style={styles.listLine} />
-                      <View style={styles.listLine} />
-                      <View style={styles.listLine} />
+              {/* Perps Tab Content */}
+              {activeHoldingsTab === 'perps' && (
+                <View style={styles.perpsContent}>
+                  {/* Cash Section */}
+                  <View style={styles.cashSection}>
+                    <View style={styles.cashHeader}>
+                      <Text style={styles.cashTitle}>Cash</Text>
+                      <View style={styles.actionButtons}>
+                        <TouchableOpacity
+                          style={styles.transferButton}
+                          onPress={handleTransferToSpot}
+                        >
+                          <Icons.arrowRIght width={16} height={16} color={COLORS.brandPrimary} />
+                          <Text style={styles.transferButtonText}>Transfer to spot</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.depositButton}
+                          onPress={handleDriftDeposit}
+                        >
+                          <Icons.AddFundsIcon width={16} height={16} color={COLORS.brandPrimary} />
+                          <Text style={styles.depositButtonText}>Deposit</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
+
+                    {isDriftLoading ? (
+                      <View style={styles.loadingContainer}>
+                        <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                        <Text style={styles.loadingText}>Loading balances...</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.balanceContainer}>
+                        <View style={styles.balanceRow}>
+                          <View style={styles.balanceItem}>
+                            <Text style={styles.balanceLabel}>Available collateral</Text>
+                            <View style={styles.infoIcon}>
+                              <Icons.infoIcon width={16} height={16} color={COLORS.greyMid} />
+                            </View>
+                          </View>
+                          <Text style={styles.balanceValue}>
+                            {formatUsd(driftAvailableCollateral)}
+                          </Text>
+                        </View>
+
+                        <View style={styles.balanceRow}>
+                          <Text style={styles.balanceLabel}>Utilized collateral</Text>
+                          <Text style={styles.balanceValue}>
+                            {formatUsd(driftUtilizedCollateral)}
+                          </Text>
+                        </View>
+
+                        <View style={styles.balanceRow}>
+                          <Text style={styles.balanceLabel}>Unrealized profit</Text>
+                          <Text style={[
+                            styles.balanceValue,
+                            { color: getProfitColor(driftUnrealizedProfit) }
+                          ]}>
+                            {getProfitPrefix(driftUnrealizedProfit)}{formatUsd(driftUnrealizedProfit)}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+
+                    {!hasDriftUserAccount && !isDriftLoading && (
+                      <View style={styles.noAccountContainer}>
+                        <Text style={styles.noAccountText}>
+                          No Drift account found. Create one to start trading perps.
+                        </Text>
+                        <TouchableOpacity
+                          style={styles.createAccountButton}
+                          onPress={handleDriftDeposit}
+                        >
+                          <Text style={styles.createAccountButtonText}>
+                            Create Account
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
                   </View>
-                  <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
-                </TouchableOpacity>
-              </Animated.View>
-            ) : (
-              /* Empty Wallet State */
-              <View style={styles.emptyWalletContainer}>
-                {/* Subtle background glow effect */}
-                <View style={styles.emptyWalletGlowContainer} />
-
-                {/* Empty Wallet Dog Animation */}
-                <View style={styles.emptyWalletImageContainer}>
-                  <LottieView
-                    source={dogWakingAnimation}
-                    autoPlay={true}
-                    loop={true}
-                    style={{ width: 120, height: 120 }}
-                  />
                 </View>
-
-                <Text style={styles.emptyWalletTitle}>{t('home.emptyWallet.title')}</Text>
-                <Text style={styles.emptyWalletDescription}>
-                  {t('home.emptyWallet.description')}
-                </Text>
-
-              </View>
-            )}
+              )}
+            </Animated.View>
           </ScrollView>
 
           {/* Touchable area for shooting stars - positioned on top of all content */}
