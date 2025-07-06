@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -34,6 +34,7 @@ import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { PositionDirection } from '@drift-labs/sdk';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
+import { DriftTradingViewChart } from '@/components/DriftTradingViewChart';
 
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
@@ -142,6 +143,20 @@ const PerpsScreen = () => {
   const [isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible] = useState(false);
   const [isProcessingWithdraw, setIsProcessingWithdraw] = useState(false);
   const [driftBalances, setDriftBalances] = useState<Record<string, {balance: string, usdValue: number}>>({});
+
+  // Chart state
+  const [chartTimeframe, setChartTimeframe] = useState('1m');
+  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+
+  // Memoized callback functions to prevent unnecessary re-renders
+  const handlePriceChange = useCallback((price: number) => {
+    setCurrentPrice(price);
+    console.log('Price update:', price);
+  }, []);
+
+  const handleVolumeChange = useCallback((volume: number) => {
+    console.log('Volume update:', volume);
+  }, []);
 
   // Check for navigation params to auto-open deposit or withdraw modal
   useFocusEffect(
@@ -528,9 +543,13 @@ const PerpsScreen = () => {
       // Check if user account exists, if not, initialize it
       const userExists = await driftService.hasUserAccount();
       if (!userExists) {
-        console.log('Initializing drift user account...');
-        const txSig = await driftService.initializeUserAccount();
-        console.log('User account initialized:', txSig);
+        console.log('Initializing drift user account and Swift account...');
+        const initResult = await driftService.initializeUserAccount();
+        console.log('User account initialized:', initResult.userAccountTxSig);
+        if (initResult.swiftAccountTxSig) {
+          console.log('Swift account initialized:', initResult.swiftAccountTxSig);
+          console.log('Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
+        }
         setHasUserAccount(true);
         
         // Wait for the account to be confirmed and available
@@ -886,14 +905,20 @@ const PerpsScreen = () => {
     if (!selectedMarket) {
       return null;
     }
-    const price = parseFloat(selectedMarket.last_price).toFixed(3);
+    // Use current price from chart if available, otherwise use market data
+    const displayPrice = currentPrice ? currentPrice.toFixed(4) : parseFloat(selectedMarket.last_price).toFixed(3);
     const change = '2.86%'; // Hardcoded for now.
 
     return (
       <TouchableOpacity onPress={() => setPriceModalVisible(true)}>
         <View style={styles.headerRightContainer}>
-          <Text style={styles.headerPrice}>${price}</Text>
+          <Text style={styles.headerPrice}>${displayPrice}</Text>
           <Text style={styles.headerChange}>{change}</Text>
+          {currentPrice && (
+            <View style={styles.liveIndicator}>
+              <Text style={styles.liveText}>LIVE</Text>
+            </View>
+          )}
         </View>
       </TouchableOpacity>
     );
@@ -1745,6 +1770,46 @@ const PerpsScreen = () => {
           style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Trading Chart */}
+          <View style={styles.chartSection}>
+            {/* Timeframe Controls */}
+            <View style={styles.timeframeControls}>
+              {['1m', '5m', '15m', '1h', '4h', '1d'].map((timeframe) => (
+                <TouchableOpacity
+                  key={timeframe}
+                  style={[
+                    styles.timeframeButton,
+                    chartTimeframe === timeframe && styles.activeTimeframeButton,
+                  ]}
+                  onPress={() => setChartTimeframe(timeframe)}
+                >
+                  <Text
+                    style={[
+                      styles.timeframeButtonText,
+                      chartTimeframe === timeframe && styles.activeTimeframeButtonText,
+                    ]}
+                  >
+                    {timeframe}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Chart */}
+            <View style={styles.chartContainer}>
+              <DriftTradingViewChart
+                symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
+                marketType="perp"
+                height={300}
+                theme="dark"
+                timeframe={chartTimeframe}
+                showOrderBook={false}
+                onPriceChange={handlePriceChange}
+                onVolumeChange={handleVolumeChange}
+              />
+            </View>
+          </View>
+          
           <View style={styles.controlsContainer}>
             <View style={styles.inputContainer}>
               <Text style={styles.usdcText}>USDC</Text>
@@ -1859,9 +1924,55 @@ const styles = StyleSheet.create({
     color: '#34C759', // Green for positive change
     fontSize: TYPOGRAPHY.size.sm,
   },
+  liveIndicator: {
+    backgroundColor: '#22c55e',
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    marginTop: 2,
+  },
+  liveText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
   scrollContainer: {
     flexGrow: 1,
     justifyContent: 'flex-end',
+  },
+  chartSection: {
+    marginHorizontal: 20,
+    marginBottom: 0,
+  },
+  timeframeControls: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 10,
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 8,
+    padding: 4,
+  },
+  timeframeButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  activeTimeframeButton: {
+    backgroundColor: COLORS.brandPrimary,
+  },
+  timeframeButtonText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  activeTimeframeButtonText: {
+    color: COLORS.white,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  chartContainer: {
+    height: 300,
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   controlsContainer: {
     padding: 20,

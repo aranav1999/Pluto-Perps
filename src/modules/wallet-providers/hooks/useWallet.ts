@@ -279,16 +279,31 @@ export function useWallet() {
     return !!wallet || !!solanaWallet || !!authState.address;
   }, [wallet, solanaWallet, authState.address]);
 
-  // Signing functions from the connected wallet (required by SolanaAgentKit)
-  const signTransaction = async (transaction: Transaction | VersionedTransaction) => {
-    const availableWallet = getWallet();
-    if (!availableWallet) throw new Error('Wallet not connected');
-    // Check if the wallet has the signTransaction method before calling it
-    if ('signTransaction' in availableWallet && typeof availableWallet.signTransaction === 'function') {
-      return availableWallet.signTransaction(transaction);
-    } else {
-      throw new Error('Connected wallet does not support signTransaction');
+
+  const signTransaction = async (transaction: Transaction) => {
+    if (!solanaWallets || solanaWallets.length === 0) {
+      throw new Error('No Privy embedded wallet available');
     }
+
+    const wallet = solanaWallets[0];
+    const provider = await wallet.getProvider();
+
+    if (!provider) {
+      throw new Error('Failed to get wallet provider');
+    }
+
+    console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
+
+    // Use the provider's request method to sign the transaction
+    const result = await provider.request({
+      method: 'signTransaction',
+      params: {
+        transaction : transaction,
+      },
+    });
+
+    // Return the signed transaction from the result
+    return result.signedTransaction;
   };
 
   const signAllTransactions = async (transactions: (Transaction | VersionedTransaction)[]) => {

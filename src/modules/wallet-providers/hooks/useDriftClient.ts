@@ -4,7 +4,6 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
-import { PlutoWalletAdapter } from '@/modules/drift/driftClient';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 
 export const useDrift = () => {
