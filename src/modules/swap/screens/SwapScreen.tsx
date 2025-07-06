@@ -117,28 +117,6 @@ export default function SwapScreen() {
     });
   }, [analytics, userPublicKey]);
 
-  // Reset slider when swap completes successfully
-  useEffect(() => {
-    console.log('[SwapScreen] Reset useEffect - loading:', loading, 'resultMsg:', resultMsg, 'solscanTxSig:', solscanTxSig);
-
-    // Check for completion based on multiple indicators
-    const isSwapComplete = !loading && (
-      (resultMsg && (resultMsg.includes('successful') || resultMsg.includes('complete'))) ||
-      solscanTxSig // If we have a transaction signature, the swap completed
-    );
-
-    if (isSwapComplete) {
-      console.log('[SwapScreen] Swap detected as complete, triggering reset in 2 seconds');
-      // Wait a moment for user to see the completion, then reset
-      const timer = setTimeout(() => {
-        console.log('[SwapScreen] Executing slider reset');
-        setResetTrigger(prev => prev + 1);
-      }, 2000); // Reset after 2 seconds
-
-      return () => clearTimeout(timer);
-    }
-  }, [loading, resultMsg, solscanTxSig]);
-
   // State for slider reset trigger
   const [resetTrigger, setResetTrigger] = useState(0);
 
@@ -183,6 +161,28 @@ export default function SwapScreen() {
     handleCooldownComplete,
     hasInsufficientBalance,
   } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, privySignTransaction, navigation, analytics);
+
+  // Reset slider when swap completes successfully
+  useEffect(() => {
+    console.log('[SwapScreen] Reset useEffect - loading:', loading, 'resultMsg:', resultMsg, 'solscanTxSig:', solscanTxSig);
+
+    // Check for completion based on multiple indicators
+    const isSwapComplete = !loading && (
+      (resultMsg && (resultMsg.includes('successful') || resultMsg.includes('complete'))) ||
+      solscanTxSig // If we have a transaction signature, the swap completed
+    );
+
+    if (isSwapComplete) {
+      console.log('[SwapScreen] Swap detected as complete, triggering reset in 2 seconds');
+      // Wait a moment for user to see the completion, then reset
+      const timer = setTimeout(() => {
+        console.log('[SwapScreen] Executing slider reset');
+        setResetTrigger(prev => prev + 1);
+      }, 2000); // Reset after 2 seconds
+
+      return () => clearTimeout(timer);
+    }
+  }, [loading, resultMsg, solscanTxSig]);
 
   // Handle scroll boundaries - prevent scrolling beyond content limits
   const handleScroll = (event: any) => {

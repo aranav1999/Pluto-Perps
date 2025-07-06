@@ -32,8 +32,8 @@ export const styles = StyleSheet.create({
     borderTopRightRadius: 32,
     paddingTop: 8,
     paddingBottom: Platform.OS === 'ios' ? 34 : 20,
-    maxHeight: height * 0.85, // Use maxHeight but ensure consistent minimum
-    minHeight: height * 0.75, // Set minimum height for consistency
+    maxHeight: height * 0.95,
+    minHeight: height * 0.85,
     width: '100%',
     shadowColor: '#000',
     shadowOffset: {

@@ -13,6 +13,7 @@ import {
   Platform,
   Image,
   Animated,
+  Keyboard,
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Clipboard from 'expo-clipboard';
@@ -63,6 +64,7 @@ export interface TransferBalanceButtonProps {
   externalModalVisible?: boolean;
   externalSetModalVisible?: (visible: boolean) => void;
   hideButton?: boolean; // Hide the button completely, only show modal
+  preselectedToken?: any; // Portfolio token that should be preselected when modal opens
 }
 
 const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
@@ -78,6 +80,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   externalModalVisible,
   externalSetModalVisible,
   hideButton = false,
+  preselectedToken,
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -110,9 +113,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [currentTokenPrice, setCurrentTokenPrice] = useState<number | null>(null);
   const [showSelectTokenModal, setShowSelectTokenModal] = useState(false);
   const [loadingTokenData, setLoadingTokenData] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   // Animation refs for gesture handling
   const translateY = useRef(new Animated.Value(0)).current;
+  const keypadOpacity = useRef(new Animated.Value(1)).current;
+  const keypadTranslateY = useRef(new Animated.Value(0)).current;
 
   // Debug: Log current selected token whenever it changes
   useEffect(() => {
@@ -120,7 +126,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   }, [selectedToken]);
 
   const modalRef = useRef<View | null>(null);
-  const keyboardAvoidingRef = useRef<KeyboardAvoidingView | null>(null);
 
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
@@ -140,7 +145,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     if (externalSetModalVisible) {
       externalSetModalVisible(sendModalVisible);
     }
-  }, [sendModalVisible, externalSetModalVisible]);
+  }, [sendModalVisible]); // Only depend on sendModalVisible, not the callback
 
   useEffect(() => {
     if (sendModalVisible) {
@@ -156,6 +161,67 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       } else if (!customWalletAddress) {
         setCustomWalletAddress('');
       }
+
+      if (preselectedToken) {
+        // Convert portfolio token to TokenInfo format
+        const convertedToken: TokenInfo = {
+          address: preselectedToken.address,
+          symbol: preselectedToken.symbol,
+          name: preselectedToken.name || preselectedToken.symbol,
+          decimals: preselectedToken.decimals || 9,
+          logoURI: preselectedToken.logoURI || '',
+          price: preselectedToken.priceInUSD || preselectedToken.price || 0,
+          priceChange24h: preselectedToken.change24hPercent || preselectedToken.priceChange24h || 0,
+        };
+        setSelectedToken(convertedToken);
+        console.log('🔄 [TransferBalanceButton] Preselected token set:', convertedToken.symbol);
+      }
+
+      // Add keyboard listeners when modal opens
+      const keyboardDidShowListener = Keyboard.addListener(
+        'keyboardDidShow',
+        () => {
+          setKeyboardVisible(true);
+          // Animate keypad out
+          Animated.parallel([
+            Animated.timing(keypadOpacity, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.timing(keypadTranslateY, {
+              toValue: 50,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+      );
+      const keyboardDidHideListener = Keyboard.addListener(
+        'keyboardDidHide',
+        () => {
+          // Animate keypad back in with smooth transition
+          Animated.parallel([
+            Animated.timing(keypadOpacity, {
+              toValue: 1,
+              duration: 300,
+              useNativeDriver: true,
+            }),
+            Animated.timing(keypadTranslateY, {
+              toValue: 0,
+              duration: 300,
+              useNativeDriver: true,
+            }),
+          ]).start(() => {
+            setKeyboardVisible(false);
+          });
+        }
+      );
+
+      return () => {
+        keyboardDidShowListener.remove();
+        keyboardDidHideListener.remove();
+      };
     } else {
       // Reset animation when modal closes
       translateY.setValue(0);
@@ -163,8 +229,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setErrorMsg('');
       setResultMsg('');
       setLoading(false);
+      setKeyboardVisible(false);
+      // Reset selected token to default when modal closes and no preselected token
+      if (!preselectedToken) {
+        setSelectedToken(DEFAULT_SOL_TOKEN);
+      }
     }
-  }, [sendModalVisible, recipientAddress, showCustomWalletInput, translateY]);
+  }, [sendModalVisible, recipientAddress, showCustomWalletInput, translateY, preselectedToken]);
 
   let followLabel = t('transfer.follow');
   if (amIFollowing) {
@@ -670,6 +741,38 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     setSendModalVisible(false);
   };
 
+  // Handle keypad input for amount
+  const handleKeyPress = useCallback((key: string) => {
+    if (key === 'clear') {
+      setAmountSol('');
+    } else if (key === 'delete') {
+      setAmountSol(prev => prev.slice(0, -1));
+    } else if (key === 'max') {
+      fetchMaxBalance();
+    } else if (key.includes('%')) {
+      // Handle percentage buttons
+      if (currentBalance !== null) {
+        const percentage = parseInt(key.replace('%', '')) / 100;
+        const amount = (currentBalance * percentage).toString();
+        setAmountSol(amount);
+      }
+    } else if (key === '.') {
+      // Only add decimal point if there isn't one already
+      if (!amountSol.includes('.')) {
+        setAmountSol(prev => prev + key);
+      }
+    } else {
+      // Handle number input
+      setAmountSol(prev => {
+        // Prevent multiple leading zeros
+        if (prev === '0' && key !== '.') {
+          return key;
+        }
+        return prev + key;
+      });
+    }
+  }, [amountSol, currentBalance, fetchMaxBalance]);
+
   return (
     <View style={styles.container}>
       {!showOnlyTransferButton && !hideButton && (
@@ -700,13 +803,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           onPress={handleBackdropPress}
         />
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={modalOverlayStyles.overlay}
-          keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
-          ref={keyboardAvoidingRef}
-          pointerEvents="box-none"
-        >
+        <View style={modalOverlayStyles.overlay}>
           <PanGestureHandler
             onGestureEvent={onGestureEvent}
             onHandlerStateChange={onHandlerStateChange}
@@ -790,80 +887,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                 )}
 
                 <View style={modalOverlayStyles.inputContainer}>
-                  <View style={modalOverlayStyles.amountLabelRow}>
-                    <Text style={modalOverlayStyles.label}>{t('common.amount')} ({selectedToken.symbol})</Text>
-                    <TouchableOpacity
-                      style={modalOverlayStyles.maxButton}
-                      onPress={fetchMaxBalance}
-                      disabled={fetchingBalance}
-                    >
-                      {fetchingBalance ? (
-                        <ActivityIndicator size="small" color={COLORS.white} />
-                      ) : (
-                        <Text style={modalOverlayStyles.maxButtonText}>{t('transfer.max')}</Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
+                  <Text style={modalOverlayStyles.label}>{t('common.amount')} ({selectedToken.symbol})</Text>
 
-                  {selectedToken.symbol === 'SOL' && (
-                    <View style={modalOverlayStyles.presetButtonsRow}>
-                      <TouchableOpacity
-                        style={modalOverlayStyles.presetButton}
-                        onPress={() => setAmountSol('1')}>
-                        <Text style={modalOverlayStyles.presetButtonText}>
-                          1 SOL
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={modalOverlayStyles.presetButton}
-                        onPress={() => setAmountSol('5')}>
-                        <Text style={modalOverlayStyles.presetButtonText}>
-                          5 SOL
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={modalOverlayStyles.presetButton}
-                        onPress={() => setAmountSol('10')}>
-                        <Text style={modalOverlayStyles.presetButtonText}>
-                          10 SOL
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-
-                  <View style={modalOverlayStyles.amountControlContainer}>
-                    <TouchableOpacity
-                      style={modalOverlayStyles.controlButton}
-                      onPress={() => {
-                        const currentVal = parseFloat(amountSol) || 0;
-                        if (currentVal > 0) {
-                          setAmountSol((currentVal - 1).toString());
-                        }
-                      }}>
-                      <Text style={modalOverlayStyles.controlButtonText}>−</Text>
-                    </TouchableOpacity>
-
-                    <TextInput
-                      style={modalOverlayStyles.amountInput}
-                      value={amountSol}
-                      onChangeText={setAmountSol}
-                      keyboardType="numeric"
-                      placeholder="0"
-                      placeholderTextColor={COLORS.textHint}
-                      textAlign="center"
-                      keyboardAppearance="dark"
-                    />
-
-                    <TouchableOpacity
-                      style={modalOverlayStyles.controlButton}
-                      onPress={() => {
-                        const currentVal = parseFloat(amountSol) || 0;
-                        setAmountSol((currentVal + 1).toString());
-                      }}>
-                      <Text style={modalOverlayStyles.controlButtonText}>+</Text>
-                    </TouchableOpacity>
+                  <View style={modalOverlayStyles.amountDisplayContainer}>
+                    <Text style={modalOverlayStyles.amountDisplay}>
+                      {amountSol || '0'}
+                    </Text>
                   </View>
                 </View>
 
@@ -914,9 +943,122 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                   </TouchableOpacity>
                 </View>
               </ScrollView>
+
+              {/* Custom Keypad Component for Modal with smooth transitions */}
+              <Animated.View
+                style={[
+                  modalOverlayStyles.keypadContainer,
+                  {
+                    opacity: keypadOpacity,
+                    transform: [{ translateY: keypadTranslateY }],
+                  }
+                ]}
+              >
+                <View style={modalOverlayStyles.keypadRow}>
+                  {/* Left side - percentage and action buttons */}
+                  <TouchableOpacity
+                    style={[
+                      modalOverlayStyles.keypadActionButton,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                    ]}
+                    onPress={() => handleKeyPress('max')}
+                    disabled={currentBalance === null || currentBalance <= 0}
+                  >
+                    <Text style={[
+                      modalOverlayStyles.keypadActionButtonText,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                    ]}>
+                      MAX
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* Right side - number buttons */}
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('1')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>1</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('2')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>2</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('3')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>3</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={modalOverlayStyles.keypadRow}>
+                  <TouchableOpacity
+                    style={[
+                      modalOverlayStyles.keypadActionButton,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                    ]}
+                    onPress={() => handleKeyPress('75%')}
+                    disabled={currentBalance === null || currentBalance <= 0}
+                  >
+                    <Text style={[
+                      modalOverlayStyles.keypadActionButtonText,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                    ]}>
+                      75%
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('4')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>4</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('5')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>5</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('6')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>6</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={modalOverlayStyles.keypadRow}>
+                  <TouchableOpacity
+                    style={[
+                      modalOverlayStyles.keypadActionButton,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                    ]}
+                    onPress={() => handleKeyPress('50%')}
+                    disabled={currentBalance === null || currentBalance <= 0}
+                  >
+                    <Text style={[
+                      modalOverlayStyles.keypadActionButtonText,
+                      (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                    ]}>
+                      50%
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('7')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>7</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('8')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>8</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('9')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>9</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={modalOverlayStyles.keypadRow}>
+                  <TouchableOpacity style={modalOverlayStyles.keypadActionButton} onPress={() => handleKeyPress('clear')}>
+                    <Text style={modalOverlayStyles.keypadActionButtonText}>CLR</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('.')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>.</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('0')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>0</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('delete')}>
+                    <Text style={modalOverlayStyles.keypadButtonText}>⌫</Text>
+                  </TouchableOpacity>
+                </View>
+              </Animated.View>
             </Animated.View>
           </PanGestureHandler>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Token Selection Modal */}

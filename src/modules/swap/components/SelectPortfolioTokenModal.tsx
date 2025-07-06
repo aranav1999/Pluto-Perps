@@ -170,7 +170,7 @@ const TokenItem = memo(({
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {tokenBalance && (
-                <Text style={[styles.tokenBalance, { fontSize: 12, color: COLORS.greyMid }]}>
+                <Text style={[{ fontSize: 12, color: COLORS.greyMid, fontWeight: '500' }]}>
                   {tokenBalance}
                 </Text>
               )}
@@ -389,22 +389,22 @@ const SelectPortfolioTokenModal = memo(({
     // Immediately notify parent of selection
     onTokenSelected(token);
 
-    // Close modal smoothly after a brief moment to allow for visual feedback
+    // Let the parent handle closing the modal to avoid race conditions
+    // The parent will close this modal and open the next one in sequence
     selectionTimeoutRef.current = setTimeout(() => {
       if (isMounted.current) {
         setSelecting(false);
-        onClose();
       }
-    }, 150); // Much shorter delay for better UX
+    }, 100); // Just reset selecting state, don't close modal
 
-  }, [selecting, onTokenSelected, onClose]);
+  }, [selecting, onTokenSelected]);
 
   /**
    * Renders a single token item in the list
    */
   const renderItem = useCallback(({ item }: { item: TokenInfo }) => {
     const portfolioToken = portfolioTokens.find(pt => pt.address === item.address);
-    
+
     return (
       <TokenItem
         item={item}
@@ -427,20 +427,6 @@ const SelectPortfolioTokenModal = memo(({
       </View>
     );
   }, [loading, isRefreshing]);
-
-  /**
-   * Render portfolio tokens header
-   */
-  const renderPortfolioTokensHeader = useCallback(() => {
-    if (inputValue.trim() !== '' || tokens.length === 0) return null;
-
-    return (
-      <View style={styles.favoriteHeader}>
-        <FontAwesome5 name="wallet" size={14} color={COLORS.brandPrimary} />
-        <Text style={styles.favoriteHeaderText}>Your Portfolio</Text>
-      </View>
-    );
-  }, [inputValue, tokens.length]);
 
   /**
    * Render skeleton loaders when initially loading
@@ -540,7 +526,7 @@ const SelectPortfolioTokenModal = memo(({
           ]}
         />
       </TouchableWithoutFeedback>
-      
+
       <View style={styles.keyboardAvoidingView}>
         {/* Bottom Sheet Container with PanGestureHandler */}
         <PanGestureHandler
@@ -566,10 +552,7 @@ const SelectPortfolioTokenModal = memo(({
 
             {/* Modal Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Token</Text>
-              <Text style={[styles.modalSubtitle, { color: COLORS.greyMid, fontSize: 14 }]}>
-                From your portfolio ({tokens.length} tokens)
-              </Text>
+              <Text style={styles.modalTitle}>Select Token to Send</Text>
             </View>
 
             {/* Search */}
@@ -620,7 +603,6 @@ const SelectPortfolioTokenModal = memo(({
                 keyboardShouldPersistTaps="handled"
                 onEndReached={handleEndReached}
                 onEndReachedThreshold={0.5}
-                ListHeaderComponent={renderPortfolioTokensHeader}
                 ListFooterComponent={renderFooter}
                 refreshing={isRefreshing}
                 onRefresh={refresh}
