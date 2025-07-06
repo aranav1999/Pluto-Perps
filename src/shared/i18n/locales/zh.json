@@ -329,7 +329,7 @@
         "description": "导出您的钱包私钥或助记词"
       },
       "deleteWallet": {
-        "title": "删除钱包",
+        "title": "删除账户",
         "description": "永久删除您的钱包和所有相关数据"
       },
       "deleteConfirmation": {
