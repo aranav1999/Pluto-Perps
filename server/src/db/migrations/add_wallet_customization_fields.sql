@@ -7,6 +7,6 @@ ADD COLUMN IF NOT EXISTS wallet_emoji VARCHAR(10);
 
 -- Set default values for existing users
 UPDATE users 
-SET wallet_name = 'Wallet 1', 
+SET wallet_name = 'My Wallet', 
     wallet_emoji = '😀' 
 WHERE wallet_name IS NULL OR wallet_emoji IS NULL; 

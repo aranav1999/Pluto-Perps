@@ -35,7 +35,7 @@ export const getWalletCustomization = async (req: Request, res: Response) => {
       return res.json({
         success: true,
         data: {
-          walletName: 'Wallet 1',
+          walletName: 'My Wallet',
           walletEmoji: '😀',
         },
       });
@@ -46,7 +46,7 @@ export const getWalletCustomization = async (req: Request, res: Response) => {
     return res.json({
       success: true,
       data: {
-        walletName: user.wallet_name || 'Wallet 1',
+        walletName: user.wallet_name || 'My Wallet',
         walletEmoji: user.wallet_emoji || '😀',
       },
     });
