@@ -45,7 +45,7 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
 
   // Show default values until data is ready
   const displayEmoji = isReady ? walletCustomization.walletEmoji : '😀';
-  const displayName = isReady ? walletCustomization.walletName : 'Wallet 1';
+  const displayName = isReady ? walletCustomization.walletName : 'My Wallet';
 
   return (
     <View style={styles.headerSection}>
