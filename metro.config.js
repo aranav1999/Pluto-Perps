@@ -24,6 +24,10 @@ config.resolver = {
     'web-streams-polyfill': require.resolve('web-streams-polyfill'),
     // Add events polyfill
     'events': require.resolve('events'),
+    // Add os polyfill for Node.js os module
+    'os': require.resolve('os-browserify'),
+    // Add path polyfill for Node.js path module
+    'path': require.resolve('path-browserify'),
   },
 };
 
