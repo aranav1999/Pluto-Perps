@@ -187,6 +187,10 @@
     "swapping": "兑换中...",
     "swap": "兑换",
     "swapDetails": "兑换详情",
+    "from": "来源",
+    "amount": "数量",
+    "from": "来源",
+    "amount": "数量",
     "rate": "汇率",
     "calculating": "计算中...",
     "networkFee": "网络费用",
@@ -329,7 +333,7 @@
         "description": "导出您的钱包私钥或助记词"
       },
       "deleteWallet": {
-        "title": "删除钱包",
+        "title": "删除账户",
         "description": "永久删除您的钱包和所有相关数据"
       },
       "deleteConfirmation": {

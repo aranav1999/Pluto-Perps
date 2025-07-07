@@ -23,6 +23,7 @@ import { TokenInfo } from '@/modules/data-module';
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
 import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen, QrScannerScreen, ReferralScreen } from '@/screens';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
+import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 
 export type RootStackParamList = {
   IntroScreen: undefined;
@@ -78,6 +79,7 @@ export type RootStackParamList = {
     recipientAddress?: string;
   };
   ReferralScreen: undefined;
+  WalletCustomizeScreen: undefined;
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -223,9 +225,9 @@ export default function RootNavigator() {
           <Stack.Screen name="WalletScreen" component={WalletScreen} />
           <Stack.Screen name="OnrampScreen" component={OnrampScreen} />
           <Stack.Screen name="WebViewScreen" component={WebViewScreen} />
-          <Stack.Screen 
-            name="BrowserScreen" 
-            component={BrowserScreen} 
+          <Stack.Screen
+            name="BrowserScreen"
+            component={BrowserScreen}
             options={liquidWipeTransition}
           />
           <Stack.Screen name="DeleteAccountConfirmationScreen" component={DeleteAccountConfirmationScreen} />
@@ -233,6 +235,7 @@ export default function RootNavigator() {
           <Stack.Screen name="QrScannerScreen" component={QrScannerScreen} />
           <Stack.Screen name="SendFundsScreen" component={SendFundsScreen} />
           <Stack.Screen name="ReferralScreen" component={ReferralScreen} />
+          <Stack.Screen name="WalletCustomizeScreen" component={WalletCustomizeScreen} />
         </>
       );
     } else {

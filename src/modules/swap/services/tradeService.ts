@@ -35,6 +35,7 @@ export class TradeService {
     provider: SwapProvider = 'Jupiter',
     options?: {
       slippage?: number;
+      outputUsdValue?: number; // USD value from swap screen
     },
     analytics?: AnalyticsService
   ): Promise<TradeResponse> {
@@ -51,7 +52,8 @@ export class TradeService {
         walletPublicKey,
         signTransaction,
         callbacks,
-        analytics
+        analytics,
+        options?.outputUsdValue // Pass USD value from swap screen
       );
       console.log('[TradeService] 🪐 Jupiter swap response:', JSON.stringify(swapResponse));
       

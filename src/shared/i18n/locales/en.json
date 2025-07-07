@@ -71,7 +71,7 @@
     "title": "Search Tokens",
     "placeholder": "Search by name, symbol or CA...",
     "trendingNow": "Trending Now",
-    "trendingSubtitle": "Top performing tokens in the last 24h",
+    "trendingSubtitle": "Top tokens in last 24h",
     "quickBuy": "Quick Buy",
     "noTokensFound": "No tokens found",
     "noTokensDescription": "Try different keywords or check the spelling",
@@ -187,6 +187,8 @@
     "swapping": "Swapping...",
     "swap": "Swap",
     "swapDetails": "Swap Details",
+    "from": "From",
+    "amount": "Amount",
     "rate": "Rate",
     "calculating": "Calculating...",
     "networkFee": "Network Fee",
@@ -329,7 +331,7 @@
         "description": "Export your wallet private key or recovery phrase"
       },
       "deleteWallet": {
-        "title": "Delete Wallet",
+        "title": "Delete Account",
         "description": "Permanently delete your wallet and all associated data"
       },
       "deleteConfirmation": {

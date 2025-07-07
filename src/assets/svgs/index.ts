@@ -52,6 +52,7 @@ import EmptyWalletIcon from './EmptyWalletIcon';
 import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
 import CloseIcon from './CloseIcon';
+import ReferralCardBg from './referral-card-bg.svg';
 
 export default {
   Google,
@@ -107,4 +108,5 @@ export default {
   Graph,
   GiftIcon,
   CloseIcon,
+  ReferralCardBg,
 };

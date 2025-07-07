@@ -50,6 +50,7 @@ export interface WalletHeaderProps {
   buttonBackgroundOpacity: any;
   copyIconRotation: any;
   checkIconRotation: any;
+  onClose?: () => void; // Optional close function
 }
 
 export interface MenuItemsProps {

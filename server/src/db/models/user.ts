@@ -8,6 +8,8 @@ export interface User {
   last_login: string;
   profile_pic_url?: string;
   description?: string;
+  wallet_name?: string;
+  wallet_emoji?: string;
 }
 
 export class UserModel {

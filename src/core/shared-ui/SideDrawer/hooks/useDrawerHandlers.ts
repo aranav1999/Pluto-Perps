@@ -45,12 +45,12 @@ export const useDrawerHandlers = (
   }, [walletAddress, onClose]);
 
   const handlePrivacyPolicy = useCallback(() => {
-    Linking.openURL('https://www.thesendcoin.com/privacy');
+    Linking.openURL('https://plutomobile.app/privacy-policy');
     onClose();
   }, [onClose]);
 
   const handleTermsOfUse = useCallback(() => {
-    Linking.openURL('https://www.thesendcoin.com/tnc');
+    Linking.openURL('https://plutomobile.app/terms-and-conditions');
     onClose();
   }, [onClose]);
 

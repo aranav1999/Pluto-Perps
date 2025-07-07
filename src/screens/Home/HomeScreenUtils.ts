@@ -1,13 +1,47 @@
-// Helper function to format prices with appropriate decimal places
+// Helper function to format prices with appropriate decimal places and subscript notation
 export const formatPrice = (price: number): string => {
+  if (isNaN(price) || price === null || price === undefined) {
+    return '0.00';
+  }
+  
+  // For values >= 1, use standard formatting
   if (price >= 1) {
     return price.toFixed(2);
-  } else if (price >= 0.01) {
-    return price.toFixed(4);
-  } else if (price >= 0.0001) {
-    return price.toFixed(6);
+  }
+  
+  // For values < 1, check for leading zeros after decimal
+  const priceStr = price.toString();
+  const decimalIndex = priceStr.indexOf('.');
+  
+  if (decimalIndex === -1) {
+    return priceStr;
+  }
+  
+  const afterDecimal = priceStr.substring(decimalIndex + 1);
+  let leadingZeros = 0;
+  
+  // Count leading zeros after decimal point
+  for (let i = 0; i < afterDecimal.length; i++) {
+    if (afterDecimal[i] === '0') {
+      leadingZeros++;
+    } else {
+      break;
+    }
+  }
+  
+  // If there are 3 or more leading zeros, use subscript notation
+  if (leadingZeros >= 3) {
+    const significantDigits = afterDecimal.substring(leadingZeros);
+    // Take fewer digits for cleaner display - only 3-4 digits
+    const displayDigits = significantDigits.substring(0, 3);
+    return `0.0${leadingZeros}${displayDigits}`;
   } else {
-    return price.toExponential(2);
+    // Use standard formatting for values with fewer leading zeros
+    if (price >= 0.01) {
+      return price.toFixed(4);
+    } else {
+      return price.toFixed(6);
+    }
   }
 };
 

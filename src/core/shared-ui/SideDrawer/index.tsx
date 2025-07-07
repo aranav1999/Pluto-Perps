@@ -184,11 +184,11 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     });
   };
 
-    // Handle export wallet from manage wallet drawer
+  // Handle export wallet from manage wallet drawer
   const handleExportFromManageWallet = () => {
     // Close manage wallet drawer immediately
     setShowManageWalletDrawer(false);
-    
+
     // Force export drawer to show
     setTimeout(() => {
       setShowExportDrawer(true);
@@ -204,7 +204,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const handleDeleteFromManageWallet = () => {
     // Close manage wallet drawer immediately
     setShowManageWalletDrawer(false);
-    
+
     // Show delete warning drawer
     setTimeout(() => {
       setShowDeleteWarningDrawer(true);
@@ -219,7 +219,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const handleConfirmDeleteWallet = () => {
     // Close the warning drawer first
     handleCloseDeleteWarningDrawer();
-    
+
     // Execute the actual delete
     setTimeout(() => {
       handleDeleteWallet();
@@ -265,7 +265,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               ],
             },
           ]}>
-          
+
           {/* Header Section */}
           <WalletHeader
             walletAddress={walletAddress}
@@ -279,6 +279,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
             buttonBackgroundOpacity={buttonBackgroundOpacity}
             copyIconRotation={copyIconRotation}
             checkIconRotation={checkIconRotation}
+            onClose={onClose}
           />
 
           {/* Menu Items */}

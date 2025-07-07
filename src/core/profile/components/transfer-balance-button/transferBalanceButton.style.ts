@@ -58,6 +58,7 @@ export const modalOverlayStyles = StyleSheet.create({
     borderBottomWidth: 0,
     borderColor: COLORS.borderDarkColor,
     maxHeight: '85%',
+    minHeight: '80%',
   },
   title: {
     fontSize: TYPOGRAPHY.size.xl,
@@ -78,7 +79,8 @@ export const modalOverlayStyles = StyleSheet.create({
     width: '100%',
     columnGap: 6,
     rowGap: 8,
-    marginTop: 16,
+    marginTop: 8, // Reduced margin
+    marginBottom: 0, // Remove bottom margin
     flexWrap: 'nowrap',
   },
   inputContainer: {
@@ -198,6 +200,21 @@ export const modalOverlayStyles = StyleSheet.create({
     textAlign: 'center',
     height: '100%',
   },
+  amountDisplayContainer: {
+    height: 56,
+    borderRadius: 16,
+    backgroundColor: COLORS.lightGrey,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  amountDisplay: {
+    color: COLORS.white,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+    fontSize: 20,
+    textAlign: 'center',
+  },
   dragHandle: {
     width: 36,
     height: 5,
@@ -207,7 +224,7 @@ export const modalOverlayStyles = StyleSheet.create({
     marginBottom: 16,
   },
   scrollContent: {
-    paddingBottom: 20,
+    paddingBottom: 4, // Further reduced padding to minimize space
   },
   commissionContainer: {
     backgroundColor: COLORS.darkerBackground,
@@ -390,5 +407,62 @@ export const modalOverlayStyles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     textAlign: 'center',
     fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+
+  // Keypad Styles (matching modal colors)
+  keypadContainer: {
+    backgroundColor: COLORS.lighterBackground,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    borderTopWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    marginTop: 4, // Even more minimal spacing
+  },
+  keypadRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    alignItems: 'center',
+  },
+  keypadButton: {
+    width: 60,
+    height: 45,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 22,
+    backgroundColor: COLORS.lightBackground,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  keypadButtonText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xl,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+  keypadActionButton: {
+    width: 60,
+    height: 45,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    backgroundColor: '#4ECDC4' + '20', // Using the same teal color with transparency
+    borderWidth: 1,
+    borderColor: '#4ECDC4',
+  },
+  keypadActionButtonText: {
+    color: '#4ECDC4',
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  keypadActionButtonDisabled: {
+    backgroundColor: COLORS.greyDark + '20',
+    borderColor: COLORS.greyDark,
+    opacity: 0.5,
+  },
+  keypadActionButtonTextDisabled: {
+    color: COLORS.greyDark,
   },
 });

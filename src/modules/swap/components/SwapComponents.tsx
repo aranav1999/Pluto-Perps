@@ -11,7 +11,9 @@ import {
   Animated,
   Easing,
   Dimensions,
-  Platform
+  Platform,
+  Modal,
+  TouchableWithoutFeedback
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import LottieView from 'lottie-react-native';
@@ -25,6 +27,114 @@ import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { useAnalytics } from '@/shared/services/analyticsService';
 
 const { width } = Dimensions.get('window');
+
+// Animated Number Component for smooth value transitions
+export const AnimatedNumber = memo(({
+  value,
+  style,
+  animationDuration = 600,
+  prefix = '',
+  suffix = '',
+  formatFn,
+  numberOfLines = 1,
+  ellipsizeMode = 'tail',
+  highlightColor = COLORS.brandPrimary
+}: {
+  value: string | number;
+  style?: any;
+  animationDuration?: number;
+  prefix?: string;
+  suffix?: string;
+  formatFn?: (val: string | number) => string;
+  numberOfLines?: number;
+  ellipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
+  highlightColor?: string;
+}) => {
+  const [displayValue, setDisplayValue] = useState(value);
+  const animationValue = useRef(new Animated.Value(0)).current;
+  const previousValue = useRef(value);
+
+  useEffect(() => {
+    // Only animate if the value actually changed and it's not empty
+    if (previousValue.current !== value && String(value).trim() !== '') {
+      // Reset animation value to 0 and start animation
+      animationValue.setValue(0);
+
+      // Start animation sequence
+      Animated.sequence([
+        // Phase 1: Fade out and transform
+        Animated.timing(animationValue, {
+          toValue: 0.5,
+          duration: animationDuration / 2,
+          easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+          useNativeDriver: false, // Use JS driver for all animations
+        }),
+        // Phase 2: Update value and fade back in
+        Animated.timing(animationValue, {
+          toValue: 1,
+          duration: animationDuration / 2,
+          easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+          useNativeDriver: false,
+        })
+      ]).start();
+
+      // Update display value at the midpoint
+      const timer = setTimeout(() => {
+        setDisplayValue(value);
+      }, animationDuration / 2);
+
+      previousValue.current = value;
+
+      return () => clearTimeout(timer);
+    }
+  }, [value, animationDuration, animationValue]);
+
+  const formattedValue = formatFn ? formatFn(displayValue) : String(displayValue);
+
+  // Get the original color from style or use default
+  const originalColor = style?.color || COLORS.white;
+
+  // Create interpolated values for smooth animations
+  const opacity = animationValue.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 0.3, 1],
+  });
+
+  const scale = animationValue.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 0.96, 1],
+  });
+
+  const translateY = animationValue.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0, -3, 0],
+  });
+
+  const color = animationValue.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [originalColor, highlightColor, originalColor],
+  });
+
+  return (
+    <Animated.Text
+      style={[
+        style,
+        {
+          opacity,
+          color,
+          transform: [
+            { scale },
+            { translateY }
+          ],
+        }
+      ]}
+      numberOfLines={numberOfLines}
+      ellipsizeMode={ellipsizeMode}
+    >
+      {prefix}{formattedValue}{suffix}
+    </Animated.Text>
+  );
+});
 
 // Circular Countdown Timer Component - Ring that progressively empties
 export const CircularCountdown = ({
@@ -214,47 +324,49 @@ export const Shimmer = ({
 // Enhanced TokenSkeleton for cohesive loading state
 const TokenRowSkeleton = ({ isInput = true }: { isInput?: boolean }) => (
   <View style={styles.tokenRow}>
-    {/* Token icon placeholder */}
-    <Shimmer width={36} height={36} borderRadius={18} />
+    <View style={styles.tokenRowMainSection}>
+      {/* Token icon placeholder */}
+      <Shimmer width={36} height={36} borderRadius={18} style={{ marginRight: 12 }} />
 
-    <View style={styles.tokenInfo}>
-      {/* Token symbol placeholder */}
-      <Shimmer
-        width={80}
-        height={20}
-        borderRadius={8}
-        style={{ marginBottom: 8, marginLeft: 8 }}
-      />
-
-      {/* Balance placeholder - only show for input token */}
-      {isInput && (
+      <View style={styles.tokenInfo}>
+        {/* Token symbol placeholder */}
         <Shimmer
-          width={120}
-          height={14}
+          width={80}
+          height={20}
           borderRadius={8}
-          style={{ marginLeft: 8 }}
+          style={{ marginBottom: isInput ? 6 : 0 }}
         />
-      )}
-    </View>
 
-    <View style={styles.valueContainer}>
-      {/* Value label placeholder */}
-      <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
+        {/* Balance placeholder - only show for input token */}
+        {isInput && (
+          <Shimmer
+            width={120}
+            height={14}
+            borderRadius={8}
+            style={{ marginTop: 2 }}
+          />
+        )}
+      </View>
 
-      {/* Token value placeholder - made smaller */}
-      <Shimmer
-        width={90}
-        height={22}
-        borderRadius={8}
-        style={{ marginVertical: 4 }}
-      />
+      <View style={styles.valueContainer}>
+        {/* Value label placeholder */}
+        <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
 
-      {/* Fiat value placeholder - made smaller */}
-      <Shimmer
-        width={60}
-        height={12}
-        borderRadius={8}
-      />
+        {/* Token value placeholder */}
+        <Shimmer
+          width={90}
+          height={22}
+          borderRadius={8}
+          style={{ marginVertical: 4 }}
+        />
+
+        {/* Fiat value placeholder */}
+        <Shimmer
+          width={60}
+          height={12}
+          borderRadius={8}
+        />
+      </View>
     </View>
   </View>
 );
@@ -322,7 +434,10 @@ export const TokenRow = memo(({
   isCalculatingOutput = false,
   showCooldown = false,
   onCooldownComplete,
-  hasInsufficientBalance = false
+  hasInsufficientBalance = false,
+  showRateSection = false,
+  conversionRate,
+  onRatePress
 }: {
   token: TokenInfo | null;
   balance: number | null;
@@ -336,6 +451,9 @@ export const TokenRow = memo(({
   showCooldown?: boolean;
   onCooldownComplete?: () => void;
   hasInsufficientBalance?: boolean;
+  showRateSection?: boolean;
+  conversionRate?: string;
+  onRatePress?: () => void;
 }) => {
   const { t } = useTranslation();
 
@@ -348,92 +466,130 @@ export const TokenRow = memo(({
 
   // Render the full content when loaded
   return (
-    <TouchableOpacity
-      style={[
-        styles.tokenRow,
-        hasInsufficientBalance && isInput && {
-          borderWidth: 1,
-          borderColor: COLORS.errorRed,
-          backgroundColor: COLORS.errorRed + '10'
-        }
-      ]}
-      onPress={onPress}
-    >
-      {token?.logoURI ? (
-        <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
-      ) : (
-        <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
-          <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
-            {token?.symbol?.charAt(0) || '?'}
-          </Text>
-        </View>
-      )}
-      <View style={styles.tokenInfo}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
-            {token?.symbol || t('common.select')}
-          </Text>
-          {hasInsufficientBalance && isInput && (
-            <Ionicons name="warning" size={16} color={COLORS.errorRed} />
+    <View style={[
+      styles.tokenRow,
+      hasInsufficientBalance && isInput && {
+        borderWidth: 1,
+        borderColor: COLORS.errorRed,
+        backgroundColor: COLORS.errorRed + '10'
+      },
+      showRateSection && styles.tokenRowWithRate // Extended height when showing rate
+    ]}>
+      <TouchableOpacity
+        style={styles.tokenRowMainSection}
+        onPress={onPress}
+      >
+        {token?.logoURI ? (
+          <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
+        ) : (
+          <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
+            <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
+              {token?.symbol?.charAt(0) || '?'}
+            </Text>
+          </View>
+        )}
+        <View style={styles.tokenInfo}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+              {token?.symbol || t('common.select')}
+            </Text>
+            {hasInsufficientBalance && isInput && (
+              <Ionicons name="warning" size={16} color={COLORS.errorRed} />
+            )}
+          </View>
+          {isInput && (
+            <Text
+              style={[
+                styles.tokenBalance,
+                hasInsufficientBalance && { color: COLORS.errorRed }
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {balance !== null
+                ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
+                : t('swap.loading')}
+              {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
+            </Text>
           )}
         </View>
-        {isInput && (
-          <Text
-            style={[
-              styles.tokenBalance,
-              hasInsufficientBalance && { color: COLORS.errorRed }
-            ]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {balance !== null
-              ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
-              : t('swap.loading')}
-            {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
-          </Text>
-        )}
-      </View>
-      <View style={styles.valueContainer}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={styles.valueLabel}>{isInput ? t('swap.youPay') : t('swap.youReceive')}</Text>
-          {/* Show countdown timer for output when in cooldown */}
-          {!isInput && showCooldown && (
-            <CircularCountdown
-              duration={5000}
-              size={16}
-              onComplete={onCooldownComplete}
+        <View style={styles.valueContainer}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={styles.valueLabel}>{isInput ? t('swap.youPay') : t('swap.youReceive')}</Text>
+            {/* Show countdown timer for output when in cooldown */}
+            {!isInput && showCooldown && (
+              <CircularCountdown
+                duration={5000}
+                size={16}
+                onComplete={onCooldownComplete}
+              />
+            )}
+          </View>
+          {/* Show loading skeleton for output amount when calculating */}
+          {!isInput && isCalculatingOutput ? (
+            <Shimmer
+              width={80}
+              height={20}
+              borderRadius={8}
+              style={{ marginVertical: 4 }}
+            />
+          ) : (
+            <AnimatedNumber
+              value={value}
+              style={isInput ? styles.tokenValue : styles.receiveValue}
+              prefix={!isInput ? '+' : ''}
+              animationDuration={500}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            />
+          )}
+          {/* Show loading skeleton for fiat value when calculating output */}
+          {!isInput && isCalculatingOutput ? (
+            <Shimmer
+              width={50}
+              height={12}
+              borderRadius={8}
+              style={{ marginTop: 2 }}
+            />
+          ) : (
+            <AnimatedNumber
+              value={fiatValue}
+              style={styles.fiatValue}
+              animationDuration={500}
+              numberOfLines={1}
+              ellipsizeMode="tail"
             />
           )}
         </View>
-        {/* Show loading skeleton for output amount when calculating */}
-        {!isInput && isCalculatingOutput ? (
-          <Shimmer
-            width={80}
-            height={20}
-            borderRadius={8}
-            style={{ marginVertical: 4 }}
-          />
-        ) : (
-          <Text style={isInput ? styles.tokenValue : styles.receiveValue} numberOfLines={1} ellipsizeMode="tail">
-            {!isInput && '+'}
-            {value}
-          </Text>
-        )}
-        {/* Show loading skeleton for fiat value when calculating output */}
-        {!isInput && isCalculatingOutput ? (
-          <Shimmer
-            width={50}
-            height={12}
-            borderRadius={8}
-            style={{ marginTop: 2 }}
-          />
-        ) : (
-          <Text style={styles.fiatValue} numberOfLines={1} ellipsizeMode="tail">
-            {fiatValue}
-          </Text>
-        )}
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+
+      {/* Rate Section - only shown for output token */}
+      {showRateSection && (
+        <>
+          {/* Separator Line */}
+          <View style={styles.tokenRowSeparator} />
+
+          {/* Rate Section */}
+          <TouchableOpacity
+            style={styles.tokenRowRateSection}
+            onPress={onRatePress}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.tokenRowRateLabel}>{t('swap.rate')}</Text>
+            <View style={styles.tokenRowRateRight}>
+              <AnimatedNumber
+                value={conversionRate || t('swap.calculating')}
+                style={styles.tokenRowRateValue}
+                animationDuration={500}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              />
+              <Ionicons name="chevron-forward" size={16} color={COLORS.greyMid} />
+            </View>
+          </TouchableOpacity>
+        </>
+      )}
+    </View>
   );
 }, (prevProps, nextProps) => {
   // Only re-render if these props actually changed
@@ -445,7 +601,9 @@ export const TokenRow = memo(({
     prevProps.balance === nextProps.balance &&
     prevProps.value === nextProps.value &&
     prevProps.fiatValue === nextProps.fiatValue &&
-    prevProps.hasInsufficientBalance === nextProps.hasInsufficientBalance
+    prevProps.hasInsufficientBalance === nextProps.hasInsufficientBalance &&
+    prevProps.showRateSection === nextProps.showRateSection &&
+    prevProps.conversionRate === nextProps.conversionRate
   );
 });
 
@@ -976,162 +1134,208 @@ export const androidStyles = StyleSheet.create({
   }
 });
 
-// Swap Details Dropdown Component
-export const SwapDetailsDropdown = ({
+// Rate Line Component - displays just the conversion rate below output card
+export const RateLine = memo(({
+  conversionRate,
+  onPress,
+  inputToken,
+  outputToken
+}: {
+  conversionRate: string;
+  inputToken: TokenInfo | null;
+  outputToken: TokenInfo | null;
+  onPress: () => void;
+}) => {
+  const { t } = useTranslation();
+
+  return (
+    <TouchableOpacity
+      style={styles.rateLineContainer}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <Text style={styles.rateLineLabel}>{t('swap.rate')}</Text>
+      <View style={styles.rateLineRight}>
+        <Text style={styles.rateLineValue} numberOfLines={1} ellipsizeMode="tail">
+          {conversionRate || t('swap.calculating')}
+        </Text>
+        <Ionicons name="chevron-forward" size={16} color={COLORS.greyMid} />
+      </View>
+    </TouchableOpacity>
+  );
+}, (prevProps, nextProps) => {
+  return (
+    prevProps.conversionRate === nextProps.conversionRate &&
+    prevProps.inputToken?.address === nextProps.inputToken?.address &&
+    prevProps.outputToken?.address === nextProps.outputToken?.address
+  );
+});
+
+// Swap Details Drawer Component - full details in a modal/drawer
+export const SwapDetailsDrawer = memo(({
+  visible,
+  onClose,
   conversionRate,
   solscanTxSig,
   onViewTransaction,
   inputToken,
-  outputToken,
-  loading
+  outputToken
 }: {
+  visible: boolean;
+  onClose: () => void;
   conversionRate: string;
   solscanTxSig: string;
   onViewTransaction: () => void;
   inputToken: TokenInfo | null;
   outputToken: TokenInfo | null;
-  loading: boolean;
 }) => {
   const { t } = useTranslation();
-  const [isExpanded, setIsExpanded] = useState(false);
-  const animationHeight = useRef(new Animated.Value(0)).current;
-  const rotationValue = useRef(new Animated.Value(0)).current;
   const analytics = useAnalytics();
+  const slideAnim = useRef(new Animated.Value(0)).current;
 
-  const toggleExpanded = () => {
-    const newExpandedState = !isExpanded;
-    setIsExpanded(newExpandedState);
-    
-    // Track swap details modal opened/closed
-    if (newExpandedState) {
-      analytics.trackModalOpened('SwapDetails', {
+  useEffect(() => {
+    if (visible) {
+      analytics.trackModalOpened('SwapDetailsDrawer', {
         input_token: inputToken?.symbol,
         output_token: outputToken?.symbol,
       });
+
+      Animated.timing(slideAnim, {
+        toValue: 1,
+        duration: 300,
+        easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+        useNativeDriver: true,
+      }).start();
     } else {
-      analytics.trackModalClosed('SwapDetails', {
+      analytics.trackModalClosed('SwapDetailsDrawer', {
         input_token: inputToken?.symbol,
         output_token: outputToken?.symbol,
       });
+
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 300,
+        easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+        useNativeDriver: true,
+      }).start();
     }
+  }, [visible, slideAnim, analytics, inputToken, outputToken]);
 
-    // Animate height
-    Animated.timing(animationHeight, {
-      toValue: newExpandedState ? 1 : 0,
-      duration: 300,
-      easing: Easing.bezier(0.4, 0.0, 0.2, 1),
-      useNativeDriver: false,
-    }).start();
-
-    // Animate chevron rotation
-    Animated.timing(rotationValue, {
-      toValue: newExpandedState ? 1 : 0,
-      duration: 300,
-      easing: Easing.bezier(0.4, 0.0, 0.2, 1),
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const chevronRotation = rotationValue.interpolate({
+  const translateY = slideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '180deg'],
+    outputRange: [300, 0],
   });
 
-  const contentHeight = animationHeight.interpolate({
+  const opacity = slideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 180], // Adjust this value based on your content height
+    outputRange: [0, 1],
   });
+
+  if (!visible) return null;
 
   return (
-    <View style={styles.swapDetailsDropdownContainer}>
-      {/* Dropdown Toggle Button */}
-      <TouchableOpacity
-        style={styles.dropdownToggle}
-        onPress={toggleExpanded}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.dropdownToggleText}>{t('swap.swapDetails')}</Text>
-        <Animated.View style={{ transform: [{ rotate: chevronRotation }] }}>
-          <Ionicons name="chevron-down" size={20} color={COLORS.greyMid} />
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+    >
+      <TouchableWithoutFeedback onPress={onClose}>
+        <Animated.View style={[styles.drawerOverlay, { opacity }]}>
+          <TouchableWithoutFeedback>
+            <Animated.View
+              style={[
+                styles.drawerContent,
+                { transform: [{ translateY }] }
+              ]}
+            >
+              {/* Header */}
+              <View style={styles.drawerHeader}>
+                <Text style={styles.drawerTitle}>{t('swap.swapDetails')}</Text>
+                <TouchableOpacity onPress={onClose} style={styles.drawerCloseButton}>
+                  <Ionicons name="close" size={24} color={COLORS.white} />
+                </TouchableOpacity>
+              </View>
+
+              {/* Details Content */}
+              <View style={styles.drawerDetailsContent}>
+                {/* Conversion Rate */}
+                <View style={styles.drawerDetailRow}>
+                  <Text style={styles.drawerDetailLabel}>{t('swap.rate')}</Text>
+                  <Text style={styles.drawerDetailValue} numberOfLines={1} ellipsizeMode="tail">
+                    {conversionRate || t('swap.calculating')}
+                  </Text>
+                </View>
+
+                {/* Network Fee */}
+                <View style={styles.drawerDetailRow}>
+                  <Text style={styles.drawerDetailLabel}>{t('swap.networkFee')}</Text>
+                  <Text style={styles.drawerDetailValue}>~0.00005 SOL</Text>
+                </View>
+
+                {/* Price Impact */}
+                <View style={styles.drawerDetailRow}>
+                  <Text style={styles.drawerDetailLabel}>{t('swap.priceImpact')}</Text>
+                  <Text style={styles.drawerDetailValue}>
+                    <Text style={{ color: COLORS.brandPrimary }}>~0.05%</Text>
+                  </Text>
+                </View>
+
+                {/* Provider */}
+                <View style={styles.drawerDetailRow}>
+                  <Text style={styles.drawerDetailLabel}>{t('swap.provider')}</Text>
+                  <Text style={[styles.drawerDetailValue, { color: COLORS.brandPrimary }]}>
+                    Jupiter
+                  </Text>
+                </View>
+
+                {/* Route */}
+                {inputToken && outputToken && (
+                  <View style={styles.drawerDetailRow}>
+                    <Text style={styles.drawerDetailLabel}>{t('swap.route')}</Text>
+                    <Text style={styles.drawerDetailValue} numberOfLines={1} ellipsizeMode="tail">
+                      {inputToken.symbol} → {outputToken.symbol}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Transaction Link */}
+                {solscanTxSig && (
+                  <View style={styles.drawerDetailRow}>
+                    <Text style={styles.drawerDetailLabel}>{t('swap.transaction')}</Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        analytics.trackButtonPress('View on Solscan', 'SwapDetailsDrawer', {
+                          transaction_signature: solscanTxSig,
+                          input_token: inputToken?.symbol,
+                          output_token: outputToken?.symbol,
+                        });
+                        onViewTransaction();
+                        onClose();
+                      }}
+                    >
+                      <Text style={[styles.drawerDetailValue, { color: COLORS.brandPrimary }]}>
+                        {t('swap.viewOnSolscan')}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            </Animated.View>
+          </TouchableWithoutFeedback>
         </Animated.View>
-      </TouchableOpacity>
-
-      {/* Animated Content Container */}
-      <Animated.View
-        style={[
-          styles.dropdownContent,
-          {
-            height: contentHeight,
-            opacity: animationHeight,
-          }
-        ]}
-      >
-        <View style={styles.dropdownInnerContent}>
-          {/* Conversion Rate */}
-          <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>{t('swap.rate')}</Text>
-            <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
-              {conversionRate || t('swap.calculating')}
-            </Text>
-          </View>
-
-          {/* Network Fee */}
-          <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>{t('swap.networkFee')}</Text>
-            <Text style={styles.swapDetailValue}>~0.00005 SOL</Text>
-          </View>
-
-          {/* Price Impact */}
-          <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>{t('swap.priceImpact')}</Text>
-            <Text style={styles.swapDetailValue}>
-              <Text style={{ color: COLORS.brandPrimary }}>~0.05%</Text>
-            </Text>
-          </View>
-
-          {/* Provider */}
-          <View style={styles.swapDetailRow}>
-            <Text style={styles.swapDetailLabel}>{t('swap.provider')}</Text>
-            <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
-              Jupiter
-            </Text>
-          </View>
-
-          {/* Route */}
-          {inputToken && outputToken && (
-            <View style={styles.swapDetailRow}>
-              <Text style={styles.swapDetailLabel}>{t('swap.route')}</Text>
-              <Text style={styles.swapDetailValue} numberOfLines={1} ellipsizeMode="tail">
-                {inputToken.symbol} → {outputToken.symbol}
-              </Text>
-            </View>
-          )}
-
-          {/* Transaction Link */}
-          {solscanTxSig && (
-            <View style={styles.swapDetailRow}>
-              <Text style={styles.swapDetailLabel}>{t('swap.transaction')}</Text>
-              <TouchableOpacity 
-                onPress={() => {
-                  analytics.trackButtonPress('View on Solscan', 'SwapDetailsDropdown', {
-                    transaction_signature: solscanTxSig,
-                    input_token: inputToken?.symbol,
-                    output_token: outputToken?.symbol,
-                  });
-                  onViewTransaction();
-                }}
-              >
-                <Text style={[styles.swapDetailValue, { color: COLORS.brandPrimary }]}>
-                  {t('swap.viewOnSolscan')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      </Animated.View>
-    </View>
+      </TouchableWithoutFeedback>
+    </Modal>
   );
-};
+}, (prevProps, nextProps) => {
+  return (
+    prevProps.visible === nextProps.visible &&
+    prevProps.conversionRate === nextProps.conversionRate &&
+    prevProps.solscanTxSig === nextProps.solscanTxSig &&
+    prevProps.inputToken?.address === nextProps.inputToken?.address &&
+    prevProps.outputToken?.address === nextProps.outputToken?.address
+  );
+});
 
 // Enhanced Insufficient Balance Warning Component
 export const InsufficientBalanceWarning = ({
@@ -1167,4 +1371,187 @@ export const InsufficientBalanceWarning = ({
       </View>
     </View>
   );
-}; 
+};
+
+// Simple Token Selector Component (without amount input)
+export const TokenSelector = memo(({
+  token,
+  balance,
+  isInput,
+  onPress,
+  connected,
+  isLoading = false,
+  hasInsufficientBalance = false,
+  label
+}: {
+  token: TokenInfo | null;
+  balance: number | null;
+  isInput: boolean;
+  onPress: () => void;
+  connected?: boolean;
+  isLoading?: boolean;
+  hasInsufficientBalance?: boolean;
+  label: string;
+}) => {
+  const { t } = useTranslation();
+
+  // If loading, render the skeleton version
+  if (isLoading) {
+    return (
+      <View style={styles.tokenSelectorRow}>
+        <Shimmer width={36} height={36} borderRadius={18} />
+        <View style={styles.tokenInfo}>
+          <Shimmer width={80} height={20} borderRadius={8} style={{ marginBottom: 8, marginLeft: 8 }} />
+          {isInput && <Shimmer width={120} height={14} borderRadius={8} style={{ marginLeft: 8 }} />}
+        </View>
+        <View style={styles.selectorLabelContainer}>
+          <Text style={styles.selectorLabel}>{label}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.tokenSelectorRow,
+        hasInsufficientBalance && isInput && {
+          borderWidth: 1,
+          borderColor: COLORS.errorRed,
+          backgroundColor: COLORS.errorRed + '10'
+        }
+      ]}
+      onPress={onPress}
+    >
+      {token?.logoURI ? (
+        <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
+      ) : (
+        <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
+          <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
+            {token?.symbol?.charAt(0) || '?'}
+          </Text>
+        </View>
+      )}
+      <View style={styles.tokenInfo}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+            {token?.symbol || t('common.select')}
+          </Text>
+          {hasInsufficientBalance && isInput && (
+            <Ionicons name="warning" size={16} color={COLORS.errorRed} />
+          )}
+        </View>
+        {isInput && (
+          <Text
+            style={[
+              styles.tokenBalance,
+              hasInsufficientBalance && { color: COLORS.errorRed }
+            ]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {balance !== null
+              ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
+              : t('swap.loading')}
+            {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
+          </Text>
+        )}
+      </View>
+      <View style={styles.selectorLabelContainer}>
+        <Text style={styles.selectorLabel}>{label}</Text>
+        <Ionicons name="chevron-down" size={16} color={COLORS.greyMid} />
+      </View>
+    </TouchableOpacity>
+  );
+}, (prevProps, nextProps) => {
+  return (
+    prevProps.isLoading === nextProps.isLoading &&
+    prevProps.token?.address === nextProps.token?.address &&
+    prevProps.balance === nextProps.balance &&
+    prevProps.hasInsufficientBalance === nextProps.hasInsufficientBalance
+  );
+});
+
+// Amount Input Component
+export const AmountInput = memo(({
+  value,
+  fiatValue,
+  token,
+  onPress,
+  isCalculatingOutput = false,
+  showCooldown = false,
+  onCooldownComplete,
+  isOutput = false
+}: {
+  value: string;
+  fiatValue: string;
+  token: TokenInfo | null;
+  onPress?: () => void;
+  isCalculatingOutput?: boolean;
+  showCooldown?: boolean;
+  onCooldownComplete?: () => void;
+  isOutput?: boolean;
+}) => {
+  const { t } = useTranslation();
+
+  const Component = onPress ? TouchableOpacity : View;
+
+  return (
+    <Component
+      style={styles.amountInputContainer}
+      onPress={onPress}
+    >
+      <View style={styles.amountInputHeader}>
+        <Text style={styles.amountInputLabel}>
+          {isOutput ? t('swap.youReceive') : t('swap.amount')}
+        </Text>
+        {!isOutput && showCooldown && (
+          <CircularCountdown
+            duration={5000}
+            size={16}
+            onComplete={onCooldownComplete}
+          />
+        )}
+      </View>
+
+      {isOutput && isCalculatingOutput ? (
+        <Shimmer
+          width={120}
+          height={40}
+          borderRadius={8}
+          style={{ marginVertical: 8 }}
+        />
+      ) : (
+        <AnimatedNumber
+          value={`${value || '0'}${token ? ` ${token.symbol}` : ''}`}
+          style={isOutput ? styles.outputAmountValue : styles.inputAmountValue}
+          prefix={isOutput && value !== '0' ? '+' : ''}
+          animationDuration={500}
+        />
+      )}
+
+      {isOutput && isCalculatingOutput ? (
+        <Shimmer
+          width={80}
+          height={16}
+          borderRadius={8}
+          style={{ marginTop: 4 }}
+        />
+      ) : (
+        <AnimatedNumber
+          value={fiatValue}
+          style={styles.amountFiatValue}
+          animationDuration={500}
+        />
+      )}
+    </Component>
+  );
+}, (prevProps, nextProps) => {
+  return (
+    prevProps.value === nextProps.value &&
+    prevProps.fiatValue === nextProps.fiatValue &&
+    prevProps.isCalculatingOutput === nextProps.isCalculatingOutput &&
+    prevProps.showCooldown === nextProps.showCooldown &&
+    prevProps.token?.address === nextProps.token?.address
+  );
+}); 

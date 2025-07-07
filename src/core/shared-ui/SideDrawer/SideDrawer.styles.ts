@@ -49,6 +49,9 @@ export const styles = StyleSheet.create({
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
+    walletEmoji: {
+        fontSize: isSmallScreen ? 20 : 24,
+    },
     walletTitle: {
         fontSize: isSmallScreen ? 24 : 28,
         fontWeight: '700',

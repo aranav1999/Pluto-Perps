@@ -17,6 +17,7 @@ import COLORS from '@/assets/colors';
 import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
+import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
@@ -66,6 +67,13 @@ export default function HomeScreen() {
   // State for Send and Receive modals
   const [isSendModalVisible, setIsSendModalVisible] = useState(false);
   const [isReceiveModalVisible, setIsReceiveModalVisible] = useState(false);
+
+  // New state for the token selection flow
+  const [isTokenSelectionVisible, setIsTokenSelectionVisible] = useState(false);
+  const [preselectedToken, setPreselectedToken] = useState<any>(null);
+
+  // Ref to track pending operations and prevent race conditions
+  const pendingOperationRef = useRef<NodeJS.Timeout | null>(null);
 
   // State for token details sheet
   const [selectedToken, setSelectedToken] = useState<any>(null);
@@ -586,10 +594,35 @@ export default function HomeScreen() {
     logout();
   };
 
-  // Handle Send button press
+  // Handle Send button press - now opens token selection first
   const handleSendPress = () => {
-    setIsSendModalVisible(true);
+    setIsTokenSelectionVisible(true);
   };
+
+  // Handle token selection for send flow
+  const handleSendTokenSelected = useCallback((token: any) => {
+    console.log('🔄 Token selected for send:', token.symbol);
+
+    // Clear any pending operations
+    if (pendingOperationRef.current) {
+      clearTimeout(pendingOperationRef.current);
+    }
+
+    setPreselectedToken(token);
+    setIsTokenSelectionVisible(false);
+    // Open transfer modal directly without setTimeout to avoid race conditions
+    setIsSendModalVisible(true);
+  }, []);
+
+  // Handle close token selection modal
+  const handleCloseTokenSelection = useCallback(() => {
+    // Clear any pending operations
+    if (pendingOperationRef.current) {
+      clearTimeout(pendingOperationRef.current);
+    }
+    setIsTokenSelectionVisible(false);
+    // Don't clear preselected token here - let it be cleared when transfer modal closes
+  }, []);
 
   // Handle Receive button press
   const handleReceivePress = () => {
@@ -1212,7 +1245,24 @@ export default function HomeScreen() {
         showCustomWalletInput={true}
         buttonLabel={t('home.send')}
         externalModalVisible={isSendModalVisible}
-        externalSetModalVisible={setIsSendModalVisible}
+        externalSetModalVisible={(visible) => {
+          setIsSendModalVisible(visible);
+          // Clear preselected token and reset all states when modal closes
+          if (!visible) {
+            setPreselectedToken(null);
+            // Also ensure token selection modal is closed
+            setIsTokenSelectionVisible(false);
+          }
+        }}
+        preselectedToken={preselectedToken}
+      />
+
+      {/* Token Selection Modal for Send Flow */}
+      <SelectPortfolioTokenModal
+        visible={isTokenSelectionVisible}
+        onClose={handleCloseTokenSelection}
+        onTokenSelected={handleSendTokenSelected}
+        portfolioTokens={stablePortfolioData.tokens || []}
       />
 
       {/* Receive Modal */}

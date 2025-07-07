@@ -9,9 +9,9 @@ export interface ReferralTier {
 
 /**
  * Calculate reward amount based on swap volume and tier
- * @param swapVolume - The swap volume in tokens
+ * @param swapVolume - The swap volume in USD
  * @param tierPercentage - The reward percentage for current tier
- * @returns Calculated reward amount
+ * @returns Calculated reward amount in USD
  */
 export function calculateRewardAmount(swapVolume: number, tierPercentage: number): number {
   const rewardAmount = (swapVolume * tierPercentage) / 100;
