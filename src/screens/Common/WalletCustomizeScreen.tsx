@@ -38,7 +38,7 @@ const WalletCustomizeScreen: React.FC = () => {
     const { walletCustomization, loading, saveCustomization } = useWalletCustomizationRedux(walletAddress);
 
     // State
-    const [walletName, setWalletName] = useState('Wallet 1');
+    const [walletName, setWalletName] = useState('My Wallet');
     const [selectedEmoji, setSelectedEmoji] = useState('😀');
     const [activeCategory, setActiveCategory] = useState('Smileys & Emotion');
     const [saving, setSaving] = useState(false);

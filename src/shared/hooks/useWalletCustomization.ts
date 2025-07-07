@@ -21,7 +21,7 @@ export const useWalletCustomization = (walletAddress: string | null) => {
   const fetchWalletCustomization = async () => {
     if (!walletAddress) {
       setWalletCustomization({
-        walletName: 'Wallet 1',
+        walletName: 'My Wallet',
         walletEmoji: getRandomEmoji(),
       });
       setLoading(false);
@@ -34,7 +34,7 @@ export const useWalletCustomization = (walletAddress: string | null) => {
     try {
       const data = await walletCustomizationService.getWalletCustomization(walletAddress);
       setWalletCustomization({
-        walletName: data.walletName || 'Wallet 1',
+        walletName: data.walletName || 'My Wallet',
         walletEmoji: data.walletEmoji || getRandomEmoji(),
       });
     } catch (err) {
@@ -42,7 +42,7 @@ export const useWalletCustomization = (walletAddress: string | null) => {
       setError(err instanceof Error ? err.message : 'Failed to fetch wallet customization');
       // Set default values on error
       setWalletCustomization({
-        walletName: 'Wallet 1',
+        walletName: 'My Wallet',
         walletEmoji: getRandomEmoji(),
       });
     } finally {
@@ -59,7 +59,7 @@ export const useWalletCustomization = (walletAddress: string | null) => {
   };
 
   return {
-    walletCustomization: walletCustomization || { walletName: 'Wallet 1', walletEmoji: '😀' },
+    walletCustomization: walletCustomization || { walletName: 'My Wallet', walletEmoji: '😀' },
     loading,
     error,
     refreshCustomization,

@@ -52,14 +52,14 @@ export const fetchWalletCustomization = createAsyncThunk(
     try {
       const data = await walletCustomizationService.getWalletCustomization(walletAddress);
       return {
-        walletName: data.walletName || 'Wallet 1',
+        walletName: data.walletName || 'My Wallet',
         walletEmoji: data.walletEmoji || getRandomEmoji(),
       };
     } catch (error: any) {
       console.error('Error fetching wallet customization:', error);
       // Return default values on error
       return {
-        walletName: 'Wallet 1',
+        walletName: 'My Wallet',
         walletEmoji: getRandomEmoji(),
       };
     }

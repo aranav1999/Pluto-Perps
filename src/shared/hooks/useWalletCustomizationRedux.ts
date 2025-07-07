@@ -19,7 +19,7 @@ export const useWalletCustomizationRedux = (walletAddress: string | null) => {
 
   // Default values
   const defaultCustomization: WalletCustomization = {
-    walletName: 'Wallet 1',
+    walletName: 'My Wallet',
     walletEmoji: '😀',
   };
 

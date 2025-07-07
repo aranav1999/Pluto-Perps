@@ -41,7 +41,7 @@ export const walletCustomizationService = {
       console.error('Error fetching wallet customization:', error);
       // Return default values on error
       return {
-        walletName: 'Wallet 1',
+        walletName: 'My Wallet',
         walletEmoji: '😀',
       };
     }
