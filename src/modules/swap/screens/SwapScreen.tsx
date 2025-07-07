@@ -437,13 +437,14 @@ export default function SwapScreen() {
               resetTrigger={resetTrigger}
               resultMsg={resultMsg}
               errorMsg={errorMsg}
-              style={{
-                position: 'absolute',
-                bottom: 280,
-                left: 20,
-                right: 20,
-                marginBottom: 20,
-              }}
+              style={[
+                styles.swipeSliderContainer,
+                {
+                  position: 'absolute',
+                  left: 20,
+                  right: 20,
+                }
+              ]}
             />
 
             {/* Fixed Enhanced Keypad */}

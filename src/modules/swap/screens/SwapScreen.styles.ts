@@ -832,4 +832,9 @@ export const styles = StyleSheet.create({
     textAlign: 'right',
     marginLeft: 16,
   },
+  // Responsive SwipeToConfirmSlider positioning
+  swipeSliderContainer: {
+    bottom: height < 700 ? 260 : height > 900 ? 320 : 280, // Responsive bottom positioning
+    marginBottom: getResponsiveSpacing(20),
+  },
 }); 
