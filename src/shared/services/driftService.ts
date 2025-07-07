@@ -818,15 +818,31 @@ export class DriftService {
 
   public async getMarketTrades(
     symbol: string,
-    year?: number,
-    month?: number,
-    day?: number,
+    options?: {
+      year?: number;
+      month?: number;
+      day?: number;
+      limit?: number;
+    },
   ): Promise<any> {
     try {
       let url = `${DATA_API_URL}/market/${symbol}/trades`;
-      if (year && month && day) {
-        url += `/${year}/${month}/${day}`;
+      
+      // Add date path if provided
+      if (options?.year && options?.month && options?.day) {
+        url += `/${options.year}/${options.month}/${options.day}`;
       }
+      
+      // Add query parameters if provided
+      const queryParams = new URLSearchParams();
+      if (options?.limit) {
+        queryParams.append('limit', options.limit.toString());
+      }
+      
+      if (queryParams.toString()) {
+        url += `?${queryParams.toString()}`;
+      }
+      
       const response = await axios.get(url);
       return response.data;
     } catch (error) {
@@ -836,6 +852,85 @@ export class DriftService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Convenience method to get the last 20 trades for a market
+   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
+   * @returns Promise with the last 20 trades data
+   */
+  public async getLastMarketTrades(symbol: string): Promise<any> {
+    return this.getMarketTrades(symbol, { limit: 20 });
+  }
+
+  /**
+   * Get market candle data from Drift API
+   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
+   * @param resolution - The candle resolution in minutes (e.g., 1, 5, 15, 60, 240, 1440)
+   * @param options - Optional parameters including limit, start time, end time
+   * @returns Promise with candle data
+   */
+  public async getMarketCandles(
+    symbol: string,
+    resolution: number,
+    options?: {
+      limit?: number;
+      startTime?: number;
+      endTime?: number;
+    },
+  ): Promise<any> {
+    try {
+      let url = `${DATA_API_URL}/market/${symbol}/candles/${resolution}`;
+      
+      // Add query parameters if provided
+      const queryParams = new URLSearchParams();
+      if (options?.limit) {
+        queryParams.append('limit', options.limit.toString());
+      }
+      if (options?.startTime) {
+        queryParams.append('startTime', options.startTime.toString());
+      }
+      if (options?.endTime) {
+        queryParams.append('endTime', options.endTime.toString());
+      }
+      
+      if (queryParams.toString()) {
+        url += `?${queryParams.toString()}`;
+      }
+      
+      console.log(`Fetching candles from URL: ${url}`);
+      const response = await axios.get(url);
+      
+      // Extract the records array from the API response
+      if (response.data && response.data.success && response.data.records) {
+        console.log(`✅ API returned ${response.data.records.length} candle records`);
+        return response.data.records;
+      } else {
+        console.warn('Unexpected API response format:', response.data);
+        return [];
+      }
+    } catch (error) {
+      console.error(`Error fetching candles for ${symbol} with resolution ${resolution}:`, error);
+      if (axios.isAxiosError(error) && error.response) {
+        console.error('API Error Response:', error.response.data);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Convenience method to get recent candles for a market
+   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
+   * @param resolution - The candle resolution in minutes (default: 1)
+   * @param limit - Number of candles to fetch (default: 15)
+   * @returns Promise with candle data
+   */
+  public async getRecentMarketCandles(
+    symbol: string, 
+    resolution: number = 1, 
+    limit: number = 15
+  ): Promise<any> {
+    return this.getMarketCandles(symbol, resolution, { limit });
   }
 
   public async getFundingRates(
@@ -859,7 +954,6 @@ export class DriftService {
       throw error;
     }
   }
-
   public async getOpenInterest(): Promise<any> {
     try {
       const response = await axios.get(`${DATA_API_URL}/amm/openInterest`);

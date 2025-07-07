@@ -74,44 +74,6 @@ export const useDriftChart = ({
     }
   }, [driftService, symbol, marketType]);
 
-  // Initialize chart data
-  const initializeChart = useCallback(async () => {
-    if (!autoConnect) return;
-    
-    setIsLoading(true);
-    setError(null);
-    
-    try {
-      const marketIndex = await getMarketIndex();
-      
-      setChartData(prev => ({
-        ...prev,
-        marketInfo: {
-          ...prev.marketInfo,
-          marketIndex: marketIndex || undefined,
-        },
-      }));
-
-      // If we have a drift service, we can get additional market information
-      if (driftService && marketIndex !== null) {
-        try {
-          const marketAccount = driftService.getPerpMarketAccount(marketIndex);
-          if (marketAccount) {
-            console.log('Market account loaded:', marketAccount);
-            // You can extract additional market info here if needed
-          }
-        } catch (error) {
-          console.warn('Could not load market account:', error);
-        }
-      }
-    } catch (error) {
-      console.error('Error initializing chart:', error);
-      setError(error instanceof Error ? error.message : 'Failed to initialize chart');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [autoConnect, driftService, getMarketIndex]);
-
   // Update chart data from WebSocket
   const updateChartData = useCallback(() => {
     const lastPrice = dataProcessor.getLastPrice(marketKey);
@@ -133,6 +95,107 @@ export const useDriftChart = ({
       candleCount,
     }));
   }, [dataProcessor, marketKey]);
+
+  // Load initial historical candle data
+  const loadHistoricalCandles = useCallback(async () => {
+    if (!driftService) {
+      console.log('❌ No drift service available for loading historical candles');
+      return;
+    }
+
+    try {
+      console.log(`🔄 Starting historical candles load for ${symbol}...`);
+      console.log(`📍 Market key: ${marketKey}`);
+      
+      // Load recent candles (default: 1-minute, 50 candles)
+      const historicalCandles = await driftService.getRecentMarketCandles(symbol, 1, 50);
+      
+      console.log(`📡 API Response:`, {
+        hasData: !!historicalCandles,
+        isArray: Array.isArray(historicalCandles),
+        length: historicalCandles?.length || 0,
+        firstCandle: historicalCandles?.[0]
+      });
+      
+      if (historicalCandles && historicalCandles.length > 0) {
+        console.log(`📊 Loaded ${historicalCandles.length} historical candles for ${symbol}`);
+        
+        // Process historical candles using the data processor
+        const processedCandles = dataProcessor.processHistoricalCandles(marketKey, historicalCandles);
+        
+        console.log(`🔧 Processing result:`, {
+          processedCount: processedCandles.length,
+          firstProcessed: processedCandles[0],
+          lastProcessed: processedCandles[processedCandles.length - 1]
+        });
+        
+        if (processedCandles.length > 0) {
+          console.log(`✅ Successfully processed ${processedCandles.length} historical candles`);
+          
+          // Verify data is stored in processor
+          const storedCandles = dataProcessor.getCandlestickData(marketKey);
+          console.log(`📦 Stored candles count: ${storedCandles.length}`);
+          
+          // Trigger chart data update
+          updateChartData();
+          
+          console.log(`🎯 Chart data update triggered`);
+        } else {
+          console.warn('⚠️ No valid candles after processing');
+        }
+      } else {
+        console.log('❌ No historical candles available from API');
+      }
+    } catch (error) {
+      console.error('💥 Error loading historical candles:', error);
+      if (error instanceof Error) {
+        console.error('Error details:', error.message);
+        console.error('Error stack:', error.stack);
+      }
+      // Don't throw the error - continue with WebSocket even if historical data fails
+    }
+  }, [driftService, symbol, marketKey, dataProcessor, updateChartData]);
+
+  // Initialize chart data
+  const initializeChart = useCallback(async () => {
+    if (!autoConnect) return;
+    
+    setIsLoading(true);
+    setError(null);
+    
+    try {
+      const marketIndex = await getMarketIndex();
+      
+      setChartData(prev => ({
+        ...prev,
+        marketInfo: {
+          ...prev.marketInfo,
+          marketIndex: marketIndex || undefined,
+        },
+      }));
+
+      // Load historical candle data first
+      await loadHistoricalCandles();
+
+      // If we have a drift service, we can get additional market information
+      if (driftService && marketIndex !== null) {
+        try {
+          const marketAccount = driftService.getPerpMarketAccount(marketIndex);
+          if (marketAccount) {
+            console.log('Market account loaded:', marketAccount);
+            // You can extract additional market info here if needed
+          }
+        } catch (error) {
+          console.warn('Could not load market account:', error);
+        }
+      }
+    } catch (error) {
+      console.error('Error initializing chart:', error);
+      setError(error instanceof Error ? error.message : 'Failed to initialize chart');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [autoConnect, driftService, getMarketIndex, loadHistoricalCandles]);
 
   // Connect to WebSocket
   const connectToWebSocket = useCallback(() => {
@@ -262,5 +325,6 @@ export const useDriftChart = ({
     getCandlestickData,
     getVolumeData,
     dataProcessor,
+    loadHistoricalCandles,
   };
 }; 

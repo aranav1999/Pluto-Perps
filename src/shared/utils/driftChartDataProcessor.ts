@@ -77,39 +77,14 @@ export class DriftChartDataProcessor {
         volume,
       };
       
-      // Get or create candlestick data array for this market
-      if (!this.candlestickData.has(marketKey)) {
-        this.candlestickData.set(marketKey, []);
-      }
-      
-      const candles = this.candlestickData.get(marketKey)!;
-      
-      // Check if we already have a candle for this timestamp
-      const existingIndex = candles.findIndex(c => c.time === timestamp);
-      
-      if (existingIndex >= 0) {
-        // Update existing candle
-        candles[existingIndex] = processedCandle;
-        console.log(`🔄 Updated existing candle: $${close.toFixed(4)}, vol: ${volume.toFixed(2)}`);
-      } else {
-        // Add new candle
-        candles.push(processedCandle);
+              // Use the append method to integrate with existing historical data
+        this.appendNewCandle(marketKey, processedCandle);
         
-        // Sort candles by time
-        candles.sort((a, b) => a.time - b.time);
+        // Update last price
+        this.lastPrice.set(marketKey, close);
         
-        // Keep only last 1000 candles to prevent memory issues
-        if (candles.length > 1000) {
-          candles.splice(0, candles.length - 1000);
-        }
-        
-        console.log(`🆕 New candle added: $${close.toFixed(4)}, vol: ${volume.toFixed(2)}`);
-      }
-      
-      // Update last price
-      this.lastPrice.set(marketKey, close);
-      
-      console.log(`✅ Candle processed: $${close.toFixed(4)}, vol: ${volume.toFixed(2)}, total: ${candles.length}`);
+        const totalCandles = this.candlestickData.get(marketKey)?.length || 0;
+        console.log(`✅ Candle processed: $${close.toFixed(4)}, vol: ${volume.toFixed(2)}, total: ${totalCandles}`);
       
       return processedCandle;
     }
@@ -132,16 +107,11 @@ export class DriftChartDataProcessor {
     
     console.log(`🕐 Trade timestamp: ${timestamp}, Candle time: ${candleTime}, Interval: ${this.candleInterval}`);
     
-    // Get or create candlestick data array for this market
-    if (!this.candlestickData.has(marketKey)) {
-      this.candlestickData.set(marketKey, []);
-      console.log(`📊 Created new candlestick data array for market: ${marketKey}`);
-    }
-    
-    const candles = this.candlestickData.get(marketKey)!;
+    // Get existing candles or initialize empty array
+    const existingCandles = this.candlestickData.get(marketKey) || [];
     
     // Find existing candle or create new one
-    let currentCandle = candles.find(c => c.time === candleTime);
+    let currentCandle = existingCandles.find(c => c.time === candleTime);
     
     if (!currentCandle) {
       // Create new candle
@@ -153,15 +123,9 @@ export class DriftChartDataProcessor {
         close: price,
         volume: size,
       };
-      candles.push(currentCandle);
       
-      // Sort candles by time
-      candles.sort((a, b) => a.time - b.time);
-      
-      // Keep only last 1000 candles to prevent memory issues
-      if (candles.length > 1000) {
-        candles.splice(0, candles.length - 1000);
-      }
+      // Use appendNewCandle to maintain consistency with historical data
+      this.appendNewCandle(marketKey, currentCandle);
       
       console.log(`🆕 New candle created for ${marketKey}: $${price.toFixed(4)}, vol: ${size.toFixed(2)}, time: ${new Date(candleTime).toISOString()}`);
     } else {
@@ -171,13 +135,17 @@ export class DriftChartDataProcessor {
       currentCandle.close = price;
       currentCandle.volume += size;
       
+      // Update the candle in the array
+      this.appendNewCandle(marketKey, currentCandle);
+      
       console.log(`🔄 Candle updated for ${marketKey}: $${price.toFixed(4)}, vol: ${currentCandle.volume.toFixed(2)}`);
     }
     
     // Update last price
     this.lastPrice.set(marketKey, price);
     
-    console.log(`✅ Trade processed for ${marketKey}: $${price.toFixed(4)}, total candles: ${candles.length}`);
+    const totalCandles = this.candlestickData.get(marketKey)?.length || 0;
+    console.log(`✅ Trade processed for ${marketKey}: $${price.toFixed(4)}, total candles: ${totalCandles}`);
     
     return currentCandle;
   }
@@ -342,5 +310,100 @@ export class DriftChartDataProcessor {
    */
   public getCandleInterval(): number {
     return this.candleInterval;
+  }
+
+  /**
+   * Process historical candle data from API
+   * This method initializes the chart with historical data before WebSocket starts
+   */
+  public processHistoricalCandles(
+    marketKey: string, 
+    historicalCandles: any[]
+  ): CandlestickData[] {
+    console.log(`📊 Processing ${historicalCandles.length} historical candles for ${marketKey}`);
+    
+    if (!historicalCandles || historicalCandles.length === 0) {
+      console.log('No historical candles to process');
+      return [];
+    }
+
+    // Convert API candle data to our format
+    const processedCandles: CandlestickData[] = historicalCandles.map((candle, index) => {
+      // Handle Drift API response format
+      const timestamp = candle.ts ? candle.ts * 1000 : Date.now(); // Convert to milliseconds
+      
+      const processedCandle = {
+        time: timestamp,
+        open: parseFloat(candle.fillOpen || candle.open || candle.o || 0),
+        high: parseFloat(candle.fillHigh || candle.high || candle.h || 0),
+        low: parseFloat(candle.fillLow || candle.low || candle.l || 0),
+        close: parseFloat(candle.fillClose || candle.close || candle.c || 0),
+        volume: parseFloat(candle.baseVolume || candle.volume || candle.v || 0),
+      };
+      
+      console.log(`Processing historical candle ${index}:`, {
+        time: new Date(processedCandle.time).toISOString(),
+        ohlcv: `O:${processedCandle.open}, H:${processedCandle.high}, L:${processedCandle.low}, C:${processedCandle.close}, V:${processedCandle.volume}`
+      });
+      
+      return processedCandle;
+    }).filter(candle => {
+      // Filter out invalid candles
+      const isValid = candle.open > 0 && candle.high > 0 && candle.low > 0 && candle.close > 0;
+      if (!isValid) {
+        console.warn('Filtering out invalid candle:', candle);
+      }
+      return isValid;
+    });
+
+    // Sort by time to ensure proper order
+    processedCandles.sort((a, b) => a.time - b.time);
+
+    // Store the historical candles
+    this.candlestickData.set(marketKey, processedCandles);
+
+    // Update last price from the most recent candle
+    if (processedCandles.length > 0) {
+      const lastCandle = processedCandles[processedCandles.length - 1];
+      this.lastPrice.set(marketKey, lastCandle.close);
+      console.log(`💰 Last price from historical data: $${lastCandle.close.toFixed(4)}`);
+    }
+
+    console.log(`✅ Historical candles processed for ${marketKey}: ${processedCandles.length} candles loaded`);
+    
+    return processedCandles;
+  }
+
+  /**
+   * Append new candle data to existing historical data
+   * Used when WebSocket data starts coming in after historical data is loaded
+   */
+  public appendNewCandle(marketKey: string, newCandle: CandlestickData): boolean {
+    const existingCandles = this.candlestickData.get(marketKey) || [];
+    
+    // Check if this candle already exists (same timestamp)
+    const existingIndex = existingCandles.findIndex(c => c.time === newCandle.time);
+    
+    if (existingIndex >= 0) {
+      // Update existing candle
+      existingCandles[existingIndex] = newCandle;
+      console.log(`🔄 Updated existing candle at index ${existingIndex}`);
+      return true;
+    } else {
+      // Add new candle
+      existingCandles.push(newCandle);
+      
+      // Sort to maintain chronological order
+      existingCandles.sort((a, b) => a.time - b.time);
+      
+      // Keep only last 1000 candles to prevent memory issues
+      if (existingCandles.length > 1000) {
+        existingCandles.splice(0, existingCandles.length - 1000);
+      }
+      
+      this.candlestickData.set(marketKey, existingCandles);
+      console.log(`🆕 New candle appended to historical data, total: ${existingCandles.length}`);
+      return true;
+    }
   }
 } 

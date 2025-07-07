@@ -113,6 +113,12 @@ const PerpsScreen = () => {
   const [leverage, setLeverage] = useState(10);
   const [isProcessingOrder, setIsProcessingOrder] = useState(false);
   
+  // Short Order Modal State
+  const [isShortOrderModalVisible, setShortOrderModalVisible] = useState(false);
+  const [shortOrderSize, setShortOrderSize] = useState(15);
+  const [shortLeverage, setShortLeverage] = useState(10);
+  const [isProcessingShortOrder, setIsProcessingShortOrder] = useState(false);
+  
   // Order Confirmation Modal State
   const [isOrderConfirmationVisible, setOrderConfirmationVisible] = useState(false);
   const [orderDetails, setOrderDetails] = useState<{
@@ -124,6 +130,7 @@ const PerpsScreen = () => {
     auctionStartPrice: string;
     maxPrice: string;
   } | null>(null);
+  const [isLongOrder, setIsLongOrder] = useState(true); // Track if the confirmation modal is for Long or Short
 
   // Initialize drift service
   const { driftService, isInitializing } = useDrift();
@@ -702,6 +709,9 @@ const PerpsScreen = () => {
         maxPrice: `$${maxPrice.toFixed(5)}`
       });
 
+      // Mark this as a long order
+      setIsLongOrder(true);
+
       // Show confirmation modal
       setOrderConfirmationVisible(true);
     } catch (error) {
@@ -755,6 +765,164 @@ const PerpsScreen = () => {
     setOrderConfirmationVisible(false);
     setOrderDetails(null);
   }, []);
+
+  // Short Order Modal handlers
+  const handleOpenShortOrder = React.useCallback(() => {
+    // Use the amount from the main screen, or default to 15 if empty
+    const amountValue = parseFloat(amount) || 15;
+    setShortOrderSize(amountValue);
+    setShortOrderModalVisible(true);
+  }, [amount]);
+
+  const handleCloseShortOrder = React.useCallback(() => {
+    setShortOrderModalVisible(false);
+    setShortOrderSize(15);
+    setShortLeverage(10);
+  }, []);
+
+  const handleShortLeverageChange = React.useCallback((value: number) => {
+    setShortLeverage(value);
+  }, []);
+
+  const handleShortOrderSizeChange = React.useCallback((value: string) => {
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue >= 0) {
+      setShortOrderSize(numValue);
+    }
+  }, []);
+
+  const handleShowShortOrderConfirmation = React.useCallback(async () => {
+    if (!driftService || !selectedMarket) {
+      Alert.alert('Error', 'Service not ready');
+      return;
+    }
+
+    if (shortOrderSize <= 0) {
+      Alert.alert('Error', 'Order size must be greater than 0');
+      return;
+    }
+
+    try {
+      const marketIndex = selectedMarket.contract_index;
+      const currentPrice = parseFloat(selectedMarket.last_price);
+      const baseAssetAmount = shortOrderSize / shortLeverage;
+
+      // Get real data from Drift APIs
+      const [
+        currentPosition,
+        perpMarketAccount,
+        userLeverage,
+        totalCollateral,
+        freeCollateral
+      ] = await Promise.all([
+        driftService.getPerpPosition(marketIndex).catch(() => null),
+        driftService.getPerpMarketAccount(marketIndex),
+        driftService.getLeverage().catch(() => null),
+        driftService.getTotalCollateral().catch(() => null),
+        driftService.getFreeCollateral().catch(() => null)
+      ]);
+
+      // Calculate current position size in base asset terms
+      const currentPositionSize = currentPosition 
+        ? parseFloat((currentPosition.baseAssetAmount.toNumber() / 1e9).toFixed(3))
+        : 0;
+
+      // Calculate new position after the trade (SHORT reduces the position)
+      const newPositionSize = currentPositionSize - baseAssetAmount;
+
+      // Get real oracle price for auction calculations
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : currentPrice;
+
+      // Calculate auction prices using real oracle data (matching Swift implementation)
+      const auctionStartPrice = oraclePrice * 1.01; // 1% above oracle (for SHORT)
+      const maxPrice = oraclePrice * 0.99; // 1% below oracle (for SHORT)
+
+      // Use standard Drift fee tiers (these are the typical rates as percentages)
+      const makerFee = -0.0025; // -0.0025% maker rebate
+      const takerFee = 0.05; // 0.05% taker fee
+
+      // Calculate estimated liquidation price using simplified margin calculation
+      let estimatedLiqPrice = 'None';
+      if (newPositionSize < 0 && totalCollateral && freeCollateral) {
+        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+        const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
+        
+        // Simplified liquidation price calculation for SHORT position
+        const positionNotional = Math.abs(newPositionSize) * currentPrice;
+        const requiredMargin = positionNotional * maintenanceMarginRatio;
+        const availableMargin = totalCollateralUsd;
+        
+        if (availableMargin > requiredMargin) {
+          const maxLoss = availableMargin - requiredMargin;
+          const liquidationPrice = currentPrice + (maxLoss / Math.abs(newPositionSize));
+          estimatedLiqPrice = `$${liquidationPrice.toFixed(3)}`;
+        }
+      }
+
+      // Set order details with real data
+      setOrderDetails({
+        feeTier: `${takerFee.toFixed(3)}% / ${makerFee.toFixed(4)}%`,
+        estimatedLiquidationPrice: currentPositionSize === 0 ? `None → ${estimatedLiqPrice}` : estimatedLiqPrice,
+        currentPosition: currentPositionSize.toString(),
+        newPosition: `${Math.abs(newPositionSize).toFixed(3)} SHORT`,
+        orderValue: `$${shortOrderSize.toFixed(2)}`,
+        auctionStartPrice: `$${auctionStartPrice.toFixed(5)}`,
+        maxPrice: `$${maxPrice.toFixed(5)}`
+      });
+
+      // Mark this as a short order
+      setIsLongOrder(false);
+
+      // Show confirmation modal
+      setOrderConfirmationVisible(true);
+    } catch (error) {
+      console.error('Error calculating short order details:', error);
+      Alert.alert('Error', 'Unable to calculate order details');
+    }
+  }, [driftService, selectedMarket, shortOrderSize, shortLeverage]);
+
+  const handlePlaceShortOrder = React.useCallback(async () => {
+    if (!driftService || !selectedMarket) {
+      Alert.alert('Error', 'Service not ready');
+      return;
+    }
+
+    setIsProcessingShortOrder(true);
+
+    try {
+      // Get the market index for the selected market
+      const marketIndex = selectedMarket.contract_index;
+      
+      // Calculate the base asset amount (considering leverage)
+      const baseAssetAmount = shortOrderSize / shortLeverage;
+      
+      console.log(`Placing short order: ${shortOrderSize} USD, ${shortLeverage}x leverage, ${baseAssetAmount} base asset`);
+
+      // Place the order using Swift API
+      const result = await driftService.placeSwiftMarketOrder(
+        marketIndex,
+        PositionDirection.SHORT,
+        baseAssetAmount
+      );
+
+      console.log('Short order placed:', result);
+      Alert.alert('Success', 'Short order placed successfully!');
+      
+      // Close all modals
+      setOrderConfirmationVisible(false);
+      handleCloseShortOrder();
+    } catch (error) {
+      console.error('Error placing short order:', error);
+      Alert.alert(
+        'Order Failed',
+        error instanceof Error ? error.message : 'An error occurred while placing the order'
+      );
+    } finally {
+      setIsProcessingShortOrder(false);
+    }
+  }, [driftService, selectedMarket, shortOrderSize, shortLeverage, handleCloseShortOrder]);
 
   // Load token images from birdeye
   React.useEffect(() => {
@@ -1668,6 +1836,76 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
+      {/* Short Order Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={isShortOrderModalVisible}
+        onRequestClose={handleCloseShortOrder}
+      >
+        <View style={shortOrderModalStyles.overlay}>
+          <View style={shortOrderModalStyles.container}>
+            {/* Header */}
+            <View style={shortOrderModalStyles.header}>
+              <View style={shortOrderModalStyles.titleContainer}>
+                <View style={shortOrderModalStyles.directionBadge}>
+                  <Text style={shortOrderModalStyles.directionBadgeText}>S</Text>
+                </View>
+                <Text style={shortOrderModalStyles.title}>
+                  Short {selectedMarket?.base_currency || 'SOL'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={handleCloseShortOrder}>
+                <Text style={shortOrderModalStyles.closeButton}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Order Size */}
+            <View style={shortOrderModalStyles.orderSizeContainer}>
+              <Text style={shortOrderModalStyles.orderSizeLabel}>Order Size</Text>
+              <Text style={shortOrderModalStyles.orderSizeValue}>${shortOrderSize}</Text>
+            </View>
+
+            {/* Leverage Slider */}
+            <View style={shortOrderModalStyles.leverageContainer}>
+              <View style={shortOrderModalStyles.leverageSliderContainer}>
+                <Text style={shortOrderModalStyles.leverageLabel}>
+                  {shortLeverage}x
+                </Text>
+                <View style={shortOrderModalStyles.sliderWrapper}>
+                  <Slider
+                    style={shortOrderModalStyles.leverageSlider}
+                    minimumValue={1}
+                    maximumValue={100}
+                    step={1}
+                    value={shortLeverage}
+                    onValueChange={handleShortLeverageChange}
+                    minimumTrackTintColor="transparent"
+                    maximumTrackTintColor="#FFFFFF"
+                    thumbTintColor="#FFFFFF"
+                  />
+                </View>
+                <Text style={shortOrderModalStyles.leverageMaxLabel}>
+                  100x
+                </Text>
+              </View>
+            </View>
+
+            {/* Continue Button */}
+            <View style={shortOrderModalStyles.actionContainer}>
+              <TouchableOpacity
+                style={shortOrderModalStyles.continueButton}
+                onPress={handleShowShortOrderConfirmation}
+              >
+                <Text style={shortOrderModalStyles.continueButtonText}>
+                  Continue
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Order Confirmation Modal */}
       <Modal
         animationType="slide"
@@ -1680,11 +1918,16 @@ const PerpsScreen = () => {
             {/* Header */}
             <View style={orderConfirmationModalStyles.header}>
               <View style={orderConfirmationModalStyles.titleContainer}>
-                <View style={orderConfirmationModalStyles.directionBadge}>
-                  <Text style={orderConfirmationModalStyles.directionBadgeText}>B</Text>
+                <View style={[
+                  orderConfirmationModalStyles.directionBadge,
+                  { backgroundColor: isLongOrder ? COLORS.brandPrimary : '#FF3B30' }
+                ]}>
+                  <Text style={orderConfirmationModalStyles.directionBadgeText}>
+                    {isLongOrder ? 'B' : 'S'}
+                  </Text>
                 </View>
                 <Text style={orderConfirmationModalStyles.title}>
-                  Long {selectedMarket?.base_currency || 'SOL'}
+                  {isLongOrder ? 'Long' : 'Short'} {selectedMarket?.base_currency || 'SOL'}
                 </Text>
               </View>
               <TouchableOpacity onPress={handleCloseOrderConfirmation}>
@@ -1743,12 +1986,13 @@ const PerpsScreen = () => {
               <TouchableOpacity
                 style={[
                   orderConfirmationModalStyles.continueButton,
-                  isProcessingOrder && { opacity: 0.7 }
+                  { backgroundColor: isLongOrder ? '#34C759' : '#FF3B30' },
+                  (isProcessingOrder || isProcessingShortOrder) && { opacity: 0.7 }
                 ]}
-                onPress={handlePlaceLongOrder}
-                disabled={isProcessingOrder}
+                onPress={isLongOrder ? handlePlaceLongOrder : handlePlaceShortOrder}
+                disabled={isProcessingOrder || isProcessingShortOrder}
               >
-                {isProcessingOrder ? (
+                {(isProcessingOrder || isProcessingShortOrder) ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
                   <Text style={orderConfirmationModalStyles.continueButtonText}>
@@ -1761,127 +2005,110 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContainer}
+      <View style={{ flex: 1 }}>
+        <KeyboardAvoidingView
           style={{ flex: 1 }}
-          keyboardShouldPersistTaps="handled"
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          {/* Trading Chart */}
-          <View style={styles.chartSection}>
-            {/* Timeframe Controls */}
-            <View style={styles.timeframeControls}>
-              {['1m', '5m', '15m', '1h', '4h', '1d'].map((timeframe) => (
-                <TouchableOpacity
-                  key={timeframe}
-                  style={[
-                    styles.timeframeButton,
-                    chartTimeframe === timeframe && styles.activeTimeframeButton,
-                  ]}
-                  onPress={() => setChartTimeframe(timeframe)}
-                >
-                  <Text
-                    style={[
-                      styles.timeframeButtonText,
-                      chartTimeframe === timeframe && styles.activeTimeframeButtonText,
-                    ]}
-                  >
-                    {timeframe}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Chart */}
-            <View style={styles.chartContainer}>
-              <DriftTradingViewChart
-                symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
-                marketType="perp"
-                height={300}
-                theme="dark"
-                timeframe={chartTimeframe}
-                showOrderBook={false}
-                onPriceChange={handlePriceChange}
-                onVolumeChange={handleVolumeChange}
-              />
-            </View>
-          </View>
-          
-          <View style={styles.controlsContainer}>
-            <View style={styles.inputContainer}>
-              <Text style={styles.usdcText}>USDC</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="0.00"
-                placeholderTextColor={COLORS.greyMid}
-                keyboardType="numeric"
-                autoFocus={true}
-                value={amount}
-                onChangeText={onAmountChange}
-              />
-            </View>
-
-            <View style={styles.sliderContainer}>
-              <Slider
-                style={{ width: '100%', height: 40 }}
-                minimumValue={0}
-                maximumValue={100}
-                step={1}
-                minimumTrackTintColor={COLORS.brandPrimary}
-                maximumTrackTintColor={COLORS.lightGrey}
-                thumbTintColor={COLORS.brandPrimary}
-                onValueChange={onValueChange}
-                value={value}
-              />
-              <View style={styles.sliderLabels}>
-                <Text style={styles.sliderLabel}>0%</Text>
-                <Text style={styles.sliderLabel}>25%</Text>
-                <Text style={styles.sliderLabel}>50%</Text>
-                <Text style={styles.sliderLabel}>75%</Text>
-                <Text style={styles.sliderLabel}>100%</Text>
+          <ScrollView
+            contentContainerStyle={styles.scrollContainer}
+            style={{ flex: 1 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Trading Chart */}
+            <View style={styles.chartSection}>
+              {/* Chart */}
+              <View style={styles.chartContainer}>
+                <DriftTradingViewChart
+                  symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
+                  marketType="perp"
+                  height={470}
+                  theme="dark"
+                  timeframe={chartTimeframe}
+                  showOrderBook={false}
+                  onPriceChange={handlePriceChange}
+                  onVolumeChange={handleVolumeChange}
+                />
               </View>
             </View>
+            
+            <View style={styles.controlsContainer}>
+              <View style={styles.inputContainer}>
+                <Text style={styles.usdcText}>USDC</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="0.00"
+                  placeholderTextColor={COLORS.greyMid}
+                  keyboardType="numeric"
+                  autoFocus={true}
+                  value={amount}
+                  onChangeText={onAmountChange}
+                />
+              </View>
 
-            <View style={styles.balanceContainer}>
-              <TouchableOpacity style={styles.maxButton} onPress={onMaxPress}>
-                <Text style={styles.maxButtonText}>MAX</Text>
-              </TouchableOpacity>
-              <Text style={styles.balanceText}>
-                {isLoadingBalance ? 'Loading...' : `Balance: ${balance.toFixed(2)}`}
+              <View style={styles.sliderContainer}>
+                <Slider
+                  style={{ width: '100%', height: 40 }}
+                  minimumValue={0}
+                  maximumValue={100}
+                  step={1}
+                  minimumTrackTintColor={COLORS.brandPrimary}
+                  maximumTrackTintColor={COLORS.lightGrey}
+                  thumbTintColor={COLORS.brandPrimary}
+                  onValueChange={onValueChange}
+                  value={value}
+                />
+                <View style={styles.sliderLabels}>
+                  <Text style={styles.sliderLabel}>0%</Text>
+                  <Text style={styles.sliderLabel}>25%</Text>
+                  <Text style={styles.sliderLabel}>50%</Text>
+                  <Text style={styles.sliderLabel}>75%</Text>
+                  <Text style={styles.sliderLabel}>100%</Text>
+                </View>
+              </View>
+
+              <View style={styles.balanceContainer}>
+                <TouchableOpacity style={styles.maxButton} onPress={onMaxPress}>
+                  <Text style={styles.maxButtonText}>MAX</Text>
+                </TouchableOpacity>
+                <Text style={styles.balanceText}>
+                  {isLoadingBalance ? 'Loading...' : `Balance: ${balance.toFixed(2)}`}
+                </Text>
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+
+        {/* Fixed Action Buttons */}
+        <View style={styles.fixedActionButtonsContainer}>
+          {hasInsufficientBalance ? (
+            <TouchableOpacity 
+              style={[styles.actionButton, styles.depositButton]} 
+              onPress={handleDeposit}
+              disabled={isLoadingBalance}
+            >
+              <Text style={styles.actionButtonText}>
+                {!hasUserAccount ? 'Deposit to Start Trading' : 'Deposit Funds'}
               </Text>
-            </View>
-
-            {hasInsufficientBalance ? (
-              <View style={styles.actionButtonsContainer}>
-                <TouchableOpacity 
-                  style={[styles.actionButton, styles.depositButton]} 
-                  onPress={handleDeposit}
-                  disabled={isLoadingBalance}
-                >
-                  <Text style={styles.actionButtonText}>
-                    {!hasUserAccount ? 'Deposit to Start Trading' : 'Deposit Funds'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.actionButtonsContainer}>
-                <TouchableOpacity 
-                  style={[styles.actionButton, styles.longButton]}
-                  onPress={handleOpenLongOrder}
-                >
-                  <Text style={styles.actionButtonText}>Long</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.actionButton, styles.shortButton]}>
-                  <Text style={styles.actionButtonText}>Short</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </TouchableOpacity>
+          ) : (
+            <>
+              <TouchableOpacity 
+                style={[styles.actionButton, styles.longButton]}
+                onPress={handleOpenLongOrder}
+              >
+                <Text style={styles.actionButtonText}>Long</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={[styles.actionButton, styles.shortButton]}
+                onPress={handleOpenShortOrder}
+              >
+                <Text style={styles.actionButtonText}>Short</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      </View>
     </View>
   );
 };
@@ -1938,50 +2165,39 @@ const styles = StyleSheet.create({
   },
   scrollContainer: {
     flexGrow: 1,
-    justifyContent: 'flex-end',
+    paddingBottom: 20,
   },
-  chartSection: {
-    marginHorizontal: 20,
-    marginBottom: 0,
+    chartSection: {
+    flex: 1,
+    marginHorizontal: 10,
+    marginTop: 40,
+    marginBottom: -40, // Significantly reduce margin to move controls up
+    paddingTop: 45,
+    justifyContent: 'center',
   },
-  timeframeControls: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 10,
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 8,
-    padding: 4,
-  },
-  timeframeButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  activeTimeframeButton: {
-    backgroundColor: COLORS.brandPrimary,
-  },
-  timeframeButtonText: {
-    color: COLORS.greyMid,
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  activeTimeframeButtonText: {
-    color: COLORS.white,
-    fontWeight: TYPOGRAPHY.weights.bold,
-  },
-  chartContainer: {
-    height: 300,
-    borderRadius: 10,
+    chartContainer: {
+    height: 480,
+    borderRadius: 12,
     overflow: 'hidden',
+    backgroundColor: COLORS.lighterBackground,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 3,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 4.65,
   },
   controlsContainer: {
     padding: 20,
-    marginBottom: 60,
+    paddingTop: 0, // Remove top padding to bring controls up
+    paddingBottom: 80, // Reduced bottom padding
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 10, // Reduced from 20 to 10
     backgroundColor: COLORS.lighterBackground,
     borderRadius: 10,
     paddingHorizontal: 15,
@@ -2001,7 +2217,7 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.bold,
   },
   sliderContainer: {
-    marginBottom: 20,
+    marginBottom: 10, // Reduced from 20 to 10
   },
   sliderLabels: {
     flexDirection: 'row',
@@ -2015,7 +2231,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 10, // Reduced from 20 to 10
   },
   maxButton: {
     backgroundColor: COLORS.lightGrey,
@@ -2037,6 +2253,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 20,
   },
+  fixedActionButtonsContainer: {
+    position: 'absolute',
+    bottom: 70, // Better spacing above the tab bar
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: 'transparent',
+    paddingVertical: 10,
+  },
   actionButton: {
     flex: 1,
     paddingVertical: 15,
@@ -2054,6 +2280,7 @@ const styles = StyleSheet.create({
   depositButton: {
     backgroundColor: COLORS.brandPrimary, // Primary color for deposit
     marginHorizontal: 0,
+    flex: 1,
   },
   actionButtonText: {
     color: COLORS.white,
@@ -2514,6 +2741,126 @@ const longOrderModalStyles = StyleSheet.create({
     borderRadius: 25,
     alignItems: 'center',
     shadowColor: COLORS.brandPrimary,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  continueButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+});
+
+const shortOrderModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  container: {
+    backgroundColor: COLORS.background,
+    width: '90%',
+    height: '80%',
+    borderRadius: 20,
+    padding: 20,
+    justifyContent: 'space-between',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 30,
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  directionBadge: {
+    backgroundColor: '#FF3B30', // Red for Short
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  directionBadgeText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  title: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  closeButton: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  orderSizeContainer: {
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  orderSizeLabel: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  orderSizeValue: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  leverageContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  leverageSliderContainer: {
+    height: 400,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  leverageLabel: {
+    color: COLORS.white,
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 20,
+  },
+  sliderWrapper: {
+    height: 250,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  leverageSlider: {
+    width: 250,
+    height: 40,
+    transform: [{ rotateZ: '90deg' }],
+  },
+  leverageMaxLabel: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+    marginTop: 20,
+  },
+  actionContainer: {
+    paddingBottom: 20,
+  },
+  continueButton: {
+    backgroundColor: '#FF3B30', // Red for Short
+    paddingVertical: 16,
+    borderRadius: 25,
+    alignItems: 'center',
+    shadowColor: '#FF3B30',
     shadowOffset: {
       width: 0,
       height: 4,

@@ -49,6 +49,7 @@ const DriftChartIntegrationExample: React.FC<DriftChartIntegrationExampleProps> 
     refreshChart,
     getCandlestickData,
     getVolumeData,
+    loadHistoricalCandles,
   } = useDriftChart({
     symbol: chartSymbol,
     marketType: 'perp',
@@ -132,6 +133,13 @@ const DriftChartIntegrationExample: React.FC<DriftChartIntegrationExampleProps> 
           onPress={() => setIsChartFullscreen(true)}
         >
           <Text style={styles.controlButtonText}>⛶</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity
+          style={styles.controlButton}
+          onPress={loadHistoricalCandles}
+        >
+          <Text style={styles.controlButtonText}>📊 Load History</Text>
         </TouchableOpacity>
       </View>
     </View>
