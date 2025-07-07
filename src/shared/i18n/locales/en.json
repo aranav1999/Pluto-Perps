@@ -187,6 +187,8 @@
     "swapping": "Swapping...",
     "swap": "Swap",
     "swapDetails": "Swap Details",
+    "from": "From",
+    "amount": "Amount",
     "rate": "Rate",
     "calculating": "Calculating...",
     "networkFee": "Network Fee",

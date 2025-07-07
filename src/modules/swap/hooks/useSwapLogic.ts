@@ -462,6 +462,15 @@ export function useSwapLogic(
         // Set loading state for API calls
         setIsCalculatingOutput(true);
         
+        // Failsafe: Clear loading state after 10 seconds if it gets stuck
+        const failsafeTimer = setTimeout(() => {
+          if (isMounted.current) {
+            console.log('[SwapScreen] Failsafe: Clearing stuck loading state');
+            setIsCalculatingOutput(false);
+            setIsInCooldown(false);
+          }
+        }, 10000);
+        
         try {
           // Fetch both prices if needed
           const [fetchedInputPrice, fetchedOutputPrice] = await Promise.all([
@@ -498,17 +507,26 @@ export function useSwapLogic(
           }
         } catch (error) {
           console.error('[SwapScreen] Error during API estimation:', error);
+          // Ensure loading state is cleared on error
+          clearTimeout(failsafeTimer);
+          if (isMounted.current) {
+            setIsCalculatingOutput(false);
+            setIsInCooldown(false);
+          }
         }
         
-        // Clear loading state
-        setIsCalculatingOutput(false);
-        
-        // Start cooldown period only for API calls
-        setTimeout(() => {
+                  // Clear loading state and failsafe timer
+          clearTimeout(failsafeTimer);
           if (isMounted.current) {
-            setIsInCooldown(true);
+            setIsCalculatingOutput(false);
           }
-        }, 100);
+          
+          // Start cooldown period only for API calls
+          setTimeout(() => {
+            if (isMounted.current) {
+              setIsInCooldown(true);
+            }
+          }, 100);
       }, 50); // Very short debounce for API calls
     } catch (error) {
       console.error('[SwapScreen] Error estimating swap:', error);
@@ -685,16 +703,35 @@ export function useSwapLogic(
         swapDataCache.cacheTokenData(completeToken.address, completeToken);
 
         // Close the modal immediately
-      setShowSelectTokenModal(false);
+        setShowSelectTokenModal(false);
         
-        // Reset estimated output
+        // Reset estimated output and clear any loading states
         setEstimatedOutputAmount('');
         setOutputTokenUsdValue('$0.00');
+        setIsCalculatingOutput(false);
+        setIsInCooldown(false);
         
-        // Trigger new output estimate after a short delay
-        setTimeout(() => {
+        // Clear the price calculation cache to force recalculation
+        lastCalculatedPriceRef.current = {
+          inputAmount: '',
+          inputPrice: null,
+          outputAmount: '',
+          outputPrice: null
+        };
+        
+        // Trigger new output estimate with error handling
+        setTimeout(async () => {
           if (isMounted.current && inputToken && parseFloat(inputValue) > 0) {
-            estimateSwap();
+            try {
+              console.log('[SwapScreen] Triggering estimation for new output token:', completeToken.symbol);
+              await estimateSwap();
+            } catch (error) {
+              console.error('[SwapScreen] Error estimating swap for new output token:', error);
+              if (isMounted.current) {
+                setIsCalculatingOutput(false);
+                setIsInCooldown(false);
+              }
+            }
           }
         }, 300);
       }

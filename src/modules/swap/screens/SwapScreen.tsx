@@ -10,6 +10,8 @@ import {
   Clipboard,
   Linking,
   ScrollView,
+  Image,
+  Animated,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,6 +19,8 @@ import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { Connection, clusterApiUrl, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { useTranslation } from 'react-i18next';
+import COLORS from '@/assets/colors';
+import { Ionicons } from '@expo/vector-icons';
 
 import { styles } from './SwapScreen.styles';
 import SelectTokenModal from '../components/SelectTokenModal';
@@ -32,12 +36,15 @@ import { useBirdeyePortfolio } from '@/modules/data-module/hooks/useBirdeyePortf
 // Import our new components and hook
 import {
   TokenRow,
+  TokenSelector,
+  AmountInput,
   SwapInfo,
   StatusDisplay,
   Keypad,
   androidStyles,
-  SwapDetailsDropdown,
-  InsufficientBalanceWarning
+  SwapDetailsDrawer,
+  InsufficientBalanceWarning,
+  AnimatedNumber
 } from '@/modules/swap/components/SwapComponents';
 import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 import { useSwapLogic, SwapRouteParams } from '@/modules/swap/hooks/useSwapLogic';
@@ -128,6 +135,12 @@ export default function SwapScreen() {
   // Separate state for portfolio token modal
   const [showPortfolioTokenModal, setShowPortfolioTokenModal] = useState(false);
 
+  // State for swap details drawer
+  const [showSwapDetailsDrawer, setShowSwapDetailsDrawer] = useState(false);
+
+  // Animation for insufficient balance warning
+  const insufficientBalanceAnimation = useRef(new Animated.Value(0)).current;
+
   // Use our custom hook for swap logic with Jupiter as default provider
   const {
     // Token data
@@ -201,6 +214,15 @@ export default function SwapScreen() {
       return () => clearTimeout(timer);
     }
   }, [loading, resultMsg, solscanTxSig]);
+
+  // Animate insufficient balance warning
+  useEffect(() => {
+    Animated.timing(insufficientBalanceAnimation, {
+      toValue: hasInsufficientBalance ? 1 : 0,
+      duration: 300,
+      useNativeDriver: false, // We're animating opacity and potentially height
+    }).start();
+  }, [hasInsufficientBalance, insufficientBalanceAnimation]);
 
   // Handle scroll boundaries - prevent scrolling beyond content limits
   const handleScroll = (event: any) => {
@@ -281,37 +303,102 @@ export default function SwapScreen() {
               bounces={false} // Disable bounce effect to prevent over-scrolling
               overScrollMode="never" // Android: prevent over-scroll glow
             >
-              {/* Swap Container with Input and Output */}
+              {/* Restructured Swap Container */}
               <View style={[styles.swapContainer, { marginHorizontal: -20 }]}>
-                {/* Input Token (From) */}
-                <View>
-                  <TokenRow
-                    token={inputToken}
-                    balance={currentBalance}
-                    isInput={true}
-                    value={inputValue}
-                    fiatValue={calculateUsdValue(inputValue, currentTokenPrice)}
+                {/* Combined Input Token and Amount Block */}
+                <View style={styles.combinedInputBlock}>
+                  {/* Token Selector Section */}
+                  <TouchableOpacity
+                    style={styles.tokenSelectorSection}
                     onPress={() => {
                       // Only allow token selection if not already loading
                       if (pendingTokenOps.input || pendingTokenOps.output) return;
                       setSelectingWhichSide('input');
                       setShowPortfolioTokenModal(true);
                     }}
-                    connected={connected}
-                    isLoading={pendingTokenOps.input || !inputToken || currentBalance === null || currentTokenPrice === null}
-                    hasInsufficientBalance={hasInsufficientBalance}
-                  />
+                  >
+                    {inputToken?.logoURI ? (
+                      <Image source={{ uri: inputToken.logoURI }} style={styles.tokenIcon} />
+                    ) : (
+                      <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
+                        <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
+                          {inputToken?.symbol?.charAt(0) || '?'}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={styles.tokenInfo}>
+                      <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+                        {inputToken?.symbol || t('common.select')}
+                      </Text>
+                      <AnimatedNumber
+                        value={currentBalance !== null && inputToken
+                          ? `${t('swap.balance')}: ${currentBalance.toFixed(6)} ${inputToken.symbol}`
+                          : t('swap.loading')}
+                        style={styles.tokenBalance}
+                        animationDuration={500}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      />
+                    </View>
+                    <Ionicons name="chevron-down" size={16} color={COLORS.greyMid} />
+                  </TouchableOpacity>
+
+                  {/* Separator Line */}
+                  <View style={styles.separatorLine} />
+
+                  {/* Centered Amount Input Section */}
+                  <View style={styles.amountSection}>
+                    <AnimatedNumber
+                      value={`${inputValue || '0'} ${inputToken?.symbol || ''}`}
+                      style={[
+                        styles.centeredAmountValue,
+                        hasInsufficientBalance && { color: COLORS.errorRed }
+                      ]}
+                      animationDuration={500}
+                    />
+                    <AnimatedNumber
+                      value={calculateUsdValue(inputValue, currentTokenPrice)}
+                      style={[
+                        styles.centeredAmountFiat,
+                        hasInsufficientBalance && { color: COLORS.errorRed + '80' }
+                      ]}
+                      animationDuration={500}
+                    />
+
+                    {/* Subtle Insufficient Balance Warning */}
+                    <Animated.View
+                      style={[
+                        styles.subtleInsufficientWarning,
+                        {
+                          opacity: insufficientBalanceAnimation,
+                          maxHeight: insufficientBalanceAnimation.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 50], // Adjust based on your warning height
+                          }),
+                          marginTop: insufficientBalanceAnimation.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 8],
+                          }),
+                        }
+                      ]}
+                    >
+                      <Ionicons name="warning-outline" size={14} color={COLORS.errorRed} />
+                      <Text style={styles.subtleInsufficientText}>
+                        Need {((parseFloat(inputValue) || 0) - (currentBalance || 0)).toFixed(4)} more {inputToken?.symbol}
+                      </Text>
+                    </Animated.View>
+                  </View>
                 </View>
 
-                {/* Swap Button - Positioned to overlap both cards */}
+                {/* Swap Button - Positioned between blocks */}
                 <TouchableOpacity
                   style={styles.swapIcon}
                   onPress={handleSwapTokens}
                 >
-                  <Icons.SwapIcon width={36} height={36} style={{ transform: [{ rotate: '90deg' }] }} />
+                  <Icons.SwapIcon width={24} height={24} style={{ transform: [{ rotate: '90deg' }] }} />
                 </TouchableOpacity>
 
-                {/* Output Token (To) */}
+                {/* Output Token Block - Enhanced TokenRow with rate section */}
                 <View>
                   <TokenRow
                     token={outputToken}
@@ -330,37 +417,14 @@ export default function SwapScreen() {
                     showCooldown={isInCooldown}
                     onCooldownComplete={handleCooldownComplete}
                     hasInsufficientBalance={hasInsufficientBalance}
+                    showRateSection={true}
+                    conversionRate={conversionRate}
+                    onRatePress={() => setShowSwapDetailsDrawer(true)}
                   />
                 </View>
               </View>
 
-              {/* Enhanced Insufficient Balance Warning */}
-              <View style={{ marginHorizontal: 20 }}>
-                <InsufficientBalanceWarning
-                  inputToken={inputToken}
-                  currentBalance={currentBalance}
-                  inputValue={inputValue}
-                />
-              </View>
 
-              {/* Swap Details Dropdown */}
-              <View style={{ marginHorizontal: 20 }}>
-                <SwapDetailsDropdown
-                  conversionRate={conversionRate}
-                  solscanTxSig={solscanTxSig}
-                  onViewTransaction={viewTransaction}
-                  inputToken={inputToken}
-                  outputToken={outputToken}
-                  loading={loading}
-                />
-
-                {/* Status Messages */}
-                <StatusDisplay
-                  loading={loading}
-                  resultMsg={resultMsg}
-                  errorMsg={errorMsg}
-                />
-              </View>
             </ScrollView>
 
             {/* Fixed Swipe to Confirm Slider */}
@@ -371,6 +435,8 @@ export default function SwapScreen() {
               text={!connected ? t('swap.connectWalletToSwap') : 'Swipe to Swap'}
               completedText={t('swap.swapping')}
               resetTrigger={resetTrigger}
+              resultMsg={resultMsg}
+              errorMsg={errorMsg}
               style={{
                 position: 'absolute',
                 bottom: 280,
@@ -402,6 +468,17 @@ export default function SwapScreen() {
             onClose={() => setShowPortfolioTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
             portfolioTokens={portfolio.tokens}
+          />
+
+          {/* Swap Details Drawer */}
+          <SwapDetailsDrawer
+            visible={showSwapDetailsDrawer}
+            onClose={() => setShowSwapDetailsDrawer(false)}
+            conversionRate={conversionRate}
+            solscanTxSig={solscanTxSig}
+            onViewTransaction={viewTransaction}
+            inputToken={inputToken}
+            outputToken={outputToken}
           />
         </SafeAreaView>
       </>

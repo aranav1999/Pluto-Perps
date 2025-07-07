@@ -109,14 +109,51 @@ export const styles = StyleSheet.create({
     minHeight: getResponsivePadding(200), // Increase height
   },
   tokenRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     marginBottom: getResponsiveSpacing(16), // Increased spacing between rows
-    paddingVertical: getResponsiveSpacing(20), // Increased vertical padding for height
-    paddingHorizontal: getResponsiveSpacing(20), // Increased horizontal padding
     borderRadius: 12,
     backgroundColor: COLORS.lighterBackground,
     marginHorizontal: getResponsiveSpacing(20), // Add horizontal margin for proper spacing
+    overflow: 'hidden', // Ensure content doesn't overflow rounded corners
+  },
+  tokenRowWithRate: {
+    // Extended token row when showing rate section
+  },
+  tokenRowMainSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: getResponsiveSpacing(20), // Increased vertical padding for height
+    paddingHorizontal: getResponsiveSpacing(20), // Increased horizontal padding
+  },
+  tokenRowSeparator: {
+    height: 1,
+    backgroundColor: COLORS.borderDarkColor,
+    marginHorizontal: getResponsiveSpacing(20),
+  },
+  tokenRowRateSection: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: getResponsiveSpacing(16),
+    paddingHorizontal: getResponsiveSpacing(20),
+  },
+  tokenRowRateLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  tokenRowRateRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  tokenRowRateValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+    textAlign: 'right',
+    flexShrink: 1,
   },
   tokenIcon: {
     width: 36,
@@ -158,20 +195,22 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.xs,
   },
   swapIcon: {
-    position: 'absolute',
     alignSelf: 'center',
-    borderRadius: 24,
+    borderRadius: 18, // Reduced from 24 to 18
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: COLORS.brandPrimary,
     elevation: 5,
-    top: '50%',
-    backgroundColor: COLORS.background, // Add background color to make it stand out
-    width: 48, // Set explicit width
-    height: 48, // Set explicit height
-    marginTop: -24, // Center it properly
+    backgroundColor: COLORS.background,
+    width: 36, // Reduced from 48 to 36
+    height: 36, // Reduced from 48 to 36
+    marginVertical: -getResponsiveSpacing(12), // Increased negative margin to overlap more
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
   },
   receiveContainer: {
     flexDirection: 'row',
@@ -591,5 +630,206 @@ export const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: TYPOGRAPHY.size.xs,
     lineHeight: 16,
+  },
+  // Token Selector Component Styles
+  tokenSelectorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: getResponsiveSpacing(20),
+    paddingHorizontal: getResponsiveSpacing(20),
+    borderRadius: 12,
+    backgroundColor: COLORS.lighterBackground,
+    marginHorizontal: getResponsiveSpacing(20),
+    marginBottom: getResponsiveSpacing(16),
+  },
+  selectorLabelContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  selectorLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  // Amount Input Component Styles
+  amountInputContainer: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    padding: getResponsiveSpacing(20),
+    marginHorizontal: getResponsiveSpacing(20),
+    marginBottom: getResponsiveSpacing(16),
+    minHeight: 80,
+    justifyContent: 'center',
+  },
+  amountInputHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  amountInputLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  inputAmountValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xxxl,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    marginBottom: 4,
+  },
+  outputAmountValue: {
+    color: COLORS.brandPrimary,
+    fontSize: TYPOGRAPHY.size.xxl,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    marginBottom: 4,
+  },
+  amountFiatValue: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: String(TYPOGRAPHY.regular) as any,
+  },
+  // Combined Input Block Styles
+  combinedInputBlock: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    marginHorizontal: getResponsiveSpacing(20),
+    marginBottom: getResponsiveSpacing(0), // Reduced margin to bring cards closer
+    overflow: 'hidden',
+  },
+  tokenSelectorSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: getResponsiveSpacing(16),
+    paddingHorizontal: getResponsiveSpacing(20),
+  },
+  separatorLine: {
+    height: 1,
+    backgroundColor: COLORS.borderDarkColor,
+    marginHorizontal: getResponsiveSpacing(20),
+  },
+  amountSection: {
+    alignItems: 'center',
+    paddingVertical: getResponsiveSpacing(20),
+    paddingHorizontal: getResponsiveSpacing(20),
+  },
+  centeredAmountValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xxxl,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  centeredAmountFiat: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.regular) as any,
+    textAlign: 'center',
+  },
+  // Subtle Insufficient Balance Warning Styles
+  subtleInsufficientWarning: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: COLORS.errorRed + '15',
+    borderRadius: 12,
+    gap: 6,
+    overflow: 'hidden', // Important for smooth height animation
+  },
+  subtleInsufficientText: {
+    color: COLORS.errorRed,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  // Rate Line Component Styles
+  rateLineContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    paddingVertical: getResponsiveSpacing(16),
+    paddingHorizontal: getResponsiveSpacing(20),
+    marginHorizontal: getResponsiveSpacing(20),
+    marginTop: getResponsiveSpacing(8),
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  rateLineLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+  },
+  rateLineRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  rateLineValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  // Swap Details Drawer Styles
+  drawerOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  drawerContent: {
+    backgroundColor: COLORS.lightBackground,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingBottom: 40,
+    maxHeight: '80%',
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor,
+  },
+  drawerTitle: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xl,
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+  },
+  drawerCloseButton: {
+    padding: 4,
+  },
+  drawerDetailsContent: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+  },
+  drawerDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderDarkColor + '30',
+  },
+  drawerDetailLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.regular) as any,
+  },
+  drawerDetailValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: String(TYPOGRAPHY.medium) as any,
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: 16,
   },
 }); 

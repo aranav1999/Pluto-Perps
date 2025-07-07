@@ -756,7 +756,8 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                       color={COLORS.greyMid}
                     />
                   </TouchableOpacity>
-                ) : (
+                ) : null}
+                {/* Microphone button commented out
                   <TouchableOpacity onPress={handleVoiceSearch} style={[
                     styles.microphoneButton,
                     isListening && styles.microphoneListening
@@ -776,7 +777,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                       ]} />
                     </View>
                   </TouchableOpacity>
-                )}
+                */}
               </View>
             ) : (
               // Collapsed search icon
@@ -811,7 +812,7 @@ export default function MainTabs() {
       backBehavior="none"
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Perps" component={PerpsScreen} />
+      {/* <Tab.Screen name="Perps" component={PerpsScreen} /> */}
       <Tab.Screen name="Swap" component={SwapScreen} />
       <Tab.Screen name="History" component={HistoryScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />
