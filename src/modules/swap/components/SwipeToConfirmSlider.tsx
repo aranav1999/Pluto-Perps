@@ -22,8 +22,8 @@ const THUMB_SIZE = 48;
 const TRACK_HEIGHT = 56;
 const SWIPE_THRESHOLD = 0.8; // 80% of the way to complete
 
-// Arrow positions (as percentages of the track width)
-const ARROW_POSITIONS = [0.25, 0.45, 0.65];
+// Arrow positions (as percentages of the track width) - reduced to 2 sets
+const ARROW_POSITIONS = [0.3, 0.55];
 
 interface SwipeToConfirmSliderProps {
     onSwipeComplete: () => void;
@@ -74,6 +74,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     // Arrow animation values
     const arrowOpacities = useRef(
         ARROW_POSITIONS.map(() => new Animated.Value(1))
+    ).current;
+
+    // Arrow movement animation values
+    const arrowTranslateX = useRef(
+        ARROW_POSITIONS.map(() => new Animated.Value(0))
     ).current;
 
     const maxTranslateX = screenWidth - 40 - THUMB_SIZE - 8; // Screen width minus container margins minus thumb size minus padding
@@ -219,7 +224,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         }
     }, [loading, isCompleted, wave1, wave2, wave3]);
 
-    // Arrow pulse animation
+    // Arrow pulse and movement animation
     useEffect(() => {
         if (!loading && !isCompleted && !disabled) {
             const createPulseAnimation = (animatedValue: Animated.Value, delay: number) => {
@@ -241,20 +246,50 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 );
             };
 
-            // Start arrow pulse animations with staggered delays
-            const animations = arrowOpacities.map((opacity, index) =>
-                createPulseAnimation(opacity, index * 200)
+            const createSlideAnimation = (animatedValue: Animated.Value, delay: number) => {
+                return Animated.loop(
+                    Animated.sequence([
+                        Animated.delay(delay),
+                        Animated.timing(animatedValue, {
+                            toValue: 20, // Move 20px to the right
+                            duration: 1200,
+                            easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+                            useNativeDriver: false,
+                        }),
+                        Animated.timing(animatedValue, {
+                            toValue: 0, // Move back to original position
+                            duration: 400,
+                            easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+                            useNativeDriver: false,
+                        }),
+                    ]),
+                    { iterations: -1 }
+                );
+            };
+
+            // Start arrow pulse animations with staggered delays (keep pulse staggered for visual interest)
+            const pulseAnimations = arrowOpacities.map((opacity, index) =>
+                createPulseAnimation(opacity, index * 300)
             );
 
-            Animated.parallel(animations).start();
+            // Start arrow slide animations in sync (no stagger for movement)
+            const slideAnimations = arrowTranslateX.map((translateX, index) =>
+                createSlideAnimation(translateX, 0) // Use 0 delay for synchronized movement
+            );
+
+            Animated.parallel([...pulseAnimations, ...slideAnimations]).start();
         } else {
             // Stop animations and reset
             arrowOpacities.forEach(opacity => {
                 opacity.stopAnimation();
                 opacity.setValue(1);
             });
+            arrowTranslateX.forEach(translateX => {
+                translateX.stopAnimation();
+                translateX.setValue(0);
+            });
         }
-    }, [loading, isCompleted, disabled, arrowOpacities]);
+    }, [loading, isCompleted, disabled, arrowOpacities, arrowTranslateX]);
 
     // Status display animation
     useEffect(() => {
@@ -318,10 +353,17 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 duration: 300,
                 useNativeDriver: false,
             }),
-            // Reset arrow opacities
+            // Reset arrow opacities and positions
             ...arrowOpacities.map(opacity =>
                 Animated.timing(opacity, {
                     toValue: 1,
+                    duration: 300,
+                    useNativeDriver: false,
+                })
+            ),
+            ...arrowTranslateX.map(translateX =>
+                Animated.timing(translateX, {
+                    toValue: 0,
                     duration: 300,
                     useNativeDriver: false,
                 })
@@ -438,10 +480,17 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                         duration: 200,
                         useNativeDriver: false,
                     }),
-                    // Reset arrow opacities
+                    // Reset arrow opacities and positions
                     ...arrowOpacities.map(opacity =>
                         Animated.timing(opacity, {
                             toValue: 1,
+                            duration: 300,
+                            useNativeDriver: false,
+                        })
+                    ),
+                    ...arrowTranslateX.map(translateX =>
+                        Animated.timing(translateX, {
+                            toValue: 0,
                             duration: 300,
                             useNativeDriver: false,
                         })
@@ -503,6 +552,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                                     {
                                         left: `${position * 100}%`,
                                         opacity: arrowOpacities[index],
+                                        transform: [{ translateX: arrowTranslateX[index] }],
                                     },
                                 ]}
                             >
