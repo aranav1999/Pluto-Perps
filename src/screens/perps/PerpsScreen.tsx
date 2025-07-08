@@ -34,7 +34,8 @@ import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { PositionDirection } from '@drift-labs/sdk';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
-import { DriftTradingViewChart } from '@/components/DriftTradingViewChart';
+import TradingViewChart from '@/components/TradingViewChart';
+import { LinearGradient } from 'expo-linear-gradient';
 
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
@@ -81,7 +82,7 @@ const InfoRow = ({
 const PerpsScreen = () => {
   const route = useRoute();
   const navigation = useNavigation();
-  
+
   const [value, setValue] = React.useState(0);
   const [amount, setAmount] = React.useState('');
   const [isPriceModalVisible, setPriceModalVisible] = React.useState(false);
@@ -100,7 +101,7 @@ const PerpsScreen = () => {
   const [countdown, setCountdown] = useState('');
   const pan = React.useRef(new Animated.ValueXY()).current;
   const panY = React.useRef(0);
-  
+
   // Drift balance state
   const [balance, setBalance] = useState<number>(0);
   const [hasUserAccount, setHasUserAccount] = useState(false);
@@ -112,13 +113,13 @@ const PerpsScreen = () => {
   const [orderSize, setOrderSize] = useState(15);
   const [leverage, setLeverage] = useState(10);
   const [isProcessingOrder, setIsProcessingOrder] = useState(false);
-  
+
   // Short Order Modal State
   const [isShortOrderModalVisible, setShortOrderModalVisible] = useState(false);
   const [shortOrderSize, setShortOrderSize] = useState(15);
   const [shortLeverage, setShortLeverage] = useState(10);
   const [isProcessingShortOrder, setIsProcessingShortOrder] = useState(false);
-  
+
   // Order Confirmation Modal State
   const [isOrderConfirmationVisible, setOrderConfirmationVisible] = useState(false);
   const [orderDetails, setOrderDetails] = useState<{
@@ -141,7 +142,7 @@ const PerpsScreen = () => {
   const [selectedToken, setSelectedToken] = useState('Solana');
   const [isTokenSelectionModalVisible, setTokenSelectionModalVisible] = useState(false);
   const [tokenImages, setTokenImages] = useState<Record<string, string>>({});
-  const [walletBalances, setWalletBalances] = useState<Record<string, {balance: string, usdValue: number}>>({});
+  const [walletBalances, setWalletBalances] = useState<Record<string, { balance: string, usdValue: number }>>({});
 
   // Withdraw modal state
   const [isWithdrawModalVisible, setWithdrawModalVisible] = useState(false);
@@ -149,7 +150,7 @@ const PerpsScreen = () => {
   const [selectedWithdrawToken, setSelectedWithdrawToken] = useState('Solana');
   const [isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible] = useState(false);
   const [isProcessingWithdraw, setIsProcessingWithdraw] = useState(false);
-  const [driftBalances, setDriftBalances] = useState<Record<string, {balance: string, usdValue: number}>>({});
+  const [driftBalances, setDriftBalances] = useState<Record<string, { balance: string, usdValue: number }>>({});
 
   // Chart state
   const [chartTimeframe, setChartTimeframe] = useState('1m');
@@ -173,14 +174,14 @@ const PerpsScreen = () => {
         // Auto-open deposit modal when navigated from home screen
         console.log('Auto-opening deposit modal from navigation params');
         setDepositModalVisible(true);
-        
+
         // Clear the parameter to prevent auto-opening on subsequent visits
         navigation.setParams({ openDeposit: undefined } as any);
       } else if (params?.openWithdraw) {
         // Auto-open withdraw modal when navigated from home screen
         console.log('Auto-opening withdraw modal from navigation params');
         setWithdrawModalVisible(true);
-        
+
         // Clear the parameter to prevent auto-opening on subsequent visits
         navigation.setParams({ openWithdraw: undefined } as any);
       }
@@ -199,7 +200,7 @@ const PerpsScreen = () => {
       'SEND': 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
     };
 
-    const balances: Record<string, {balance: string, usdValue: number}> = {};
+    const balances: Record<string, { balance: string, usdValue: number }> = {};
 
     // Handle SOL balance (special case)
     balances['Solana'] = {
@@ -339,9 +340,27 @@ const PerpsScreen = () => {
           const results = await searchTokens({ keyword: symbol, limit: 1 });
           if (results.length > 0) {
             addresses[symbol] = results[0].address;
+            console.log(`📍 Token Address - ${symbol}: ${results[0].address}`);
           }
         }
         setTokenAddresses(addresses);
+
+        // Fetch and log image URLs for all tokens
+        const imageUrls: Record<string, string> = {};
+        for (const [symbol, address] of Object.entries(addresses)) {
+          try {
+            const imageUrl = await getTokenImageFromBirdeye(address);
+            if (imageUrl) {
+              imageUrls[symbol] = imageUrl;
+              console.log(`🖼️ Image URL - ${symbol}: ${imageUrl}`);
+            } else {
+              console.log(`⚠️ No image URL returned for ${symbol}`);
+            }
+          } catch (error) {
+            console.log(`❌ Failed to get image for ${symbol}:`, error);
+          }
+        }
+        console.log('🎯 All Token Image URLs:', imageUrls);
 
         if (perpMarkets.length > 0) {
           const solPerp = perpMarkets.find((m) => m.ticker_id === 'SOL-PERP');
@@ -435,10 +454,10 @@ const PerpsScreen = () => {
 
     try {
       setIsProcessingWithdraw(true);
-      
+
       // Get spot market index for the selected token
       const spotMarketIndex = selectedWithdrawToken === 'Solana' ? 0 : 1; // SOL = 0, USDC = 1
-      
+
       // Perform withdrawal
       const signature = await driftService.withdraw(
         parseFloat(withdrawAmount),
@@ -501,7 +520,7 @@ const PerpsScreen = () => {
 
     try {
       setIsLoadingBalance(true);
-      
+
       // Check if user account exists
       const userExists = await driftService.hasUserAccount();
       setHasUserAccount(userExists);
@@ -558,24 +577,24 @@ const PerpsScreen = () => {
           console.log('Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
         }
         setHasUserAccount(true);
-        
+
         // Wait for the account to be confirmed and available
         console.log('Waiting for account to be available...');
         let accountReady = false;
         let retries = 0;
         const maxRetries = 10;
-        
+
         while (!accountReady && retries < maxRetries) {
           await new Promise(resolve => setTimeout(resolve, 1000));
           accountReady = await driftService.hasUserAccount();
           retries++;
           console.log(`Account check attempt ${retries}: ${accountReady}`);
         }
-        
+
         if (!accountReady) {
           throw new Error('Account initialization took too long. Please try again.');
         }
-        
+
         console.log('Account is ready for deposit');
       }
 
@@ -660,7 +679,7 @@ const PerpsScreen = () => {
       ]);
 
       // Calculate current position size in base asset terms
-      const currentPositionSize = currentPosition 
+      const currentPositionSize = currentPosition
         ? parseFloat((currentPosition.baseAssetAmount.toNumber() / 1e9).toFixed(3))
         : 0;
 
@@ -685,12 +704,12 @@ const PerpsScreen = () => {
         const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
         const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
-        
+
         // Simplified liquidation price calculation
         const positionNotional = newPositionSize * currentPrice;
         const requiredMargin = positionNotional * maintenanceMarginRatio;
         const availableMargin = totalCollateralUsd;
-        
+
         if (availableMargin > requiredMargin) {
           const maxLoss = availableMargin - requiredMargin;
           const liquidationPrice = currentPrice - (maxLoss / newPositionSize);
@@ -731,10 +750,10 @@ const PerpsScreen = () => {
     try {
       // Get the market index for the selected market
       const marketIndex = selectedMarket.contract_index;
-      
+
       // Calculate the base asset amount (considering leverage)
       const baseAssetAmount = orderSize / leverage;
-      
+
       console.log(`Placing long order: ${orderSize} USD, ${leverage}x leverage, ${baseAssetAmount} base asset`);
 
       // Place the order using Swift API
@@ -746,7 +765,7 @@ const PerpsScreen = () => {
 
       console.log('Long order placed:', result);
       Alert.alert('Success', 'Long order placed successfully!');
-      
+
       // Close all modals
       setOrderConfirmationVisible(false);
       handleCloseLongOrder();
@@ -823,7 +842,7 @@ const PerpsScreen = () => {
       ]);
 
       // Calculate current position size in base asset terms
-      const currentPositionSize = currentPosition 
+      const currentPositionSize = currentPosition
         ? parseFloat((currentPosition.baseAssetAmount.toNumber() / 1e9).toFixed(3))
         : 0;
 
@@ -848,12 +867,12 @@ const PerpsScreen = () => {
         const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
         const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
-        
+
         // Simplified liquidation price calculation for SHORT position
         const positionNotional = Math.abs(newPositionSize) * currentPrice;
         const requiredMargin = positionNotional * maintenanceMarginRatio;
         const availableMargin = totalCollateralUsd;
-        
+
         if (availableMargin > requiredMargin) {
           const maxLoss = availableMargin - requiredMargin;
           const liquidationPrice = currentPrice + (maxLoss / Math.abs(newPositionSize));
@@ -894,10 +913,10 @@ const PerpsScreen = () => {
     try {
       // Get the market index for the selected market
       const marketIndex = selectedMarket.contract_index;
-      
+
       // Calculate the base asset amount (considering leverage)
       const baseAssetAmount = shortOrderSize / shortLeverage;
-      
+
       console.log(`Placing short order: ${shortOrderSize} USD, ${shortLeverage}x leverage, ${baseAssetAmount} base asset`);
 
       // Place the order using Swift API
@@ -909,7 +928,7 @@ const PerpsScreen = () => {
 
       console.log('Short order placed:', result);
       Alert.alert('Success', 'Short order placed successfully!');
-      
+
       // Close all modals
       setOrderConfirmationVisible(false);
       handleCloseShortOrder();
@@ -975,7 +994,7 @@ const PerpsScreen = () => {
 
       try {
         setIsLoadingBalance(true);
-        
+
         // Check if user account exists
         const userExists = await driftService.hasUserAccount();
         setHasUserAccount(userExists);
@@ -1172,7 +1191,7 @@ const PerpsScreen = () => {
                 label="Open Interest"
                 value={formatUsd(
                   parseFloat(selectedMarket.open_interest) *
-                    parseFloat(selectedMarket.last_price),
+                  parseFloat(selectedMarket.last_price),
                 )}
               />
               <InfoRow
@@ -1251,137 +1270,120 @@ const PerpsScreen = () => {
         visible={isDepositModalVisible}
         onRequestClose={handleCloseDepositModal}
       >
-        <View style={depositModalStyles.overlay}>
-          <View style={depositModalStyles.container}>
+        <View style={newDepositModalStyles.overlay}>
+          <View style={newDepositModalStyles.container}>
             {/* Header */}
-            <View style={depositModalStyles.header}>
-              <TouchableOpacity onPress={handleCloseDepositModal}>
-                <Text style={depositModalStyles.closeButton}>✕</Text>
+            <View style={newDepositModalStyles.header}>
+              <TouchableOpacity onPress={handleCloseDepositModal} style={newDepositModalStyles.backButton}>
+                <Text style={newDepositModalStyles.backButtonText}>←</Text>
               </TouchableOpacity>
+              <Text style={newDepositModalStyles.headerTitle}>Deposit Into Pluto Perps</Text>
+              <View style={{ width: 40 }} />
             </View>
 
-            {/* Title */}
-            <Text style={depositModalStyles.title}>Deposit Into{'\n'}Pluto Perps</Text>
+            {/* Amount and Token Display */}
+            <View style={newDepositModalStyles.amountSection}>
+              <View style={newDepositModalStyles.amountContainer}>
+                <Text style={newDepositModalStyles.amountNumber}>
+                  {depositAmount || '0'}
+                </Text>
+                <Text style={newDepositModalStyles.tokenSymbol}>
+                  {selectedToken === 'Solana' ? 'SOL' : selectedToken}
+                </Text>
+              </View>
 
-            {/* Amount Display */}
-            <Text style={depositModalStyles.amount}>
-              ${depositAmount || '0'}
-            </Text>
+              {/* Balance Display */}
+              <Text style={newDepositModalStyles.balanceText}>
+                Balance: {walletBalances[selectedToken]?.balance || '0.00 ' + (selectedToken === 'Solana' ? 'SOL' : selectedToken)}
+              </Text>
 
-            {/* Token Selector */}
-            <View style={depositModalStyles.tokenSelector}>
-              <TouchableOpacity 
-                style={depositModalStyles.tokenContainer}
+              {/* Token Selector */}
+              <TouchableOpacity
+                style={newDepositModalStyles.tokenSelector}
                 onPress={() => setTokenSelectionModalVisible(true)}
               >
-                <TokenIcon 
-                  tokenName={selectedToken} 
-                  size={20} 
-                  style={{ marginRight: 8 }} 
+                <TokenIcon
+                  tokenName={selectedToken}
+                  size={24}
+                  style={{ marginRight: 8 }}
                 />
-                <Text style={depositModalStyles.tokenText}>{selectedToken}</Text>
-                <Text style={depositModalStyles.dropdownIcon}>▼</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Account Creation Fee Notice - Only for first-time users */}
-            {!hasUserAccount && (
-              <Text style={depositModalStyles.feeNotice}>
-                A refundable deposit of ~$5 will be deducted for creating your perps account
-              </Text>
-            )}
-
-            {/* Quick Amount Buttons */}
-            <View style={depositModalStyles.quickAmountContainer}>
-              <TouchableOpacity 
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleQuickAmount(25)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>+$25</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleQuickAmount(50)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>+$50</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleQuickAmount(100)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>+$100</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleQuickAmount(250)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>+$250</Text>
+                <Text style={newDepositModalStyles.tokenSelectorText}>
+                  {selectedToken === 'Solana' ? 'SOL' : selectedToken}
+                </Text>
+                <Text style={newDepositModalStyles.dropdownIcon}>▼</Text>
               </TouchableOpacity>
             </View>
 
             {/* Numeric Keypad */}
-            <View style={depositModalStyles.keypad}>
-              <View style={depositModalStyles.keypadRow}>
+            <View style={newDepositModalStyles.keypad}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['1', '2', '3'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
+                    style={newDepositModalStyles.keypadButton}
                     onPress={() => handleKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['4', '5', '6'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
+                    style={newDepositModalStyles.keypadButton}
                     onPress={() => handleKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['7', '8', '9'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
+                    style={newDepositModalStyles.keypadButton}
                     onPress={() => handleKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
-                <TouchableOpacity 
-                  style={depositModalStyles.keypadButton}
+              <View style={newDepositModalStyles.keypadRow}>
+                <TouchableOpacity
+                  style={newDepositModalStyles.keypadButton}
                   onPress={() => handleKeypadPress('.')}
                 >
-                  <Text style={depositModalStyles.keypadText}>.</Text>
+                  <Text style={newDepositModalStyles.keypadText}>.</Text>
                 </TouchableOpacity>
-                <TouchableOpacity 
-                  style={depositModalStyles.keypadButton}
+                <TouchableOpacity
+                  style={newDepositModalStyles.keypadButton}
                   onPress={() => handleKeypadPress('0')}
                 >
-                  <Text style={depositModalStyles.keypadText}>0</Text>
+                  <Text style={newDepositModalStyles.keypadText}>0</Text>
                 </TouchableOpacity>
-                <TouchableOpacity 
-                  style={depositModalStyles.keypadButton}
+                <TouchableOpacity
+                  style={newDepositModalStyles.keypadButton}
                   onPress={() => handleKeypadPress('backspace')}
                 >
-                  <Text style={depositModalStyles.keypadText}>←</Text>
+                  <Text style={newDepositModalStyles.keypadText}>←</Text>
                 </TouchableOpacity>
               </View>
             </View>
 
+            {/* Fee Notice */}
+            {!hasUserAccount && (
+              <Text style={newDepositModalStyles.feeNotice}>
+                A $5 refundable deposit will be charged for perps account.
+              </Text>
+            )}
+
             {/* Action Button */}
-            <View style={depositModalStyles.actionContainer}>
+            <View style={newDepositModalStyles.actionContainer}>
               {parseFloat(depositAmount) >= 10 ? (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[
-                    depositModalStyles.depositActionButton,
+                    newDepositModalStyles.depositActionButton,
                     isProcessingDeposit && { opacity: 0.7 }
                   ]}
                   onPress={handleDriftDeposit}
@@ -1390,17 +1392,17 @@ const PerpsScreen = () => {
                   {isProcessingDeposit ? (
                     <ActivityIndicator color={COLORS.white} />
                   ) : (
-                    <Text style={depositModalStyles.depositActionButtonText}>
-                      {!hasUserAccount ? `Create Account & Deposit $${depositAmount}` : `Deposit $${depositAmount}`}
+                    <Text style={newDepositModalStyles.depositActionButtonText}>
+                      {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
                     </Text>
                   )}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity 
-                  style={depositModalStyles.minimumButton}
+                <TouchableOpacity
+                  style={newDepositModalStyles.minimumButton}
                   onPress={handleMinimumAmount}
                 >
-                  <Text style={depositModalStyles.minimumButtonText}>
+                  <Text style={newDepositModalStyles.minimumButtonText}>
                     Minimum $10
                   </Text>
                 </TouchableOpacity>
@@ -1429,7 +1431,7 @@ const PerpsScreen = () => {
 
             {/* Token Options */}
             <View style={tokenSelectionModalStyles.tokenList}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedToken('Solana');
@@ -1450,7 +1452,7 @@ const PerpsScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedToken('USDC');
@@ -1471,7 +1473,7 @@ const PerpsScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedToken('SEND');
@@ -1492,7 +1494,7 @@ const PerpsScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedToken('Credit / Debit Card');
@@ -1539,14 +1541,14 @@ const PerpsScreen = () => {
 
             {/* Token Selector */}
             <View style={depositModalStyles.tokenSelector}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={depositModalStyles.tokenContainer}
                 onPress={() => setWithdrawTokenSelectionModalVisible(true)}
               >
-                <TokenIcon 
-                  tokenName={selectedWithdrawToken} 
-                  size={20} 
-                  style={{ marginRight: 8 }} 
+                <TokenIcon
+                  tokenName={selectedWithdrawToken}
+                  size={20}
+                  style={{ marginRight: 8 }}
                 />
                 <Text style={depositModalStyles.tokenText}>{selectedWithdrawToken}</Text>
                 <Text style={depositModalStyles.dropdownIcon}>▼</Text>
@@ -1560,25 +1562,25 @@ const PerpsScreen = () => {
 
             {/* Quick Amount Buttons */}
             <View style={depositModalStyles.quickAmountContainer}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={depositModalStyles.quickAmountButton}
                 onPress={() => handleWithdrawQuickAmount(25)}
               >
                 <Text style={depositModalStyles.quickAmountText}>25%</Text>
               </TouchableOpacity>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={depositModalStyles.quickAmountButton}
                 onPress={() => handleWithdrawQuickAmount(50)}
               >
                 <Text style={depositModalStyles.quickAmountText}>50%</Text>
               </TouchableOpacity>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={depositModalStyles.quickAmountButton}
                 onPress={() => handleWithdrawQuickAmount(75)}
               >
                 <Text style={depositModalStyles.quickAmountText}>75%</Text>
               </TouchableOpacity>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={depositModalStyles.quickAmountButton}
                 onPress={handleWithdrawMaxAmount}
               >
@@ -1590,7 +1592,7 @@ const PerpsScreen = () => {
             <View style={depositModalStyles.keypad}>
               <View style={depositModalStyles.keypadRow}>
                 {['1', '2', '3'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
                     style={depositModalStyles.keypadButton}
                     onPress={() => {
@@ -1609,7 +1611,7 @@ const PerpsScreen = () => {
               </View>
               <View style={depositModalStyles.keypadRow}>
                 {['4', '5', '6'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
                     style={depositModalStyles.keypadButton}
                     onPress={() => {
@@ -1628,7 +1630,7 @@ const PerpsScreen = () => {
               </View>
               <View style={depositModalStyles.keypadRow}>
                 {['7', '8', '9'].map((key) => (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     key={key}
                     style={depositModalStyles.keypadButton}
                     onPress={() => {
@@ -1646,7 +1648,7 @@ const PerpsScreen = () => {
                 ))}
               </View>
               <View style={depositModalStyles.keypadRow}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={depositModalStyles.keypadButton}
                   onPress={() => {
                     setWithdrawAmount(prev => prev.includes('.') ? prev : prev + '.');
@@ -1654,7 +1656,7 @@ const PerpsScreen = () => {
                 >
                   <Text style={depositModalStyles.keypadText}>.</Text>
                 </TouchableOpacity>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={depositModalStyles.keypadButton}
                   onPress={() => {
                     setWithdrawAmount(prev => (prev === '0') ? '0' : prev + '0');
@@ -1662,7 +1664,7 @@ const PerpsScreen = () => {
                 >
                   <Text style={depositModalStyles.keypadText}>0</Text>
                 </TouchableOpacity>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={depositModalStyles.keypadButton}
                   onPress={() => {
                     setWithdrawAmount(prev => prev.slice(0, -1));
@@ -1676,7 +1678,7 @@ const PerpsScreen = () => {
             {/* Action Button */}
             <View style={depositModalStyles.actionContainer}>
               {parseFloat(withdrawAmount) > 0 && parseFloat(withdrawAmount) <= balance ? (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[
                     depositModalStyles.depositActionButton,
                     isProcessingWithdraw && { opacity: 0.7 }
@@ -1693,7 +1695,7 @@ const PerpsScreen = () => {
                   )}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[depositModalStyles.minimumButton, { opacity: 0.5 }]}
                   disabled={true}
                 >
@@ -1726,7 +1728,7 @@ const PerpsScreen = () => {
 
             {/* Token Options */}
             <View style={tokenSelectionModalStyles.tokenList}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedWithdrawToken('Solana');
@@ -1744,7 +1746,7 @@ const PerpsScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={tokenSelectionModalStyles.tokenOption}
                 onPress={() => {
                   setSelectedWithdrawToken('USDC');
@@ -1773,65 +1775,74 @@ const PerpsScreen = () => {
         visible={isLongOrderModalVisible}
         onRequestClose={handleCloseLongOrder}
       >
-        <View style={longOrderModalStyles.overlay}>
-          <View style={longOrderModalStyles.container}>
+        <View style={newOrderModalStyles.overlay}>
+          <View style={newOrderModalStyles.container}>
+            {/* Handle */}
+            <View style={newOrderModalStyles.handle} />
+
             {/* Header */}
-            <View style={longOrderModalStyles.header}>
-              <View style={longOrderModalStyles.titleContainer}>
-                <View style={longOrderModalStyles.directionBadge}>
-                  <Text style={longOrderModalStyles.directionBadgeText}>B</Text>
-                </View>
-                <Text style={longOrderModalStyles.title}>
-                  Long {selectedMarket?.base_currency || 'SOL'}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={handleCloseLongOrder}>
-                <Text style={longOrderModalStyles.closeButton}>✕</Text>
-              </TouchableOpacity>
+            <View style={newOrderModalStyles.header}>
+              <Text style={newOrderModalStyles.headerTitle}>Place Order</Text>
+              <Text style={newOrderModalStyles.headerAmount}>${orderSize}</Text>
             </View>
 
-            {/* Order Size */}
-            <View style={longOrderModalStyles.orderSizeContainer}>
-              <Text style={longOrderModalStyles.orderSizeLabel}>Order Size</Text>
-              <Text style={longOrderModalStyles.orderSizeValue}>${orderSize}</Text>
-            </View>
-
-            {/* Leverage Slider */}
-            <View style={longOrderModalStyles.leverageContainer}>
-              <View style={longOrderModalStyles.leverageSliderContainer}>
-                <Text style={longOrderModalStyles.leverageLabel}>
-                  {leverage}x
-                </Text>
-                <View style={longOrderModalStyles.sliderWrapper}>
+            {/* Main Slider Section */}
+            <View style={newOrderModalStyles.sliderSection}>
+              <View style={newOrderModalStyles.sliderContainer}>
+                <View style={newOrderModalStyles.sliderTrack}>
+                  <View style={newOrderModalStyles.sliderMarks}>
+                    {[0, 25, 50, 75, 100].map((mark) => (
+                      <View key={mark} style={newOrderModalStyles.sliderMark}>
+                        <View style={newOrderModalStyles.markLine} />
+                        <Text style={newOrderModalStyles.markLabel}>{mark}%</Text>
+                      </View>
+                    ))}
+                  </View>
                   <Slider
-                    style={longOrderModalStyles.leverageSlider}
+                    style={newOrderModalStyles.slider}
                     minimumValue={1}
                     maximumValue={100}
                     step={1}
                     value={leverage}
                     onValueChange={handleLeverageChange}
-                    minimumTrackTintColor="transparent"
-                    maximumTrackTintColor="#FFFFFF"
-                    thumbTintColor="#FFFFFF"
+                    minimumTrackTintColor={COLORS.brandPrimary}
+                    maximumTrackTintColor={COLORS.lighterBackground}
+                    thumbTintColor="#34C759"
                   />
+                  {/* Custom Thumb with Label */}
+                  <View style={[newOrderModalStyles.customThumb, {
+                    backgroundColor: '#34C759',
+                    position: 'absolute',
+                    left: `${((leverage - 1) / 99) * 100}%`,
+                    top: 10,
+                    marginLeft: -30,
+                  }]}>
+                    <Text style={newOrderModalStyles.thumbText}>{leverage}x</Text>
+                  </View>
                 </View>
-                <Text style={longOrderModalStyles.leverageMaxLabel}>
-                  100x
-                </Text>
               </View>
             </View>
 
-            {/* Continue Button */}
-            <View style={longOrderModalStyles.actionContainer}>
-              <TouchableOpacity
-                style={longOrderModalStyles.continueButton}
-                onPress={handleShowOrderConfirmation}
-              >
-                <Text style={longOrderModalStyles.continueButtonText}>
-                  Continue
-                </Text>
-              </TouchableOpacity>
+            {/* Bottom Balance Section */}
+            <View style={newOrderModalStyles.balanceSection}>
+              <View style={newOrderModalStyles.balanceLeft}>
+                <View style={newOrderModalStyles.walletIcon}>
+                  <Text style={newOrderModalStyles.walletIconText}>💳</Text>
+                </View>
+                <Text style={newOrderModalStyles.balanceLabel}>Available Balance</Text>
+              </View>
+              <Text style={newOrderModalStyles.balanceAmount}>${balance.toFixed(2)}</Text>
             </View>
+
+            {/* Continue Button */}
+            <TouchableOpacity
+              style={[newOrderModalStyles.continueButton, { backgroundColor: '#34C759' }]}
+              onPress={handleShowOrderConfirmation}
+            >
+              <Text style={newOrderModalStyles.continueButtonText}>
+                Long {selectedMarket?.base_currency || 'SOL'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -1843,65 +1854,74 @@ const PerpsScreen = () => {
         visible={isShortOrderModalVisible}
         onRequestClose={handleCloseShortOrder}
       >
-        <View style={shortOrderModalStyles.overlay}>
-          <View style={shortOrderModalStyles.container}>
+        <View style={newOrderModalStyles.overlay}>
+          <View style={newOrderModalStyles.container}>
+            {/* Handle */}
+            <View style={newOrderModalStyles.handle} />
+
             {/* Header */}
-            <View style={shortOrderModalStyles.header}>
-              <View style={shortOrderModalStyles.titleContainer}>
-                <View style={shortOrderModalStyles.directionBadge}>
-                  <Text style={shortOrderModalStyles.directionBadgeText}>S</Text>
-                </View>
-                <Text style={shortOrderModalStyles.title}>
-                  Short {selectedMarket?.base_currency || 'SOL'}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={handleCloseShortOrder}>
-                <Text style={shortOrderModalStyles.closeButton}>✕</Text>
-              </TouchableOpacity>
+            <View style={newOrderModalStyles.header}>
+              <Text style={newOrderModalStyles.headerTitle}>Place Order</Text>
+              <Text style={newOrderModalStyles.headerAmount}>${shortOrderSize}</Text>
             </View>
 
-            {/* Order Size */}
-            <View style={shortOrderModalStyles.orderSizeContainer}>
-              <Text style={shortOrderModalStyles.orderSizeLabel}>Order Size</Text>
-              <Text style={shortOrderModalStyles.orderSizeValue}>${shortOrderSize}</Text>
-            </View>
-
-            {/* Leverage Slider */}
-            <View style={shortOrderModalStyles.leverageContainer}>
-              <View style={shortOrderModalStyles.leverageSliderContainer}>
-                <Text style={shortOrderModalStyles.leverageLabel}>
-                  {shortLeverage}x
-                </Text>
-                <View style={shortOrderModalStyles.sliderWrapper}>
+            {/* Main Slider Section */}
+            <View style={newOrderModalStyles.sliderSection}>
+              <View style={newOrderModalStyles.sliderContainer}>
+                <View style={newOrderModalStyles.sliderTrack}>
+                  <View style={newOrderModalStyles.sliderMarks}>
+                    {[0, 25, 50, 75, 100].map((mark) => (
+                      <View key={mark} style={newOrderModalStyles.sliderMark}>
+                        <View style={newOrderModalStyles.markLine} />
+                        <Text style={newOrderModalStyles.markLabel}>{mark}%</Text>
+                      </View>
+                    ))}
+                  </View>
                   <Slider
-                    style={shortOrderModalStyles.leverageSlider}
+                    style={newOrderModalStyles.slider}
                     minimumValue={1}
                     maximumValue={100}
                     step={1}
                     value={shortLeverage}
                     onValueChange={handleShortLeverageChange}
-                    minimumTrackTintColor="transparent"
-                    maximumTrackTintColor="#FFFFFF"
-                    thumbTintColor="#FFFFFF"
+                    minimumTrackTintColor={COLORS.brandPrimary}
+                    maximumTrackTintColor={COLORS.lighterBackground}
+                    thumbTintColor="#FF3B30"
                   />
+                  {/* Custom Thumb with Label */}
+                  <View style={[newOrderModalStyles.customThumb, {
+                    backgroundColor: '#FF3B30',
+                    position: 'absolute',
+                    left: `${((shortLeverage - 1) / 99) * 100}%`,
+                    top: 10,
+                    marginLeft: -30,
+                  }]}>
+                    <Text style={newOrderModalStyles.thumbText}>{shortLeverage}x</Text>
+                  </View>
                 </View>
-                <Text style={shortOrderModalStyles.leverageMaxLabel}>
-                  100x
-                </Text>
               </View>
             </View>
 
-            {/* Continue Button */}
-            <View style={shortOrderModalStyles.actionContainer}>
-              <TouchableOpacity
-                style={shortOrderModalStyles.continueButton}
-                onPress={handleShowShortOrderConfirmation}
-              >
-                <Text style={shortOrderModalStyles.continueButtonText}>
-                  Continue
-                </Text>
-              </TouchableOpacity>
+            {/* Bottom Balance Section */}
+            <View style={newOrderModalStyles.balanceSection}>
+              <View style={newOrderModalStyles.balanceLeft}>
+                <View style={newOrderModalStyles.walletIcon}>
+                  <Text style={newOrderModalStyles.walletIconText}>💳</Text>
+                </View>
+                <Text style={newOrderModalStyles.balanceLabel}>Available Balance</Text>
+              </View>
+              <Text style={newOrderModalStyles.balanceAmount}>${balance.toFixed(2)}</Text>
             </View>
+
+            {/* Continue Button */}
+            <TouchableOpacity
+              style={[newOrderModalStyles.continueButton, { backgroundColor: '#FF3B30' }]}
+              onPress={handleShowShortOrderConfirmation}
+            >
+              <Text style={newOrderModalStyles.continueButtonText}>
+                Short {selectedMarket?.base_currency || 'SOL'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -1942,31 +1962,31 @@ const PerpsScreen = () => {
                   <Text style={orderConfirmationModalStyles.detailLabel}>Fee Tier</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>{orderDetails.feeTier}</Text>
                 </View>
-                
+
                 <View style={orderConfirmationModalStyles.detailRow}>
                   <Text style={orderConfirmationModalStyles.detailLabel}>Est. Liquidation Price</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>
                     None → {orderDetails.estimatedLiquidationPrice}
                   </Text>
                 </View>
-                
+
                 <View style={orderConfirmationModalStyles.detailRow}>
                   <Text style={orderConfirmationModalStyles.detailLabel}>Position</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>
                     {orderDetails.currentPosition} → {orderDetails.newPosition}
                   </Text>
                 </View>
-                
+
                 <View style={orderConfirmationModalStyles.detailRow}>
                   <Text style={orderConfirmationModalStyles.detailLabel}>Order Value</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>{orderDetails.orderValue}</Text>
                 </View>
-                
+
                 <View style={orderConfirmationModalStyles.detailRow}>
                   <Text style={orderConfirmationModalStyles.detailLabel}>Auction Start Price</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>{orderDetails.auctionStartPrice}</Text>
                 </View>
-                
+
                 <View style={orderConfirmationModalStyles.detailRow}>
                   <Text style={orderConfirmationModalStyles.detailLabel}>Max Price</Text>
                   <Text style={orderConfirmationModalStyles.detailValue}>{orderDetails.maxPrice}</Text>
@@ -2017,12 +2037,13 @@ const PerpsScreen = () => {
           >
             {/* Trading Chart */}
             <View style={styles.chartSection}>
+
               {/* Chart */}
               <View style={styles.chartContainer}>
-                <DriftTradingViewChart
+                <TradingViewChart
                   symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
                   marketType="perp"
-                  height={470}
+                  height={400}
                   theme="dark"
                   timeframe={chartTimeframe}
                   showOrderBook={false}
@@ -2031,48 +2052,83 @@ const PerpsScreen = () => {
                 />
               </View>
             </View>
-            
+
             <View style={styles.controlsContainer}>
-              <View style={styles.inputContainer}>
-                <Text style={styles.usdcText}>USDC</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="0.00"
-                  placeholderTextColor={COLORS.greyMid}
-                  keyboardType="numeric"
-                  autoFocus={true}
-                  value={amount}
-                  onChangeText={onAmountChange}
-                />
+              {/* Place Order Header */}
+              <View style={styles.placeOrderHeader}>
+                <Text style={styles.placeOrderTitle}>Place Order</Text>
+                <Text style={styles.orderAmount}>${amount || '0'}</Text>
               </View>
 
-              <View style={styles.sliderContainer}>
-                <Slider
-                  style={{ width: '100%', height: 40 }}
-                  minimumValue={0}
-                  maximumValue={100}
-                  step={1}
-                  minimumTrackTintColor={COLORS.brandPrimary}
-                  maximumTrackTintColor={COLORS.lightGrey}
-                  thumbTintColor={COLORS.brandPrimary}
-                  onValueChange={onValueChange}
-                  value={value}
-                />
-                <View style={styles.sliderLabels}>
-                  <Text style={styles.sliderLabel}>0%</Text>
-                  <Text style={styles.sliderLabel}>25%</Text>
-                  <Text style={styles.sliderLabel}>50%</Text>
-                  <Text style={styles.sliderLabel}>75%</Text>
-                  <Text style={styles.sliderLabel}>100%</Text>
+              {/* Exact Clone of Second Image Slider */}
+              <View style={styles.sliderSection}>
+                <View style={styles.modernSliderContainer}>
+                  {/* Tick-based Track */}
+                  <View style={styles.ticksContainer}>
+                    {Array.from({ length: 45 }).map((_, i) => { // 5 major ticks, with 10 minor ticks between each
+                      const isMajorTick = i % 11 === 0; // Major ticks are at intervals of 11
+                      return (
+                        <View
+                          key={i}
+                          style={[
+                            styles.tick,
+                            isMajorTick
+                              ? styles.majorTick
+                              : styles.minorTick,
+                          ]}
+                        />
+                      );
+                    })}
+                  </View>
+
+                  {/* Scale markers */}
+                  <View style={styles.scaleMarkersContainer}>
+                    <Text style={styles.scaleMarkerLabel}>0</Text>
+                    <Text style={styles.scaleMarkerLabel}>25%</Text>
+                    <Text style={styles.scaleMarkerLabel}>50%</Text>
+                    <Text style={styles.scaleMarkerLabel}>75%</Text>
+                    <Text style={styles.scaleMarkerLabel}>100%</Text>
+                  </View>
+
+                  {/* Glossy Thumb */}
+                  <View
+                    style={[styles.modernThumbContainer, { left: `${value}%` }]}
+                  >
+                    <LinearGradient
+                      colors={['#63D4FF', '#1AB4E3']}
+                      style={styles.modernThumb}
+                    >
+                      <Text style={styles.modernThumbText}>
+                        {Math.round(value)}%
+                      </Text>
+                    </LinearGradient>
+                  </View>
+
+                  {/* Functional slider overlay */}
+                  <Slider
+                    style={styles.modernSliderOverlay}
+                    minimumValue={0}
+                    maximumValue={100}
+                    step={1}
+                    minimumTrackTintColor="transparent"
+                    maximumTrackTintColor="transparent"
+                    thumbTintColor="transparent"
+                    onValueChange={onValueChange}
+                    value={value}
+                  />
                 </View>
               </View>
 
-              <View style={styles.balanceContainer}>
-                <TouchableOpacity style={styles.maxButton} onPress={onMaxPress}>
-                  <Text style={styles.maxButtonText}>MAX</Text>
-                </TouchableOpacity>
-                <Text style={styles.balanceText}>
-                  {isLoadingBalance ? 'Loading...' : `Balance: ${balance.toFixed(2)}`}
+              {/* Available Balance - below slider with wallet icon */}
+              <View style={styles.bottomBalanceSection}>
+                <View style={styles.balanceWithIcon}>
+                  {/* <View style={styles.walletIconContainer}>
+                    <Text style={styles.walletIcon}>💳</Text>
+                  </View> */}
+                  <Text style={styles.availableBalanceText}>Available Balance</Text>
+                </View>
+                <Text style={styles.balanceValue}>
+                  ${isLoadingBalance ? '0.00' : balance.toFixed(2)}
                 </Text>
               </View>
             </View>
@@ -2081,32 +2137,20 @@ const PerpsScreen = () => {
 
         {/* Fixed Action Buttons */}
         <View style={styles.fixedActionButtonsContainer}>
-          {hasInsufficientBalance ? (
-            <TouchableOpacity 
-              style={[styles.actionButton, styles.depositButton]} 
-              onPress={handleDeposit}
-              disabled={isLoadingBalance}
-            >
-              <Text style={styles.actionButtonText}>
-                {!hasUserAccount ? 'Deposit to Start Trading' : 'Deposit Funds'}
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <>
-              <TouchableOpacity 
-                style={[styles.actionButton, styles.longButton]}
-                onPress={handleOpenLongOrder}
-              >
-                <Text style={styles.actionButtonText}>Long</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.actionButton, styles.shortButton]}
-                onPress={handleOpenShortOrder}
-              >
-                <Text style={styles.actionButtonText}>Short</Text>
-              </TouchableOpacity>
-            </>
-          )}
+          <TouchableOpacity
+            style={[styles.actionButton, styles.longButton]}
+            onPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
+            disabled={isLoadingBalance}
+          >
+            <Text style={styles.actionButtonText}>Long</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.actionButton, styles.shortButton]}
+            onPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+            disabled={isLoadingBalance}
+          >
+            <Text style={styles.actionButtonText}>Short</Text>
+          </TouchableOpacity>
         </View>
       </View>
     </View>
@@ -2167,55 +2211,21 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 20,
   },
-    chartSection: {
+  chartSection: {
     flex: 1,
-    marginHorizontal: 10,
-    marginTop: 40,
-    marginBottom: -40, // Significantly reduce margin to move controls up
-    paddingTop: 45,
-    justifyContent: 'center',
+    marginTop: 118,
+    marginBottom: -40,
   },
-    chartContainer: {
-    height: 480,
-    borderRadius: 12,
+  chartContainer: {
+    height: 400,
+    backgroundColor: COLORS.background,
     overflow: 'hidden',
-    backgroundColor: COLORS.lighterBackground,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 3,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 4.65,
   },
   controlsContainer: {
     padding: 20,
-    paddingTop: 0, // Remove top padding to bring controls up
-    paddingBottom: 80, // Reduced bottom padding
+    paddingBottom: 140, // Space for fixed action buttons
   },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10, // Reduced from 20 to 10
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 10,
-    paddingHorizontal: 15,
-  },
-  usdcText: {
-    color: COLORS.white,
-    marginRight: 10,
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.regular,
-  },
-  input: {
-    color: COLORS.white,
-    flex: 1,
-    textAlign: 'right',
-    height: 60,
-    fontSize: TYPOGRAPHY.size.xxxl,
-    fontWeight: TYPOGRAPHY.weights.bold,
-  },
+
   sliderContainer: {
     marginBottom: 10, // Reduced from 20 to 10
   },
@@ -2227,26 +2237,19 @@ const styles = StyleSheet.create({
     color: COLORS.greyMid,
     fontSize: TYPOGRAPHY.size.xs,
   },
-  balanceContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10, // Reduced from 20 to 10
-  },
   maxButton: {
-    backgroundColor: COLORS.lightGrey,
-    paddingHorizontal: 15,
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: 6,
+    flex: 1,
+    marginHorizontal: 3,
   },
   maxButtonText: {
     color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-  },
-  balanceText: {
-    color: COLORS.greyMid,
-    fontSize: TYPOGRAPHY.size.md,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   actionButtonsContainer: {
     flexDirection: 'row',
@@ -2296,14 +2299,23 @@ const styles = StyleSheet.create({
     paddingRight: 20,
   },
   modalContent: {
-    backgroundColor: '#1C1C1E',
-    borderRadius: 10,
-    padding: 15,
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    padding: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    elevation: 5,
+    elevation: 8,
+    shadowColor: COLORS.black,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
     width: Dimensions.get('window').width * 0.9,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
   },
   infoRow: {
     width: '48%',
@@ -2318,6 +2330,338 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     fontWeight: 'bold',
   },
+  timeframeContainer: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 12,
+  },
+  timeframeScrollView: {
+    flexGrow: 0,
+  },
+  timeframeButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginRight: 8,
+    borderRadius: 8,
+    backgroundColor: COLORS.lighterBackground,
+    minWidth: 44,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  activeTimeframeButton: {
+    backgroundColor: COLORS.brandPrimary,
+    borderColor: COLORS.brandPrimary,
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  timeframeButtonText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  activeTimeframeButtonText: {
+    color: COLORS.white,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  balanceDisplayContainer: {
+    marginBottom: 20,
+  },
+  balanceDisplayLabel: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.regular,
+  },
+  balanceDisplayValue: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  balanceDisplayAmount: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  balanceDisplayCurrency: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    marginLeft: 4,
+  },
+  sliderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  sliderHeaderLabel: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.regular,
+  },
+  amountBadge: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  amountBadgeText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  mainSlider: {
+    width: '100%',
+    height: 40,
+  },
+  quickAmountContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 25,
+    paddingHorizontal: 5,
+  },
+  quickAmountButton: {
+    backgroundColor: COLORS.lighterBackground,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    flex: 1,
+    marginHorizontal: 3,
+  },
+  quickAmountText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  // New styles for redesigned controls
+  balanceSection: {
+    marginBottom: 20,
+  },
+  balanceLabel: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.regular,
+    marginBottom: 4,
+  },
+  balanceAmount: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  orderAmountSection: {
+    marginBottom: 20,
+  },
+  orderAmountHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  orderAmountLabel: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: TYPOGRAPHY.weights.regular,
+  },
+  orderAmountBadge: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  orderAmountBadgeText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  sliderWithScale: {
+    marginBottom: 20,
+  },
+  sliderScaleContainer: {
+    position: 'relative',
+    height: 80,
+    justifyContent: 'center',
+  },
+  sliderScaleMarks: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    height: 20,
+  },
+  scaleMarkContainer: {
+    alignItems: 'center',
+  },
+  scaleMark: {
+    width: 2,
+    height: 10,
+    backgroundColor: COLORS.greyMid,
+  },
+  scaleLabel: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    marginTop: 5,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
+  prominentSlider: {
+    width: '100%',
+    height: 50,
+    marginTop: 10,
+  },
+  quickAmountRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 5,
+  },
+  quickPercentButton: {
+    backgroundColor: COLORS.lighterBackground,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    flex: 1,
+    marginHorizontal: 3,
+  },
+  quickPercentText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    textAlign: 'center',
+  },
+  maxAmountButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    flex: 1,
+    marginHorizontal: 3,
+  },
+  maxAmountText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    textAlign: 'center',
+  },
+  // Sleek and compact design matching first image
+  placeOrderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  placeOrderTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  orderAmount: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  sliderSection: {
+    marginBottom: 20,
+    paddingHorizontal: 0,
+  },
+  modernSliderContainer: {
+    position: 'relative',
+    height: 70, // Increased height for new design
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  ticksContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center', // Align ticks to their center
+    width: '100%',
+    height: 24, // Explicitly set to major tick height
+  },
+  tick: {
+    backgroundColor: COLORS.white,
+  },
+  minorTick: {
+    width: 1,
+    height: 12,
+    backgroundColor: '#4A4A4A',
+  },
+  majorTick: {
+    width: 2,
+    height: 24,
+    backgroundColor: COLORS.white,
+  },
+  scaleMarkersContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    marginTop: 12,
+  },
+  scaleMarkerLabel: {
+    color: COLORS.white,
+    fontSize: 14,
+  },
+  modernThumbContainer: {
+    position: 'absolute',
+    top: 6,
+    marginLeft: -20, // Half of thumb width to center it
+    zIndex: 10,
+  },
+  modernThumb: {
+    width: 38, // Smaller thumb
+    height: 38, // Smaller thumb
+    borderRadius: 20, // Half of width/height
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#63D4FF',
+    shadowOffset: {
+      width: 0,
+      height: 0,
+    },
+    shadowOpacity: 0.5,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  modernThumbText: {
+    color: COLORS.white,
+    fontSize: 12, // Larger font size
+    fontWeight: 'bold',
+  },
+  modernSliderOverlay: {
+    position: 'absolute',
+    width: '100%',
+    height: 80,
+    zIndex: 20,
+  },
+  bottomBalanceSection: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 0,
+  },
+  balanceWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  walletIconContainer: {
+    marginRight: 8,
+  },
+  walletIcon: {
+    fontSize: 16,
+  },
+  availableBalanceText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  balanceValue: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
 });
 
 const modalStyles = StyleSheet.create({
@@ -2327,11 +2671,15 @@ const modalStyles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   container: {
-    backgroundColor: '#131313',
+    backgroundColor: COLORS.background,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
     height: '85%',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: COLORS.borderDarkColor,
   },
   handle: {
     width: 40,
@@ -2347,10 +2695,12 @@ const modalStyles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1E1E1E',
-    borderRadius: 8,
-    paddingHorizontal: 12,
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    paddingHorizontal: 16,
     marginBottom: 20,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
   },
   searchInput: {
     flex: 1,
@@ -2383,7 +2733,7 @@ const modalStyles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 15,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E1E1E',
+    borderBottomColor: COLORS.lighterBackground,
   },
   itemLeft: {
     flexDirection: 'row',
@@ -2984,6 +3334,471 @@ const orderConfirmationModalStyles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
+  },
+});
+
+const redesignedOrderModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  container: {
+    backgroundColor: COLORS.background,
+    width: '90%',
+    height: '80%',
+    borderRadius: 20,
+    padding: 20,
+    justifyContent: 'space-between',
+  },
+  handle: {
+    width: '100%',
+    height: 4,
+    backgroundColor: COLORS.greyMid,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  directionBadge: {
+    backgroundColor: COLORS.brandPrimary,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  directionBadgeText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  title: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  closeButton: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  section: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  sectionLabel: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  valueContainer: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  valueText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  subValueText: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+    marginLeft: 4,
+  },
+  leverageHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  leverageBadge: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  leverageValue: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  sliderContainer: {
+    width: '100%',
+    marginBottom: 10,
+  },
+  slider: {
+    width: '100%',
+    height: 40,
+  },
+  sliderLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  sliderLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+  },
+  positionInfo: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  infoLabel: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  infoValue: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  continueButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingVertical: 16,
+    borderRadius: 25,
+    alignItems: 'center',
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  continueButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+});
+
+const newOrderModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  container: {
+    backgroundColor: COLORS.background,
+    width: '90%',
+    height: '80%',
+    borderRadius: 20,
+    padding: 20,
+    justifyContent: 'space-between',
+  },
+  handle: {
+    width: '100%',
+    height: 4,
+    backgroundColor: COLORS.greyMid,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  headerTitle: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  headerAmount: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  sliderSection: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  sliderContainer: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  sliderTrack: {
+    width: '100%',
+    height: 80,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  sliderMarks: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 20,
+  },
+  sliderMark: {
+    alignItems: 'center',
+  },
+  markLine: {
+    width: 2,
+    height: 8,
+    backgroundColor: COLORS.greyMid,
+  },
+  markLabel: {
+    color: COLORS.white,
+    fontSize: 14,
+    marginTop: 5,
+    fontWeight: '500',
+  },
+  slider: {
+    width: '100%',
+    height: 40,
+  },
+  thumb: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+  },
+  track: {
+    height: 4,
+    backgroundColor: COLORS.lighterBackground,
+  },
+  customThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5,
+  },
+  thumbText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  balanceSection: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 30,
+  },
+  balanceLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  walletIcon: {
+    marginRight: 10,
+  },
+  walletIconText: {
+    fontSize: 20,
+  },
+  balanceLabel: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  balanceAmount: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  continueButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingVertical: 16,
+    borderRadius: 25,
+    alignItems: 'center',
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  continueButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+});
+
+const newDepositModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  container: {
+    backgroundColor: COLORS.background,
+    width: '100%',
+    height: '100%',
+    paddingTop: 50,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 40,
+    paddingHorizontal: 0,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backButtonText: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'normal',
+  },
+  headerTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  amountSection: {
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  amountContainer: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    marginBottom: 16,
+  },
+  amountNumber: {
+    color: COLORS.white,
+    fontSize: 72,
+    fontWeight: '300',
+    lineHeight: 80,
+  },
+  tokenSymbol: {
+    color: '#63D4FF',
+    fontSize: 24,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  balanceText: {
+    color: COLORS.greyMid,
+    fontSize: 16,
+    marginBottom: 20,
+  },
+  tokenSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.lighterBackground,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 25,
+  },
+  tokenSelectorText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+    marginRight: 8,
+  },
+  dropdownIcon: {
+    color: COLORS.white,
+    fontSize: 12,
+  },
+  keypad: {
+    flex: 1,
+    justifyContent: 'center',
+    marginBottom: 20,
+    paddingHorizontal: 20,
+  },
+  keypadRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 20,
+  },
+  keypadButton: {
+    width: 80,
+    height: 80,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 40,
+  },
+  keypadText: {
+    color: COLORS.white,
+    fontSize: 32,
+    fontWeight: '300',
+  },
+  feeNotice: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 18,
+    paddingHorizontal: 20,
+  },
+  actionContainer: {
+    paddingTop: 10,
+    paddingBottom: 45,
+  },
+  minimumButton: {
+    backgroundColor: '#63D4FF',
+    paddingVertical: 16,
+    borderRadius: 25,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  minimumButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  depositActionButton: {
+    backgroundColor: '#63D4FF',
+    paddingVertical: 16,
+    borderRadius: 25,
+    alignItems: 'center',
+    shadowColor: '#63D4FF',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  depositActionButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
   },
 });
 
