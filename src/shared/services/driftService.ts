@@ -540,7 +540,7 @@ export class DriftService {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    
+
     // Ensure user account exists
     const userExists = await this.hasUserAccount();
     if (!userExists) {
@@ -1017,16 +1017,19 @@ export class DriftService {
   }
 
   public async getUserOrdersFromApi(
-    marketFilter: 'open' | 'filled' | 'all' = 'open',
+    marketFilter: 'spot' | 'perp' | 'prediction' = 'perp',
     symbol?: string,
   ): Promise<any> {
     try {
-      const accountId = this.wallet.publicKey.toBase58();
+      const accountId = this.getUser().userAccountPublicKey;
       let url = `${DATA_API_URL}/user/${accountId}/orders/${marketFilter}`;
       if (symbol) {
         url += `/${symbol}`;
       }
+      console.log(`🌐 API URL: ${url}`);
       const response = await axios.get(url);
+      console.log(`📊 Raw API response:`, response.data);
+      console.log("order", this.getOpenOrders());
       return response.data;
     } catch (error) {
       console.error('Error fetching user orders from API:', error);
@@ -1216,5 +1219,83 @@ export class DriftService {
       throw new Error("User account doesn't exist.");
     }
     return user.getLeverage();
+  }
+
+  /**
+   * Cancel an order by order ID
+   * @param orderId - The order ID to cancel
+   * @returns Promise with transaction signature
+   */
+  public async cancelOrder(orderId: number): Promise<string> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      console.log(`Cancelling order with ID: ${orderId}`);
+      const txSig = await this.driftClient.cancelOrder(orderId);
+      console.log(`Order ${orderId} cancelled successfully. TxSig: ${txSig}`);
+      return txSig;
+    } catch (error) {
+      console.error(`Error cancelling order ${orderId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Close a perpetual position by placing a market order in the opposite direction
+   * @param marketIndex - The market index of the position to close
+   * @returns Promise with the response from Swift API or transaction signature
+   */
+  public async closePosition(marketIndex: number): Promise<any> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      // Get the current position
+      const position = await this.getPerpPosition(marketIndex);
+      if (!position || position.baseAssetAmount.isZero()) {
+        throw new Error(`No open position found for market index ${marketIndex}`);
+      }
+
+      // Determine the opposite direction and position size
+      const isLong = position.baseAssetAmount.gt(new BN(0));
+      const oppositeDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
+      
+      // Get position size in base precision and convert to human readable amount
+      const positionSizeBase = position.baseAssetAmount.abs();
+      
+      // Convert from base precision to human readable amount using Drift's precision constants
+      // Base precision is typically 1e9 for most perp markets
+      const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
+
+      console.log(`Closing ${isLong ? 'LONG' : 'SHORT'} position of size ${positionSizeNumber} on market ${marketIndex}`);
+      console.log(`Placing ${oppositeDirection} market order to close position`);
+
+      // Place a market order in the opposite direction to close the position
+      const result = await this.placeSwiftMarketOrder(
+        marketIndex,
+        oppositeDirection,
+        positionSizeNumber
+      );
+
+      console.log(`Position close order placed successfully`);
+      return result;
+
+    } catch (error) {
+      console.error(`Error closing position for market ${marketIndex}:`, error);
+      throw error;
+    }
   }
 }

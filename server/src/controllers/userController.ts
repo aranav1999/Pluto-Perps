@@ -347,4 +347,95 @@ export async function deleteAccount(req: Request, res: Response) {
       message: error.message
     });
   }
+}
+
+/**
+ * Get user orders from Drift Data API by accountId and market type
+ * GET /user/{accountId}/order/{marketFilter}
+ * Query params: symbol (optional)
+ * 
+ * This endpoint fetches orders for any user account filtered by market type (spot, perp, prediction)
+ * using the Drift Data API, following the same pattern as the driftService getUserOrdersFromApi method.
+ */
+export async function getUserOrdersByAccountId(req: Request, res: Response) {
+  try {
+    const { accountId, marketFilter } = req.params;
+    const { symbol } = req.query;
+
+    // Validate required parameters
+    if (!accountId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required parameter: accountId'
+      });
+    }
+
+    if (!marketFilter) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required parameter: marketFilter'
+      });
+    }
+
+    // Validate marketFilter value (based on Drift API documentation)
+    const validMarketFilters = ['spot', 'perp', 'prediction'];
+    if (!validMarketFilters.includes(marketFilter)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid marketFilter. Must be one of: spot, perp, prediction'
+      });
+    }
+
+    // Build the API URL following driftService pattern
+    const DATA_API_URL = 'https://data.api.drift.trade';
+    let url = `${DATA_API_URL}/user/${accountId}/orders/${marketFilter}`;
+    if (symbol && typeof symbol === 'string') {
+      url += `/${symbol}`;
+    }
+
+    console.log(`Fetching user orders from Drift API: ${url}`);
+
+    // Make request to Drift Data API (following driftService axios pattern)
+    const axios = require('axios');
+    const response = await axios.get(url, {
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      },
+      timeout: 10000 // 10 second timeout
+    });
+
+    // Return the data following the same pattern as other controllers
+    res.status(200).json({
+      success: true,
+      data: response.data,
+      accountId,
+      marketFilter,
+      symbol: symbol || null
+    });
+
+  } catch (error: any) {
+    console.error('Error fetching user orders by accountId:', error);
+    
+    // Handle axios errors following driftService pattern
+    if (error.isAxiosError && error.response) {
+      console.error('Drift API Error Response:', error.response.data);
+      return res.status(error.response.status).json({
+        success: false,
+        error: 'Failed to fetch orders from Drift API',
+        details: error.response.data
+      });
+    } else if (error.request) {
+      return res.status(504).json({
+        success: false,
+        error: 'Drift API request timeout or network error'
+      });
+    }
+
+    // Generic error handling
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error while fetching user orders'
+    });
+  }
 } 

@@ -133,6 +133,12 @@ const PerpsScreen = () => {
   } | null>(null);
   const [isLongOrder, setIsLongOrder] = useState(true); // Track if the confirmation modal is for Long or Short
 
+  // Orders Modal State
+  const [isOrdersModalVisible, setOrdersModalVisible] = useState(false);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [orderFilter, setOrderFilter] = useState<'open' | 'filled' | 'all'>('open');
+
   // Initialize drift service
   const { driftService, isInitializing } = useDrift();
 
@@ -155,6 +161,10 @@ const PerpsScreen = () => {
   // Chart state
   const [chartTimeframe, setChartTimeframe] = useState('1m');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+
+  // Positions state - NEW
+  const [positions, setPositions] = useState<any[]>([]);
+  const [isLoadingPositions, setIsLoadingPositions] = useState(false);
 
   // Memoized callback functions to prevent unnecessary re-renders
   const handlePriceChange = useCallback((price: number) => {
@@ -438,6 +448,121 @@ const PerpsScreen = () => {
 
   const handleMinimumAmount = () => {
     setDepositAmount('10');
+  };
+
+  // Orders handlers
+  const fetchUserOrders = useCallback(async () => {
+    if (!driftService || !hasUserAccount) {
+      console.log('Cannot fetch orders: service not available or no user account');
+      return;
+    }
+
+    try {
+      setIsLoadingOrders(true);
+      console.log(`🔍 Fetching perp orders for user...`);
+      
+      // Fetch perp orders from the Data API (since we're in perps screen)
+      const ordersData = await driftService.getUserOrdersFromApi('perp');
+      console.log('📊 Raw orders data received:', ordersData);
+      
+      // Parse the orders array from response
+      let allOrders = [];
+      if (ordersData && ordersData.orders) {
+        allOrders = ordersData.orders;
+      } else if (ordersData && Array.isArray(ordersData)) {
+        allOrders = ordersData;
+      } else {
+        console.log('⚠️ No orders found in response');
+        allOrders = [];
+      }
+
+      // Filter orders by status based on orderFilter
+      let filteredOrders = allOrders;
+      if (orderFilter === 'open') {
+        filteredOrders = allOrders.filter((order: any) => 
+          order.status === 'open' || order.status === 'init' || order.status === 'pending'
+        );
+      } else if (orderFilter === 'filled') {
+        filteredOrders = allOrders.filter((order: any) => 
+          order.status === 'filled' || order.status === 'cancelled'
+        );
+      }
+      // 'all' shows everything, no filtering needed
+
+      setOrders(filteredOrders);
+      console.log(`✅ Fetched ${allOrders.length} total orders, showing ${filteredOrders.length} ${orderFilter} orders`);
+    } catch (error) {
+      console.error('❌ Error fetching orders:', error);
+      if (error instanceof Error) {
+        console.error('Error message:', error.message);
+      }
+      Alert.alert('Error', 'Failed to fetch orders. Please try again.');
+      setOrders([]);
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  }, [driftService, hasUserAccount, orderFilter]);
+
+  const handleOpenOrdersModal = () => {
+    console.log('🚀 Opening orders modal...');
+    console.log('Has user account:', hasUserAccount);
+    console.log('DriftService available:', !!driftService);
+    console.log('Is initialized:', !isInitializing);
+    
+    if (driftService) {
+      console.log('Wallet public key:', driftService.getDriftClient().wallet.publicKey.toBase58());
+    }
+    
+    setOrdersModalVisible(true);
+    // Don't call fetchUserOrders here, let the useEffect handle it
+  };
+
+  const handleCloseOrdersModal = () => {
+    setOrdersModalVisible(false);
+    setOrders([]);
+  };
+
+  const handleOrderFilterChange = (filter: 'open' | 'filled' | 'all') => {
+    setOrderFilter(filter);
+    // The useEffect will automatically refetch orders when orderFilter changes
+  };
+
+  const formatOrderDirection = (direction: string) => {
+    return direction === 'long' ? 'LONG' : 'SHORT';
+  };
+
+  const formatOrderType = (orderType: string) => {
+    switch (orderType?.toLowerCase()) {
+      case 'market': return 'Market';
+      case 'limit': return 'Limit';
+      case 'triggermarket': return 'Stop Market';
+      case 'triggerlimit': return 'Stop Limit';
+      default: return orderType || 'Unknown';
+    }
+  };
+
+  const formatOrderStatus = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'open': return 'Open';
+      case 'filled': return 'Filled';
+      case 'cancelled': return 'Cancelled';
+      case 'partial': return 'Partially Filled';
+      default: return status || 'Unknown';
+    }
+  };
+
+  const getOrderStatusColor = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'open': return '#63D4FF';
+      case 'filled': return '#34C759';
+      case 'cancelled': return '#FF3B30';
+      case 'partial': return '#FF9500';
+      default: return COLORS.greyMid;
+    }
+  };
+
+  const getDirectionColor = (direction: string) => {
+    return direction === 'long' ? '#34C759' : '#FF3B30';
   };
 
   // Withdraw handlers
@@ -766,6 +891,11 @@ const PerpsScreen = () => {
       console.log('Long order placed:', result);
       Alert.alert('Success', 'Long order placed successfully!');
 
+      // Refresh orders if orders modal is visible
+      if (isOrdersModalVisible) {
+        fetchUserOrders();
+      }
+
       // Close all modals
       setOrderConfirmationVisible(false);
       handleCloseLongOrder();
@@ -929,6 +1059,11 @@ const PerpsScreen = () => {
       console.log('Short order placed:', result);
       Alert.alert('Success', 'Short order placed successfully!');
 
+      // Refresh orders if orders modal is visible
+      if (isOrdersModalVisible) {
+        fetchUserOrders();
+      }
+
       // Close all modals
       setOrderConfirmationVisible(false);
       handleCloseShortOrder();
@@ -1020,7 +1155,169 @@ const PerpsScreen = () => {
     loadDriftBalance();
   }, [driftService, isInitializing]);
 
-  const hasInsufficientBalance = !hasUserAccount || balance <= 0;
+  // Fetch orders when user has account and service is available (for inline display)
+  React.useEffect(() => {
+    console.log('📋 Orders useEffect triggered:', {
+      hasUserAccount,
+      driftServiceAvailable: !!driftService,
+      orderFilter,
+      isInitializing
+    });
+    
+    if (hasUserAccount && driftService && !isInitializing) {
+      console.log('✅ All conditions met, fetching orders...');
+      fetchUserOrders();
+    } else {
+      console.log('❌ Conditions not met for fetching orders');
+    }
+  }, [orderFilter, hasUserAccount, driftService, isInitializing, fetchUserOrders]);
+
+  // Fetch user positions
+  const fetchUserPositions = useCallback(async () => {
+    if (!driftService || !hasUserAccount) {
+      console.log('Cannot fetch positions: service not available or no user account');
+      return;
+    }
+
+    try {
+      setIsLoadingPositions(true);
+      console.log('🔍 Fetching user positions...');
+      
+      // Get active perpetual positions from DriftService
+      const user = driftService.getUser();
+      const perpPositions = user.getActivePerpPositions();
+      
+      // Convert positions to display format
+      const formattedPositions = await Promise.all(
+        perpPositions.map(async (position) => {
+          const marketIndex = position.marketIndex;
+          const perpMarket = driftService.getPerpMarketAccount(marketIndex);
+          
+          if (!perpMarket) return null;
+          
+          // Get current price for PnL calculations
+          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
+          
+          // Calculate position details
+          const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
+          const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
+          const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
+          const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
+          
+          // Calculate unrealized PnL
+          const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
+          const pnlValue = unrealizedPnl.toNumber() / 1e6;
+          const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
+          
+          // Calculate leverage (simplified)
+          const totalCollateral = await driftService.getTotalCollateral();
+          const collateralValue = totalCollateral.toNumber() / 1e6;
+          const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
+          const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
+          
+          // Mock values for take profit, stop loss (these would come from open orders)
+          const takeProfitPrice = direction === 'LONG' ? entryPrice * 1.02 : entryPrice * 0.98;
+          const stopLossPrice = direction === 'LONG' ? entryPrice * 0.97 : entryPrice * 1.03;
+          
+          // Simplified liquidation price calculation
+          const maintenanceMarginRatio = 0.03; // 3%
+          const liquidationBuffer = notionalValue * maintenanceMarginRatio;
+          const liquidationPrice = direction === 'LONG' 
+            ? entryPrice - (liquidationBuffer / Math.abs(baseAssetAmount))
+            : entryPrice + (liquidationBuffer / Math.abs(baseAssetAmount));
+          
+          return {
+            marketIndex,
+            market: markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL',
+            direction,
+            leverage: Math.round(leverage),
+            collateral: Math.abs(quoteAssetAmount),
+            entryPrice,
+            currentPrice,
+            pnlValue,
+            pnlPercentage,
+            takeProfitPrice,
+            stopLossPrice,
+            liquidationPrice,
+            baseAssetAmount,
+            notionalValue,
+          };
+        })
+      );
+      
+      // Filter out null positions and set state
+      const validPositions = formattedPositions.filter(pos => pos !== null);
+      setPositions(validPositions);
+      console.log(`✅ Fetched ${validPositions.length} active positions`);
+      
+    } catch (error) {
+      console.error('❌ Error fetching positions:', error);
+      setPositions([]);
+    } finally {
+      setIsLoadingPositions(false);
+    }
+  }, [driftService, hasUserAccount, markets]);
+
+  // Handle closing a position
+  const handleClosePosition = React.useCallback(async (marketIndex: number) => {
+    if (!driftService) {
+      Alert.alert('Error', 'Service not ready');
+      return;
+    }
+
+    // Show confirmation dialog
+    Alert.alert(
+      'Close Position',
+      'Are you sure you want to close this position?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel'
+        },
+        {
+          text: 'Close',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              console.log(`Closing position for market index: ${marketIndex}`);
+              
+              const result = await driftService.closePosition(marketIndex);
+              console.log('Position closed successfully:', result);
+              
+              Alert.alert('Success', 'Position closed successfully!');
+              
+              // Refresh positions to update UI
+              await fetchUserPositions();
+              
+              // Refresh orders if orders modal is visible
+              if (isOrdersModalVisible) {
+                fetchUserOrders();
+              }
+              
+            } catch (error) {
+              console.error('Error closing position:', error);
+              Alert.alert(
+                'Close Position Failed',
+                error instanceof Error ? error.message : 'An error occurred while closing the position'
+              );
+            }
+          }
+        }
+      ]
+    );
+  }, [driftService, fetchUserPositions, fetchUserOrders, isOrdersModalVisible]);
+
+  // Fetch positions when component loads or dependencies change
+  useEffect(() => {
+    if (hasUserAccount && driftService && !isInitializing) {
+      fetchUserPositions();
+    }
+  }, [hasUserAccount, driftService, isInitializing, fetchUserPositions]);
+
+  // Calculate if user has insufficient balance
+  const amountValue = parseFloat(amount) || 0;
+  const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > balance;
 
   // Component for token icon with fallback colors
   const TokenIcon = ({ tokenName, size = 20, style }: { tokenName: string; size?: number; style?: any }) => {
@@ -1157,6 +1454,8 @@ const PerpsScreen = () => {
       </TouchableOpacity>
     );
   };
+
+
 
   return (
     <View style={styles.container}>
@@ -2025,6 +2324,173 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
+      {/* Orders Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={isOrdersModalVisible}
+        onRequestClose={handleCloseOrdersModal}
+      >
+        <View style={ordersModalStyles.overlay}>
+          <View style={ordersModalStyles.container}>
+            {/* Header */}
+            <View style={ordersModalStyles.header}>
+              <Text style={ordersModalStyles.title}>Your Orders</Text>
+              <TouchableOpacity onPress={handleCloseOrdersModal}>
+                <Text style={ordersModalStyles.closeButton}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Filter Tabs */}
+            <View style={ordersModalStyles.filterTabs}>
+              {(['open', 'filled', 'all'] as const).map((filter) => (
+                <TouchableOpacity
+                  key={filter}
+                  style={[
+                    ordersModalStyles.filterTab,
+                    orderFilter === filter && ordersModalStyles.activeFilterTab
+                  ]}
+                  onPress={() => handleOrderFilterChange(filter)}
+                >
+                  <Text style={[
+                    ordersModalStyles.filterTabText,
+                    orderFilter === filter && ordersModalStyles.activeFilterTabText
+                  ]}>
+                    {filter.charAt(0).toUpperCase() + filter.slice(1)}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Orders List */}
+            <View style={ordersModalStyles.ordersContainer}>
+              {isLoadingOrders ? (
+                <View style={ordersModalStyles.loadingContainer}>
+                  <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+                  <Text style={ordersModalStyles.loadingText}>Loading orders...</Text>
+                </View>
+              ) : orders.length === 0 ? (
+                <View style={ordersModalStyles.emptyContainer}>
+                  <Text style={ordersModalStyles.emptyText}>
+                    No {orderFilter} orders found
+                  </Text>
+                  <Text style={ordersModalStyles.emptySubtext}>
+                    {hasUserAccount 
+                      ? `Your ${orderFilter} orders will appear here` 
+                      : 'Please create a Drift account first'}
+                  </Text>
+                  {hasUserAccount && (
+                    <TouchableOpacity
+                      style={ordersModalStyles.debugButton}
+                      onPress={() => {
+                        console.log('🔍 Debug info:');
+                        console.log('- Has user account:', hasUserAccount);
+                        console.log('- DriftService:', !!driftService);
+                        console.log('- Order filter:', orderFilter);
+                        console.log('- Orders array:', orders);
+                      }}
+                    >
+                      <Text style={ordersModalStyles.debugButtonText}>Debug Info</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : (
+                <FlatList
+                  data={orders}
+                  keyExtractor={(item, index) => `${item.orderId || item.userOrderId || index}`}
+                  renderItem={({ item }) => (
+                    <View style={ordersModalStyles.orderItem}>
+                      {/* Order Header */}
+                      <View style={ordersModalStyles.orderHeader}>
+                        <View style={ordersModalStyles.orderHeaderLeft}>
+                          <View style={[
+                            ordersModalStyles.directionBadge,
+                            { backgroundColor: getDirectionColor(item.direction) }
+                          ]}>
+                            <Text style={ordersModalStyles.directionText}>
+                              {formatOrderDirection(item.direction)}
+                            </Text>
+                          </View>
+                          <Text style={ordersModalStyles.marketText}>
+                            {item.market || selectedMarket?.base_currency || 'SOL'}-PERP
+                          </Text>
+                        </View>
+                        <View style={ordersModalStyles.orderHeaderRight}>
+                          <Text style={[
+                            ordersModalStyles.statusText,
+                            { color: getOrderStatusColor(item.status) }
+                          ]}>
+                            {formatOrderStatus(item.status)}
+                          </Text>
+                          <Text style={ordersModalStyles.timeText}>
+                            {item.ts ? new Date(item.ts * 1000).toLocaleTimeString() : '--:--'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Order Details */}
+                      <View style={ordersModalStyles.orderDetails}>
+                        <View style={ordersModalStyles.orderDetailRow}>
+                          <Text style={ordersModalStyles.orderDetailLabel}>Type</Text>
+                          <Text style={ordersModalStyles.orderDetailValue}>
+                            {formatOrderType(item.orderType)}
+                          </Text>
+                        </View>
+                        
+                        <View style={ordersModalStyles.orderDetailRow}>
+                          <Text style={ordersModalStyles.orderDetailLabel}>Size</Text>
+                          <Text style={ordersModalStyles.orderDetailValue}>
+                            {item.baseAssetAmountFilled 
+                              ? `${parseFloat(item.baseAssetAmountFilled).toFixed(4)}`
+                              : item.baseAssetAmount 
+                              ? `${parseFloat(item.baseAssetAmount).toFixed(4)}`
+                              : '--'
+                            }
+                          </Text>
+                        </View>
+
+                        <View style={ordersModalStyles.orderDetailRow}>
+                          <Text style={ordersModalStyles.orderDetailLabel}>Price</Text>
+                          <Text style={ordersModalStyles.orderDetailValue}>
+                            {item.price 
+                              ? `$${parseFloat(item.price).toFixed(4)}`
+                              : item.oraclePrice
+                              ? `$${parseFloat(item.oraclePrice).toFixed(4)} (Market)`
+                              : 'Market'
+                            }
+                          </Text>
+                        </View>
+
+                        {item.filledBaseAssetAmount && parseFloat(item.filledBaseAssetAmount) > 0 && (
+                          <View style={ordersModalStyles.orderDetailRow}>
+                            <Text style={ordersModalStyles.orderDetailLabel}>Fill</Text>
+                            <Text style={ordersModalStyles.orderDetailValue}>
+                              {((parseFloat(item.filledBaseAssetAmount) / parseFloat(item.baseAssetAmount || '1')) * 100).toFixed(1)}%
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  )}
+                  showsVerticalScrollIndicator={false}
+                />
+              )}
+            </View>
+
+            {/* Refresh Button */}
+            <TouchableOpacity
+              style={ordersModalStyles.refreshButton}
+              onPress={fetchUserOrders}
+              disabled={isLoadingOrders}
+            >
+              <Text style={ordersModalStyles.refreshButtonText}>
+                {isLoadingOrders ? 'Refreshing...' : 'Refresh Orders'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <View style={{ flex: 1 }}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
@@ -2131,6 +2597,103 @@ const PerpsScreen = () => {
                   ${isLoadingBalance ? '0.00' : balance.toFixed(2)}
                 </Text>
               </View>
+
+              {/* Spacer to push Long/Short buttons down and create space for scrolling */}
+              <View style={styles.contentSpacer} />
+
+              {/* Your Open Positions Section - appears when scrolling down */}
+              <View style={styles.positionsSection}>
+                <Text style={styles.positionsSectionTitle}>Your Open Positions</Text>
+                
+                {isLoadingPositions ? (
+                  <View style={styles.positionsLoading}>
+                    <ActivityIndicator color={COLORS.brandPrimary} />
+                    <Text style={styles.positionsLoadingText}>Loading positions...</Text>
+                  </View>
+                ) : positions.length === 0 ? (
+                  <View style={styles.noPositions}>
+                    <Text style={styles.noPositionsText}>No open positions</Text>
+                  </View>
+                ) : (
+                  positions.map((position, index) => (
+                    <View key={`${position.marketIndex}-${index}`} style={styles.positionCard}>
+                      {/* Position Header */}
+                      <View style={styles.positionHeader}>
+                        <View style={styles.positionHeaderLeft}>
+                          <View style={[
+                            styles.positionDirectionBadge,
+                            { backgroundColor: position.direction === 'LONG' ? '#34C759' : '#FF3B30' }
+                          ]}>
+                            <Text style={styles.positionDirectionText}>{position.direction}</Text>
+                          </View>
+                          {/* Trending line icon for LONG positions */}
+                          {position.direction === 'LONG' && (
+                            <View style={styles.trendIcon}>
+                              <Text style={styles.trendIconText}>📈</Text>
+                            </View>
+                          )}
+                          <View style={styles.positionLeverageBadge}>
+                            <Text style={styles.positionLeverageText}>{position.leverage}x</Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity 
+                          style={styles.closePositionButton}
+                          onPress={() => handleClosePosition(position.marketIndex)}
+                        >
+                          <Text style={styles.closePositionButtonText}>Close Position</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Position Details Grid */}
+                      <View style={styles.positionDetailsGrid}>
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Collateral</Text>
+                          <Text style={styles.positionDetailValue}>${position.collateral.toFixed(2)}</Text>
+                        </View>
+                        
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Entry Price</Text>
+                          <Text style={styles.positionDetailValue}>${position.entryPrice.toFixed(3)}</Text>
+                        </View>
+                        
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Est. Net PnL</Text>
+                          <Text style={[
+                            styles.positionDetailValue,
+                            { color: position.pnlValue >= 0 ? '#34C759' : '#FF3B30' }
+                          ]}>
+                            {position.pnlValue >= 0 ? '+' : ''}${position.pnlValue.toFixed(2)} ({position.pnlPercentage.toFixed(2)}%)
+                          </Text>
+                        </View>
+                        
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Take Profit</Text>
+                          <View style={styles.positionDetailWithIcon}>
+                            <Text style={styles.positionDetailValue}>${position.takeProfitPrice.toFixed(3)}</Text>
+                            <Text style={styles.editIcon}>🖊️</Text>
+                          </View>
+                        </View>
+                        
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Stop Loss</Text>
+                          <View style={styles.positionDetailWithIcon}>
+                            <Text style={styles.positionDetailValue}>${position.stopLossPrice.toFixed(3)}</Text>
+                            <Text style={styles.editIcon}>🖊️</Text>
+                          </View>
+                        </View>
+                        
+                        <View style={styles.positionDetailRow}>
+                          <Text style={styles.positionDetailLabel}>Liquidation price</Text>
+                          <Text style={styles.positionDetailValue}>${position.liquidationPrice.toFixed(3)}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              {/* Bottom padding to ensure content doesn't hide behind fixed buttons */}
+              <View style={styles.bottomPadding} />
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -2214,7 +2777,7 @@ const styles = StyleSheet.create({
   chartSection: {
     flex: 1,
     marginTop: 118,
-    marginBottom: -40,
+    marginBottom: 10,
   },
   chartContainer: {
     height: 400,
@@ -2223,6 +2786,7 @@ const styles = StyleSheet.create({
   },
   controlsContainer: {
     padding: 20,
+    paddingTop: 15, // Extra space from chart
     paddingBottom: 140, // Space for fixed action buttons
   },
 
@@ -2559,6 +3123,24 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '600',
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  ordersButton: {
+    backgroundColor: COLORS.lighterBackground,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginRight: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  ordersButtonText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+  },
   orderAmount: {
     color: COLORS.white,
     fontSize: 18,
@@ -2661,6 +3243,136 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
+  },
+
+  // Content spacing styles
+  contentSpacer: {
+    height: 80, // Space to make Long/Short buttons visible initially
+  },
+  bottomPadding: {
+    height: 100, // Ensure content doesn't hide behind fixed buttons when scrolling
+  },
+
+  // Positions Section Styles
+  positionsSection: {
+    marginTop: 25,
+    marginBottom: 20,
+  },
+  positionsSectionTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 15,
+  },
+  positionsLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+  },
+  positionsLoadingText: {
+    color: COLORS.greyMid,
+    marginLeft: 10,
+    fontSize: 14,
+  },
+  noPositions: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  noPositionsText: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+  },
+  positionCard: {
+    backgroundColor: '#374151', // Darker teal background to match image
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#4B5563',
+  },
+  positionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  positionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  positionDirectionBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginRight: 8,
+  },
+  positionDirectionText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  positionArrow: {
+    fontSize: 16,
+    marginLeft: 4,
+    marginRight: 8,
+  },
+  trendIcon: {
+    marginLeft: 4,
+    marginRight: 8,
+  },
+  trendIconText: {
+    fontSize: 14,
+    color: '#22C55E',
+  },
+  positionLeverageBadge: {
+    backgroundColor: '#3B82F6', // Blue color like in the image
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  positionLeverageText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  closePositionButton: {
+    backgroundColor: '#60A5FA', // Light blue to match image
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  closePositionButtonText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  positionDetailsGrid: {
+    gap: 8,
+  },
+  positionDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  positionDetailLabel: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+  },
+  positionDetailValue: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  positionDetailWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  editIcon: {
+    fontSize: 12,
+    marginLeft: 4,
+    opacity: 0.7,
   },
 });
 
@@ -3798,6 +4510,182 @@ const newDepositModalStyles = StyleSheet.create({
   depositActionButtonText: {
     color: COLORS.white,
     fontSize: 16,
+    fontWeight: '600',
+  },
+});
+
+const ordersModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  container: {
+    backgroundColor: COLORS.background,
+    width: '95%',
+    height: '90%',
+    borderRadius: 20,
+    padding: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.lighterBackground,
+  },
+  title: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  closeButton: {
+    color: COLORS.white,
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  filterTabs: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 10,
+    padding: 4,
+    marginBottom: 20,
+  },
+  filterTab: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  activeFilterTab: {
+    backgroundColor: COLORS.brandPrimary,
+  },
+  filterTabText: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  activeFilterTabText: {
+    color: COLORS.white,
+  },
+  ordersContainer: {
+    flex: 1,
+    marginBottom: 20,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    color: COLORS.white,
+    fontSize: 16,
+    marginTop: 10,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  emptySubtext: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  orderItem: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  orderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  orderHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  orderHeaderRight: {
+    alignItems: 'flex-end',
+  },
+  directionBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginRight: 10,
+  },
+  directionText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  marketText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  statusText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  timeText: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  orderDetails: {
+    gap: 8,
+  },
+  orderDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  orderDetailLabel: {
+    color: COLORS.greyMid,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  orderDetailValue: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  refreshButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  refreshButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  debugButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    marginTop: 10,
+  },
+  debugButtonText: {
+    color: COLORS.white,
+    fontSize: 12,
     fontWeight: '600',
   },
 });
