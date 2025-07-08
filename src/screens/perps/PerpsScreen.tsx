@@ -465,11 +465,11 @@ const PerpsScreen = () => {
     try {
       setIsLoadingOrders(true);
       console.log(`🔍 Fetching perp orders for user...`);
-      
+
       // Fetch perp orders from the Data API (since we're in perps screen)
       const ordersData = await driftService.getUserOrdersFromApi('perp');
       console.log('📊 Raw orders data received:', ordersData);
-      
+
       // Parse the orders array from response
       let allOrders = [];
       if (ordersData && ordersData.orders) {
@@ -484,11 +484,11 @@ const PerpsScreen = () => {
       // Filter orders by status based on orderFilter
       let filteredOrders = allOrders;
       if (orderFilter === 'open') {
-        filteredOrders = allOrders.filter((order: any) => 
+        filteredOrders = allOrders.filter((order: any) =>
           order.status === 'open' || order.status === 'init' || order.status === 'pending'
         );
       } else if (orderFilter === 'filled') {
-        filteredOrders = allOrders.filter((order: any) => 
+        filteredOrders = allOrders.filter((order: any) =>
           order.status === 'filled' || order.status === 'cancelled'
         );
       }
@@ -513,11 +513,11 @@ const PerpsScreen = () => {
     console.log('Has user account:', hasUserAccount);
     console.log('DriftService available:', !!driftService);
     console.log('Is initialized:', !isInitializing);
-    
+
     if (driftService) {
       console.log('Wallet public key:', driftService.getDriftClient().wallet.publicKey.toBase58());
     }
-    
+
     setOrdersModalVisible(true);
     // Don't call fetchUserOrders here, let the useEffect handle it
   };
@@ -1000,7 +1000,7 @@ const PerpsScreen = () => {
       orderFilter,
       isInitializing
     });
-    
+
     if (hasUserAccount && driftService && !isInitializing) {
       console.log('✅ All conditions met, fetching orders...');
       fetchUserOrders();
@@ -1013,57 +1013,85 @@ const PerpsScreen = () => {
   const fetchUserPositions = useCallback(async () => {
     if (!driftService || !hasUserAccount) {
       console.log('Cannot fetch positions: service not available or no user account');
+      setPositions([]); // Clear positions when no account
       return;
     }
 
     try {
       setIsLoadingPositions(true);
       console.log('🔍 Fetching user positions...');
-      
+
       // Get active perpetual positions from DriftService
       const user = driftService.getUser();
       const perpPositions = user.getActivePerpPositions();
-      
-      // Convert positions to display format
+
+      console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
+
+      // Filter and convert positions to display format
       const formattedPositions = await Promise.all(
         perpPositions.map(async (position) => {
           const marketIndex = position.marketIndex;
           const perpMarket = driftService.getPerpMarketAccount(marketIndex);
-          
-          if (!perpMarket) return null;
-          
-          // Get current price for PnL calculations
-          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
-          
+
+          if (!perpMarket) {
+            console.log(`⚠️ No perp market found for index ${marketIndex}`);
+            return null;
+          }
+
           // Calculate position details
           const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
           const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
+
+          console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
+
+          // CRITICAL: Filter out positions with zero or very small base asset amounts
+          if (Math.abs(baseAssetAmount) < 0.0001) {
+            console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
+            return null;
+          }
+
+          // Also check for positions that are effectively closed
+          if (Math.abs(quoteAssetAmount) < 0.01) {
+            console.log(`❌ Skipping position ${marketIndex} - quote asset amount too small: ${quoteAssetAmount}`);
+            return null;
+          }
+
+          // Get current price for PnL calculations
+          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
+
+          if (currentPrice === 0) {
+            console.log(`⚠️ No valid price for market ${marketIndex}`);
+            return null;
+          }
+
           const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
           const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
-          
+
           // Calculate unrealized PnL
           const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
           const pnlValue = unrealizedPnl.toNumber() / 1e6;
           const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
-          
+
           // Calculate leverage (simplified)
           const totalCollateral = await driftService.getTotalCollateral();
           const collateralValue = totalCollateral.toNumber() / 1e6;
           const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
           const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
-          
+
           // Mock values for take profit, stop loss (these would come from open orders)
           const takeProfitPrice = direction === 'LONG' ? entryPrice * 1.02 : entryPrice * 0.98;
           const stopLossPrice = direction === 'LONG' ? entryPrice * 0.97 : entryPrice * 1.03;
-          
+
           // Simplified liquidation price calculation
           const maintenanceMarginRatio = 0.03; // 3%
           const liquidationBuffer = notionalValue * maintenanceMarginRatio;
-          const liquidationPrice = direction === 'LONG' 
+          const liquidationPrice = direction === 'LONG'
             ? entryPrice - (liquidationBuffer / Math.abs(baseAssetAmount))
             : entryPrice + (liquidationBuffer / Math.abs(baseAssetAmount));
-          
+
+          console.log(`✅ Valid position ${marketIndex}: ${direction} ${Math.abs(baseAssetAmount).toFixed(4)} ${markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL'}`);
+
           return {
             marketIndex,
             market: markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL',
@@ -1082,12 +1110,27 @@ const PerpsScreen = () => {
           };
         })
       );
-      
-      // Filter out null positions and set state
-      const validPositions = formattedPositions.filter(pos => pos !== null);
+
+      // Filter out null positions and positions with invalid data
+      const validPositions = formattedPositions.filter(pos => {
+        if (!pos) return false;
+
+        // Additional validation to ensure position has meaningful values
+        if (Math.abs(pos.baseAssetAmount) < 0.0001) return false;
+        if (Math.abs(pos.collateral) < 0.01) return false;
+        if (pos.entryPrice <= 0 || !isFinite(pos.entryPrice)) return false;
+        if (pos.currentPrice <= 0 || !isFinite(pos.currentPrice)) return false;
+
+        return true;
+      });
+
       setPositions(validPositions);
-      console.log(`✅ Fetched ${validPositions.length} active positions`);
-      
+      console.log(`✅ Fetched ${validPositions.length} valid open positions`);
+
+      if (validPositions.length === 0) {
+        console.log('📭 No open positions found');
+      }
+
     } catch (error) {
       console.error('❌ Error fetching positions:', error);
       setPositions([]);
@@ -1118,20 +1161,20 @@ const PerpsScreen = () => {
           onPress: async () => {
             try {
               console.log(`Closing position for market index: ${marketIndex}`);
-              
+
               const result = await driftService.closePosition(marketIndex);
               console.log('Position closed successfully:', result);
-              
+
               Alert.alert('Success', 'Position closed successfully!');
-              
+
               // Refresh positions to update UI
               await fetchUserPositions();
-              
+
               // Refresh orders if orders modal is visible
               if (isOrdersModalVisible) {
                 fetchUserOrders();
               }
-              
+
             } catch (error) {
               console.error('Error closing position:', error);
               Alert.alert(
@@ -1149,6 +1192,10 @@ const PerpsScreen = () => {
   useEffect(() => {
     if (hasUserAccount && driftService && !isInitializing) {
       fetchUserPositions();
+    } else {
+      // Clear positions when conditions are not met
+      console.log('🧹 Clearing positions - conditions not met for fetching');
+      setPositions([]);
     }
   }, [hasUserAccount, driftService, isInitializing, fetchUserPositions]);
 
@@ -2057,8 +2104,8 @@ const PerpsScreen = () => {
                     No {orderFilter} orders found
                   </Text>
                   <Text style={ordersModalStyles.emptySubtext}>
-                    {hasUserAccount 
-                      ? `Your ${orderFilter} orders will appear here` 
+                    {hasUserAccount
+                      ? `Your ${orderFilter} orders will appear here`
                       : 'Please create a Drift account first'}
                   </Text>
                   {hasUserAccount && (
@@ -2118,15 +2165,15 @@ const PerpsScreen = () => {
                             {formatOrderType(item.orderType)}
                           </Text>
                         </View>
-                        
+
                         <View style={ordersModalStyles.orderDetailRow}>
                           <Text style={ordersModalStyles.orderDetailLabel}>Size</Text>
                           <Text style={ordersModalStyles.orderDetailValue}>
-                            {item.baseAssetAmountFilled 
+                            {item.baseAssetAmountFilled
                               ? `${parseFloat(item.baseAssetAmountFilled).toFixed(4)}`
-                              : item.baseAssetAmount 
-                              ? `${parseFloat(item.baseAssetAmount).toFixed(4)}`
-                              : '--'
+                              : item.baseAssetAmount
+                                ? `${parseFloat(item.baseAssetAmount).toFixed(4)}`
+                                : '--'
                             }
                           </Text>
                         </View>
@@ -2134,11 +2181,11 @@ const PerpsScreen = () => {
                         <View style={ordersModalStyles.orderDetailRow}>
                           <Text style={ordersModalStyles.orderDetailLabel}>Price</Text>
                           <Text style={ordersModalStyles.orderDetailValue}>
-                            {item.price 
+                            {item.price
                               ? `$${parseFloat(item.price).toFixed(4)}`
                               : item.oraclePrice
-                              ? `$${parseFloat(item.oraclePrice).toFixed(4)} (Market)`
-                              : 'Market'
+                                ? `$${parseFloat(item.oraclePrice).toFixed(4)} (Market)`
+                                : 'Market'
                             }
                           </Text>
                         </View>
@@ -2286,7 +2333,7 @@ const PerpsScreen = () => {
               {/* Your Open Positions Section - appears when scrolling down */}
               <View style={styles.positionsSection}>
                 <Text style={styles.positionsSectionTitle}>Your Open Positions</Text>
-                
+
                 {isLoadingPositions ? (
                   <View style={styles.positionsLoading}>
                     <ActivityIndicator color={COLORS.brandPrimary} />
@@ -2318,7 +2365,7 @@ const PerpsScreen = () => {
                             <Text style={styles.positionLeverageText}>{position.leverage}x</Text>
                           </View>
                         </View>
-                        <TouchableOpacity 
+                        <TouchableOpacity
                           style={styles.closePositionButton}
                           onPress={() => handleClosePosition(position.marketIndex)}
                         >
@@ -2332,12 +2379,12 @@ const PerpsScreen = () => {
                           <Text style={styles.positionDetailLabel}>Collateral</Text>
                           <Text style={styles.positionDetailValue}>${position.collateral.toFixed(2)}</Text>
                         </View>
-                        
+
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Entry Price</Text>
                           <Text style={styles.positionDetailValue}>${position.entryPrice.toFixed(3)}</Text>
                         </View>
-                        
+
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Est. Net PnL</Text>
                           <Text style={[
@@ -2347,7 +2394,7 @@ const PerpsScreen = () => {
                             {position.pnlValue >= 0 ? '+' : ''}${position.pnlValue.toFixed(2)} ({position.pnlPercentage.toFixed(2)}%)
                           </Text>
                         </View>
-                        
+
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Take Profit</Text>
                           <View style={styles.positionDetailWithIcon}>
@@ -2355,7 +2402,7 @@ const PerpsScreen = () => {
                             <Text style={styles.editIcon}>🖊️</Text>
                           </View>
                         </View>
-                        
+
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Stop Loss</Text>
                           <View style={styles.positionDetailWithIcon}>
@@ -2363,7 +2410,7 @@ const PerpsScreen = () => {
                             <Text style={styles.editIcon}>🖊️</Text>
                           </View>
                         </View>
-                        
+
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Liquidation price</Text>
                           <Text style={styles.positionDetailValue}>${position.liquidationPrice.toFixed(3)}</Text>
