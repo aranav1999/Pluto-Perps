@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -36,6 +36,7 @@ import { PositionDirection } from '@drift-labs/sdk';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import TradingViewChart from '@/components/TradingViewChart';
 import { LinearGradient } from 'expo-linear-gradient';
+import ChartSkeleton from '@/shared/components/ChartSkeleton';
 
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
@@ -82,6 +83,9 @@ const InfoRow = ({
 const PerpsScreen = () => {
   const route = useRoute();
   const navigation = useNavigation();
+
+  // Add scroll ref for controlling parent scroll
+  const scrollRef = useRef<ScrollView>(null);
 
   const [value, setValue] = React.useState(0);
   const [amount, setAmount] = React.useState('');
@@ -164,6 +168,23 @@ const PerpsScreen = () => {
 
   const handleVolumeChange = useCallback((volume: number) => {
     console.log('Volume update:', volume);
+  }, []);
+
+  const handleChartReady = useCallback(() => {
+    console.log('PerpsScreen: TradingView chart is ready');
+  }, []);
+
+  // Handle chart touch events to prevent parent scroll
+  const handleChartTouchStart = useCallback(() => {
+    if (scrollRef.current) {
+      scrollRef.current.setNativeProps({ scrollEnabled: false });
+    }
+  }, []);
+
+  const handleChartTouchEnd = useCallback(() => {
+    if (scrollRef.current) {
+      scrollRef.current.setNativeProps({ scrollEnabled: true });
+    }
   }, []);
 
   // Check for navigation params to auto-open deposit or withdraw modal
@@ -365,9 +386,11 @@ const PerpsScreen = () => {
         if (perpMarkets.length > 0) {
           const solPerp = perpMarkets.find((m) => m.ticker_id === 'SOL-PERP');
           setSelectedMarket(solPerp || perpMarkets[0]);
+          console.log('PerpsScreen: Initial market set to:', solPerp?.ticker_id || perpMarkets[0]?.ticker_id);
         }
       } catch (error) {
         console.error('Failed to fetch markets:', error);
+        Alert.alert('Error', 'Failed to load markets. Please try again.');
       } finally {
         setIsLoadingMarkets(false);
       }
@@ -412,8 +435,11 @@ const PerpsScreen = () => {
   };
 
   const handleSelectMarket = (market: DriftMarket) => {
+    console.log('PerpsScreen: Market selected:', market.ticker_id);
     setSelectedMarket(market);
     setMarketModalVisible(false);
+    // Clear the current price when switching markets
+    setCurrentPrice(null);
   };
 
   const handleDeposit = async () => {
@@ -2035,22 +2061,37 @@ const PerpsScreen = () => {
             contentContainerStyle={styles.scrollContainer}
             style={{ flex: 1 }}
             keyboardShouldPersistTaps="handled"
+            ref={scrollRef}
           >
             {/* Trading Chart */}
             <View style={styles.chartSection}>
 
               {/* Chart */}
-              <View style={styles.chartContainer}>
-                <TradingViewChart
-                  symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
-                  marketType="perp"
-                  height={400}
-                  theme="dark"
-                  timeframe={chartTimeframe}
-                  showOrderBook={false}
-                  onPriceChange={handlePriceChange}
-                  onVolumeChange={handleVolumeChange}
-                />
+              <View 
+                style={styles.chartContainer}
+                onTouchStart={handleChartTouchStart}
+                onTouchEnd={handleChartTouchEnd}
+                onTouchCancel={handleChartTouchEnd}
+              >
+                {selectedMarket ? (
+                  <TradingViewChart
+                    key={selectedMarket.ticker_id} // Force re-render on market change
+                    symbol={selectedMarket.ticker_id}
+                    marketType="perp"
+                    height={400}
+                    theme="dark"
+                    timeframe={chartTimeframe}
+                    showOrderBook={false}
+                    onPriceChange={handlePriceChange}
+                    onVolumeChange={handleVolumeChange}
+                    onReady={handleChartReady}
+                  />
+                ) : (
+                  <ChartSkeleton 
+                    width={Dimensions.get('window').width} 
+                    height={430} 
+                  />
+                )}
               </View>
             </View>
 
@@ -2220,7 +2261,7 @@ const styles = StyleSheet.create({
     marginBottom: -40,
   },
   chartContainer: {
-    height: 400,
+    height: 430,
     backgroundColor: COLORS.background,
     overflow: 'hidden',
   },

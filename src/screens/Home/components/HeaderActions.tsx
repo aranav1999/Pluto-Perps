@@ -24,6 +24,8 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
   return (
     <View style={[styles.actionButtonsRow, { marginTop: 16, marginBottom: 8 }]}>
       <TouchableOpacity style={styles.actionButton} onPress={onSend}>
+        <View style={styles.actionButtonBorder} />
+        <View style={styles.actionButtonSharpShine} />
         <BlurView intensity={10} style={styles.buttonBlurView} />
         <View style={styles.buttonShineContainer}>
           <LinearGradient
@@ -41,6 +43,8 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
       </TouchableOpacity>
 
       <TouchableOpacity style={styles.actionButton} onPress={onReceive}>
+        <View style={styles.actionButtonBorder} />
+        <View style={styles.actionButtonSharpShine} />
         <BlurView intensity={10} style={styles.buttonBlurView} />
         <View style={styles.buttonShineContainer}>
           <LinearGradient
@@ -62,6 +66,8 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
         onPress={onDeposit}
         activeOpacity={0.8}
       >
+        <View style={styles.actionButtonBorder} />
+        <View style={styles.actionButtonSharpShine} />
         <BlurView intensity={10} style={styles.buttonBlurView} />
         <View style={styles.buttonShineContainer}>
           <LinearGradient
