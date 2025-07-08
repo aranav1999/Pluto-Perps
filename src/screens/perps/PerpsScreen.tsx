@@ -1188,6 +1188,21 @@ const PerpsScreen = () => {
     );
   }, [driftService, fetchUserPositions, fetchUserOrders, isOrdersModalVisible]);
 
+  // Handle editing stop loss and take profit
+  const handleEditStopLoss = React.useCallback((position: any) => {
+    console.log('Opening StopLossScreen for position:', position);
+    
+    (navigation as any).navigate('StopLossScreen', {
+      marketIndex: position.marketIndex,
+      currentPrice: position.currentPrice,
+      positionSize: Math.abs(position.baseAssetAmount),
+      isLong: position.direction === 'LONG',
+      symbol: `${position.market}-PERP`,
+      existingStopLoss: position.stopLossPrice,
+      existingTakeProfit: position.takeProfitPrice,
+    });
+  }, [navigation]);
+
   // Fetch positions when component loads or dependencies change
   useEffect(() => {
     if (hasUserAccount && driftService && !isInitializing) {
@@ -2399,7 +2414,12 @@ const PerpsScreen = () => {
                           <Text style={styles.positionDetailLabel}>Take Profit</Text>
                           <View style={styles.positionDetailWithIcon}>
                             <Text style={styles.positionDetailValue}>${position.takeProfitPrice.toFixed(3)}</Text>
-                            <Text style={styles.editIcon}>🖊️</Text>
+                            <TouchableOpacity
+                              style={styles.editButton}
+                              onPress={() => handleEditStopLoss(position)}
+                            >
+                              <Text style={styles.editButtonText}>Edit</Text>
+                            </TouchableOpacity>
                           </View>
                         </View>
 
@@ -2407,7 +2427,12 @@ const PerpsScreen = () => {
                           <Text style={styles.positionDetailLabel}>Stop Loss</Text>
                           <View style={styles.positionDetailWithIcon}>
                             <Text style={styles.positionDetailValue}>${position.stopLossPrice.toFixed(3)}</Text>
-                            <Text style={styles.editIcon}>🖊️</Text>
+                            <TouchableOpacity
+                              style={styles.editButton}
+                              onPress={() => handleEditStopLoss(position)}
+                            >
+                              <Text style={styles.editButtonText}>Edit</Text>
+                            </TouchableOpacity>
                           </View>
                         </View>
 
@@ -3116,6 +3141,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginLeft: 4,
     opacity: 0.7,
+  },
+  editButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    marginLeft: 8,
+  },
+  editButtonText: {
+    color: COLORS.white,
+    fontSize: 10,
+    fontWeight: '600',
   },
 });
 
