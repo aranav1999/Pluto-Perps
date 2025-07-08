@@ -1,17 +1,42 @@
-import React, { useEffect, useRef, useState, memo } from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  View,
+  StyleSheet,
+  Platform,
+  Text,
+  ActivityIndicator,
+  Dimensions,
+} from 'react-native';
 import { WebView } from 'react-native-webview';
 import COLORS from '@/assets/colors';
+import ChartSkeleton from '@/shared/components/ChartSkeleton';
+import {
+  getDriftDatafeedInstance,
+  destroyDriftDatafeedInstance,
+} from '@/services/driftDatafeedService';
+
+declare global {
+  interface Window {
+    ReactNativeWebView?: {
+      postMessage: (message: string) => void;
+    };
+  }
+}
+
+const { width: screenWidth } = Dimensions.get('window');
 
 interface TradingViewChartProps {
     symbol: string;
-    theme?: 'light' | 'dark';
-    timeframe?: string;
+  interval?: string;
+  theme?: 'dark' | 'light';
     height?: number;
+  width?: number;
     onPriceChange?: (price: number) => void;
     onVolumeChange?: (volume: number) => void;
+  onReady?: () => void;
+  marketType?: 'spot' | 'perp';
+  timeframe?: string;
     showOrderBook?: boolean;
-    marketType?: 'spot' | 'perp';
 }
 
 export interface TradingViewChartRef {
@@ -19,439 +44,376 @@ export interface TradingViewChartRef {
     changeTimeframe: (newTimeframe: string) => void;
 }
 
-const TradingViewChart = memo(({
-    symbol = 'SOL-PERP',
+const TradingViewChart: React.FC<TradingViewChartProps> = ({
+  symbol,
+  interval = '1',
     theme = 'dark',
-    timeframe = '1m',
     height = 400,
     onPriceChange,
     onVolumeChange,
-    showOrderBook = false,
-    marketType = 'perp'
-}: TradingViewChartProps) => {
+  onReady,
+  marketType = 'perp',
+  timeframe = '1m',
+}) => {
     const webViewRef = useRef<WebView>(null);
     const [isLoading, setIsLoading] = useState(true);
-    const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+  const [isChartReady, setIsChartReady] = useState(false);
+  const [isConfigSent, setIsConfigSent] = useState(false);
+  const [isDataLoaded, setIsDataLoaded] = useState(false);
+  const [isWebViewLoaded, setIsWebViewLoaded] = useState(false);
+  const configSentRef = useRef(false); // Use ref to prevent re-render loops
+  const driftDatafeedRef = useRef<any>(null);
+  const retryCount = useRef(0);
+  const maxRetries = 3;
 
-    // Map timeframe to TradingView interval
-    const intervalMap: Record<string, string> = {
+  // Format symbol for display
+  const formattedSymbol = symbol.includes(':') ? symbol : `DRIFT:${symbol}`;
+
+  // Convert interval format
+  const getIntervalFromTimeframe = (tf: string): string => {
+    const intervalMap: { [key: string]: string } = {
         '1m': '1',
         '5m': '5',
         '15m': '15',
         '30m': '30',
         '1h': '60',
         '4h': '240',
-        '1d': 'D',
-        '1w': 'W',
-        '1M': 'M'
+      '1d': '1D',
+    };
+    return intervalMap[tf] || '1';
+  };
+
+  const chartInterval = getIntervalFromTimeframe(timeframe);
+
+  // Initialize Drift datafeed
+  useEffect(() => {
+    console.log('TradingViewChart: Initializing Drift datafeed');
+    driftDatafeedRef.current = getDriftDatafeedInstance();
+    
+    return () => {
+      console.log('TradingViewChart: Cleaning up Drift datafeed');
+      // Note: We don't destroy the singleton here as it might be used elsewhere
+    };
+  }, []);
+
+  // Handle messages from WebView
+  const handleWebViewMessage = useCallback((event: any) => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data);
+      console.log('TradingViewChart: Received message:', message.type);
+
+      switch (message.type) {
+        case 'COMPONENT_READY':
+          console.log('TradingViewChart: Hosted chart component ready');
+          // Reset retry count on successful component ready
+          retryCount.current = 0;
+          // Send configuration if not already sent
+          if (!configSentRef.current && !isConfigSent) {
+            sendChartConfig();
+          }
+          break;
+
+        case 'CHART_READY':
+          console.log('TradingViewChart: Chart initialized with symbol:', message.payload?.symbol);
+          setIsChartReady(true);
+          
+          // Update symbol and interval after chart is ready
+          if (message.payload?.symbol !== formattedSymbol) {
+            updateSymbol(formattedSymbol);
+          }
+          if (message.payload?.interval !== chartInterval) {
+            updateInterval(chartInterval);
+          }
+          
+          onReady?.();
+          break;
+
+        case 'PRICE_UPDATE':
+          if (message.payload?.price && onPriceChange) {
+            onPriceChange(message.payload.price);
+          }
+          break;
+
+        case 'VOLUME_UPDATE':
+          if (message.payload?.volume && onVolumeChange) {
+            onVolumeChange(message.payload.volume);
+          }
+          break;
+
+        case 'DATA_LOADED':
+          console.log('TradingViewChart: Chart data loaded');
+          setIsDataLoaded(true);
+          break;
+
+        case 'INTERVAL_CHANGED':
+          console.log('TradingViewChart: Interval changed to:', message.payload?.interval);
+          break;
+
+        case 'SYMBOL_CHANGED':
+          console.log('TradingViewChart: Symbol changed to:', message.payload?.symbol);
+          break;
+
+        case 'ERROR':
+          console.error('TradingViewChart: Chart error:', message.payload?.error);
+          // Retry configuration if we get an error and haven't exceeded retries
+          if (!isChartReady && retryCount.current < maxRetries) {
+            retryCount.current++;
+            console.log(`TradingViewChart: Retrying configuration (attempt ${retryCount.current}/${maxRetries})`);
+            setTimeout(() => {
+              configSentRef.current = false;
+              setIsConfigSent(false);
+              sendChartConfig();
+            }, 1000 * retryCount.current); // Exponential backoff
+          }
+          break;
+
+        default:
+          console.log('TradingViewChart: Unknown message type:', message.type);
+                }
+            } catch (error) {
+      console.error('TradingViewChart: Error parsing message:', error);
+    }
+  }, [formattedSymbol, chartInterval, isConfigSent, onPriceChange, onVolumeChange, onReady, isChartReady]);
+
+  // Send chart configuration to WebView
+  const sendChartConfig = useCallback(() => {
+    if (!webViewRef.current || configSentRef.current) {
+      return;
+    }
+
+    console.log('TradingViewChart: Sending chart configuration for:', formattedSymbol);
+    
+    const config = {
+      type: 'UPDATE_CHART_CONFIG',
+      payload: {
+        symbol: formattedSymbol,
+        interval: chartInterval,
+        theme: theme === 'dark' ? 'Dark' : 'Light',
+        autosize: true,
+        timezone: 'Etc/UTC',
+        locale: 'en',
+        debug: true,
+        disabled_features: [
+          'use_localstorage_for_settings',
+          'volume_force_overlay',
+          'border_around_the_chart',
+          'header_saveload',
+          'header_fullscreen_button',
+          'go_to_date',
+          'study_templates',
+          'tick_labels',
+          'header_symbol_search',
+          'header_saveload',
+          'compare_symbol',
+          'bottom_toolbar',
+          'settings_menu',
+        ],
+        enabled_features: [
+          'side_toolbar_in_fullscreen_mode',
+          'header_in_fullscreen_mode',
+          'constraint_dialogs_movement',
+          'adaptive_logo',
+          'hide_left_toolbar_by_default',
+          'move_logo_to_main_pane',
+          'touch_friendly_mobile',
+          'mobile_trading_chart',
+        ],
+      },
     };
 
-    const interval = intervalMap[timeframe] || '1';
-
-    // Format symbol for TradingView - handle both PERP and spot markets
-    const formatSymbolForTradingView = (inputSymbol: string) => {
-        if (inputSymbol.includes(':')) {
-            return inputSymbol;
-        }
-
-        // Remove -PERP suffix if present
-        const baseSymbol = inputSymbol.replace('-PERP', '');
-
-        // Map common symbols to TradingView format
-        const symbolMap: Record<string, string> = {
-            'SOL': 'SOLUSDT',
-            'BTC': 'BTCUSDT',
-            'ETH': 'ETHUSDT',
-            'BONK': 'BONKUSDT',
-            'WIF': 'WIFUSDT',
-            'POPCAT': 'POPCATUSDT',
-            'JUP': 'JUPUSDT',
-            'RAY': 'RAYUSDT',
-            'ORCA': 'ORCAUSDT',
-            'PYTH': 'PYTHUSDT',
-            'JTO': 'JTOUSDT',
-            'DRIFT': 'DRIFTUSDT'
+    // Send configuration
+    webViewRef.current.postMessage(JSON.stringify(config));
+    
+    // Always enable Drift datafeed for perps
+    setTimeout(() => {
+      if (webViewRef.current) {
+        const datafeedMessage = {
+          type: 'ENABLE_DRIFT_DATAFEED',
+          payload: true,
         };
+        webViewRef.current.postMessage(JSON.stringify(datafeedMessage));
+        console.log('TradingViewChart: Drift datafeed enabled');
+      }
+    }, 100);
+    
+    configSentRef.current = true;
+    setIsConfigSent(true);
+    console.log('TradingViewChart: Chart config sent successfully');
+  }, [formattedSymbol, chartInterval, theme]);
 
-        const mappedSymbol = symbolMap[baseSymbol] || `${baseSymbol}USDT`;
-        return `BINANCE:${mappedSymbol}`;
+  // Update symbol
+  const updateSymbol = useCallback((newSymbol: string) => {
+    if (!webViewRef.current || !isChartReady) {
+      return;
+    }
+
+    console.log('TradingViewChart: Updating symbol to:', newSymbol);
+    const message = {
+      type: 'UPDATE_SYMBOL',
+      payload: { symbol: newSymbol },
     };
+    webViewRef.current.postMessage(JSON.stringify(message));
+  }, [isChartReady]);
 
-    const formattedSymbol = formatSymbolForTradingView(symbol);
+  // Update interval
+  const updateInterval = useCallback((newInterval: string) => {
+    if (!webViewRef.current || !isChartReady) {
+      return;
+    }
 
-    // Create the HTML content for the WebView using iframe embed
-    const createTradingViewHTML = () => {
-        const backgroundColor = theme === 'dark' ? COLORS.background : '#FFFFFF';
-        const toolbarBg = theme === 'dark' ? COLORS.lighterBackground.replace('#', '') : 'f1f3f6';
-
-        // Build the iframe URL with all necessary parameters
-        const iframeParams = new URLSearchParams({
-            frameElementId: 'tradingview_widget',
-            symbol: formattedSymbol,
-            interval: interval,
-            hidesidetoolbar: '0', // Show side toolbar
-            symboledit: '1',
-            saveimage: '1',
-            toolbarbg: toolbarBg,
-            studies: '[]',
-            theme: theme,
-            style: '1',
-            timezone: 'Etc/UTC',
-            withdateranges: '1',
-            range: '1D',
-            hide_side_toolbar: '0', // Ensure side toolbar is visible
-            allow_symbol_change: '1',
-            details: '1',
-            hotlist: '1',
-            calendar: '1',
-            studies_overrides: '{}',
-            overrides: JSON.stringify({
-                "mainSeriesProperties.candleStyle.upColor": COLORS.successGreen,
-                "mainSeriesProperties.candleStyle.downColor": "#ef4444",
-                "mainSeriesProperties.candleStyle.wickUpColor": COLORS.successGreen,
-                "mainSeriesProperties.candleStyle.wickDownColor": "#ef4444",
-                "mainSeriesProperties.candleStyle.borderUpColor": COLORS.successGreen,
-                "mainSeriesProperties.candleStyle.borderDownColor": "#ef4444",
-                "paneProperties.background": backgroundColor,
-                "paneProperties.backgroundType": "solid",
-                "paneProperties.vertGridProperties.color": "rgba(0, 0, 0, 0)", // Remove vertical grid lines
-                "paneProperties.horzGridProperties.color": "rgba(0, 0, 0, 0)", // Remove horizontal grid lines
-                "paneProperties.vertGridProperties.style": 2, // Hide vertical grid
-                "paneProperties.horzGridProperties.style": 2, // Hide horizontal grid
-                "scalesProperties.backgroundColor": backgroundColor,
-                "scalesProperties.textColor": theme === 'dark' ? COLORS.white : '#131722',
-                "scalesProperties.lineColor": "rgba(0, 0, 0, 0)", // Remove scale lines
-                "scalesProperties.showSeriesLastValue": true,
-                "scalesProperties.showSymbolLabels": true,
-                // Remove chart borders
-                "paneProperties.topMargin": 0,
-                "paneProperties.bottomMargin": 0,
-                "paneProperties.leftAxisProperties.autoScale": true,
-                "paneProperties.rightAxisProperties.autoScale": true,
-                // Remove separator lines
-                "paneProperties.separatorColor": "rgba(0, 0, 0, 0)",
-                // Minimal crosshair
-                "crosshairProperties.color": theme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)',
-                "crosshairProperties.width": 1,
-                "crosshairProperties.style": 2,
-                // Remove legend background
-                "legendProperties.showLegend": true,
-                "legendProperties.showStudyArguments": false,
-                "legendProperties.showStudyTitles": false,
-                "legendProperties.showStudyValues": false,
-                "legendProperties.showSeriesTitle": false,
-                "legendProperties.showBarChange": false,
-                "legendProperties.showBarChangePercent": false
-            }),
-            enabled_features: JSON.stringify([
-                "left_toolbar",
-                "header_chart_type",
-                "header_resolutions",
-                "header_interval_dialog_button",
-                "show_interval_dialog_on_key_press",
-                "header_symbol_search",
-                "header_screenshot",
-                "header_fullscreen_button",
-                "header_compare",
-                "header_undo_redo",
-                "header_settings",
-                "context_menus",
-                "control_bar",
-                "timeframes_toolbar",
-                "edit_buttons_in_legend",
-                "chart_property_page_background",
-                "chart_property_page_scales",
-                "drawing_templates",
-                "study_dialog_search_control",
-                "studies_access",
-                "show_object_tree"
-            ]),
-            disabled_features: JSON.stringify([
-                "popup_hints",
-                "header_saveload",
-                "create_volume_indicator_by_default",
-                "widget_logo",
-                "border_around_the_chart", // Remove chart border
-                "chart_crosshair_menu",
-                "go_to_date"
-            ]),
-            locale: 'en',
-            utm_source: '',
-            utm_medium: 'widget',
-            utm_campaign: 'chart'
-        });
-
-        const iframeUrl = `https://s.tradingview.com/widgetembed/?${iframeParams.toString()}`;
-
-        return `
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        html, body {
-            width: 100%;
-            height: 100%;
-            background-color: ${backgroundColor};
-            overflow: hidden;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        
-        .tradingview-widget-container {
-            position: relative;
-            width: 100%;
-            height: 100%;
-            display: flex;
-            flex-direction: column;
-            background-color: ${backgroundColor};
-        }
-        
-        #tradingview_widget {
-            width: 100%;
-            height: 100%;
-            border: none !important;
-            outline: none !important;
-            background-color: ${backgroundColor};
-            flex: 1;
-            display: block;
-        }
-        
-        /* Remove any potential borders or outlines */
-        iframe {
-            border: none !important;
-            outline: none !important;
-            box-shadow: none !important;
-        }
-        
-        /* Ensure seamless integration */
-        .tradingview-widget-container::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: ${backgroundColor};
-            z-index: -1;
-        }
-        
-        /* Additional styling to ensure no borders appear */
-        .tradingview-widget-container * {
-            border: none !important;
-            outline: none !important;
-        }
-    </style>
-</head>
-<body>
-    <div class="tradingview-widget-container">
-        <iframe 
-            id="tradingview_widget"
-            src="${iframeUrl}"
-            frameborder="0"
-            allowtransparency="true"
-            scrolling="no"
-            allowfullscreen
-            style="border: none !important; outline: none !important;">
-        </iframe>
-    </div>
-
-    <script type="text/javascript">
-        // Handle iframe messages for price updates
-        let lastPrice = null;
-        
-        function handleIframeMessage(event) {
-            try {
-                if (event.data && typeof event.data === 'object') {
-                    if (event.data.type === 'price_update' && event.data.price !== lastPrice) {
-                        lastPrice = event.data.price;
-                        window.ReactNativeWebView?.postMessage(JSON.stringify({
-                            type: 'priceUpdate',
-                            price: event.data.price,
-                            volume: event.data.volume || 0
-                        }));
-                    }
-                }
-            } catch (error) {
-                console.error('Error handling iframe message:', error);
-            }
-        }
-        
-        window.addEventListener('message', handleIframeMessage);
-        
-        // Ensure the chart fills the container properly and remove borders
-        function resizeChart() {
-            const iframe = document.getElementById('tradingview_widget');
-            if (iframe) {
-                iframe.style.width = '100%';
-                iframe.style.height = '100%';
-                iframe.style.border = 'none';
-                iframe.style.outline = 'none';
-                iframe.style.boxShadow = 'none';
-            }
-        }
-        
-        // Additional function to remove borders after chart loads
-        function removeBorders() {
-            const iframe = document.getElementById('tradingview_widget');
-            if (iframe) {
-                // Try to access iframe content and remove borders (may be blocked by CORS)
-                try {
-                    const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
-                    if (iframeDoc) {
-                        const style = iframeDoc.createElement('style');
-                        style.textContent = \`
-                            * { border: none !important; outline: none !important; }
-                            .chart-container { border: none !important; }
-                            .pane { border: none !important; }
-                        \`;
-                        iframeDoc.head.appendChild(style);
-                    }
-                } catch (e) {
-                    // CORS will prevent this, but that's okay
-                    console.log('Cannot access iframe content due to CORS policy');
-                }
-            }
-        }
-        
-        // Notify React Native that the chart is ready
-        setTimeout(() => {
-            resizeChart();
-            removeBorders();
-            window.ReactNativeWebView?.postMessage(JSON.stringify({
-                type: 'chartReady'
-            }));
-        }, 1500);
-        
-        // Handle symbol changes from React Native
-        window.addEventListener('message', function(event) {
-            try {
-                const data = JSON.parse(event.data);
-                if (data.type === 'changeSymbol' || data.type === 'changeInterval') {
-                    // For iframe embed, we need to reload with new parameters
-                    const iframe = document.getElementById('tradingview_widget');
-                    if (iframe && data.symbol) {
-                        const newParams = new URLSearchParams(iframe.src.split('?')[1]);
-                        if (data.type === 'changeSymbol') {
-                            newParams.set('symbol', data.symbol);
-                        }
-                        if (data.type === 'changeInterval') {
-                            newParams.set('interval', data.interval);
-                        }
-                        iframe.src = 'https://s.tradingview.com/widgetembed/?' + newParams.toString();
-                        
-                        // Remove borders after reload
-                        setTimeout(() => {
-                            resizeChart();
-                            removeBorders();
-                        }, 1000);
-                    }
-                }
-            } catch (error) {
-                console.error('Error handling message:', error);
-            }
-        });
-        
-        // Handle window resize
-        window.addEventListener('resize', resizeChart);
-        
-        // Initial resize
-        document.addEventListener('DOMContentLoaded', resizeChart);
-    </script>
-</body>
-</html>`;
+    console.log('TradingViewChart: Updating interval to:', newInterval);
+    const message = {
+      type: 'UPDATE_INTERVAL',
+      payload: { interval: newInterval },
     };
+    webViewRef.current.postMessage(JSON.stringify(message));
+  }, [isChartReady]);
 
-    // Handle messages from WebView
-    const handleWebViewMessage = (event: any) => {
-        try {
-            const data = JSON.parse(event.nativeEvent.data);
+  // Handle prop changes
+  useEffect(() => {
+    if (isChartReady) {
+      setIsDataLoaded(false); // Reset data loaded state when symbol changes
+      setIsLoading(true); // Show loading skeleton again for new symbol
+      updateSymbol(formattedSymbol);
+    }
+  }, [formattedSymbol, isChartReady, updateSymbol]);
 
-            switch (data.type) {
-                case 'chartReady':
-                    setIsLoading(false);
-                    break;
-                case 'priceUpdate':
-                    if (data.price !== currentPrice) {
-                        setCurrentPrice(data.price);
-                        onPriceChange?.(data.price);
-                    }
-                    if (data.volume) {
-                        onVolumeChange?.(data.volume);
-                    }
-                    break;
-                case 'error':
-                    console.error('TradingView error:', data.message);
-                    setIsLoading(false);
-                    break;
-            }
-        } catch (error) {
-            console.error('Error parsing WebView message:', error);
-        }
-    };
+  useEffect(() => {
+    if (isChartReady) {
+      setIsDataLoaded(false); // Reset data loaded state when interval changes
+      setIsLoading(true); // Show loading skeleton again for new interval
+      updateInterval(chartInterval);
+    }
+  }, [chartInterval, isChartReady, updateInterval]);
+
+  // Update loading state when all conditions are met
+  useEffect(() => {
+    const allReady = isWebViewLoaded && isChartReady && isDataLoaded;
+    if (allReady && isLoading) {
+      console.log('TradingViewChart: All components ready, hiding loading skeleton');
+      setIsLoading(false);
+    }
+  }, [isWebViewLoaded, isChartReady, isDataLoaded, isLoading]);
+
+  // Fallback timeout - hide loading after 15 seconds even if data not loaded
+  useEffect(() => {
+    if (isWebViewLoaded && isChartReady && !isDataLoaded) {
+      const timeout = setTimeout(() => {
+        console.log('TradingViewChart: Timeout reached, hiding loading skeleton even without data loaded signal');
+        setIsDataLoaded(true); // Force data loaded state
+      }, 15000); // 15 second timeout
+
+      return () => clearTimeout(timeout);
+    }
+  }, [isWebViewLoaded, isChartReady, isDataLoaded]);
+
+  // Log current state for debugging
+  useEffect(() => {
+    console.log('TradingViewChart: Rendering with state:', {
+      formattedSymbol,
+      interval: chartInterval,
+      isWebViewLoaded,
+      isChartReady,
+      isDataLoaded,
+      isLoading,
+    });
+  });
+
+  // Log prop changes
+  useEffect(() => {
+    console.log('TradingViewChart: Props changed:', {
+      symbol,
+      interval,
+      theme,
+      height,
+      marketType,
+      timeframe,
+    });
+  }, [symbol, interval, theme, height, marketType, timeframe]);
+
+  // Reset flags when WebView reloads
+  const handleWebViewLoadStart = useCallback(() => {
+    console.log('TradingViewChart: WebView load started');
+    setIsLoading(true);
+    setIsConfigSent(false);
+    setIsChartReady(false);
+    setIsDataLoaded(false);
+    setIsWebViewLoaded(false);
+    configSentRef.current = false; // Reset ref as well
+  }, []);
+
+  // Handle WebView load end
+  const handleWebViewLoadEnd = useCallback(() => {
+    console.log('TradingViewChart: WebView load ended');
+    setIsWebViewLoaded(true);
+    // Give the page a moment to initialize before sending config
+    setTimeout(() => {
+      if (!configSentRef.current && !isConfigSent) {
+        sendChartConfig();
+      }
+    }, 500);
+  }, [isConfigSent, sendChartConfig]);
 
     // Change symbol programmatically
-    const changeSymbol = (newSymbol: string) => {
-        const formattedNewSymbol = formatSymbolForTradingView(newSymbol);
-        webViewRef.current?.postMessage(JSON.stringify({
-            type: 'changeSymbol',
-            symbol: formattedNewSymbol
-        }));
-    };
+  const changeSymbol = useCallback((newSymbol: string) => {
+    const formattedNewSymbol = newSymbol.includes(':') ? newSymbol : `DRIFT:${newSymbol}`;
+    if (webViewRef.current && isChartReady) {
+      console.log('TradingViewChart: Programmatically changing symbol to:', formattedNewSymbol);
+      webViewRef.current.postMessage(JSON.stringify({
+        type: 'UPDATE_SYMBOL',
+        payload: { symbol: formattedNewSymbol }
+      }));
+    }
+  }, [isChartReady]);
 
     // Change timeframe programmatically
-    const changeTimeframe = (newTimeframe: string) => {
-        const newInterval = intervalMap[newTimeframe] || '1';
-        webViewRef.current?.postMessage(JSON.stringify({
-            type: 'changeInterval',
-            interval: newInterval
-        }));
-    };
-
-    // Methods are available via the component's internal state
-    // changeSymbol and changeTimeframe can be called via props
+  const changeTimeframe = useCallback((newTimeframe: string) => {
+    const newInterval = getIntervalFromTimeframe(newTimeframe);
+    if (webViewRef.current && isChartReady) {
+      console.log('TradingViewChart: Programmatically changing interval to:', newInterval);
+      webViewRef.current.postMessage(JSON.stringify({
+        type: 'UPDATE_INTERVAL',
+        payload: { interval: newInterval }
+      }));
+    }
+  }, [isChartReady]);
 
     return (
-        <View style={[styles.container, { height }]}>
-            {isLoading && (
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                </View>
-            )}
-            <WebView
-                ref={webViewRef}
-                source={{ html: createTradingViewHTML() }}
-                style={styles.webView}
-                onMessage={handleWebViewMessage}
-                javaScriptEnabled={true}
-                domStorageEnabled={true}
-                startInLoadingState={true}
-                mixedContentMode="compatibility"
-                allowsInlineMediaPlayback={true}
-                mediaPlaybackRequiresUserAction={false}
-                onLoadStart={() => setIsLoading(true)}
-                onLoadEnd={() => {
-                    // Keep loading state until chart is ready
-                }}
-                onError={(error) => {
-                    console.error('WebView error:', error);
-                    setIsLoading(false);
-                }}
-                renderLoading={() => (
-                    <View style={styles.loadingContainer}>
-                        <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-                    </View>
-                )}
-            />
-        </View>
+      <View style={[styles.container, {height}]}>
+        {isLoading && (
+          <View style={styles.loadingContainer}>
+            <ChartSkeleton width={screenWidth} height={height} />
+          </View>
+        )}
+        <WebView
+          ref={webViewRef}
+          source={{uri: 'https://tv-chart-perps.vercel.app/'}}
+          style={[styles.webView, {opacity: isLoading ? 0 : 1}]}
+          onMessage={handleWebViewMessage}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          startInLoadingState={true}
+          mixedContentMode="compatibility"
+          allowsInlineMediaPlayback={true}
+          mediaPlaybackRequiresUserAction={false}
+          nestedScrollEnabled={false}
+          bounces={false}
+          scrollEnabled={true}
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          onLoadStart={handleWebViewLoadStart}
+          onLoadEnd={handleWebViewLoadEnd}
+          onError={error => {
+            console.error('TradingViewChart: WebView error:', error);
+            setIsLoading(false);
+            setIsWebViewLoaded(false);
+            setIsChartReady(false);
+            setIsDataLoaded(false);
+          }}
+        />
+      </View>
     );
-});
+};
 
 const styles = StyleSheet.create({
     container: {
