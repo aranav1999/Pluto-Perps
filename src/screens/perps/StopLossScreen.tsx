@@ -29,8 +29,8 @@ interface StopLossScreenParams {
   positionSize: number;
   isLong: boolean;
   symbol: string;
-  existingStopLoss?: number;
-  existingTakeProfit?: number;
+  existingStopLoss?: number | null;
+  existingTakeProfit?: number | null;
 }
 
 export default function StopLossScreen() {
@@ -53,10 +53,10 @@ export default function StopLossScreen() {
 
   // State for stop loss and take profit inputs
   const [stopLossPrice, setStopLossPrice] = useState(
-    existingStopLoss ? existingStopLoss.toString() : ''
+    existingStopLoss && existingStopLoss > 0 ? existingStopLoss.toString() : ''
   );
   const [takeProfitPrice, setTakeProfitPrice] = useState(
-    existingTakeProfit ? existingTakeProfit.toString() : ''
+    existingTakeProfit && existingTakeProfit > 0 ? existingTakeProfit.toString() : ''
   );
   
   // Loading states
