@@ -1,3 +1,4 @@
-export * from './BackgroundEffects';
-export * from './Holdings';
-export * from './HeaderActions'; 
+export { BackgroundEffects } from './BackgroundEffects';
+export { Holdings } from './Holdings';
+export { HeaderActions } from './HeaderActions';
+export { BalanceSection } from './BalanceSection'; 

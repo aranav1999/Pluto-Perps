@@ -162,3 +162,79 @@ To add new routes:
 - Add appropriate middleware for authentication where needed
 - Return consistent response formats
 - Use proper HTTP status codes
+
+## User Orders Endpoint
+
+### GET `/api/users/{accountId}/order/{marketFilter}`
+
+Fetches user orders from the Drift Data API for any account. This endpoint follows the same pattern as the `getUserOrdersFromApi` method in the driftService but allows querying orders for any user account.
+
+#### Path Parameters:
+- `accountId` (required): The user's account ID (public key in base58 format)
+- `marketFilter` (required): Market type to filter by. Must be one of:
+  - `spot` - Spot market orders
+  - `perp` - Perpetual market orders
+  - `prediction` - Prediction market orders
+
+#### Query Parameters:
+- `symbol` (optional): Market symbol to filter by (e.g., `SOL-PERP`, `BTC-PERP`)
+
+#### Example Requests:
+
+```bash
+# Get perpetual market orders for a user
+GET /api/users/7BqgNYX5o7ztMZqE4wYZmj3E6GfH3m4s5j4mL9k3A1b2/order/perp
+
+# Get spot market orders for SOL market
+GET /api/users/7BqgNYX5o7ztMZqE4wYZmj3E6GfH3m4s5j4mL9k3A1b2/order/spot?symbol=SOL-PERP
+
+# Get prediction market orders
+GET /api/users/7BqgNYX5o7ztMZqE4wYZmj3E6GfH3m4s5j4mL9k3A1b2/order/prediction
+```
+
+#### Success Response:
+
+```json
+{
+  "success": true,
+  "data": {
+    // Raw response from Drift Data API
+    "records": [
+      {
+        "orderId": "123456",
+        "marketIndex": 0,
+        "orderType": "limit",
+        "direction": "long",
+        "baseAssetAmount": "1000000",
+        "price": "150000000",
+        "status": "open",
+        // ... other order fields
+      }
+    ]
+  },
+  "accountId": "7BqgNYX5o7ztMZqE4wYZmj3E6GfH3m4s5j4mL9k3A1b2",
+  "marketFilter": "perp", 
+  "symbol": "SOL-PERP"
+}
+```
+
+#### Error Responses:
+
+```json
+{
+  "success": false,
+  "error": "Invalid marketFilter. Must be one of: spot, perp, prediction"
+}
+```
+
+```json
+{
+  "success": false,
+  "error": "Failed to fetch orders from Drift API",
+  "details": {
+    // Drift API error details
+  }
+}
+```
+
+This endpoint acts as a proxy to the Drift Data API following the same patterns used in the driftService, providing consistent error handling and response formatting.

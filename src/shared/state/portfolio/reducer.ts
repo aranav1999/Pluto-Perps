@@ -69,6 +69,11 @@ export interface PortfolioState {
   birdeyeLoading: boolean;
   birdeyeError: string | null;
   
+  // Perp balance data
+  perpBalance: number;
+  perpBalanceLoading: boolean;
+  hasPerpUserAccount: boolean;
+  
   // Token visibility
   hiddenTokens: string[];
   
@@ -98,6 +103,10 @@ const initialState: PortfolioState = {
   },
   birdeyeLoading: false,
   birdeyeError: null,
+  
+  perpBalance: 0,
+  perpBalanceLoading: false,
+  hasPerpUserAccount: false,
   
   hiddenTokens: [],
   
@@ -395,21 +404,52 @@ const portfolioSlice = createSlice({
       const nativeBalanceLamports = state.heliusData.nativeBalance?.lamports || 0;
       state.solBalance = nativeBalanceLamports > 0 ? (nativeBalanceLamports / SOL_DECIMAL) : 0;
       
-      // Calculate token values from Helius data
-      const tokens = state.heliusData.items?.filter(item => item.assetType === 'token') || [];
-      const tokensValue = tokens.reduce((total, token) => {
-        const tokenBalance = token.token_info ? 
-          parseFloat((parseInt(token.token_info.balance) / Math.pow(10, token.token_info.decimals)).toFixed(token.token_info.decimals)) : 0;
-        const tokenPrice = token.token_info?.price_info?.price_per_token || 0;
-        return total + (tokenBalance * tokenPrice);
-      }, 0);
+      // Use Birdeye data for token values if available, otherwise fall back to Helius
+      let spotWalletTotal = 0;
       
-      // Add SOL value
-      const solValue = state.solBalance * state.solPrice;
-      state.totalPortfolioValue = tokensValue + solValue;
+      if (state.birdeyeData.tokens?.length > 0) {
+        // Use Birdeye data for more accurate pricing
+        const tokensValue = state.birdeyeData.tokens.reduce((total, token) => {
+          // Skip SOL token to avoid double-counting since Birdeye includes SOL as a token
+          if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
+            return total;
+          }
+          return total + (token.balanceInUSD || 0);
+        }, 0);
+        
+        // Add SOL value
+        const solValue = state.solBalance * state.solPrice;
+        spotWalletTotal = tokensValue + solValue;
+      } else {
+        // Fall back to Helius data
+        const tokens = state.heliusData.items?.filter(item => item.assetType === 'token') || [];
+        const tokensValue = tokens.reduce((total, token) => {
+          const tokenBalance = token.token_info ? 
+            parseFloat((parseInt(token.token_info.balance) / Math.pow(10, token.token_info.decimals)).toFixed(token.token_info.decimals)) : 0;
+          const tokenPrice = token.token_info?.price_info?.price_per_token || 0;
+          return total + (tokenBalance * tokenPrice);
+        }, 0);
+        
+        // Add SOL value
+        const solValue = state.solBalance * state.solPrice;
+        spotWalletTotal = tokensValue + solValue;
+      }
       
-      // If we have Birdeye data, we could also use that for total value comparison
-      // state.totalPortfolioValue = Math.max(state.totalPortfolioValue, state.birdeyeData.totalValueInUSD);
+      // Total portfolio value = spot wallet + perp balance
+      state.totalPortfolioValue = spotWalletTotal + state.perpBalance;
+    },
+    setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean }>) => {
+      state.perpBalance = action.payload.balance;
+      state.hasPerpUserAccount = action.payload.hasUserAccount;
+      portfolioSlice.caseReducers.updateComputedValues(state);
+    },
+    setPerpBalanceLoading: (state, action: PayloadAction<boolean>) => {
+      state.perpBalanceLoading = action.payload;
+    },
+    clearPerpBalance: (state) => {
+      state.perpBalance = 0;
+      state.hasPerpUserAccount = false;
+      portfolioSlice.caseReducers.updateComputedValues(state);
     },
   },
   extraReducers: (builder) => {
@@ -483,7 +523,7 @@ const portfolioSlice = createSlice({
   },
 });
 
-export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, resetTokenVisibility, updateComputedValues } = portfolioSlice.actions;
+export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, resetTokenVisibility, updateComputedValues, setPerpBalance, setPerpBalanceLoading, clearPerpBalance } = portfolioSlice.actions;
 
 export { 
   fetchHeliusPortfolio, 

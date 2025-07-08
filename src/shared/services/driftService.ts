@@ -17,6 +17,9 @@ import {
   IWallet,
   TxParams,
   OrderType,
+  getTriggerLimitOrderParams,
+  OrderTriggerCondition,
+  getTriggerMarketOrderParams
 } from '@drift-labs/sdk';
 import { getAssociatedTokenAddress } from '@solana/spl-token';
 import { Connection, Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
@@ -106,7 +109,7 @@ export class DriftService {
           confirmTransaction: true,
         }
       );
-      
+
       return signature;
     } catch (error) {
       console.error('Error signing and sending transaction:', error);
@@ -122,7 +125,7 @@ export class DriftService {
     }
     return this.driftClient.getPerpMarketAccount(marketIndex);
   }
-  
+
   public getUser(): User {
     return this.driftClient.getUser();
   }
@@ -140,7 +143,7 @@ export class DriftService {
     }
   }
 
-    public async hasSwiftAccount(): Promise<boolean> {
+  public async hasSwiftAccount(): Promise<boolean> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
@@ -239,7 +242,7 @@ export class DriftService {
     }
 
     console.log('Initializing Swift account...');
-    
+
     try {
       const txParams: TxParams = {
         computeUnits: 200_000,
@@ -252,23 +255,23 @@ export class DriftService {
       );
       const tx = await this.driftClient.buildTransaction([ix], txParams);
       console.log('Swift account initialization instruction:', ix);
-      
+
       await this.wallet.signTransaction(tx as Transaction);
       const txSig = await this.connection.sendRawTransaction(tx.serialize());
 
       console.log(`Swift account initialized successfully.`);
       console.log(`Swift account TxSig: ${txSig}`);
       console.log(`Swift account PublicKey: ${publicKey.toBase58()}`);
-      
+
       // Wait for confirmation
       await this.connection.confirmTransaction(txSig, 'confirmed');
       console.log('Swift account confirmed and ready for orders');
-      
+
       return {
         swiftAccountTxSig: txSig,
         swiftAccountPublicKey: publicKey,
       };
-      
+
     } catch (error) {
       console.error('Failed to initialize Swift account:', error);
       throw new Error('Failed to initialize Swift account. Please try again.');
@@ -300,19 +303,19 @@ export class DriftService {
     if (swiftAccountExists) {
       console.log('Swift account already exists.');
       const existingPubKey = await this.getSwiftAccountPublicKey();
-      return { 
-        swiftAccountExists: true, 
-        swiftAccountPublicKey: existingPubKey || undefined 
+      return {
+        swiftAccountExists: true,
+        swiftAccountPublicKey: existingPubKey || undefined
       };
     }
 
     console.log('Swift account not found, initializing...');
     try {
       const initResult = await this.initializeSwiftAccount(numOrders);
-      return { 
-        swiftAccountExists: false, 
+      return {
+        swiftAccountExists: false,
         swiftAccountTxSig: initResult.swiftAccountTxSig,
-        swiftAccountPublicKey: initResult.swiftAccountPublicKey 
+        swiftAccountPublicKey: initResult.swiftAccountPublicKey
       };
     } catch (error) {
       console.error('Failed to initialize Swift account:', error);
@@ -328,52 +331,52 @@ export class DriftService {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    
+
     // Get the instructions for initializing user account
     const [instructions] = await this.driftClient.getInitializeUserAccountIxs();
-    
+
     // Use TransactionService to sign and send
     const userAccountTxSig = await this.signAndSendTransaction(instructions);
-    
+
     // Wait for transaction confirmation and refresh user data
     await this.connection.confirmTransaction(userAccountTxSig, 'confirmed');
-    
+
     // Refresh the user account data in DriftClient
     await this.driftClient.fetchAccounts();
-    
+
     console.log('User account initialized successfully');
-    
+
     // Initialize Swift account for placing long/short trade orders
     let swiftAccountTxSig: string | undefined;
     let swiftAccountPublicKey: PublicKey | undefined;
-    
+
     try {
       console.log('Initializing Swift account for order placement...');
-      
+
       // Initialize Swift account with default 32 orders capacity
       const numOrders = 32;
       const txParams: TxParams = {
         computeUnits: 200_000,
         computeUnitsPrice: 50_000,
       };
-      
+
       const [swiftTxSig, swiftPubKey] = await this.driftClient.initializeSignedMsgUserOrders(
         this.wallet.publicKey,
         numOrders,
         txParams
       );
-      
+
       swiftAccountTxSig = swiftTxSig;
       swiftAccountPublicKey = swiftPubKey;
-      
+
       console.log(`Swift account initialized successfully. TxSig: ${swiftTxSig}, PublicKey: ${swiftPubKey.toBase58()}`);
-      
+
     } catch (error) {
       console.error('Failed to initialize Swift account:', error);
       // Continue without Swift account - user can still use regular orders
       console.warn('Continuing without Swift account. Swift orders will not be available.');
     }
-    
+
     return {
       userAccountTxSig,
       swiftAccountTxSig,
@@ -393,7 +396,7 @@ export class DriftService {
     swiftAccountPublicKey?: PublicKey;
   }> {
     if (!this.isInitialized) {
-        await this.init();
+      await this.init();
     }
     const userExists = await this.hasUserAccount();
     if (userExists) {
@@ -404,20 +407,20 @@ export class DriftService {
     console.log('Drift user account not found, creating both user and Swift accounts...');
     const initResult = await this.initializeUserAccount();
     console.log(`Initialized user account in transaction: ${initResult.userAccountTxSig}`);
-    
+
     if (initResult.swiftAccountTxSig) {
       console.log(`Initialized Swift account in transaction: ${initResult.swiftAccountTxSig}`);
       console.log(`Swift account public key: ${initResult.swiftAccountPublicKey?.toBase58()}`);
     }
-    
+
     // Double-check that the account is now available
     const userExistsAfterInit = await this.hasUserAccount();
     if (!userExistsAfterInit) {
       console.warn('User account may not be immediately available after initialization');
     }
-    
-    return { 
-      userExists: false, 
+
+    return {
+      userExists: false,
       userAccountTxSig: initResult.userAccountTxSig,
       swiftAccountTxSig: initResult.swiftAccountTxSig,
       swiftAccountPublicKey: initResult.swiftAccountPublicKey,
@@ -536,11 +539,13 @@ export class DriftService {
     marketIndex: number,
     direction: PositionDirection,
     amount: number,
+    stopLossPrice?: number,
+    takeProfitPrice?: number,
   ) {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    
+
     // Ensure user account exists
     const userExists = await this.hasUserAccount();
     if (!userExists) {
@@ -557,21 +562,21 @@ export class DriftService {
           computeUnits: 200_000,
           computeUnitsPrice: 50_000,
         };
-        
+
         const [swiftTxSig, swiftPubKey] = await this.driftClient.initializeSignedMsgUserOrders(
           this.wallet.publicKey,
           numOrders,
           txParams
         );
-        
+
         console.log(`Swift account initialized successfully for order placement.`);
         console.log(`Swift account TxSig: ${swiftTxSig}`);
         console.log(`Swift account PublicKey: ${swiftPubKey.toBase58()}`);
-        
+
         // Wait for confirmation
         await this.connection.confirmTransaction(swiftTxSig, 'confirmed');
         console.log('Swift account confirmed and ready for orders');
-        
+
       } catch (error) {
         console.error('Failed to initialize Swift account:', error);
         throw new Error('Failed to initialize Swift account required for order placement. Please try again.');
@@ -605,20 +610,48 @@ export class DriftService {
 
       // 2. Generate and Sign order manually (bypassing SDK's internal signing)
       const slot = await this.connection.getSlot();
+      let stopLossOrderParams = null;
+      let takeProfitOrderParams = null;
+
+      if (stopLossPrice !== undefined) {
+  stopLossOrderParams = getTriggerMarketOrderParams({
+    marketIndex,
+    marketType: MarketType.PERP,
+    direction: direction === 'long' ? 'short' : 'long',
+    baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+    triggerCondition:
+      direction === 'long' ? OrderTriggerCondition.BELOW : OrderTriggerCondition.ABOVE,
+    triggerPrice: new BN(stopLossPrice * 1e6),
+    reduceOnly: true,
+  }) as any;
+}
+
+if (takeProfitPrice !== undefined) {
+  takeProfitOrderParams = getTriggerMarketOrderParams({
+    marketIndex,
+    marketType: MarketType.PERP,
+    direction: direction === 'long' ? 'short' : 'long',
+    baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+    triggerCondition:
+      direction === 'long' ? OrderTriggerCondition.ABOVE : OrderTriggerCondition.BELOW,
+    triggerPrice: new BN(takeProfitPrice * 1e6),
+    reduceOnly: true,
+  }) as any;
+}
 
       const orderMessage = {
         signedMsgOrderParams: orderParams as OrderParams,
         subAccountId: this.driftClient.activeSubAccountId,
         slot: new BN(slot),
         uuid: generateSignedMsgUuid(),
-        stopLossOrderParams: null,
-        takeProfitOrderParams: null,
+        stopLossOrderParams,
+        takeProfitOrderParams,
       };
 
       const borshBuf = this.driftClient.encodeSignedMsgOrderParamsMessage(orderMessage);
       const msgToSign = Buffer.from(borshBuf.toString('hex'));
       console.log('Generated order message buffer, length:', borshBuf.length);
-        
+
       const signature = await this.wallet.signMessage(new Uint8Array(msgToSign));
 
       const requestPayload = {
@@ -631,46 +664,46 @@ export class DriftService {
 
       console.log('Swift API request payload prepared');
       console.log('Payload detailsss:', requestPayload);
-      
+
       try {
-      console.log('Sending request to Swift API...');
-      const response = await axios.post(
-        SWIFT_API_URL,
-        requestPayload,
-        {
-          headers: { 
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
+        console.log('Sending request to Swift API...');
+        const response = await axios.post(
+          SWIFT_API_URL,
+          requestPayload,
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
           },
-        },
-      );
-      
-      console.log('Swift API request completed successfully');
-      console.log('Response status:', response.status);
-      console.log('Response headers:', response.headers);
-      console.log('Swift order response data:', response.data);
-      
-      // Log specific response details if available
-      if (response.data) {
-        console.log('Response data type:', typeof response.data);
-        console.log('Response data keys:', Object.keys(response.data));
-        
-        // Log specific fields that might be present in the response
-        if (response.data.orderId) {
-          console.log('Order ID:', response.data.orderId);
+        );
+
+        console.log('Swift API request completed successfully');
+        console.log('Response status:', response.status);
+        console.log('Response headers:', response.headers);
+        console.log('Swift order response data:', response.data);
+
+        // Log specific response details if available
+        if (response.data) {
+          console.log('Response data type:', typeof response.data);
+          console.log('Response data keys:', Object.keys(response.data));
+
+          // Log specific fields that might be present in the response
+          if (response.data.orderId) {
+            console.log('Order ID:', response.data.orderId);
+          }
+          if (response.data.status) {
+            console.log('Order Status:', response.data.status);
+          }
+          if (response.data.message) {
+            console.log('Response Message:', response.data.message);
+          }
+          if (response.data.error) {
+            console.log('Response Error:', response.data.error);
+          }
         }
-        if (response.data.status) {
-          console.log('Order Status:', response.data.status);
-        }
-        if (response.data.message) {
-          console.log('Response Message:', response.data.message);
-        }
-        if (response.data.error) {
-          console.log('Response Error:', response.data.error);
-        }
-      }
-      
-      return response.data;
+
+        return response.data;
       } catch (error) {
         console.error('Error placing swift market order:', error);
         if (axios.isAxiosError(error) && error.response) {
@@ -700,7 +733,7 @@ export class DriftService {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
-    
+
     // Ensure user account exists
     const userExists = await this.hasUserAccount();
     if (!userExists) {
@@ -717,21 +750,21 @@ export class DriftService {
           computeUnits: 200_000,
           computeUnitsPrice: 50_000,
         };
-        
+
         const [swiftTxSig, swiftPubKey] = await this.driftClient.initializeSignedMsgUserOrders(
           this.wallet.publicKey,
           numOrders,
           txParams
         );
-        
+
         console.log(`Swift account initialized successfully for limit order placement.`);
         console.log(`Swift account TxSig: ${swiftTxSig}`);
         console.log(`Swift account PublicKey: ${swiftPubKey.toBase58()}`);
-        
+
         // Wait for confirmation
         await this.connection.confirmTransaction(swiftTxSig, 'confirmed');
         console.log('Swift account confirmed and ready for orders');
-        
+
       } catch (error) {
         console.error('Failed to initialize Swift account:', error);
         throw new Error('Failed to initialize Swift account required for order placement. Please try again.');
@@ -771,7 +804,7 @@ export class DriftService {
       const borshBuf = this.driftClient.encodeSignedMsgOrderParamsMessage(orderMessage);
       const msgToSign = Buffer.from(borshBuf.toString('hex'));
       console.log('Generated limit order message buffer, length:', borshBuf.length);
-        
+
       const signature = await this.wallet.signMessage(new Uint8Array(msgToSign));
 
       const requestPayload = {
@@ -784,24 +817,24 @@ export class DriftService {
 
       console.log('Swift API limit order request payload prepared');
       console.log('Payload details:', requestPayload);
-      
+
       try {
         console.log('Sending limit order request to Swift API...');
         const response = await axios.post(
           SWIFT_API_URL,
           requestPayload,
           {
-            headers: { 
+            headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json'
             },
           },
         );
-        
+
         console.log('Swift API limit order request completed successfully');
         console.log('Response status:', response.status);
         console.log('Swift limit order response data:', response.data);
-        
+
         return response.data;
       } catch (error) {
         console.error('Error placing swift limit order:', error);
@@ -812,6 +845,429 @@ export class DriftService {
       }
     } catch (error) {
       console.error('Error placing swift limit order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Place a Swift trigger order (stop loss or take profit)
+   * @param marketIndex - The market index to trade
+   * @param direction - LONG or SHORT position direction for the trigger order
+   * @param amount - The base asset amount to trade
+   * @param triggerPrice - The price that triggers the order
+   * @param orderType - 'market' for trigger market order, 'limit' for trigger limit order
+   * @param limitPrice - The limit price (only used for limit trigger orders)
+   * @param triggerCondition - ABOVE or BELOW trigger condition
+   * @param reduceOnly - Whether this order should only reduce existing position
+   * @returns Response from Swift API
+   */
+  public async placeSwiftTriggerOrder(
+    marketIndex: number,
+    direction: PositionDirection,
+    amount: number,
+    triggerPrice: number,
+    orderType: 'market' | 'limit' = 'market',
+    limitPrice?: number,
+    triggerCondition?: OrderTriggerCondition,
+    reduceOnly: boolean = true,
+  ) {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    // Ensure user account exists
+    const userExists = await this.hasUserAccount();
+    if (!userExists) {
+      throw new Error('User account does not exist. Please initialize account first.');
+    }
+
+    // Check if Swift account exists, if not, initialize it
+    const swiftAccountExists = await this.hasSwiftAccount();
+    if (!swiftAccountExists) {
+      console.log('Swift account not found. Initializing Swift account for trigger order placement...');
+      try {
+        const numOrders = 32; // Default number of orders
+        const txParams: TxParams = {
+          computeUnits: 200_000,
+          computeUnitsPrice: 50_000,
+        };
+
+        const [swiftTxSig, swiftPubKey] = await this.driftClient.initializeSignedMsgUserOrders(
+          this.wallet.publicKey,
+          numOrders,
+          txParams
+        );
+
+        console.log(`Swift account initialized successfully for trigger order placement.`);
+        console.log(`Swift account TxSig: ${swiftTxSig}`);
+        console.log(`Swift account PublicKey: ${swiftPubKey.toBase58()}`);
+
+        // Wait for confirmation
+        await this.connection.confirmTransaction(swiftTxSig, 'confirmed');
+        console.log('Swift account confirmed and ready for trigger orders');
+
+      } catch (error) {
+        console.error('Failed to initialize Swift account:', error);
+        throw new Error('Failed to initialize Swift account required for trigger order placement. Please try again.');
+      }
+    } else {
+      console.log('Swift account already exists, proceeding with trigger order placement');
+    }
+
+    try {
+      const triggerTypeStr = orderType === 'market' ? 'trigger market' : 'trigger limit';
+      const directionStr = direction === 'long' || direction === 'LONG' ? 'LONG' : 'SHORT';
+      console.log(
+        `Placing swift ${triggerTypeStr} order: ${directionStr} ${amount} triggered at ${triggerPrice} on market ${marketIndex}`,
+      );
+
+      // 1. Ensure direction is in correct format
+      const directionEnum = direction === 'long' || direction === 'LONG' ? PositionDirection.LONG : PositionDirection.SHORT;
+
+      // 2. Determine trigger condition if not provided
+      let finalTriggerCondition = triggerCondition;
+      if (!finalTriggerCondition) {
+        // Auto-determine trigger condition based on typical stop loss / take profit logic
+        // For LONG positions: stop loss is BELOW current price, take profit is ABOVE
+        // For SHORT positions: stop loss is ABOVE current price, take profit is BELOW
+        const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
+        const currentPrice = oracleInfo.price.toNumber() / 1e6; // Convert from micro-units
+        
+        if (isVariant(directionEnum, 'short')) {
+          // If we're placing a SHORT order (closing a LONG or opening SHORT)
+          finalTriggerCondition = triggerPrice > currentPrice 
+            ? OrderTriggerCondition.ABOVE  // Take profit for LONG position
+            : OrderTriggerCondition.BELOW; // Stop loss for LONG position
+        } else {
+          // If we're placing a LONG order (closing a SHORT or opening LONG)
+          finalTriggerCondition = triggerPrice < currentPrice
+            ? OrderTriggerCondition.BELOW  // Stop loss for SHORT position  
+            : OrderTriggerCondition.ABOVE; // Take profit for SHORT position
+        }
+      }
+
+      // 3. Define Order parameters based on order type
+      let orderParams: Partial<OrderParams>;
+      
+      if (orderType === 'market') {
+        orderParams = getTriggerMarketOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: directionEnum,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition: finalTriggerCondition,
+          triggerPrice: new BN(triggerPrice * 1e6), // Convert to micro-units
+          reduceOnly,
+        });
+      } else {
+        // Trigger limit order
+        if (!limitPrice) {
+          throw new Error('Limit price is required for trigger limit orders');
+        }
+        
+        orderParams = getTriggerLimitOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: directionEnum,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition: finalTriggerCondition,
+          triggerPrice: new BN(triggerPrice * 1e6), // Convert to micro-units
+          price: new BN(limitPrice * 1e6), // Convert limit price to micro-units
+          reduceOnly,
+        });
+      }
+
+      // 4. Generate and Sign order
+      const slot = await this.connection.getSlot();
+
+      const orderMessage = {
+        signedMsgOrderParams: orderParams as OrderParams,
+        subAccountId: this.driftClient.activeSubAccountId,
+        slot: new BN(slot),
+        uuid: generateSignedMsgUuid(),
+        stopLossOrderParams: null,
+        takeProfitOrderParams: null,
+      };
+
+      const borshBuf = this.driftClient.encodeSignedMsgOrderParamsMessage(orderMessage);
+      const msgToSign = Buffer.from(borshBuf.toString('hex'));
+      console.log(`Generated ${triggerTypeStr} order message buffer, length:`, borshBuf.length);
+
+      const signature = await this.wallet.signMessage(new Uint8Array(msgToSign));
+
+      const requestPayload = {
+        market_index: marketIndex,
+        market_type: 'perp',
+        message: borshBuf.toString('hex'),
+        signature: signature,
+        taker_authority: this.wallet.publicKey.toBase58(),
+      };
+
+      console.log(`Swift API ${triggerTypeStr} order request payload prepared`);
+      console.log('Payload details:', requestPayload);
+
+      try {
+        console.log(`Sending ${triggerTypeStr} order request to Swift API...`);
+        const response = await axios.post(
+          SWIFT_API_URL,
+          requestPayload,
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+          },
+        );
+
+        console.log(`Swift API ${triggerTypeStr} order request completed successfully`);
+        console.log('Response status:', response.status);
+        console.log(`Swift ${triggerTypeStr} order response data:`, response.data);
+
+        return response.data;
+      } catch (error) {
+        console.error(`Error placing swift ${triggerTypeStr} order:`, error);
+        if (axios.isAxiosError(error) && error.response) {
+          console.error('Swift API Error Response:', error.response.data);
+        }
+        throw error;
+      }
+    } catch (error) {
+      console.error(`Error placing swift trigger order:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Convenience method to place a stop loss order directly on-chain
+   * @param marketIndex - The market index to trade
+   * @param amount - The base asset amount to trade
+   * @param stopPrice - The stop loss trigger price
+   * @param orderType - 'market' for stop market, 'limit' for stop limit
+   * @param limitPrice - The limit price (only used for stop limit orders)
+   * @returns Transaction signature
+   */
+  public async placeStopLoss(
+    marketIndex: number,
+    amount: number,
+    stopPrice: number,
+    orderType: 'market' | 'limit' = 'market',
+    limitPrice?: number,
+  ) {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    // Ensure user account exists
+    const userExists = await this.hasUserAccount();
+    if (!userExists) {
+      throw new Error('User account does not exist. Please initialize account first.');
+    }
+
+    // Get current position to determine the correct direction for stop loss
+    const position = await this.getPerpPosition(marketIndex);
+    if (!position || position.baseAssetAmount.isZero()) {
+      throw new Error(`No open position found for market index ${marketIndex}. Cannot place stop loss.`);
+    }
+
+    const isLong = position.baseAssetAmount.gt(new BN(0));
+    const stopDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
+    const triggerCondition = isLong ? OrderTriggerCondition.BELOW : OrderTriggerCondition.ABOVE;
+
+    console.log(`Placing stop loss for ${isLong ? 'LONG' : 'SHORT'} position at price ${stopPrice}`);
+
+    try {
+      // Create trigger order parameters
+      let orderParams: OrderParams;
+      
+      if (orderType === 'market') {
+        orderParams = getTriggerMarketOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: stopDirection,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition,
+          triggerPrice: new BN(stopPrice * 1e6),
+          reduceOnly: true,
+        }) as OrderParams;
+      } else {
+        if (!limitPrice) {
+          throw new Error('Limit price is required for stop limit orders');
+        }
+        
+        orderParams = getTriggerLimitOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: stopDirection,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition,
+          triggerPrice: new BN(stopPrice * 1e6),
+          price: new BN(limitPrice * 1e6),
+          reduceOnly: true,
+        }) as OrderParams;
+      }
+
+      // Place the order directly on-chain
+      const txSig = await this.driftClient.placePerpOrder(orderParams);
+      console.log(`Stop loss order placed successfully. TxSig: ${txSig}`);
+      
+      return txSig;
+
+    } catch (error) {
+      console.error('Error placing stop loss order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Convenience method to place a take profit order directly on-chain
+   * @param marketIndex - The market index to trade  
+   * @param amount - The base asset amount to trade
+   * @param takeProfitPrice - The take profit trigger price
+   * @param orderType - 'market' for take profit market, 'limit' for take profit limit
+   * @param limitPrice - The limit price (only used for take profit limit orders)
+   * @returns Transaction signature
+   */
+  public async placeTakeProfit(
+    marketIndex: number,
+    amount: number,
+    takeProfitPrice: number,
+    orderType: 'market' | 'limit' = 'market',
+    limitPrice?: number,
+  ) {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    // Ensure user account exists
+    const userExists = await this.hasUserAccount();
+    if (!userExists) {
+      throw new Error('User account does not exist. Please initialize account first.');
+    }
+
+    // Get current position to determine the correct direction for take profit
+    const position = await this.getPerpPosition(marketIndex);
+    if (!position || position.baseAssetAmount.isZero()) {
+      throw new Error(`No open position found for market index ${marketIndex}. Cannot place take profit.`);
+    }
+
+    const isLong = position.baseAssetAmount.gt(new BN(0));
+    const takeProfitDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
+    const triggerCondition = isLong ? OrderTriggerCondition.ABOVE : OrderTriggerCondition.BELOW;
+
+    console.log(`Placing take profit for ${isLong ? 'LONG' : 'SHORT'} position at price ${takeProfitPrice}`);
+
+    try {
+      // Create trigger order parameters
+      let orderParams: OrderParams;
+      
+      if (orderType === 'market') {
+        orderParams = getTriggerMarketOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: takeProfitDirection,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition,
+          triggerPrice: new BN(takeProfitPrice * 1e6),
+          reduceOnly: true,
+        }) as OrderParams;
+      } else {
+        if (!limitPrice) {
+          throw new Error('Limit price is required for take profit limit orders');
+        }
+        
+        orderParams = getTriggerLimitOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: takeProfitDirection,
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition,
+          triggerPrice: new BN(takeProfitPrice * 1e6),
+          price: new BN(limitPrice * 1e6),
+          reduceOnly: true,
+        }) as OrderParams;
+      }
+
+      // Place the order directly on-chain
+      const txSig = await this.driftClient.placePerpOrder(orderParams);
+      console.log(`Take profit order placed successfully. TxSig: ${txSig}`);
+      
+      return txSig;
+
+    } catch (error) {
+      console.error('Error placing take profit order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Place both stop loss and take profit orders for a position
+   * @param marketIndex - The market index to trade
+   * @param amount - The base asset amount to trade
+   * @param stopLossPrice - The stop loss trigger price (optional)
+   * @param takeProfitPrice - The take profit trigger price (optional)
+   * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
+   * @returns Object containing transaction signatures for placed orders
+   */
+  public async placeStopLossAndTakeProfit(
+    marketIndex: number,
+    amount: number,
+    stopLossPrice?: number,
+    takeProfitPrice?: number,
+    orderType: 'market' | 'limit' = 'market',
+  ): Promise<{
+    stopLossSignature?: string;
+    takeProfitSignature?: string;
+  }> {
+    const results: {
+      stopLossSignature?: string;
+      takeProfitSignature?: string;
+    } = {};
+
+    try {
+      // Place orders concurrently if both prices are provided
+      const promises: Promise<any>[] = [];
+      
+      if (stopLossPrice) {
+        promises.push(
+          this.placeStopLoss(marketIndex, amount, stopLossPrice, orderType)
+            .then(sig => ({ type: 'stopLoss', signature: sig }))
+            .catch(error => ({ type: 'stopLoss', error }))
+        );
+      }
+      
+      if (takeProfitPrice) {
+        promises.push(
+          this.placeTakeProfit(marketIndex, amount, takeProfitPrice, orderType)
+            .then(sig => ({ type: 'takeProfit', signature: sig }))
+            .catch(error => ({ type: 'takeProfit', error }))
+        );
+      }
+
+      if (promises.length === 0) {
+        throw new Error('Either stop loss price or take profit price must be provided');
+      }
+
+      const outcomes = await Promise.all(promises);
+      
+      // Process results
+      for (const outcome of outcomes) {
+        if (outcome.error) {
+          console.error(`Error placing ${outcome.type} order:`, outcome.error);
+          throw outcome.error;
+        } else {
+          if (outcome.type === 'stopLoss') {
+            results.stopLossSignature = outcome.signature;
+          } else if (outcome.type === 'takeProfit') {
+            results.takeProfitSignature = outcome.signature;
+          }
+        }
+      }
+
+      console.log('Successfully placed trigger orders:', results);
+      return results;
+
+    } catch (error) {
+      console.error('Error placing stop loss and take profit orders:', error);
       throw error;
     }
   }
@@ -827,22 +1283,22 @@ export class DriftService {
   ): Promise<any> {
     try {
       let url = `${DATA_API_URL}/market/${symbol}/trades`;
-      
+
       // Add date path if provided
       if (options?.year && options?.month && options?.day) {
         url += `/${options.year}/${options.month}/${options.day}`;
       }
-      
+
       // Add query parameters if provided
       const queryParams = new URLSearchParams();
       if (options?.limit) {
         queryParams.append('limit', options.limit.toString());
       }
-      
+
       if (queryParams.toString()) {
         url += `?${queryParams.toString()}`;
       }
-      
+
       const response = await axios.get(url);
       return response.data;
     } catch (error) {
@@ -881,7 +1337,7 @@ export class DriftService {
   ): Promise<any> {
     try {
       let url = `${DATA_API_URL}/market/${symbol}/candles/${resolution}`;
-      
+
       // Add query parameters if provided
       const queryParams = new URLSearchParams();
       if (options?.limit) {
@@ -893,14 +1349,14 @@ export class DriftService {
       if (options?.endTime) {
         queryParams.append('endTime', options.endTime.toString());
       }
-      
+
       if (queryParams.toString()) {
         url += `?${queryParams.toString()}`;
       }
-      
+
       console.log(`Fetching candles from URL: ${url}`);
       const response = await axios.get(url);
-      
+
       // Extract the records array from the API response
       if (response.data && response.data.success && response.data.records) {
         console.log(`✅ API returned ${response.data.records.length} candle records`);
@@ -926,8 +1382,8 @@ export class DriftService {
    * @returns Promise with candle data
    */
   public async getRecentMarketCandles(
-    symbol: string, 
-    resolution: number = 1, 
+    symbol: string,
+    resolution: number = 1,
     limit: number = 15
   ): Promise<any> {
     return this.getMarketCandles(symbol, resolution, { limit });
@@ -1017,16 +1473,19 @@ export class DriftService {
   }
 
   public async getUserOrdersFromApi(
-    marketFilter: 'open' | 'filled' | 'all' = 'open',
+    marketFilter: 'spot' | 'perp' | 'prediction' = 'perp',
     symbol?: string,
   ): Promise<any> {
     try {
-      const accountId = this.wallet.publicKey.toBase58();
+      const accountId = this.getUser().userAccountPublicKey;
       let url = `${DATA_API_URL}/user/${accountId}/orders/${marketFilter}`;
       if (symbol) {
         url += `/${symbol}`;
       }
+      console.log(`🌐 API URL: ${url}`);
       const response = await axios.get(url);
+      console.log(`📊 Raw API response:`, response.data);
+      console.log("order", this.getOpenOrders());
       return response.data;
     } catch (error) {
       console.error('Error fetching user orders from API:', error);
@@ -1216,5 +1675,83 @@ export class DriftService {
       throw new Error("User account doesn't exist.");
     }
     return user.getLeverage();
+  }
+
+  /**
+   * Cancel an order by order ID
+   * @param orderId - The order ID to cancel
+   * @returns Promise with transaction signature
+   */
+  public async cancelOrder(orderId: number): Promise<string> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      console.log(`Cancelling order with ID: ${orderId}`);
+      const txSig = await this.driftClient.cancelOrder(orderId);
+      console.log(`Order ${orderId} cancelled successfully. TxSig: ${txSig}`);
+      return txSig;
+    } catch (error) {
+      console.error(`Error cancelling order ${orderId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Close a perpetual position by placing a market order in the opposite direction
+   * @param marketIndex - The market index of the position to close
+   * @returns Promise with the response from Swift API or transaction signature
+   */
+  public async closePosition(marketIndex: number): Promise<any> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      // Get the current position
+      const position = await this.getPerpPosition(marketIndex);
+      if (!position || position.baseAssetAmount.isZero()) {
+        throw new Error(`No open position found for market index ${marketIndex}`);
+      }
+
+      // Determine the opposite direction and position size
+      const isLong = position.baseAssetAmount.gt(new BN(0));
+      const oppositeDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
+
+      // Get position size in base precision and convert to human readable amount
+      const positionSizeBase = position.baseAssetAmount.abs();
+
+      // Convert from base precision to human readable amount using Drift's precision constants
+      // Base precision is typically 1e9 for most perp markets
+      const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
+
+      console.log(`Closing ${isLong ? 'LONG' : 'SHORT'} position of size ${positionSizeNumber} on market ${marketIndex}`);
+      console.log(`Placing ${oppositeDirection} market order to close position`);
+
+      // Place a market order in the opposite direction to close the position
+      const result = await this.placeSwiftMarketOrder(
+        marketIndex,
+        oppositeDirection,
+        positionSizeNumber
+      );
+
+      console.log(`Position close order placed successfully`);
+      return result;
+
+    } catch (error) {
+      console.error(`Error closing position for market ${marketIndex}:`, error);
+      throw error;
+    }
   }
 }

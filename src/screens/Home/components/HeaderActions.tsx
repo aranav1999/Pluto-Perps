@@ -22,7 +22,7 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
   const { t } = useTranslation();
 
   return (
-    <View style={[styles.actionButtonsRow, { marginTop: 16, marginBottom: 8 }]}>
+    <View style={[styles.actionButtonsRow, { marginTop: 0, marginBottom: 32 }]}>
       <TouchableOpacity style={styles.actionButton} onPress={onSend}>
         <View style={styles.actionButtonBorder} />
         <View style={styles.actionButtonSharpShine} />
