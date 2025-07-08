@@ -1,11 +1,12 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useRef, useState, useEffect } from 'react';
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
+import { BalanceSection } from './BalanceSection';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
@@ -33,6 +34,10 @@ interface HoldingsProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
+  // BalanceSection props
+  spotBalance: number;
+  perpBalance: number;
+  balanceSectionLoading: boolean;
 }
 
 export const Holdings: React.FC<HoldingsProps> = ({
@@ -52,42 +57,81 @@ export const Holdings: React.FC<HoldingsProps> = ({
   formatUsd,
   getProfitColor,
   getProfitPrefix,
+  // BalanceSection props
+  spotBalance,
+  perpBalance,
+  balanceSectionLoading,
 }) => {
   const { t } = useTranslation();
+  const slideAnim = useRef(new Animated.Value(0)).current;
+  const [containerWidth, setContainerWidth] = useState(0);
+  const PADDING = 4; // Corresponds to the padding in tabContainer
+
+  useEffect(() => {
+    if (containerWidth > 0) {
+      const tabWidth = (containerWidth - PADDING * 2) / 2;
+      const targetValue = activeTab === 'holdings' ? 0 : tabWidth;
+
+      Animated.spring(slideAnim, {
+        toValue: targetValue,
+        useNativeDriver: true, // Use native driver for smoother animation
+        tension: 70,
+        friction: 12,
+      }).start();
+    }
+  }, [activeTab, containerWidth]);
+
+  const animatedStyle = {
+    transform: [{ translateX: slideAnim }],
+    width: containerWidth > 0 ? (containerWidth - PADDING * 2) / 2 : '50%',
+  };
 
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
-      <View style={styles.tabContainer}>
+      <View
+        style={styles.tabContainer}
+        onLayout={(event) => {
+          if (containerWidth === 0) {
+            setContainerWidth(event.nativeEvent.layout.width);
+          }
+        }}
+      >
+        <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === 'holdings' && styles.activeTab
-          ]}
+          style={styles.tab}
           onPress={() => setActiveTab('holdings')}
         >
           <Text style={[
             styles.tabText,
             activeTab === 'holdings' && styles.activeTabText
           ]}>
-            Holdings
+            Spot Wallet
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === 'perps' && styles.activeTab
-          ]}
+          style={styles.tab}
           onPress={() => setActiveTab('perps')}
         >
           <Text style={[
             styles.tabText,
             activeTab === 'perps' && styles.activeTabText
           ]}>
-            ♾️ Perps
+            Open Positions
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Balance Section - Dynamic based on active tab */}
+      <BalanceSection
+        activeTab={activeTab}
+        spotBalance={spotBalance}
+        perpBalance={perpBalance}
+        availableCollateral={driftAvailableCollateral}
+        isLoading={balanceSectionLoading}
+        onTransferToPerps={onDriftDeposit}
+        onTransferToSpot={onTransferToSpot}
+      />
 
       {/* Holdings Tab Content */}
       {activeTab === 'holdings' && (

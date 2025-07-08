@@ -36,6 +36,8 @@ import { PositionDirection } from '@drift-labs/sdk';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import TradingViewChart from '@/components/TradingViewChart';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 
 
 const formatUsd = (value: number | string) => {
@@ -83,6 +85,7 @@ const InfoRow = ({
 const PerpsScreen = () => {
   const route = useRoute();
   const navigation = useNavigation();
+  const dispatch = useAppDispatch();
 
   const [value, setValue] = React.useState(0);
   const [amount, setAmount] = React.useState('');
@@ -624,20 +627,15 @@ const PerpsScreen = () => {
     setWithdrawAmount(value);
   };
 
-  const handleWithdrawQuickAmount = (percentage: number) => {
-    const driftBalance = driftBalances[selectedWithdrawToken];
-    if (driftBalance && driftBalance.usdValue > 0) {
-      const amount = (driftBalance.usdValue * percentage / 100).toFixed(2);
-      setWithdrawAmount(amount);
+  const handleWithdrawKeypadPress = React.useCallback((key: string) => {
+    if (key === 'backspace') {
+      setWithdrawAmount(prev => prev.slice(0, -1));
+    } else if (key === '.') {
+      setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
+    } else {
+      setWithdrawAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
     }
-  };
-
-  const handleWithdrawMaxAmount = () => {
-    const driftBalance = driftBalances[selectedWithdrawToken];
-    if (driftBalance && driftBalance.usdValue > 0) {
-      setWithdrawAmount(driftBalance.usdValue.toFixed(2));
-    }
-  };
+  }, []);
 
   const handleCloseWithdrawModal = () => {
     setWithdrawModalVisible(false);
@@ -650,6 +648,7 @@ const PerpsScreen = () => {
 
     try {
       setIsLoadingBalance(true);
+      dispatch(setPerpBalanceLoading(true));
 
       // Check if user account exists
       const userExists = await driftService.hasUserAccount();
@@ -661,13 +660,19 @@ const PerpsScreen = () => {
         // Convert from BN to number (assuming USDC with 6 decimals)
         const balanceNumber = totalCollateral.toNumber() / 1e6;
         setBalance(balanceNumber);
+
+        // Update Redux state
+        dispatch(setPerpBalance({ balance: balanceNumber, hasUserAccount: true }));
       } else {
         setBalance(0);
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
       }
     } catch (error) {
       console.error('Error refreshing drift balance:', error);
+      dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
     } finally {
       setIsLoadingBalance(false);
+      dispatch(setPerpBalanceLoading(false));
     }
   };
 
@@ -954,6 +959,7 @@ const PerpsScreen = () => {
     const loadDriftBalance = async () => {
       if (isInitializing) {
         setIsLoadingBalance(true);
+        dispatch(setPerpBalanceLoading(true));
         return;
       }
 
@@ -961,11 +967,14 @@ const PerpsScreen = () => {
         setIsLoadingBalance(false);
         setBalance(0);
         setHasUserAccount(false);
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        dispatch(setPerpBalanceLoading(false));
         return;
       }
 
       try {
         setIsLoadingBalance(true);
+        dispatch(setPerpBalanceLoading(true));
 
         // Check if user account exists
         const userExists = await driftService.hasUserAccount();
@@ -977,20 +986,26 @@ const PerpsScreen = () => {
           // Convert from BN to number (assuming USDC with 6 decimals)
           const balanceNumber = totalCollateral.toNumber() / 1e6;
           setBalance(balanceNumber);
+
+          // Update Redux state
+          dispatch(setPerpBalance({ balance: balanceNumber, hasUserAccount: true }));
         } else {
           setBalance(0);
+          dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
         }
       } catch (error) {
         console.error('Error loading drift balance:', error);
         setBalance(0);
         setHasUserAccount(false);
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
       } finally {
         setIsLoadingBalance(false);
+        dispatch(setPerpBalanceLoading(false));
       }
     };
 
     loadDriftBalance();
-  }, [driftService, isInitializing]);
+  }, [driftService, isInitializing, dispatch]);
 
   // Fetch orders when user has account and service is available (for inline display)
   React.useEffect(() => {
@@ -1706,188 +1721,138 @@ const PerpsScreen = () => {
         visible={isWithdrawModalVisible}
         onRequestClose={handleCloseWithdrawModal}
       >
-        <View style={depositModalStyles.overlay}>
-          <View style={depositModalStyles.container}>
+        <View style={newDepositModalStyles.overlay}>
+          <View style={newDepositModalStyles.container}>
             {/* Header */}
-            <View style={depositModalStyles.header}>
-              <TouchableOpacity onPress={handleCloseWithdrawModal}>
-                <Text style={depositModalStyles.closeButton}>✕</Text>
+            <View style={newDepositModalStyles.header}>
+              <TouchableOpacity onPress={handleCloseWithdrawModal} style={newDepositModalStyles.backButton}>
+                <Text style={newDepositModalStyles.backButtonText}>←</Text>
               </TouchableOpacity>
+              <Text style={newDepositModalStyles.headerTitle}>Withdraw From Pluto Perps</Text>
+              <View style={{ width: 40 }} />
             </View>
 
-            {/* Title */}
-            <Text style={depositModalStyles.title}>Withdraw From{'\n'}Pluto Perps</Text>
+            {/* Amount and Token Display */}
+            <View style={newDepositModalStyles.amountSection}>
+              <View style={newDepositModalStyles.amountContainer}>
+                <Text style={newDepositModalStyles.amountNumber}>
+                  {withdrawAmount || '0'}
+                </Text>
+                <Text style={newDepositModalStyles.tokenSymbol}>
+                  USDC
+                </Text>
+              </View>
 
-            {/* Amount Display */}
-            <Text style={depositModalStyles.amount}>
-              ${withdrawAmount || '0'}
-            </Text>
+              {/* Balance Display */}
+              <Text style={newDepositModalStyles.balanceText}>
+                Available Balance: {balance.toFixed(2)} USDC
+              </Text>
 
-            {/* Token Selector */}
-            <View style={depositModalStyles.tokenSelector}>
+              {/* Token Selector */}
               <TouchableOpacity
-                style={depositModalStyles.tokenContainer}
+                style={newDepositModalStyles.tokenSelector}
                 onPress={() => setWithdrawTokenSelectionModalVisible(true)}
               >
                 <TokenIcon
                   tokenName={selectedWithdrawToken}
-                  size={20}
+                  size={24}
                   style={{ marginRight: 8 }}
                 />
-                <Text style={depositModalStyles.tokenText}>{selectedWithdrawToken}</Text>
-                <Text style={depositModalStyles.dropdownIcon}>▼</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Available Balance Display */}
-            <Text style={depositModalStyles.feeNotice}>
-              Available Balance: ${balance.toFixed(2)}
-            </Text>
-
-            {/* Quick Amount Buttons */}
-            <View style={depositModalStyles.quickAmountContainer}>
-              <TouchableOpacity
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleWithdrawQuickAmount(25)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>25%</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleWithdrawQuickAmount(50)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>50%</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={depositModalStyles.quickAmountButton}
-                onPress={() => handleWithdrawQuickAmount(75)}
-              >
-                <Text style={depositModalStyles.quickAmountText}>75%</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={depositModalStyles.quickAmountButton}
-                onPress={handleWithdrawMaxAmount}
-              >
-                <Text style={depositModalStyles.quickAmountText}>MAX</Text>
+                <Text style={newDepositModalStyles.tokenSelectorText}>
+                  {selectedWithdrawToken === 'Solana' ? 'SOL' : selectedWithdrawToken}
+                </Text>
+                <Text style={newDepositModalStyles.dropdownIcon}>▼</Text>
               </TouchableOpacity>
             </View>
 
             {/* Numeric Keypad */}
-            <View style={depositModalStyles.keypad}>
-              <View style={depositModalStyles.keypadRow}>
+            <View style={newDepositModalStyles.keypad}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['1', '2', '3'].map((key) => (
                   <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
-                    onPress={() => {
-                      if (key === 'backspace') {
-                        setWithdrawAmount(prev => prev.slice(0, -1));
-                      } else if (key === '.') {
-                        setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
-                      } else {
-                        setWithdrawAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
-                      }
-                    }}
+                    style={newDepositModalStyles.keypadButton}
+                    onPress={() => handleWithdrawKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['4', '5', '6'].map((key) => (
                   <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
-                    onPress={() => {
-                      if (key === 'backspace') {
-                        setWithdrawAmount(prev => prev.slice(0, -1));
-                      } else if (key === '.') {
-                        setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
-                      } else {
-                        setWithdrawAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
-                      }
-                    }}
+                    style={newDepositModalStyles.keypadButton}
+                    onPress={() => handleWithdrawKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
+              <View style={newDepositModalStyles.keypadRow}>
                 {['7', '8', '9'].map((key) => (
                   <TouchableOpacity
                     key={key}
-                    style={depositModalStyles.keypadButton}
-                    onPress={() => {
-                      if (key === 'backspace') {
-                        setWithdrawAmount(prev => prev.slice(0, -1));
-                      } else if (key === '.') {
-                        setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
-                      } else {
-                        setWithdrawAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
-                      }
-                    }}
+                    style={newDepositModalStyles.keypadButton}
+                    onPress={() => handleWithdrawKeypadPress(key)}
                   >
-                    <Text style={depositModalStyles.keypadText}>{key}</Text>
+                    <Text style={newDepositModalStyles.keypadText}>{key}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={depositModalStyles.keypadRow}>
+              <View style={newDepositModalStyles.keypadRow}>
                 <TouchableOpacity
-                  style={depositModalStyles.keypadButton}
-                  onPress={() => {
-                    setWithdrawAmount(prev => prev.includes('.') ? prev : prev + '.');
-                  }}
+                  style={newDepositModalStyles.keypadButton}
+                  onPress={() => handleWithdrawKeypadPress('.')}
                 >
-                  <Text style={depositModalStyles.keypadText}>.</Text>
+                  <Text style={newDepositModalStyles.keypadText}>.</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={depositModalStyles.keypadButton}
-                  onPress={() => {
-                    setWithdrawAmount(prev => (prev === '0') ? '0' : prev + '0');
-                  }}
+                  style={newDepositModalStyles.keypadButton}
+                  onPress={() => handleWithdrawKeypadPress('0')}
                 >
-                  <Text style={depositModalStyles.keypadText}>0</Text>
+                  <Text style={newDepositModalStyles.keypadText}>0</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={depositModalStyles.keypadButton}
-                  onPress={() => {
-                    setWithdrawAmount(prev => prev.slice(0, -1));
-                  }}
+                  style={newDepositModalStyles.keypadButton}
+                  onPress={() => handleWithdrawKeypadPress('backspace')}
                 >
-                  <Text style={depositModalStyles.keypadText}>←</Text>
+                  <Text style={newDepositModalStyles.keypadText}>←</Text>
                 </TouchableOpacity>
               </View>
             </View>
 
-            {/* Action Button */}
-            <View style={depositModalStyles.actionContainer}>
-              {parseFloat(withdrawAmount) > 0 && parseFloat(withdrawAmount) <= balance ? (
-                <TouchableOpacity
-                  style={[
-                    depositModalStyles.depositActionButton,
-                    isProcessingWithdraw && { opacity: 0.7 }
-                  ]}
-                  onPress={handleWithdraw}
-                  disabled={isProcessingWithdraw}
-                >
-                  {isProcessingWithdraw ? (
-                    <ActivityIndicator color={COLORS.white} />
-                  ) : (
-                    <Text style={depositModalStyles.depositActionButtonText}>
-                      Withdraw ${withdrawAmount}
+            {/* Action Button with Curve Effect */}
+            <View style={newDepositModalStyles.bottomSection}>
+              <View style={newDepositModalStyles.actionContainer}>
+                {parseFloat(withdrawAmount) > 0 && parseFloat(withdrawAmount) <= balance ? (
+                  <TouchableOpacity
+                    style={[
+                      newDepositModalStyles.depositActionButton,
+                      isProcessingWithdraw && { opacity: 0.7 }
+                    ]}
+                    onPress={handleWithdraw}
+                    disabled={isProcessingWithdraw}
+                  >
+                    {isProcessingWithdraw ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={newDepositModalStyles.depositActionButtonText}>
+                        Withdraw
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[newDepositModalStyles.minimumButton, { opacity: 0.5 }]}
+                    disabled={true}
+                  >
+                    <Text style={newDepositModalStyles.minimumButtonText}>
+                      {parseFloat(withdrawAmount) > balance ? 'Insufficient Balance' : 'Enter Amount'}
                     </Text>
-                  )}
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={[depositModalStyles.minimumButton, { opacity: 0.5 }]}
-                  disabled={true}
-                >
-                  <Text style={depositModalStyles.minimumButtonText}>
-                    {parseFloat(withdrawAmount) > balance ? 'Insufficient Balance' : 'Enter Amount'}
-                  </Text>
-                </TouchableOpacity>
-              )}
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
         </View>

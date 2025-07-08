@@ -16,11 +16,11 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
-import { fetchAllPortfolioData, toggleAndSaveTokenVisibility } from '@/shared/state/portfolio/reducer';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, BalanceSection } from './components';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -87,16 +87,19 @@ export default function HomeScreen() {
     totalPortfolioValue,
     solBalance,
     solPrice,
+    perpBalance,
+    perpBalanceLoading,
+    hasPerpUserAccount,
     isInitialized
   } = portfolioState;
 
   // Memoized portfolio values to prevent unnecessary re-renders
   const stablePortfolioData = React.useMemo(() => ({
-    totalValue: birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue,
+    totalValue: totalPortfolioValue, // Always use computed total that includes perp balance
     solBalance,
     solPrice,
     tokens: birdeyeData.tokens || []
-  }), [birdeyeData.totalValueInUSD, birdeyeData.tokens, totalPortfolioValue, solBalance, solPrice]);
+  }), [totalPortfolioValue, birdeyeData.tokens, solBalance, solPrice]);
 
   // Filter visible tokens based on hiddenTokens - memoize to prevent re-renders with stable keys
   const visibleBirdeyeTokens = React.useMemo(() => {
@@ -121,13 +124,26 @@ export default function HomeScreen() {
   const holdingsSectionTranslateY = useRef(new Animated.Value(30)).current;
 
   // Loading state - show loading if either API is loading and we don't have initialized data
-  const loading = (heliusLoading || birdeyeLoading) && !isInitialized;
+  const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
 
   // Error state - show error only if both APIs failed
   const error = heliusError && birdeyeError;
 
   // Calculate SOL value
   const solValue = solBalance * solPrice;
+
+  // Calculate spot wallet value (SOL + tokens from birdeye, excluding perp)
+  const spotWalletValue = React.useMemo(() => {
+    // Exclude SOL from token values to avoid double-counting since Birdeye includes SOL as a token
+    const tokenValue = birdeyeData.tokens?.reduce((total, token) => {
+      // Skip SOL token to avoid double-counting
+      if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
+        return total;
+      }
+      return total + (token.balanceInUSD || 0);
+    }, 0) || 0;
+    return solValue + tokenValue;
+  }, [solValue, birdeyeData.tokens]);
 
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;
@@ -191,21 +207,21 @@ export default function HomeScreen() {
   useEffect(() => {
     const loadDriftData = async () => {
       if (isDriftInitializing) {
-        setIsDriftLoading(true);
+        dispatch(setPerpBalanceLoading(true));
         return;
       }
 
       if (!driftService) {
-        setIsDriftLoading(false);
+        dispatch(setPerpBalanceLoading(false));
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
         return;
       }
 
       try {
-        setIsDriftLoading(true);
-        
+        dispatch(setPerpBalanceLoading(true));
+
         // Check if user account exists
         const userExists = await driftService.hasUserAccount();
-        setHasDriftUserAccount(userExists);
 
         if (userExists) {
           // Get financial data from drift
@@ -230,26 +246,35 @@ export default function HomeScreen() {
           const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
           const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
 
+          // Use total collateral as the perp balance
+          dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
+
           setDriftAvailableCollateral(freeCollateralUsd);
           setDriftUtilizedCollateral(marginRequirementUsd);
           setDriftUnrealizedProfit(unrealizedPnlUsd + unrealizedFundingPnlUsd);
+          setHasDriftUserAccount(true);
         } else {
+          dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
           setDriftAvailableCollateral(0);
           setDriftUtilizedCollateral(0);
           setDriftUnrealizedProfit(0);
+          setHasDriftUserAccount(false);
         }
       } catch (error) {
         console.error('Error loading drift data:', error);
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
         setDriftAvailableCollateral(0);
         setDriftUtilizedCollateral(0);
         setDriftUnrealizedProfit(0);
+        setHasDriftUserAccount(false);
       } finally {
+        dispatch(setPerpBalanceLoading(false));
         setIsDriftLoading(false);
       }
     };
 
     loadDriftData();
-  }, [driftService, isDriftInitializing]);
+  }, [driftService, isDriftInitializing, dispatch]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {
@@ -467,7 +492,7 @@ export default function HomeScreen() {
   const handleDriftDeposit = () => {
     // Navigate to MainTabs and then to Perps tab with openDeposit parameter
     console.log('Navigating to Perps tab with deposit modal...');
-    
+
     try {
       // Navigate to MainTabs with Perps as the target screen and openDeposit parameter
       navigation.dispatch(
@@ -494,7 +519,7 @@ export default function HomeScreen() {
   const handleTransferToSpot = () => {
     // Navigate to MainTabs and then to Perps tab with openWithdraw parameter
     console.log('Navigating to Perps tab with withdraw modal...');
-    
+
     try {
       // Navigate to MainTabs with Perps as the target screen and openWithdraw parameter
       navigation.dispatch(
@@ -614,6 +639,10 @@ export default function HomeScreen() {
                 formatUsd={formatUsd}
                 getProfitColor={getProfitColor}
                 getProfitPrefix={getProfitPrefix}
+                // BalanceSection props
+                spotBalance={spotWalletValue}
+                perpBalance={perpBalance}
+                balanceSectionLoading={loading || perpBalanceLoading}
               />
             </Animated.View>
           </ScrollView>
