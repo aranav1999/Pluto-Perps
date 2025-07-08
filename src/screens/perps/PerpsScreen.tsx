@@ -37,6 +37,7 @@ import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/nativ
 import TradingViewChart from '@/components/TradingViewChart';
 import { LinearGradient } from 'expo-linear-gradient';
 
+
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
   if (isNaN(num)) return '$0';
@@ -108,17 +109,8 @@ const PerpsScreen = () => {
   const [isLoadingBalance, setIsLoadingBalance] = useState(true);
   const [isProcessingDeposit, setIsProcessingDeposit] = useState(false);
 
-  // Long Order Modal State
-  const [isLongOrderModalVisible, setLongOrderModalVisible] = useState(false);
-  const [orderSize, setOrderSize] = useState(15);
-  const [leverage, setLeverage] = useState(10);
+  // Order processing state
   const [isProcessingOrder, setIsProcessingOrder] = useState(false);
-
-  // Short Order Modal State
-  const [isShortOrderModalVisible, setShortOrderModalVisible] = useState(false);
-  const [shortOrderSize, setShortOrderSize] = useState(15);
-  const [shortLeverage, setShortLeverage] = useState(10);
-  const [isProcessingShortOrder, setIsProcessingShortOrder] = useState(false);
 
   // Order Confirmation Modal State
   const [isOrderConfirmationVisible, setOrderConfirmationVisible] = useState(false);
@@ -176,7 +168,7 @@ const PerpsScreen = () => {
     console.log('Volume update:', volume);
   }, []);
 
-  // Check for navigation params to auto-open deposit or withdraw modal
+  // Check for navigation params to auto-open modals or handle leverage selection
   useFocusEffect(
     React.useCallback(() => {
       const params = route.params as any;
@@ -194,6 +186,19 @@ const PerpsScreen = () => {
 
         // Clear the parameter to prevent auto-opening on subsequent visits
         navigation.setParams({ openWithdraw: undefined } as any);
+      } else if (params?.openOrderConfirmation && params?.leverage && params?.isLong !== undefined) {
+        // Auto-open order confirmation after leverage selection
+        console.log('Auto-opening order confirmation with leverage:', params.leverage);
+        setIsLongOrder(params.isLong);
+        handleShowOrderConfirmation(params.leverage);
+
+        // Clear the parameters
+        navigation.setParams({
+          openOrderConfirmation: undefined,
+          leverage: undefined,
+          isLong: undefined,
+          amount: undefined
+        } as any);
       }
     }, [route.params, navigation])
   );
@@ -747,38 +752,33 @@ const PerpsScreen = () => {
     }
   }, [driftService, depositAmount, handleCloseDepositModal]);
 
-  // Long Order Modal handlers
+  // Navigation handlers
   const handleOpenLongOrder = React.useCallback(() => {
-    // Use the amount from the main screen, or default to 15 if empty
-    const amountValue = parseFloat(amount) || 15;
-    setOrderSize(amountValue);
-    setLongOrderModalVisible(true);
-  }, [amount]);
+    (navigation as any).navigate('LeverageScreen', {
+      isLong: true,
+      selectedMarket: selectedMarket?.ticker_id || 'SOL-PERP',
+      amount: amount || '15',
+    });
+  }, [navigation, selectedMarket, amount]);
 
-  const handleCloseLongOrder = React.useCallback(() => {
-    setLongOrderModalVisible(false);
-    setOrderSize(15);
-    setLeverage(10);
-  }, []);
+  const handleOpenShortOrder = React.useCallback(() => {
+    (navigation as any).navigate('LeverageScreen', {
+      isLong: false,
+      selectedMarket: selectedMarket?.ticker_id || 'SOL-PERP',
+      amount: amount || '15',
+    });
+  }, [navigation, selectedMarket, amount]);
 
-  const handleLeverageChange = React.useCallback((value: number) => {
-    setLeverage(value);
-  }, []);
-
-  const handleOrderSizeChange = React.useCallback((value: string) => {
-    const numValue = parseFloat(value);
-    if (!isNaN(numValue) && numValue >= 0) {
-      setOrderSize(numValue);
-    }
-  }, []);
-
-  const handleShowOrderConfirmation = React.useCallback(async () => {
+  const handleShowOrderConfirmation = React.useCallback(async (leverage?: number) => {
     if (!driftService || !selectedMarket) {
       Alert.alert('Error', 'Service not ready');
       return;
     }
 
-    if (orderSize <= 0) {
+    const orderAmount = parseFloat(amount) || 15;
+    const orderLeverage = leverage || 10; // Default to 10x if no leverage provided
+
+    if (orderAmount <= 0) {
       Alert.alert('Error', 'Order size must be greater than 0');
       return;
     }
@@ -786,7 +786,7 @@ const PerpsScreen = () => {
     try {
       const marketIndex = selectedMarket.contract_index;
       const currentPrice = parseFloat(selectedMarket.last_price);
-      const baseAssetAmount = orderSize / leverage;
+      const baseAssetAmount = orderAmount / orderLeverage;
 
       // Get real data from Drift APIs
       const [
@@ -847,14 +847,11 @@ const PerpsScreen = () => {
         feeTier: `${takerFee.toFixed(3)}% / ${makerFee.toFixed(4)}%`,
         estimatedLiquidationPrice: currentPositionSize === 0 ? `None → ${estimatedLiqPrice}` : estimatedLiqPrice,
         currentPosition: currentPositionSize.toString(),
-        newPosition: `${newPositionSize.toFixed(3)} LONG`,
-        orderValue: `$${orderSize.toFixed(2)}`,
+        newPosition: `${newPositionSize.toFixed(3)} ${isLongOrder ? 'LONG' : 'SHORT'}`,
+        orderValue: `$${orderAmount.toFixed(2)}`,
         auctionStartPrice: `$${auctionStartPrice.toFixed(5)}`,
         maxPrice: `$${maxPrice.toFixed(5)}`
       });
-
-      // Mark this as a long order
-      setIsLongOrder(true);
 
       // Show confirmation modal
       setOrderConfirmationVisible(true);
@@ -862,9 +859,9 @@ const PerpsScreen = () => {
       console.error('Error calculating order details:', error);
       Alert.alert('Error', 'Unable to calculate order details');
     }
-  }, [driftService, selectedMarket, orderSize, leverage]);
+  }, [driftService, selectedMarket, amount, isLongOrder]);
 
-  const handlePlaceLongOrder = React.useCallback(async () => {
+  const handlePlaceOrder = React.useCallback(async () => {
     if (!driftService || !selectedMarket) {
       Alert.alert('Error', 'Service not ready');
       return;
@@ -876,20 +873,25 @@ const PerpsScreen = () => {
       // Get the market index for the selected market
       const marketIndex = selectedMarket.contract_index;
 
-      // Calculate the base asset amount (considering leverage)
-      const baseAssetAmount = orderSize / leverage;
+      // Get leverage from route params or use default
+      const params = route.params as any;
+      const leverage = params?.leverage || 10;
 
-      console.log(`Placing long order: ${orderSize} USD, ${leverage}x leverage, ${baseAssetAmount} base asset`);
+      // Calculate the base asset amount (considering leverage)
+      const orderAmount = parseFloat(amount) || 15;
+      const baseAssetAmount = orderAmount / leverage;
+
+      console.log(`Placing ${isLongOrder ? 'long' : 'short'} order: ${orderAmount} USD, ${leverage}x leverage, ${baseAssetAmount} base asset`);
 
       // Place the order using Swift API
       const result = await driftService.placeSwiftMarketOrder(
         marketIndex,
-        PositionDirection.LONG,
+        isLongOrder ? PositionDirection.LONG : PositionDirection.SHORT,
         baseAssetAmount
       );
 
-      console.log('Long order placed:', result);
-      Alert.alert('Success', 'Long order placed successfully!');
+      console.log('Order placed:', result);
+      Alert.alert('Success', `${isLongOrder ? 'Long' : 'Short'} order placed successfully!`);
 
       // Refresh orders if orders modal is visible
       if (isOrdersModalVisible) {
@@ -898,9 +900,8 @@ const PerpsScreen = () => {
 
       // Close all modals
       setOrderConfirmationVisible(false);
-      handleCloseLongOrder();
     } catch (error) {
-      console.error('Error placing long order:', error);
+      console.error('Error placing order:', error);
       Alert.alert(
         'Order Failed',
         error instanceof Error ? error.message : 'An error occurred while placing the order'
@@ -908,176 +909,12 @@ const PerpsScreen = () => {
     } finally {
       setIsProcessingOrder(false);
     }
-  }, [driftService, selectedMarket, orderSize, leverage, handleCloseLongOrder]);
+  }, [driftService, selectedMarket, amount, isLongOrder, route.params]);
 
   const handleCloseOrderConfirmation = React.useCallback(() => {
     setOrderConfirmationVisible(false);
     setOrderDetails(null);
   }, []);
-
-  // Short Order Modal handlers
-  const handleOpenShortOrder = React.useCallback(() => {
-    // Use the amount from the main screen, or default to 15 if empty
-    const amountValue = parseFloat(amount) || 15;
-    setShortOrderSize(amountValue);
-    setShortOrderModalVisible(true);
-  }, [amount]);
-
-  const handleCloseShortOrder = React.useCallback(() => {
-    setShortOrderModalVisible(false);
-    setShortOrderSize(15);
-    setShortLeverage(10);
-  }, []);
-
-  const handleShortLeverageChange = React.useCallback((value: number) => {
-    setShortLeverage(value);
-  }, []);
-
-  const handleShortOrderSizeChange = React.useCallback((value: string) => {
-    const numValue = parseFloat(value);
-    if (!isNaN(numValue) && numValue >= 0) {
-      setShortOrderSize(numValue);
-    }
-  }, []);
-
-  const handleShowShortOrderConfirmation = React.useCallback(async () => {
-    if (!driftService || !selectedMarket) {
-      Alert.alert('Error', 'Service not ready');
-      return;
-    }
-
-    if (shortOrderSize <= 0) {
-      Alert.alert('Error', 'Order size must be greater than 0');
-      return;
-    }
-
-    try {
-      const marketIndex = selectedMarket.contract_index;
-      const currentPrice = parseFloat(selectedMarket.last_price);
-      const baseAssetAmount = shortOrderSize / shortLeverage;
-
-      // Get real data from Drift APIs
-      const [
-        currentPosition,
-        perpMarketAccount,
-        userLeverage,
-        totalCollateral,
-        freeCollateral
-      ] = await Promise.all([
-        driftService.getPerpPosition(marketIndex).catch(() => null),
-        driftService.getPerpMarketAccount(marketIndex),
-        driftService.getLeverage().catch(() => null),
-        driftService.getTotalCollateral().catch(() => null),
-        driftService.getFreeCollateral().catch(() => null)
-      ]);
-
-      // Calculate current position size in base asset terms
-      const currentPositionSize = currentPosition
-        ? parseFloat((currentPosition.baseAssetAmount.toNumber() / 1e9).toFixed(3))
-        : 0;
-
-      // Calculate new position after the trade (SHORT reduces the position)
-      const newPositionSize = currentPositionSize - baseAssetAmount;
-
-      // Get real oracle price for auction calculations
-      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-      const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : currentPrice;
-
-      // Calculate auction prices using real oracle data (matching Swift implementation)
-      const auctionStartPrice = oraclePrice * 1.01; // 1% above oracle (for SHORT)
-      const maxPrice = oraclePrice * 0.99; // 1% below oracle (for SHORT)
-
-      // Use standard Drift fee tiers (these are the typical rates as percentages)
-      const makerFee = -0.0025; // -0.0025% maker rebate
-      const takerFee = 0.05; // 0.05% taker fee
-
-      // Calculate estimated liquidation price using simplified margin calculation
-      let estimatedLiqPrice = 'None';
-      if (newPositionSize < 0 && totalCollateral && freeCollateral) {
-        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-        const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-        const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
-
-        // Simplified liquidation price calculation for SHORT position
-        const positionNotional = Math.abs(newPositionSize) * currentPrice;
-        const requiredMargin = positionNotional * maintenanceMarginRatio;
-        const availableMargin = totalCollateralUsd;
-
-        if (availableMargin > requiredMargin) {
-          const maxLoss = availableMargin - requiredMargin;
-          const liquidationPrice = currentPrice + (maxLoss / Math.abs(newPositionSize));
-          estimatedLiqPrice = `$${liquidationPrice.toFixed(3)}`;
-        }
-      }
-
-      // Set order details with real data
-      setOrderDetails({
-        feeTier: `${takerFee.toFixed(3)}% / ${makerFee.toFixed(4)}%`,
-        estimatedLiquidationPrice: currentPositionSize === 0 ? `None → ${estimatedLiqPrice}` : estimatedLiqPrice,
-        currentPosition: currentPositionSize.toString(),
-        newPosition: `${Math.abs(newPositionSize).toFixed(3)} SHORT`,
-        orderValue: `$${shortOrderSize.toFixed(2)}`,
-        auctionStartPrice: `$${auctionStartPrice.toFixed(5)}`,
-        maxPrice: `$${maxPrice.toFixed(5)}`
-      });
-
-      // Mark this as a short order
-      setIsLongOrder(false);
-
-      // Show confirmation modal
-      setOrderConfirmationVisible(true);
-    } catch (error) {
-      console.error('Error calculating short order details:', error);
-      Alert.alert('Error', 'Unable to calculate order details');
-    }
-  }, [driftService, selectedMarket, shortOrderSize, shortLeverage]);
-
-  const handlePlaceShortOrder = React.useCallback(async () => {
-    if (!driftService || !selectedMarket) {
-      Alert.alert('Error', 'Service not ready');
-      return;
-    }
-
-    setIsProcessingShortOrder(true);
-
-    try {
-      // Get the market index for the selected market
-      const marketIndex = selectedMarket.contract_index;
-
-      // Calculate the base asset amount (considering leverage)
-      const baseAssetAmount = shortOrderSize / shortLeverage;
-
-      console.log(`Placing short order: ${shortOrderSize} USD, ${shortLeverage}x leverage, ${baseAssetAmount} base asset`);
-
-      // Place the order using Swift API
-      const result = await driftService.placeSwiftMarketOrder(
-        marketIndex,
-        PositionDirection.SHORT,
-        baseAssetAmount
-      );
-
-      console.log('Short order placed:', result);
-      Alert.alert('Success', 'Short order placed successfully!');
-
-      // Refresh orders if orders modal is visible
-      if (isOrdersModalVisible) {
-        fetchUserOrders();
-      }
-
-      // Close all modals
-      setOrderConfirmationVisible(false);
-      handleCloseShortOrder();
-    } catch (error) {
-      console.error('Error placing short order:', error);
-      Alert.alert(
-        'Order Failed',
-        error instanceof Error ? error.message : 'An error occurred while placing the order'
-      );
-    } finally {
-      setIsProcessingShortOrder(false);
-    }
-  }, [driftService, selectedMarket, shortOrderSize, shortLeverage, handleCloseShortOrder]);
-
   // Load token images from birdeye
   React.useEffect(() => {
     const loadTokenImages = async () => {
@@ -1670,42 +1507,43 @@ const PerpsScreen = () => {
               </View>
             </View>
 
-            {/* Fee Notice */}
-            {!hasUserAccount && (
-              <Text style={newDepositModalStyles.feeNotice}>
-                A $5 refundable deposit will be charged for perps account.
-              </Text>
-            )}
-
-            {/* Action Button */}
-            <View style={newDepositModalStyles.actionContainer}>
-              {parseFloat(depositAmount) >= 10 ? (
-                <TouchableOpacity
-                  style={[
-                    newDepositModalStyles.depositActionButton,
-                    isProcessingDeposit && { opacity: 0.7 }
-                  ]}
-                  onPress={handleDriftDeposit}
-                  disabled={isProcessingDeposit}
-                >
-                  {isProcessingDeposit ? (
-                    <ActivityIndicator color={COLORS.white} />
-                  ) : (
-                    <Text style={newDepositModalStyles.depositActionButtonText}>
-                      {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={newDepositModalStyles.minimumButton}
-                  onPress={handleMinimumAmount}
-                >
-                  <Text style={newDepositModalStyles.minimumButtonText}>
-                    Minimum $10
+            {/* Action Button with Curve Effect */}
+            <View style={newDepositModalStyles.bottomSection}>
+              <View style={newDepositModalStyles.actionContainer}>
+                {!hasUserAccount && (
+                  <Text style={newDepositModalStyles.feeNotice}>
+                    A $5 refundable deposit will be charged for perps account.
                   </Text>
-                </TouchableOpacity>
-              )}
+                )}
+
+                {parseFloat(depositAmount) >= 10 ? (
+                  <TouchableOpacity
+                    style={[
+                      newDepositModalStyles.depositActionButton,
+                      isProcessingDeposit && { opacity: 0.7 }
+                    ]}
+                    onPress={handleDriftDeposit}
+                    disabled={isProcessingDeposit}
+                  >
+                    {isProcessingDeposit ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={newDepositModalStyles.depositActionButtonText}>
+                        {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={newDepositModalStyles.minimumButton}
+                    onPress={handleMinimumAmount}
+                  >
+                    <Text style={newDepositModalStyles.minimumButtonText}>
+                      Minimum $10
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
         </View>
@@ -2067,163 +1905,7 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
-      {/* Long Order Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={isLongOrderModalVisible}
-        onRequestClose={handleCloseLongOrder}
-      >
-        <View style={newOrderModalStyles.overlay}>
-          <View style={newOrderModalStyles.container}>
-            {/* Handle */}
-            <View style={newOrderModalStyles.handle} />
 
-            {/* Header */}
-            <View style={newOrderModalStyles.header}>
-              <Text style={newOrderModalStyles.headerTitle}>Place Order</Text>
-              <Text style={newOrderModalStyles.headerAmount}>${orderSize}</Text>
-            </View>
-
-            {/* Main Slider Section */}
-            <View style={newOrderModalStyles.sliderSection}>
-              <View style={newOrderModalStyles.sliderContainer}>
-                <View style={newOrderModalStyles.sliderTrack}>
-                  <View style={newOrderModalStyles.sliderMarks}>
-                    {[0, 25, 50, 75, 100].map((mark) => (
-                      <View key={mark} style={newOrderModalStyles.sliderMark}>
-                        <View style={newOrderModalStyles.markLine} />
-                        <Text style={newOrderModalStyles.markLabel}>{mark}%</Text>
-                      </View>
-                    ))}
-                  </View>
-                  <Slider
-                    style={newOrderModalStyles.slider}
-                    minimumValue={1}
-                    maximumValue={100}
-                    step={1}
-                    value={leverage}
-                    onValueChange={handleLeverageChange}
-                    minimumTrackTintColor={COLORS.brandPrimary}
-                    maximumTrackTintColor={COLORS.lighterBackground}
-                    thumbTintColor="#34C759"
-                  />
-                  {/* Custom Thumb with Label */}
-                  <View style={[newOrderModalStyles.customThumb, {
-                    backgroundColor: '#34C759',
-                    position: 'absolute',
-                    left: `${((leverage - 1) / 99) * 100}%`,
-                    top: 10,
-                    marginLeft: -30,
-                  }]}>
-                    <Text style={newOrderModalStyles.thumbText}>{leverage}x</Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            {/* Bottom Balance Section */}
-            <View style={newOrderModalStyles.balanceSection}>
-              <View style={newOrderModalStyles.balanceLeft}>
-                <View style={newOrderModalStyles.walletIcon}>
-                  <Text style={newOrderModalStyles.walletIconText}>💳</Text>
-                </View>
-                <Text style={newOrderModalStyles.balanceLabel}>Available Balance</Text>
-              </View>
-              <Text style={newOrderModalStyles.balanceAmount}>${balance.toFixed(2)}</Text>
-            </View>
-
-            {/* Continue Button */}
-            <TouchableOpacity
-              style={[newOrderModalStyles.continueButton, { backgroundColor: '#34C759' }]}
-              onPress={handleShowOrderConfirmation}
-            >
-              <Text style={newOrderModalStyles.continueButtonText}>
-                Long {selectedMarket?.base_currency || 'SOL'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Short Order Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={isShortOrderModalVisible}
-        onRequestClose={handleCloseShortOrder}
-      >
-        <View style={newOrderModalStyles.overlay}>
-          <View style={newOrderModalStyles.container}>
-            {/* Handle */}
-            <View style={newOrderModalStyles.handle} />
-
-            {/* Header */}
-            <View style={newOrderModalStyles.header}>
-              <Text style={newOrderModalStyles.headerTitle}>Place Order</Text>
-              <Text style={newOrderModalStyles.headerAmount}>${shortOrderSize}</Text>
-            </View>
-
-            {/* Main Slider Section */}
-            <View style={newOrderModalStyles.sliderSection}>
-              <View style={newOrderModalStyles.sliderContainer}>
-                <View style={newOrderModalStyles.sliderTrack}>
-                  <View style={newOrderModalStyles.sliderMarks}>
-                    {[0, 25, 50, 75, 100].map((mark) => (
-                      <View key={mark} style={newOrderModalStyles.sliderMark}>
-                        <View style={newOrderModalStyles.markLine} />
-                        <Text style={newOrderModalStyles.markLabel}>{mark}%</Text>
-                      </View>
-                    ))}
-                  </View>
-                  <Slider
-                    style={newOrderModalStyles.slider}
-                    minimumValue={1}
-                    maximumValue={100}
-                    step={1}
-                    value={shortLeverage}
-                    onValueChange={handleShortLeverageChange}
-                    minimumTrackTintColor={COLORS.brandPrimary}
-                    maximumTrackTintColor={COLORS.lighterBackground}
-                    thumbTintColor="#FF3B30"
-                  />
-                  {/* Custom Thumb with Label */}
-                  <View style={[newOrderModalStyles.customThumb, {
-                    backgroundColor: '#FF3B30',
-                    position: 'absolute',
-                    left: `${((shortLeverage - 1) / 99) * 100}%`,
-                    top: 10,
-                    marginLeft: -30,
-                  }]}>
-                    <Text style={newOrderModalStyles.thumbText}>{shortLeverage}x</Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            {/* Bottom Balance Section */}
-            <View style={newOrderModalStyles.balanceSection}>
-              <View style={newOrderModalStyles.balanceLeft}>
-                <View style={newOrderModalStyles.walletIcon}>
-                  <Text style={newOrderModalStyles.walletIconText}>💳</Text>
-                </View>
-                <Text style={newOrderModalStyles.balanceLabel}>Available Balance</Text>
-              </View>
-              <Text style={newOrderModalStyles.balanceAmount}>${balance.toFixed(2)}</Text>
-            </View>
-
-            {/* Continue Button */}
-            <TouchableOpacity
-              style={[newOrderModalStyles.continueButton, { backgroundColor: '#FF3B30' }]}
-              onPress={handleShowShortOrderConfirmation}
-            >
-              <Text style={newOrderModalStyles.continueButtonText}>
-                Short {selectedMarket?.base_currency || 'SOL'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
       {/* Order Confirmation Modal */}
       <Modal
@@ -2306,12 +1988,12 @@ const PerpsScreen = () => {
                 style={[
                   orderConfirmationModalStyles.continueButton,
                   { backgroundColor: isLongOrder ? '#34C759' : '#FF3B30' },
-                  (isProcessingOrder || isProcessingShortOrder) && { opacity: 0.7 }
+                  isProcessingOrder && { opacity: 0.7 }
                 ]}
-                onPress={isLongOrder ? handlePlaceLongOrder : handlePlaceShortOrder}
-                disabled={isProcessingOrder || isProcessingShortOrder}
+                onPress={handlePlaceOrder}
+                disabled={isProcessingOrder}
               >
-                {(isProcessingOrder || isProcessingShortOrder) ? (
+                {isProcessingOrder ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
                   <Text style={orderConfirmationModalStyles.continueButtonText}>
@@ -2699,21 +2381,23 @@ const PerpsScreen = () => {
         </KeyboardAvoidingView>
 
         {/* Fixed Action Buttons */}
-        <View style={styles.fixedActionButtonsContainer}>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.longButton]}
-            onPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Long</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.shortButton]}
-            onPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Short</Text>
-          </TouchableOpacity>
+        <View style={styles.fixedActionButtonsWrapper}>
+          <View style={styles.fixedActionButtonsContainer}>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.longButton]}
+              onPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
+              disabled={isLoadingBalance}
+            >
+              <Text style={styles.actionButtonText}>Long</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.shortButton]}
+              onPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+              disabled={isLoadingBalance}
+            >
+              <Text style={styles.actionButtonText}>Short</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </View>
@@ -2820,20 +2504,32 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 20,
   },
-  fixedActionButtonsContainer: {
+  fixedActionButtonsWrapper: {
     position: 'absolute',
     bottom: 70, // Better spacing above the tab bar
-    left: 20,
-    right: 20,
+    left: 0,
+    right: 0,
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 35,
+    borderTopRightRadius: 35,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderLeftColor: 'rgba(255, 255, 255, 0.05)',
+    borderRightColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  fixedActionButtonsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     backgroundColor: 'transparent',
     paddingVertical: 10,
+    paddingHorizontal: 20,
   },
   actionButton: {
     flex: 1,
     paddingVertical: 15,
-    borderRadius: 10,
+    borderRadius: 25,
     alignItems: 'center',
   },
   longButton: {
@@ -4447,7 +4143,7 @@ const newDepositModalStyles = StyleSheet.create({
     fontSize: 12,
   },
   keypad: {
-    flex: 1,
+    height: 320,
     justifyContent: 'center',
     marginBottom: 20,
     paddingHorizontal: 20,
@@ -4471,15 +4167,16 @@ const newDepositModalStyles = StyleSheet.create({
   },
   feeNotice: {
     color: COLORS.greyMid,
-    fontSize: 14,
+    fontSize: 12,
     textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 18,
-    paddingHorizontal: 20,
+    marginBottom: 12,
+    lineHeight: 14,
+    paddingHorizontal: 0,
   },
   actionContainer: {
-    paddingTop: 10,
+    paddingTop: 20,
     paddingBottom: 45,
+    paddingHorizontal: 20,
   },
   minimumButton: {
     backgroundColor: '#63D4FF',
@@ -4489,7 +4186,7 @@ const newDepositModalStyles = StyleSheet.create({
     marginBottom: 12,
   },
   minimumButtonText: {
-    color: COLORS.white,
+    color: COLORS.background,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -4508,9 +4205,25 @@ const newDepositModalStyles = StyleSheet.create({
     elevation: 8,
   },
   depositActionButtonText: {
-    color: COLORS.white,
+    color: COLORS.background,
     fontSize: 16,
     fontWeight: '600',
+  },
+  bottomSection: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 140,
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 35,
+    borderTopRightRadius: 35,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderLeftColor: 'rgba(255, 255, 255, 0.05)',
+    borderRightColor: 'rgba(255, 255, 255, 0.05)',
   },
 });
 

@@ -1,1 +1,2 @@
-export { default } from './PerpsScreen'; 
+export { default as PerpsScreen } from './PerpsScreen';
+export { default as LeverageScreen } from './LeverageScreen'; 

@@ -6,3 +6,6 @@ export * from './Common';
 
 // Referral Screens
 export * from './Referral';
+
+// Perps Screens
+export * from './perps';
