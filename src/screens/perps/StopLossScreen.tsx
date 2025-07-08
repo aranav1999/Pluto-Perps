@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
   },
   summaryContainer: {
     marginBottom: 20,
-    backgroundColor: COLORS.brandTertiary,
+    // backgroundColor: COLORS.brandTertiary,
     borderRadius: 12,
     padding: 16,
   },
