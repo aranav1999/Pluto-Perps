@@ -13,7 +13,7 @@ import { navigationRef } from './src/shared/hooks/useAppNavigation';
 import { store, persistor } from './src/shared/state/store';
 import './src/shared/utils/polyfills';
 import COLORS from './src/assets/colors';
-import { View, ActivityIndicator, StatusBar } from 'react-native';
+import { View, ActivityIndicator, StatusBar, Alert } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
 import { PrivyProvider, PrivyElements } from '@privy-io/expo';
@@ -36,6 +36,7 @@ import './src/shared/i18n';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
+// Removed webview preload service import since it's not functional
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -86,6 +87,30 @@ export default function App() {
     return () => {
       swapDataCache.cleanup();
       notificationService.cleanup();
+    };
+  }, []);
+
+  useEffect(() => {
+    const setupApp = async () => {
+      try {
+        // Initialize AsyncStorage
+        await AsyncStorage.setItem('app_initialized', 'true');
+        
+        // Preload TradingView WebView for better performance
+        console.log('App: Starting TradingView WebView preload');
+        // Removed webViewPreloadService.preloadTradingView().catch(error => {
+        //   console.error('App: Failed to preload TradingView:', error);
+        // });
+      } catch (error) {
+        console.error('App initialization error:', error);
+      }
+    };
+
+    setupApp();
+    
+    return () => {
+      // Cleanup preloaded WebView on app unmount
+      // Removed webViewPreloadService.clearPreloadedWebView();
     };
   }, []);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -36,6 +36,7 @@ import { PositionDirection } from '@drift-labs/sdk';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import TradingViewChart from '@/components/TradingViewChart';
 import { LinearGradient } from 'expo-linear-gradient';
+import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 
@@ -85,6 +86,9 @@ const InfoRow = ({
 const PerpsScreen = () => {
   const route = useRoute();
   const navigation = useNavigation();
+
+  // Add scroll ref for controlling parent scroll
+  const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
 
   const [value, setValue] = React.useState(0);
@@ -170,6 +174,25 @@ const PerpsScreen = () => {
   const handleVolumeChange = useCallback((volume: number) => {
     console.log('Volume update:', volume);
   }, []);
+
+  const handleChartReady = useCallback(() => {
+    console.log('PerpsScreen: TradingView chart is ready');
+  }, []);
+
+  // Handle chart touch events to prevent parent scroll
+  const handleChartTouchStart = useCallback(() => {
+    if (scrollRef.current) {
+      scrollRef.current.setNativeProps({ scrollEnabled: false });
+    }
+  }, []);
+
+  const handleChartTouchEnd = useCallback(() => {
+    if (scrollRef.current) {
+      scrollRef.current.setNativeProps({ scrollEnabled: true });
+    }
+  }, []);
+
+  
 
   // Check for navigation params to auto-open modals or handle leverage selection
   useFocusEffect(
@@ -383,9 +406,11 @@ const PerpsScreen = () => {
         if (perpMarkets.length > 0) {
           const solPerp = perpMarkets.find((m) => m.ticker_id === 'SOL-PERP');
           setSelectedMarket(solPerp || perpMarkets[0]);
+          console.log('PerpsScreen: Initial market set to:', solPerp?.ticker_id || perpMarkets[0]?.ticker_id);
         }
       } catch (error) {
         console.error('Failed to fetch markets:', error);
+        Alert.alert('Error', 'Failed to load markets. Please try again.');
       } finally {
         setIsLoadingMarkets(false);
       }
@@ -430,8 +455,11 @@ const PerpsScreen = () => {
   };
 
   const handleSelectMarket = (market: DriftMarket) => {
+    console.log('PerpsScreen: Market selected:', market.ticker_id);
     setSelectedMarket(market);
     setMarketModalVisible(false);
+    // Clear the current price when switching markets
+    setCurrentPrice(null);
   };
 
   const handleDeposit = async () => {
@@ -1094,18 +1122,120 @@ const PerpsScreen = () => {
           const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
           const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
 
-          // Mock values for take profit, stop loss (these would come from open orders)
-          const takeProfitPrice = direction === 'LONG' ? entryPrice * 1.02 : entryPrice * 0.98;
-          const stopLossPrice = direction === 'LONG' ? entryPrice * 0.97 : entryPrice * 1.03;
+          // Get actual stop loss and take profit orders for this position
+          let actualStopLossPrice = null;
+          let actualTakeProfitPrice = null;
+          let stopLossOrderId = 0;
+          let takeProfitOrderId = 0;
 
-          // Simplified liquidation price calculation
-          const maintenanceMarginRatio = 0.03; // 3%
-          const liquidationBuffer = notionalValue * maintenanceMarginRatio;
-          const liquidationPrice = direction === 'LONG'
-            ? entryPrice - (liquidationBuffer / Math.abs(baseAssetAmount))
-            : entryPrice + (liquidationBuffer / Math.abs(baseAssetAmount));
+          try {
+            // Use API to get orders since it shows trigger orders more reliably
+            const ordersResponse = await driftService.getUserOrdersFromApi('perp');
+            const apiOrders = ordersResponse?.records || [];
+            
+            console.log(`🔍 Checking ${apiOrders.length} API orders for position ${marketIndex}`);
+            
+            // Filter for open trigger orders for this market
+            const relevantOrders = apiOrders.filter((order: any) => 
+              order.marketIndex === marketIndex && 
+              order.status === 'open' && 
+              order.orderType === 'triggerMarket' &&
+              order.reduceOnly === true
+            );
+
+            console.log(`📊 Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
+              orderId: o.orderId,
+              direction: o.direction,
+              triggerPrice: o.triggerPrice,
+              triggerCondition: o.triggerCondition,
+              reduceOnly: o.reduceOnly
+            })));
+
+            for (const order of relevantOrders) {
+              const triggerPrice = parseFloat((order as any).triggerPrice);
+              const orderId = (order as any).orderId;
+              const isLongPosition = baseAssetAmount > 0;
+              const orderDirection = (order as any).direction; // "long" or "short"
+              const triggerCondition = (order as any).triggerCondition; // "above" or "below"
+
+              console.log(`🔍 Analyzing order ${orderId}:`, {
+                triggerPrice,
+                isLongPosition,
+                currentPrice,
+                orderDirection,
+                triggerCondition
+              });
+
+              // Check if this is a closing order for the position
+              const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
+              
+              if (isClosingOrder) {
+                console.log(`🔍 This is a closing order for ${isLongPosition ? 'LONG' : 'SHORT'} position`);
+                
+                // Determine if this is stop loss or take profit based on trigger price vs current price
+                if (isLongPosition) {
+                  // For LONG positions:
+                  // - Stop loss: trigger BELOW current price 
+                  // - Take profit: trigger ABOVE current price
+                  if (triggerPrice < currentPrice) {
+                    // If multiple stop losses, use the most recent one (highest order ID)
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📉 Updated stop loss for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
+                  } else if (triggerPrice > currentPrice) {
+                    // If multiple take profits, use the most recent one (highest order ID)
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📈 Updated take profit for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
+                  }
+                } else {
+                  // For SHORT positions:
+                  // - Stop loss: trigger ABOVE current price
+                  // - Take profit: trigger BELOW current price
+                  if (triggerPrice > currentPrice) {
+                    // If multiple stop losses, use the most recent one (highest order ID)
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📈 Updated stop loss for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
+                  } else if (triggerPrice < currentPrice) {
+                    // If multiple take profits, use the most recent one (highest order ID)
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📉 Updated take profit for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
+                  }
+                }
+              }
+            }
+
+            console.log(`✅ Final results for position ${marketIndex}:`, {
+              actualStopLossPrice,
+              actualTakeProfitPrice,
+              stopLossOrderId,
+              takeProfitOrderId
+            });
+
+          } catch (error) {
+            console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
+          }
+
+          // Get actual liquidation price from Drift's margin calculations
+          const liquidationPrice = await driftService.getLiquidationPrice(marketIndex);
 
           console.log(`✅ Valid position ${marketIndex}: ${direction} ${Math.abs(baseAssetAmount).toFixed(4)} ${markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL'}`);
+          
+          if (liquidationPrice) {
+            console.log(`🎯 Liquidation price: $${liquidationPrice.toFixed(3)}`);
+          } else {
+            console.log(`⚠️ Could not calculate liquidation price for position ${marketIndex}`);
+          }
 
           return {
             marketIndex,
@@ -1117,9 +1247,9 @@ const PerpsScreen = () => {
             currentPrice,
             pnlValue,
             pnlPercentage,
-            takeProfitPrice,
-            stopLossPrice,
-            liquidationPrice,
+            takeProfitPrice: actualTakeProfitPrice,
+            stopLossPrice: actualStopLossPrice,
+            liquidationPrice: liquidationPrice || 0, // Use 0 as fallback if calculation fails
             baseAssetAmount,
             notionalValue,
           };
@@ -1213,8 +1343,8 @@ const PerpsScreen = () => {
       positionSize: Math.abs(position.baseAssetAmount),
       isLong: position.direction === 'LONG',
       symbol: `${position.market}-PERP`,
-      existingStopLoss: position.stopLossPrice,
-      existingTakeProfit: position.takeProfitPrice,
+      existingStopLoss: position.stopLossPrice, // Will be null if no stop loss order exists
+      existingTakeProfit: position.takeProfitPrice, // Will be null if no take profit order exists
     });
   }, [navigation]);
 
@@ -2209,22 +2339,37 @@ const PerpsScreen = () => {
             contentContainerStyle={styles.scrollContainer}
             style={{ flex: 1 }}
             keyboardShouldPersistTaps="handled"
+            ref={scrollRef}
           >
             {/* Trading Chart */}
             <View style={styles.chartSection}>
 
               {/* Chart */}
-              <View style={styles.chartContainer}>
-                <TradingViewChart
-                  symbol={selectedMarket?.ticker_id || 'SOL-PERP'}
-                  marketType="perp"
-                  height={400}
-                  theme="dark"
-                  timeframe={chartTimeframe}
-                  showOrderBook={false}
-                  onPriceChange={handlePriceChange}
-                  onVolumeChange={handleVolumeChange}
-                />
+              <View 
+                style={styles.chartContainer}
+                onTouchStart={handleChartTouchStart}
+                onTouchEnd={handleChartTouchEnd}
+                onTouchCancel={handleChartTouchEnd}
+              >
+                {selectedMarket ? (
+                  <TradingViewChart
+                    key={selectedMarket.ticker_id} // Force re-render on market change
+                    symbol={selectedMarket.ticker_id}
+                    marketType="perp"
+                    height={400}
+                    theme="dark"
+                    timeframe={chartTimeframe}
+                    showOrderBook={false}
+                    onPriceChange={handlePriceChange}
+                    onVolumeChange={handleVolumeChange}
+                    onReady={handleChartReady}
+                  />
+                ) : (
+                  <ChartSkeleton 
+                    width={Dimensions.get('window').width} 
+                    height={430} 
+                  />
+                )}
               </View>
             </View>
 
@@ -2378,7 +2523,9 @@ const PerpsScreen = () => {
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Take Profit</Text>
                           <View style={styles.positionDetailWithIcon}>
-                            <Text style={styles.positionDetailValue}>${position.takeProfitPrice.toFixed(3)}</Text>
+                            <Text style={styles.positionDetailValue}>
+                              {position.takeProfitPrice ? `$${position.takeProfitPrice.toFixed(3)}` : '—'}
+                            </Text>
                             <TouchableOpacity
                               style={styles.editButton}
                               onPress={() => handleEditStopLoss(position)}
@@ -2391,7 +2538,9 @@ const PerpsScreen = () => {
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Stop Loss</Text>
                           <View style={styles.positionDetailWithIcon}>
-                            <Text style={styles.positionDetailValue}>${position.stopLossPrice.toFixed(3)}</Text>
+                            <Text style={styles.positionDetailValue}>
+                              {position.stopLossPrice ? `$${position.stopLossPrice.toFixed(3)}` : '—'}
+                            </Text>
                             <TouchableOpacity
                               style={styles.editButton}
                               onPress={() => handleEditStopLoss(position)}
@@ -2403,7 +2552,9 @@ const PerpsScreen = () => {
 
                         <View style={styles.positionDetailRow}>
                           <Text style={styles.positionDetailLabel}>Liquidation price</Text>
-                          <Text style={styles.positionDetailValue}>${position.liquidationPrice.toFixed(3)}</Text>
+                          <Text style={styles.positionDetailValue}>
+                            {position.liquidationPrice > 0 ? `$${position.liquidationPrice.toFixed(3)}` : '—'}
+                          </Text>
                         </View>
                       </View>
                     </View>
@@ -2501,7 +2652,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   chartContainer: {
-    height: 400,
+    height: 430,
     backgroundColor: COLORS.background,
     overflow: 'hidden',
   },

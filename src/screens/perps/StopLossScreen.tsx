@@ -45,8 +45,8 @@ interface StopLossScreenParams {
   positionSize: number;
   isLong: boolean;
   symbol: string;
-  existingStopLoss?: number;
-  existingTakeProfit?: number;
+  existingStopLoss?: number | null;
+  existingTakeProfit?: number | null;
 }
 
 const DashedLine = () => {
