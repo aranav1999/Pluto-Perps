@@ -1371,42 +1371,43 @@ const PerpsScreen = () => {
               </View>
             </View>
 
-            {/* Fee Notice */}
-            {!hasUserAccount && (
-              <Text style={newDepositModalStyles.feeNotice}>
-                A $5 refundable deposit will be charged for perps account.
-              </Text>
-            )}
-
-            {/* Action Button */}
-            <View style={newDepositModalStyles.actionContainer}>
-              {parseFloat(depositAmount) >= 10 ? (
-                <TouchableOpacity
-                  style={[
-                    newDepositModalStyles.depositActionButton,
-                    isProcessingDeposit && { opacity: 0.7 }
-                  ]}
-                  onPress={handleDriftDeposit}
-                  disabled={isProcessingDeposit}
-                >
-                  {isProcessingDeposit ? (
-                    <ActivityIndicator color={COLORS.white} />
-                  ) : (
-                    <Text style={newDepositModalStyles.depositActionButtonText}>
-                      {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={newDepositModalStyles.minimumButton}
-                  onPress={handleMinimumAmount}
-                >
-                  <Text style={newDepositModalStyles.minimumButtonText}>
-                    Minimum $10
+            {/* Action Button with Curve Effect */}
+            <View style={newDepositModalStyles.bottomSection}>
+              <View style={newDepositModalStyles.actionContainer}>
+                {!hasUserAccount && (
+                  <Text style={newDepositModalStyles.feeNotice}>
+                    A $5 refundable deposit will be charged for perps account.
                   </Text>
-                </TouchableOpacity>
-              )}
+                )}
+
+                {parseFloat(depositAmount) >= 10 ? (
+                  <TouchableOpacity
+                    style={[
+                      newDepositModalStyles.depositActionButton,
+                      isProcessingDeposit && { opacity: 0.7 }
+                    ]}
+                    onPress={handleDriftDeposit}
+                    disabled={isProcessingDeposit}
+                  >
+                    {isProcessingDeposit ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={newDepositModalStyles.depositActionButtonText}>
+                        {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={newDepositModalStyles.minimumButton}
+                    onPress={handleMinimumAmount}
+                  >
+                    <Text style={newDepositModalStyles.minimumButtonText}>
+                      Minimum $10
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
         </View>
@@ -2136,21 +2137,23 @@ const PerpsScreen = () => {
         </KeyboardAvoidingView>
 
         {/* Fixed Action Buttons */}
-        <View style={styles.fixedActionButtonsContainer}>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.longButton]}
-            onPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Long</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.shortButton]}
-            onPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Short</Text>
-          </TouchableOpacity>
+        <View style={styles.fixedActionButtonsWrapper}>
+          <View style={styles.fixedActionButtonsContainer}>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.longButton]}
+              onPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
+              disabled={isLoadingBalance}
+            >
+              <Text style={styles.actionButtonText}>Long</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.shortButton]}
+              onPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+              disabled={isLoadingBalance}
+            >
+              <Text style={styles.actionButtonText}>Short</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </View>
@@ -2256,20 +2259,32 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 20,
   },
-  fixedActionButtonsContainer: {
+  fixedActionButtonsWrapper: {
     position: 'absolute',
     bottom: 70, // Better spacing above the tab bar
-    left: 20,
-    right: 20,
+    left: 0,
+    right: 0,
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 35,
+    borderTopRightRadius: 35,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderLeftColor: 'rgba(255, 255, 255, 0.05)',
+    borderRightColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  fixedActionButtonsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     backgroundColor: 'transparent',
     paddingVertical: 10,
+    paddingHorizontal: 20,
   },
   actionButton: {
     flex: 1,
     paddingVertical: 15,
-    borderRadius: 10,
+    borderRadius: 25,
     alignItems: 'center',
   },
   longButton: {
@@ -3735,7 +3750,7 @@ const newDepositModalStyles = StyleSheet.create({
     fontSize: 12,
   },
   keypad: {
-    flex: 1,
+    height: 320,
     justifyContent: 'center',
     marginBottom: 20,
     paddingHorizontal: 20,
@@ -3759,15 +3774,16 @@ const newDepositModalStyles = StyleSheet.create({
   },
   feeNotice: {
     color: COLORS.greyMid,
-    fontSize: 14,
+    fontSize: 12,
     textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 18,
-    paddingHorizontal: 20,
+    marginBottom: 12,
+    lineHeight: 14,
+    paddingHorizontal: 0,
   },
   actionContainer: {
-    paddingTop: 10,
+    paddingTop: 20,
     paddingBottom: 45,
+    paddingHorizontal: 20,
   },
   minimumButton: {
     backgroundColor: '#63D4FF',
@@ -3777,7 +3793,7 @@ const newDepositModalStyles = StyleSheet.create({
     marginBottom: 12,
   },
   minimumButtonText: {
-    color: COLORS.white,
+    color: COLORS.background,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -3796,9 +3812,25 @@ const newDepositModalStyles = StyleSheet.create({
     elevation: 8,
   },
   depositActionButtonText: {
-    color: COLORS.white,
+    color: COLORS.background,
     fontSize: 16,
     fontWeight: '600',
+  },
+  bottomSection: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 140,
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 35,
+    borderTopRightRadius: 35,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderLeftColor: 'rgba(255, 255, 255, 0.05)',
+    borderRightColor: 'rgba(255, 255, 255, 0.05)',
   },
 });
 
