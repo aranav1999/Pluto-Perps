@@ -39,6 +39,7 @@ export interface FetchTransactionHistoryPayload {
   forceRefresh?: boolean;
   limit?: number;
   loadMore?: boolean; // For pagination
+  dataSource?: 'wallet' | 'perps'; // Data source selection
 }
 
 export interface TransactionHistoryResponse {

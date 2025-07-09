@@ -47,6 +47,8 @@ interface StopLossScreenParams {
   symbol: string;
   existingStopLoss?: number | null;
   existingTakeProfit?: number | null;
+  onPricesSet?: (stopLoss: number | null, takeProfit: number | null) => void;
+  isFromLeverageDrawer?: boolean;
 }
 
 const DashedLine = () => {
@@ -79,6 +81,8 @@ export default function StopLossScreen() {
     symbol,
     existingStopLoss,
     existingTakeProfit,
+    onPricesSet,
+    isFromLeverageDrawer,
   } = (route.params as StopLossScreenParams) || {};
 
   const { driftService } = useDrift();
@@ -192,6 +196,14 @@ export default function StopLossScreen() {
   );
 
   const handleDone = async () => {
+    // If called from LeverageDrawer, just return the values via callback
+    if (isFromLeverageDrawer && onPricesSet) {
+      onPricesSet(stopLossPrice, takeProfitPrice);
+      navigation.goBack();
+      return;
+    }
+
+    // Original behavior for direct stop loss/take profit placement
     if (!stopLossPrice && !takeProfitPrice) {
       navigation.goBack();
       return;

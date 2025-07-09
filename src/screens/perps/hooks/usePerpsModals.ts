@@ -13,6 +13,8 @@ export const usePerpsModals = () => {
   const [isTokenSelectionModalVisible, setTokenSelectionModalVisible] = useState(false);
   const [isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible] = useState(false);
   const [isOrdersModalVisible, setOrdersModalVisible] = useState(false);
+  const [isLeverageDrawerVisible, setLeverageDrawerVisible] = useState(false);
+  const [leverageDrawerIsLong, setLeverageDrawerIsLong] = useState(true);
 
   // Form states
   const [depositAmount, setDepositAmount] = useState('');
@@ -102,6 +104,15 @@ export const usePerpsModals = () => {
     setOrdersModalVisible(false);
   }, []);
 
+  const handleCloseLeverageDrawer = useCallback(() => {
+    setLeverageDrawerVisible(false);
+  }, []);
+
+  const handleOpenLeverageDrawer = useCallback((isLong: boolean) => {
+    setLeverageDrawerIsLong(isLong);
+    setLeverageDrawerVisible(true);
+  }, []);
+
   // Keypad handlers
   const handleKeypadPress = useCallback((key: string) => {
     if (key === 'backspace') {
@@ -143,6 +154,10 @@ export const usePerpsModals = () => {
     setWithdrawTokenSelectionModalVisible,
     isOrdersModalVisible,
     setOrdersModalVisible,
+    isLeverageDrawerVisible,
+    setLeverageDrawerVisible,
+    leverageDrawerIsLong,
+    setLeverageDrawerIsLong,
 
     // Form states
     depositAmount,
@@ -180,6 +195,8 @@ export const usePerpsModals = () => {
     handleCloseDepositModal,
     handleCloseWithdrawModal,
     handleCloseOrdersModal,
+    handleCloseLeverageDrawer,
+    handleOpenLeverageDrawer,
     handleKeypadPress,
     handleWithdrawKeypadPress,
     handleMinimumAmount,

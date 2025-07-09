@@ -117,11 +117,17 @@ export interface UserProfileInfoProps {
 // Actions page component props
 export interface ActionsPageProps {
   myActions: Action[];
+  walletActions?: Action[];
+  perpActions?: Action[];
   loadingActions?: boolean;
   fetchActionsError?: string | null;
   walletAddress?: string;
   externalRefreshing?: boolean;
   onExternalRefresh?: () => Promise<void>;
+  filterTab?: 'Wallet' | 'Perps';
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
 }
 
 // Wallet action interface for ProfileView component
