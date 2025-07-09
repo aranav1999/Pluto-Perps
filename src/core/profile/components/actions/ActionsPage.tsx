@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,12 +17,6 @@ import {
   getTransactionTypeInfo,
 } from '../../utils/profileActionsUtils';
 import { Action, ActionsPageProps } from '../../types/index';
-import {
-  useTransactionHistory,
-  convertBirdeyeTransactionsToActions,
-  getBirdeyeTimeAgo
-} from '@/shared/state/transactionHistory';
-import { preloadWalletTokenImages } from '@/shared/services/birdeyeBulkTokenService';
 import TokenImage from '@/shared/components/TokenImage';
 import COLORS from '@/assets/colors';
 import { styles } from './actions.style';
@@ -48,6 +42,28 @@ function getDisplayAmount(action: Action): {
       symbol: outputSymbol,
       color: COLORS.brandPrimary,
     };
+  }
+
+  // Handle perp orders
+  if (action.enrichedType === 'PERP_ORDER') {
+    const orderDetails = (action.enrichedData as any).orderDetails;
+    if (orderDetails) {
+      // Use filled amount if available (for executed orders), otherwise use order amount
+      const displayAmount = orderDetails.amountFilled > 0 ? orderDetails.amountFilled : orderDetails.amount;
+      const formattedAmount = displayAmount.toFixed(4);
+      
+      // Use quote amount filled for USD value if available
+      const usdValueFromFilled = orderDetails.quoteAmountFilled > 0 ? 
+        `$${orderDetails.quoteAmountFilled.toFixed(2)}` : 
+        (orderDetails.price ? `@ $${orderDetails.price.toFixed(2)}` : '');
+      
+      return {
+        amount: formattedAmount,
+        symbol: orderDetails.marketSymbol,
+        color: action.enrichedData?.direction === 'IN' ? COLORS.successGreen : COLORS.errorRed,
+        usdValue: usdValueFromFilled,
+      };
+    }
   }
 
   // Default values
@@ -134,6 +150,17 @@ function getActionDescription(action: Action, t: any): string {
     const { direction, counterparty } = action.enrichedData;
     const truncatedCounterparty = counterparty ? truncateAddress(counterparty) : null;
 
+    if (action.enrichedType === 'PERP_ORDER') {
+      const orderDetails = (action.enrichedData as any).orderDetails;
+      const driftData = (action as any).drift_data;
+      
+      if (orderDetails && driftData) {
+        const directionText = driftData.direction === 'long' ? 'LONG' : 'SHORT';
+        return `${directionText} ${orderDetails.type} ${orderDetails.status} - ${orderDetails.marketSymbol}`;
+      }
+      return 'Perp Order';
+    }
+
     if (action.enrichedType === 'SWAP') {
       const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
       if (swapType === 'TOKEN_TO_TOKEN') return t('history.swappedTokenToToken', { inputSymbol, outputSymbol });
@@ -162,6 +189,37 @@ function getActionDescription(action: Action, t: any): string {
 }
 
 /**
+ * Get well-known token addresses for PERP markets
+ */
+function getTokenAddressForSymbol(symbol: string): string {
+  const tokenAddresses: Record<string, string> = {
+    'SOL': 'So11111111111111111111111111111111111111112',
+    'BTC': '9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E', // Wrapped Bitcoin
+    'ETH': '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs', // Wrapped Ethereum
+    'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    'USDT': 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+    'APT': '6LNeTYMqtNm1pBFN8PfhQaoLyegAH8GD32WmHU8Hprst',
+    'DOGE': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    'AVAX': 'KgV1GvrHQmRBY8sHQQeUKwTm2r2h8t4C8qt12Cw1HVE',
+    'MATIC': 'Gz7VkD4MacbEB6yC5XD3HcumEiYx2EtDYYrfikGsvopG',
+    'OP': 'AHyXst4YhJ6sgs9HMWkSBbgQ5VYmhZq6EzKHrtVCKbXc',
+    'ARB': '7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj',
+    'NEAR': '9cTqzKy8wGaJagLMJvf4qSttcJBJaMk8QWq2VzMhfWFR',
+    'JTO': 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+    'WIF': 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+    'JUP': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+    'PYTH': 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
+    'TIA': 'DBTBTKf5onXdhFzhbFpEm4HdcTgT37UhfcmnUYvr22Z9',
+    'BONK': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    'W': '85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ',
+    'TNSR': 'TNSRxcUxoT9xBG3de7PiJyTDYu7kskLqcpddxnEJAS6',
+    'DRIFT': 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
+  };
+  
+  return tokenAddresses[symbol] || '';
+}
+
+/**
  * Get token address and info for display
  */
 function getTokenInfo(action: Action): {
@@ -172,6 +230,23 @@ function getTokenInfo(action: Action): {
   inputToken?: { address: string; symbol: string };
   outputToken?: { address: string; symbol: string };
 } {
+  // Handle PERP orders specially
+  if (action.enrichedType === 'PERP_ORDER') {
+    const orderDetails = (action.enrichedData as any)?.orderDetails;
+    if (orderDetails?.marketSymbol) {
+      // Extract base symbol from market symbol (e.g., 'SOL' from 'SOL-PERP')
+      const baseSymbol = orderDetails.marketSymbol.replace('-PERP', '');
+      const tokenAddress = getTokenAddressForSymbol(baseSymbol);
+      
+      return {
+        tokenAddress,
+        symbol: baseSymbol,
+        showTokenImage: true,
+        isSwap: false,
+      };
+    }
+  }
+
   // Get token info from Birdeye data
   if (action.birdeyeData) {
     const direction = action.enrichedData?.direction;
@@ -237,7 +312,7 @@ const ActionItem: React.FC<{
   const { icon, color } = getTransactionTypeInfo(type);
   const description = getActionDescription(action, t);
   const { amount, symbol, color: amountColor, usdValue } = getDisplayAmount(action);
-  const timeAgo = action.timestamp ? getTimeAgo(action.timestamp) : '';
+  const timeAgo = action.timestamp ? getTimeAgo(Math.floor(action.timestamp / 1000)) : '';
   const { tokenAddress, symbol: tokenSymbol, showTokenImage, isSwap, inputToken, outputToken } = getTokenInfo(action);
 
   // Check for grouped transaction info
@@ -399,94 +474,54 @@ function groupActionsByDate(actions: Action[], t: any) {
  * Main ActionsPage component
  */
 const ActionsPage: React.FC<ActionsPageProps> = ({
-  myActions,
+  walletActions = [],
+  perpActions = [],
   loadingActions,
   fetchActionsError,
   walletAddress,
   externalRefreshing = false,
   onExternalRefresh,
+  filterTab,
+  onLoadMore,
+  hasMore,
+  loadingMore,
 }) => {
   const { t } = useTranslation();
   const [selectedAction, setSelectedAction] = useState<Action | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Use new transaction history system
-  const {
-    transactions: birdeyeTransactions,
-    loading: birdeyeLoading,
-    loadingMore: birdeyeLoadingMore,
-    error: birdeyeError,
-    hasMore: birdeyeHasMore,
-    refreshHistory,
-    autoFetch,
-    loadMore,
-  } = useTransactionHistory(walletAddress);
-
-  // Convert Birdeye transactions to Action format for UI compatibility
-  const convertedActions = useMemo(() => {
-    return convertBirdeyeTransactionsToActions(birdeyeTransactions);
-  }, [birdeyeTransactions]);
-
-  // Auto-fetch transaction history and preload token images when wallet address changes
-  useEffect(() => {
-    if (walletAddress) {
-      autoFetch();
-
-      // Preload token images for better UX
-      preloadWalletTokenImages(walletAddress).catch(err => {
-        console.warn('Failed to preload token images:', err);
-      });
-    }
-  }, [walletAddress, autoFetch]);
-
-  // Use Birdeye data if available, fallback to legacy data
-  const finalActions = convertedActions.length > 0 ? convertedActions : (myActions || []);
-  const finalLoading = birdeyeTransactions.length === 0 ? (birdeyeLoading || loadingActions) : birdeyeLoading;
-  const finalError = birdeyeError || fetchActionsError;
+  // Select the appropriate data based on filter
+  const finalActions = filterTab === 'Perps' ? perpActions : walletActions;
 
   // Handle refresh
   const handleRefresh = useCallback(async () => {
-    if (!walletAddress) return;
-
     if (onExternalRefresh) {
       await onExternalRefresh();
-      return;
     }
-
-    setIsRefreshing(true);
-    try {
-      await refreshHistory();
-    } catch (err) {
-      console.error('Error refreshing actions:', err);
-    } finally {
-      setTimeout(() => setIsRefreshing(false), 500);
-    }
-  }, [walletAddress, refreshHistory, onExternalRefresh]);
+  }, [onExternalRefresh]);
 
   // Handle load more
   const handleLoadMore = useCallback(() => {
-    if (!walletAddress || !birdeyeHasMore || birdeyeLoadingMore) return;
-
-    console.log('Loading more transactions...');
-    loadMore();
-  }, [walletAddress, birdeyeHasMore, birdeyeLoadingMore, loadMore]);
+    if (!walletAddress || !hasMore || loadingMore || !onLoadMore) return;
+    onLoadMore();
+  }, [walletAddress, hasMore, loadingMore, onLoadMore]);
 
   // Handle scroll to bottom for infinite scroll
   const handleEndReached = useCallback(() => {
-    handleLoadMore();
-  }, [handleLoadMore]);
+    if (filterTab === 'Wallet') {
+      handleLoadMore();
+    }
+  }, [filterTab, handleLoadMore]);
 
   // Group actions by date
   const groupedActions = useMemo(() => {
     if (!finalActions || finalActions.length === 0) return [];
-    const actionsWithGroupedSwaps = groupSwapTransactions(finalActions);
-    return groupActionsByDate(actionsWithGroupedSwaps, t);
+    return groupActionsByDate(finalActions, t);
   }, [finalActions, t]);
 
-  const currentRefreshingState = externalRefreshing || isRefreshing;
+  const currentRefreshingState = externalRefreshing;
 
   // Loading state
-  if (finalLoading && (!finalActions || finalActions.length === 0)) {
+  if (loadingActions && (!finalActions || finalActions.length === 0)) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={COLORS.brandBlue} />
@@ -496,11 +531,11 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   }
 
   // Error state
-  if (finalError) {
+  if (fetchActionsError) {
     return (
       <View style={styles.centered}>
         <FontAwesome5 name="exclamation-circle" size={32} color={COLORS.errorRed} />
-        <Text style={styles.errorText}>{finalError}</Text>
+        <Text style={styles.errorText}>{fetchActionsError}</Text>
         <TouchableOpacity
           style={[styles.retryButton, currentRefreshingState && { opacity: 0.7 }]}
           onPress={handleRefresh}
@@ -547,11 +582,11 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
 
   // Footer component for load more
   const renderFooter = () => {
-    if (!birdeyeHasMore) return null;
+    if (filterTab !== 'Wallet' || !hasMore) return null;
 
     return (
       <View style={styles.loadMoreContainer}>
-        {birdeyeLoadingMore ? (
+        {loadingMore ? (
           <View style={styles.loadMoreLoading}>
             <ActivityIndicator size="small" color={COLORS.brandBlue} />
             <Text style={styles.loadMoreText}>{t('history.loadingMore')}</Text>

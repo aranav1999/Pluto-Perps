@@ -63,7 +63,9 @@ function formatSolAmount(lamports: number): string {
  * Format date to a human-readable string.
  */
 function formatDate(timestamp: number): string {
-  const date = new Date(timestamp * 1000);
+  // Handle both seconds and milliseconds timestamps
+  const timestampMs = timestamp > 1e12 ? timestamp : timestamp * 1000;
+  const date = new Date(timestampMs);
   return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
 }
 
@@ -104,6 +106,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
   const isTransfer = action.enrichedType === 'TRANSFER' || action.tx_type === 'transfer';
   const isSwap = action.enrichedType === 'SWAP' || action.tx_type === 'swap';
+  const isPerpOrder = action.enrichedType === 'PERP_ORDER' || action.type === 'perp_order';
 
   // Determine the action type
   let actionType = action.enrichedType || action.transactionType || action.type || t('history.transaction');
@@ -113,18 +116,64 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     if (actionType === 'SWAP') actionType = t('history.swap');
     if (actionType === 'TRANSFER') actionType = t('history.transfer');
     if (actionType === 'TOKEN_TRANSFER') actionType = t('actionDetail.tokenTransfer');
+    if (actionType === 'PERP_ORDER') actionType = 'PERP_ORDER';
   }
 
   const accentColor = getActionColor(actionType);
   const signature = action.signature || '';
   const truncatedSignature = truncateAddress(signature);
-  const fee = action.fee !== undefined ? formatSolAmount(action.fee) : '—';
+  
+  // Handle fee display for different transaction types
+  let fee = '—';
+  if (isPerpOrder) {
+    // For PERP orders, show the USD trade value instead of fee
+    const orderDetails = action.enrichedData?.orderDetails;
+    if (orderDetails?.quoteAmountFilled && orderDetails.quoteAmountFilled > 0) {
+      fee = `$${orderDetails.quoteAmountFilled.toFixed(2)}`;
+    } else if (orderDetails?.price && orderDetails?.amount) {
+      fee = `$${(orderDetails.price * orderDetails.amount).toFixed(2)}`;
+    } else {
+      fee = '— SOL';
+    }
+  } else if (action.fee !== undefined) {
+    fee = formatSolAmount(action.fee);
+  }
+  
   const date = action.timestamp ? formatDate(action.timestamp) : '—';
   const solscanURL = `https://solscan.io/tx/${signature}`;
 
-  // Extract transaction details for both swaps and transfers
+  // Extract transaction details for swaps, transfers, and perp orders
   const transactionDetails = useMemo(() => {
-    if (isTransfer && action.enrichedData) {
+    if (isPerpOrder && action.enrichedData) {
+      // Handle PERP order transactions
+      const orderDetails = action.enrichedData.orderDetails || {};
+      const driftData = action.drift_data || {};
+      
+      return {
+        isPerpOrder: true,
+        direction: action.enrichedData.direction,
+        orderInfo: {
+          type: orderDetails.type || driftData.orderType || 'Unknown',
+          status: orderDetails.status || driftData.status || 'Unknown', 
+          direction: driftData.direction || 'unknown',
+          amount: orderDetails.amount || 0,
+          amountFilled: orderDetails.amountFilled || 0,
+          price: orderDetails.price || 0,
+          marketSymbol: orderDetails.marketSymbol || 'Unknown',
+          marketIndex: driftData.marketIndex,
+          orderId: driftData.orderId,
+          userOrderId: driftData.userOrderId,
+          triggerPrice: driftData.triggerPrice,
+          reduceOnly: driftData.reduceOnly,
+        },
+        dexInfo: {
+          source: action.source || 'Drift Protocol',
+          sourceName: 'Drift Protocol',
+          blockTime: action.timestamp,
+          txHash: signature,
+        }
+      };
+    } else if (isTransfer && action.enrichedData) {
       // Handle transfer transactions
       const { direction, amount, tokenSymbol, transferType, fromAddress, toAddress, counterparty } = action.enrichedData;
       const symbol = tokenSymbol || 'Unknown';
@@ -195,7 +244,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     }
 
     return null;
-  }, [birdeyeData, isTransfer, isSwap, action, signature]);
+  }, [birdeyeData, isTransfer, isSwap, isPerpOrder, action, signature]);
 
   // Load bulk token information (memoized to prevent infinite re-renders)
   const loadBulkTokenInfo = useCallback(async () => {
@@ -658,10 +707,14 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
               <View style={styles.detailsSection}>
                 <Text style={styles.sectionTitle}>{t('actionDetail.details')}</Text>
 
-                {/* Fee */}
+                {/* Fee or Trade Value */}
                 <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>{t('actionDetail.fee')}</Text>
-                  <Text style={styles.detailValue}>{fee} SOL</Text>
+                  <Text style={styles.detailLabel}>
+                    {isPerpOrder ? 'Trade Value' : t('actionDetail.fee')}
+                  </Text>
+                  <Text style={styles.detailValue}>
+                    {isPerpOrder ? fee : `${fee} SOL`}
+                  </Text>
                 </View>
 
                 {/* Pool/Program Address from Birdeye */}

@@ -14,7 +14,7 @@ export {
 } from './reducer';
 
 // Hooks
-export { useTransactionHistory } from './hooks';
+export { useTransactionHistory, useFilteredTransactionHistory } from './hooks';
 
 // Utils
 export {
@@ -29,6 +29,7 @@ export {
 export {
   fetchWalletTransactionHistory,
   processTransactionHistory,
+  convertDriftOrderToBirdeyeTransaction,
 } from './service';
 
 // Types

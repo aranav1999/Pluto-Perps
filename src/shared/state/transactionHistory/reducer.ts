@@ -53,7 +53,7 @@ export const fetchTransactionHistory = createAsyncThunk(
       const existingTransactions = state.transactionHistory.data[walletAddress] || [];
       const offset = loadMore ? existingTransactions.length : 0;
       
-      const response = await fetchWalletTransactionHistory(walletAddress, limit, offset);
+      const response = await fetchWalletTransactionHistory(walletAddress, limit, offset, payload.dataSource);
       
       // Process transactions to group related swaps
       const processedTransactions = processTransactionHistory(response.data.items);
