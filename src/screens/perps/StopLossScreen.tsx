@@ -1,19 +1,32 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   SafeAreaView,
   Alert,
-  Keyboard,
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  PanGestureHandler,
+  PanGestureHandlerGestureEvent,
+  TapGestureHandler,
+} from 'react-native-gesture-handler';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedGestureHandler,
+  runOnJS,
+  useDerivedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { ReText } from 'react-native-redash';
 
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -21,7 +34,10 @@ import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 
-const { width: screenWidth } = Dimensions.get('window');
+const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
+const CHART_HEIGHT = screenHeight * 0.55;
+const PRICE_RANGE_FACTOR = 0.15; // 15% above and below current price
+const PRICE_SCALE_WIDTH = 80;
 
 interface StopLossScreenParams {
   marketIndex: number;
@@ -33,14 +49,28 @@ interface StopLossScreenParams {
   existingTakeProfit?: number | null;
 }
 
+const DashedLine = () => {
+  return (
+    <View style={{ height: 1, width: '100%', flexDirection: 'row' }}>
+      {Array.from({ length: 40 }).map((_, i) => (
+        <View
+          key={i}
+          style={{
+            width: 5,
+            height: 1,
+            backgroundColor:
+              i % 2 === 0 ? 'rgba(255,255,255,0.5)' : 'transparent',
+            marginRight: 5,
+          }}
+        />
+      ))}
+    </View>
+  );
+};
+
 export default function StopLossScreen() {
   const navigation = useNavigation();
   const route = useRoute();
-  const params = route.params as StopLossScreenParams;
-  
-  const { driftService } = useDrift();
-
-  // Screen parameters
   const {
     marketIndex,
     currentPrice,
@@ -49,300 +79,417 @@ export default function StopLossScreen() {
     symbol,
     existingStopLoss,
     existingTakeProfit,
-  } = params || {};
+  } = (route.params as StopLossScreenParams) || {};
 
-  // State for stop loss and take profit inputs
-  const [stopLossPrice, setStopLossPrice] = useState(
-    existingStopLoss && existingStopLoss > 0 ? existingStopLoss.toString() : ''
-  );
-  const [takeProfitPrice, setTakeProfitPrice] = useState(
-    existingTakeProfit && existingTakeProfit > 0 ? existingTakeProfit.toString() : ''
-  );
-  
-  // Loading states
+  const { driftService } = useDrift();
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Validation state
-  const [stopLossError, setStopLossError] = useState('');
-  const [takeProfitError, setTakeProfitError] = useState('');
+  const maxPrice = currentPrice * (1 + PRICE_RANGE_FACTOR);
+  const minPrice = currentPrice * (1 - PRICE_RANGE_FACTOR);
 
-  // Validate stop loss price
-  const validateStopLoss = useCallback((price: string) => {
-    if (!price) {
-      setStopLossError('');
-      return true;
-    }
+  const priceToY = useCallback(
+    (price: number) => {
+      'worklet';
+      const y =
+        CHART_HEIGHT -
+        ((price - minPrice) / (maxPrice - minPrice)) * CHART_HEIGHT;
+      return Math.max(0, Math.min(CHART_HEIGHT, y));
+    },
+    [minPrice, maxPrice],
+  );
 
-    const numPrice = parseFloat(price);
-    if (isNaN(numPrice) || numPrice <= 0) {
-      setStopLossError('Invalid price');
-      return false;
-    }
-
-    // For LONG positions, stop loss should be below current price
-    // For SHORT positions, stop loss should be above current price
-    if (isLong && numPrice >= currentPrice) {
-      setStopLossError('Stop loss must be below current price for LONG positions');
-      return false;
-    }
-
-    if (!isLong && numPrice <= currentPrice) {
-      setStopLossError('Stop loss must be above current price for SHORT positions');
-      return false;
-    }
-
-    setStopLossError('');
-    return true;
-  }, [isLong, currentPrice]);
-
-  // Validate take profit price
-  const validateTakeProfit = useCallback((price: string) => {
-    if (!price) {
-      setTakeProfitError('');
-      return true;
-    }
-
-    const numPrice = parseFloat(price);
-    if (isNaN(numPrice) || numPrice <= 0) {
-      setTakeProfitError('Invalid price');
-      return false;
-    }
-
-    // For LONG positions, take profit should be above current price
-    // For SHORT positions, take profit should be below current price
-    if (isLong && numPrice <= currentPrice) {
-      setTakeProfitError('Take profit must be above current price for LONG positions');
-      return false;
-    }
-
-    if (!isLong && numPrice >= currentPrice) {
-      setTakeProfitError('Take profit must be below current price for SHORT positions');
-      return false;
-    }
-
-    setTakeProfitError('');
-    return true;
-  }, [isLong, currentPrice]);
-
-  // Handle stop loss input change
-  const handleStopLossChange = (text: string) => {
-    setStopLossPrice(text);
-    validateStopLoss(text);
+  const yToPrice = (y: number) => {
+    'worklet';
+    return (
+      ((CHART_HEIGHT - y) / CHART_HEIGHT) * (maxPrice - minPrice) + minPrice
+    );
   };
 
-  // Handle take profit input change
-  const handleTakeProfitChange = (text: string) => {
-    setTakeProfitPrice(text);
-    validateTakeProfit(text);
+  const [stopLossPrice, setStopLossPrice] = useState<number | null>(
+    existingStopLoss || null,
+  );
+  const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(
+    existingTakeProfit || null,
+  );
+
+  const defaultStopLossPrice = useMemo(
+    () => currentPrice * (isLong ? 0.95 : 1.05),
+    [currentPrice, isLong],
+  );
+  const defaultTakeProfitPrice = useMemo(
+    () => currentPrice * (isLong ? 1.05 : 0.95),
+    [currentPrice, isLong],
+  );
+
+  const stopLossY = useSharedValue(
+    priceToY(existingStopLoss || defaultStopLossPrice),
+  );
+  const takeProfitY = useSharedValue(
+    priceToY(existingTakeProfit || defaultTakeProfitPrice),
+  );
+
+  const marketPriceY = useMemo(
+    () => priceToY(currentPrice),
+    [currentPrice, priceToY],
+  );
+
+  const updateStopLoss = (price: number) => {
+    setStopLossPrice(price);
+  };
+  const updateTakeProfit = (price: number) => {
+    setTakeProfitPrice(price);
   };
 
-  // Clear stop loss
+  type GestureContext = { startY: number };
+  const createPanGestureHandler = (
+    yValue: Animated.SharedValue<number>,
+    priceUpdater: (price: number) => void,
+  ) => {
+    return useAnimatedGestureHandler<
+      PanGestureHandlerGestureEvent,
+      GestureContext
+    >({
+      onStart: (_, ctx) => {
+        ctx.startY = yValue.value;
+        runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Light);
+      },
+      onActive: (event, ctx) => {
+        const newY = ctx.startY + event.translationY;
+        yValue.value = Math.max(0, Math.min(CHART_HEIGHT, newY));
+      },
+      onEnd: () => {
+        const newPrice = yToPrice(yValue.value);
+        runOnJS(priceUpdater)(newPrice);
+        runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
+      },
+    });
+  };
+
   const clearStopLoss = () => {
-    setStopLossPrice('');
-    setStopLossError('');
+    setStopLossPrice(null);
+    stopLossY.value = withTiming(priceToY(defaultStopLossPrice));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  // Clear take profit
   const clearTakeProfit = () => {
-    setTakeProfitPrice('');
-    setTakeProfitError('');
+    setTakeProfitPrice(null);
+    takeProfitY.value = withTiming(priceToY(defaultTakeProfitPrice));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
+  const stopLossGestureHandler = createPanGestureHandler(
+    stopLossY,
+    updateStopLoss,
+  );
+  const takeProfitGestureHandler = createPanGestureHandler(
+    takeProfitY,
+    updateTakeProfit,
+  );
 
+  const derivedStopLossPrice = useDerivedValue(() => yToPrice(stopLossY.value));
+  const derivedTakeProfitPrice = useDerivedValue(() =>
+    yToPrice(takeProfitY.value),
+  );
 
-  // Handle Done button press
   const handleDone = async () => {
-    Keyboard.dismiss();
-    
-    // Validate both inputs
-    const stopLossValid = validateStopLoss(stopLossPrice);
-    const takeProfitValid = validateTakeProfit(takeProfitPrice);
-
-    if (!stopLossValid || !takeProfitValid) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      return;
-    }
-
     if (!stopLossPrice && !takeProfitPrice) {
-      // No orders to place, just go back
       navigation.goBack();
       return;
     }
 
     try {
       setIsProcessing(true);
-
-      if (!driftService) {
-        throw new Error('Drift service not available');
-      }
-
-      // Use the combined method to place both orders
-      const stopLoss = stopLossPrice ? parseFloat(stopLossPrice) : undefined;
-      const takeProfit = takeProfitPrice ? parseFloat(takeProfitPrice) : undefined;
-
-      console.log(`Placing trigger orders: stopLoss=${stopLoss}, takeProfit=${takeProfit} for ${positionSize} ${symbol}`);
+      if (!driftService) throw new Error('Drift service not available');
 
       const results = await driftService.placeStopLossAndTakeProfit(
         marketIndex,
         positionSize,
-        stopLoss,
-        takeProfit,
-        'market' // Use market orders for trigger orders
+        stopLossPrice || undefined,
+        takeProfitPrice || undefined,
+        'market',
       );
 
       console.log('Trigger orders placed successfully:', results);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
-      // Success - show confirmation and go back
-      const orderCount = (results.stopLossSignature ? 1 : 0) + (results.takeProfitSignature ? 1 : 0);
       const orderTypes = [];
       if (results.stopLossSignature) orderTypes.push('stop loss');
       if (results.takeProfitSignature) orderTypes.push('take profit');
-      
+
       Alert.alert(
         'Orders Placed',
-        `Successfully placed ${orderTypes.join(' and ')} order${orderCount > 1 ? 's' : ''}.`,
-        [
-          {
-            text: 'OK',
-            onPress: () => navigation.goBack(),
-          }
-        ]
+        `Successfully placed ${orderTypes.join(' and ')} order(s).`,
+        [{ text: 'OK', onPress: () => navigation.goBack() }],
       );
-
     } catch (error) {
       console.error('Error placing trigger orders:', error);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert(
         'Error',
-        error instanceof Error ? error.message : 'Failed to place orders. Please try again.',
-        [{ text: 'OK' }]
+        error instanceof Error ? error.message : 'Failed to place orders.',
+        [{ text: 'OK' }],
       );
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Calculate percentage from current price
-  const getPercentageFromCurrent = (price: string) => {
-    if (!price || !currentPrice) return '';
-    const numPrice = parseFloat(price);
-    if (isNaN(numPrice)) return '';
-    
-    const percentage = ((numPrice - currentPrice) / currentPrice) * 100;
+  const getPercentageFromCurrent_worklet = (price: number) => {
+    'worklet';
+    if (!currentPrice) return '';
+    const percentage = ((price - currentPrice) / currentPrice) * 100;
     return `${percentage > 0 ? '+' : ''}${percentage.toFixed(2)}%`;
   };
 
-  // Header component
+  const priceScale = useMemo(() => {
+    const prices = [];
+    const numLabels = 10;
+    const priceStep = (maxPrice - minPrice) / (numLabels - 1);
+    for (let i = 0; i < numLabels; i++) {
+      prices.push(maxPrice - i * priceStep);
+    }
+    return prices;
+  }, [maxPrice, minPrice]);
+
   const renderHeader = () => (
     <AppHeader
       leftComponent={
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
           <Icons.ArrowLeft width={24} height={24} color={COLORS.white} />
         </TouchableOpacity>
       }
       title={`${isLong ? 'LONG' : 'SHORT'} ${symbol}`}
       showBackButton={false}
-      showQrScanner={false}
+      rightComponent={<View />}
+      style={{ paddingTop: 40 }}
     />
   );
 
+  const DraggableLine = ({
+    y,
+    gestureHandler,
+    color,
+    label,
+    derivedPrice,
+    onClear,
+  }: any) => {
+    const animatedStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: y.value }],
+    }));
+
+    const animatedPriceText = useDerivedValue(() => {
+      'worklet';
+      return `$${derivedPrice.value.toFixed(4)}`;
+    });
+
+    const animatedPercentageText = useDerivedValue(() => {
+      'worklet';
+      return getPercentageFromCurrent_worklet(derivedPrice.value);
+    });
+
+    return (
+      <PanGestureHandler onGestureEvent={gestureHandler}>
+        <Animated.View style={[styles.draggableContainer, animatedStyle]}>
+          <View style={styles.line}>
+            <View style={[styles.labelPill, { backgroundColor: color }]}>
+              <TapGestureHandler onActivated={onClear}>
+                <View style={styles.pillClearButton}>
+                  <Icons.CloseIcon size={12} color={COLORS.white} />
+                </View>
+              </TapGestureHandler>
+              <Text style={styles.pillLabel}>{label}: </Text>
+              <ReText
+                text={animatedPercentageText}
+                style={styles.pillPercentage}
+              />
+            </View>
+
+            <View style={styles.dashedLineContainer}>
+              <DashedLine />
+            </View>
+
+            <View style={[styles.pricePill, { backgroundColor: color }]}>
+              <ReText text={animatedPriceText} style={styles.pricePillText} />
+            </View>
+          </View>
+        </Animated.View>
+      </PanGestureHandler>
+    );
+  };
+
+  const MarketLine = () => (
+    <View style={[styles.draggableContainer, { top: marketPriceY, zIndex: -1 }]}>
+      <View style={styles.line}>
+        <View
+          style={[
+            styles.labelPill,
+            { backgroundColor: 'rgba(136, 142, 158, 0.9)' },
+          ]}
+        >
+          <Text style={styles.pillLabel}>Market Price</Text>
+        </View>
+
+        <View style={styles.dashedLineContainer}>
+          <DashedLine />
+        </View>
+
+        <View
+          style={[
+            styles.pricePill,
+            { backgroundColor: 'rgba(136, 142, 158, 0.9)' },
+          ]}
+        >
+          <Text style={styles.pricePillText}>${currentPrice.toFixed(4)}</Text>
+        </View>
+      </View>
+    </View>
+  );
+
+  const takeProfitZoneStyle = useAnimatedStyle(() => {
+    const height =
+      takeProfitPrice !== null ? marketPriceY - takeProfitY.value : 0;
+    return {
+      position: 'absolute',
+      top: takeProfitY.value,
+      width: '100%',
+      height: height > 0 ? height : 0,
+      backgroundColor: isLong
+        ? 'rgba(46, 189, 107, 0.15)'
+        : 'rgba(239, 68, 68, 0.15)',
+      zIndex: -2,
+    };
+  });
+
+  const stopLossZoneStyle = useAnimatedStyle(() => {
+    const height =
+      stopLossPrice !== null ? stopLossY.value - marketPriceY : 0;
+    return {
+      position: 'absolute',
+      top: marketPriceY,
+      width: '100%',
+      height: height > 0 ? height : 0,
+      backgroundColor: isLong
+        ? 'rgba(239, 68, 68, 0.15)'
+        : 'rgba(46, 189, 107, 0.15)',
+      zIndex: -2,
+    };
+  });
+
+  const TAKE_PROFIT_COLOR = 'rgba(26, 67, 54, 0.85)';
+  const STOP_LOSS_COLOR = 'rgba(93, 34, 42, 0.85)';
+  const TAKE_PROFIT_TEXT_COLOR = '#2EBD6B';
+  const STOP_LOSS_TEXT_COLOR = '#EF4444';
+
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar style="light" backgroundColor="transparent" translucent />
-      
+      <StatusBar style="light" />
       {renderHeader()}
-
       <View style={styles.content}>
-        {/* Current market price display */}
-        <View style={styles.priceSection}>
-          <Text style={styles.priceLabel}>Market Price</Text>
-          <Text style={styles.priceValue}>${currentPrice?.toFixed(4) || '---'}</Text>
-        </View>
-
-        {/* Stop Loss Section */}
-        <View style={styles.inputSection}>
-          <Text style={styles.inputLabel}>Stop Loss</Text>
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={[styles.textInput, stopLossError ? styles.inputError : null]}
-              value={stopLossPrice}
-              onChangeText={handleStopLossChange}
-              placeholder="Enter price"
-              placeholderTextColor={COLORS.greyMid}
-              keyboardType="numeric"
-              returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-            />
-            {stopLossPrice ? (
-              <TouchableOpacity onPress={clearStopLoss} style={styles.clearButton}>
-                <Icons.CloseIcon size={20} color={COLORS.greyMid} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-          {stopLossError ? (
-            <Text style={styles.errorText}>{stopLossError}</Text>
-          ) : stopLossPrice ? (
-            <Text style={styles.percentageText}>
-              {getPercentageFromCurrent(stopLossPrice)}
+        <View style={styles.priceScaleContainer}>
+          {priceScale.map((price, index) => (
+            <Text key={index} style={styles.priceScaleLabel}>
+              ${price.toFixed(2)}
             </Text>
-          ) : null}
+          ))}
         </View>
-
-        {/* Take Profit Section */}
-        <View style={styles.inputSection}>
-          <Text style={styles.inputLabel}>Take Profit</Text>
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={[styles.textInput, takeProfitError ? styles.inputError : null]}
-              value={takeProfitPrice}
-              onChangeText={handleTakeProfitChange}
-              placeholder="Enter price"
-              placeholderTextColor={COLORS.greyMid}
-              keyboardType="numeric"
-              returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-            />
-            {takeProfitPrice ? (
-              <TouchableOpacity onPress={clearTakeProfit} style={styles.clearButton}>
-                <Icons.CloseIcon size={20} color={COLORS.greyMid} />
-              </TouchableOpacity>
-            ) : null}
+        <View style={styles.chartContainer}>
+          <View style={styles.gridContainer}>
+            {priceScale.map((_, index) => (
+              <View key={index} style={styles.gridLine} />
+            ))}
           </View>
-          {takeProfitError ? (
-            <Text style={styles.errorText}>{takeProfitError}</Text>
-          ) : takeProfitPrice ? (
-            <Text style={styles.percentageText}>
-              {getPercentageFromCurrent(takeProfitPrice)}
-            </Text>
-          ) : null}
-        </View>
 
-        {/* Position Info */}
-        <View style={styles.infoSection}>
-          <Text style={styles.infoText}>
-            Position: {isLong ? 'LONG' : 'SHORT'} {positionSize} {symbol}
-          </Text>
+          <Animated.View style={takeProfitZoneStyle} />
+          <Animated.View style={stopLossZoneStyle} />
+
+          <MarketLine />
+
+          <DraggableLine
+            y={takeProfitY}
+            gestureHandler={takeProfitGestureHandler}
+            color={isLong ? TAKE_PROFIT_COLOR : STOP_LOSS_COLOR}
+            label="Take Profit"
+            derivedPrice={derivedTakeProfitPrice}
+            onClear={clearTakeProfit}
+          />
+          <DraggableLine
+            y={stopLossY}
+            gestureHandler={stopLossGestureHandler}
+            color={isLong ? STOP_LOSS_COLOR : TAKE_PROFIT_COLOR}
+            label="Stop Loss"
+            derivedPrice={derivedStopLossPrice}
+            onClear={clearStopLoss}
+          />
         </View>
       </View>
 
-      {/* Done Button */}
       <View style={styles.bottomSection}>
+        <View style={styles.summaryContainer}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Stop Loss</Text>
+            <View style={styles.summaryValueContainer}>
+              <Text
+                style={[
+                  styles.summaryValue,
+                  { color: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR },
+                ]}
+              >
+                {stopLossPrice !== null
+                  ? `$${stopLossPrice.toFixed(2)}`
+                  : 'Not set'}
+              </Text>
+              {stopLossPrice !== null && (
+                <TouchableOpacity
+                  onPress={clearStopLoss}
+                  style={styles.clearButton}
+                >
+                  <Icons.CloseIcon size={16} color={COLORS.greyMid} />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Take Profit</Text>
+            <View style={styles.summaryValueContainer}>
+              <Text
+                style={[
+                  styles.summaryValue,
+                  { color: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR },
+                ]}
+              >
+                {takeProfitPrice !== null
+                  ? `$${takeProfitPrice.toFixed(2)}`
+                  : 'Not set'}
+              </Text>
+              {takeProfitPrice !== null && (
+                <TouchableOpacity
+                  onPress={clearTakeProfit}
+                  style={styles.clearButton}
+                >
+                  <Icons.CloseIcon size={16} color={COLORS.greyMid} />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
         <TouchableOpacity
-          style={[
-            styles.doneButton,
-            isProcessing && styles.doneButtonDisabled
-          ]}
+          style={[styles.doneButton, isProcessing && styles.doneButtonDisabled]}
           onPress={handleDone}
           disabled={isProcessing}
         >
-          {isProcessing ? (
-            <ActivityIndicator color={COLORS.background} size="small" />
-          ) : (
-            <Text style={styles.doneButtonText}>Done</Text>
-          )}
+          <LinearGradient
+            colors={['#00C2FF', '#007AFF']}
+            style={styles.doneButtonGradient}
+          >
+            {isProcessing ? (
+              <ActivityIndicator color={COLORS.white} size="small" />
+            ) : (
+              <Text style={styles.doneButtonText}>Done</Text>
+            )}
+          </LinearGradient>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -354,108 +501,155 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  content: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-  },
   backButton: {
     padding: 8,
   },
-  priceSection: {
-    alignItems: 'center',
-    paddingVertical: 30,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
-    marginBottom: 30,
-  },
-  priceLabel: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    marginBottom: 8,
-  },
-  priceValue: {
-    fontSize: TYPOGRAPHY.size.xxl,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
-  inputSection: {
-    marginBottom: 30,
-  },
-  inputLabel: {
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.white,
-    marginBottom: 15,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  textInput: {
+  content: {
     flex: 1,
-    fontSize: TYPOGRAPHY.size.lg,
-    color: COLORS.white,
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  inputError: {
-    borderColor: COLORS.errorRed,
-  },
-  clearButton: {
-    padding: 8,
-    marginLeft: 8,
-  },
-  errorText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.errorRed,
-    marginTop: 8,
-  },
-  percentageText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    marginTop: 8,
-  },
-  infoSection: {
-    padding: 16,
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 8,
+    position: 'relative',
     marginTop: 20,
   },
-  infoText: {
-    fontSize: TYPOGRAPHY.size.md,
+  chartContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: CHART_HEIGHT,
+  },
+  gridContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '100%',
+    justifyContent: 'space-between',
+    zIndex: -3,
+    paddingRight: PRICE_SCALE_WIDTH,
+  },
+  gridLine: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  priceScaleContainer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: PRICE_SCALE_WIDTH,
+    height: CHART_HEIGHT,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingLeft: 8,
+  },
+  priceScaleLabel: {
     color: COLORS.greyMid,
-    textAlign: 'center',
+    fontSize: TYPOGRAPHY.size.sm,
+  },
+  draggableContainer: {
+    position: 'absolute',
+    width: '100%',
+    height: 32,
+    justifyContent: 'center',
+    top: -16,
+  },
+  line: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  labelPill: {
+    borderRadius: 16,
+    paddingLeft: 8,
+    paddingRight: 12,
+    height: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 16,
+  },
+  pillClearButton: {
+    padding: 4,
+    marginRight: 4,
+  },
+  pillLabel: {
+    color: COLORS.white,
+    fontWeight: '600',
+    fontSize: TYPOGRAPHY.size.sm,
+  },
+  pillPercentage: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: '600',
+  },
+  dashedLineContainer: {
+    flex: 1,
+    marginHorizontal: 8,
+    overflow: 'hidden',
+  },
+  pricePill: {
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    height: 32,
+    justifyContent: 'center',
+    marginRight: 16,
+  },
+  pricePillText: {
+    color: COLORS.white,
+    fontWeight: '600',
+    fontSize: TYPOGRAPHY.size.sm,
   },
   bottomSection: {
     padding: 20,
-    paddingBottom: 40,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: COLORS.background,
+  },
+  summaryContainer: {
+    marginBottom: 20,
+    // backgroundColor: COLORS.brandTertiary,
+    borderRadius: 12,
+    padding: 16,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  summaryLabel: {
+    color: COLORS.greyLight,
+    fontSize: TYPOGRAPHY.size.md,
+  },
+  summaryValueContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  summaryValue: {
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: 'bold',
+  },
+  clearButton: {
+    padding: 4,
+    marginLeft: 12,
   },
   doneButton: {
-    backgroundColor: COLORS.brandPrimary,
     borderRadius: 25,
-    paddingVertical: 16,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: COLORS.brandPrimary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+  },
+  doneButtonGradient: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   doneButtonDisabled: {
-    backgroundColor: COLORS.greyMid,
-    shadowOpacity: 0,
-    elevation: 0,
+    opacity: 0.5,
   },
   doneButtonText: {
     fontSize: TYPOGRAPHY.size.lg,
     fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.background,
+    color: COLORS.white,
   },
 });
