@@ -68,7 +68,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const positionSize = orderAmount * leverage;
 
     // Base asset amount is how much of the underlying asset we're trading
-    const baseAssetAmount = orderAmount / price;
+    // This should be calculated from the position size, not the order amount
+    const baseAssetAmount = positionSize / price;
 
     // Liquidation price calculation for perpetual futures
     // Basic formula: For Long positions, liquidation occurs when price drops by (1/leverage)

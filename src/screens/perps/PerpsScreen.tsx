@@ -58,7 +58,7 @@ const PerpsScreen = () => {
   const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
-  } = usePerpsOrders(selectedMarket, hasUserAccount, amount);
+  } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
   const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
 
