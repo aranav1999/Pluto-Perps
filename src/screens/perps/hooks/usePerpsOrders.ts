@@ -1,0 +1,281 @@
+import { useState, useCallback, useEffect } from 'react';
+import { Alert } from 'react-native';
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { PositionDirection } from '@drift-labs/sdk';
+import { DriftMarket } from '@/shared/types/drift';
+
+interface OrderDetails {
+  feeTier: string;
+  estimatedLiquidationPrice: string;
+  currentPosition: string;
+  newPosition: string;
+  orderValue: string;
+  auctionStartPrice: string;
+  maxPrice: string;
+}
+
+export const usePerpsOrders = (
+  selectedMarket: DriftMarket | null,
+  hasUserAccount: boolean,
+  amount: string
+) => {
+  const { driftService, isInitializing } = useDrift();
+
+  // Orders state
+  const [orders, setOrders] = useState<any[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [orderFilter, setOrderFilter] = useState<'open' | 'filled' | 'all'>('open');
+
+  // Order processing state
+  const [isProcessingOrder, setIsProcessingOrder] = useState(false);
+  const [isOrderConfirmationVisible, setOrderConfirmationVisible] = useState(false);
+  const [orderDetails, setOrderDetails] = useState<OrderDetails | null>(null);
+  const [isLongOrder, setIsLongOrder] = useState(true);
+
+  // Fetch user orders
+  const fetchUserOrders = useCallback(async () => {
+    if (!driftService || !hasUserAccount) {
+      console.log('Cannot fetch orders: service not available or no user account');
+      return;
+    }
+
+    try {
+      setIsLoadingOrders(true);
+      console.log(`🔍 Fetching perp orders for user...`);
+
+      // Fetch perp orders from the Data API (since we're in perps screen)
+      const ordersData = await driftService.getUserOrdersFromApi('perp');
+      console.log('📊 Raw orders data received:', ordersData);
+
+      // Parse the orders array from response
+      let allOrders = [];
+      if (ordersData && ordersData.orders) {
+        allOrders = ordersData.orders;
+      } else if (ordersData && Array.isArray(ordersData)) {
+        allOrders = ordersData;
+      } else {
+        console.log('⚠️ No orders found in response');
+        allOrders = [];
+      }
+
+      // Filter orders by status based on orderFilter
+      let filteredOrders = allOrders;
+      if (orderFilter === 'open') {
+        filteredOrders = allOrders.filter((order: any) =>
+          order.status === 'open' || order.status === 'init' || order.status === 'pending'
+        );
+      } else if (orderFilter === 'filled') {
+        filteredOrders = allOrders.filter((order: any) =>
+          order.status === 'filled' || order.status === 'cancelled'
+        );
+      }
+      // 'all' shows everything, no filtering needed
+
+      setOrders(filteredOrders);
+      console.log(`✅ Fetched ${allOrders.length} total orders, showing ${filteredOrders.length} ${orderFilter} orders`);
+    } catch (error) {
+      console.error('❌ Error fetching orders:', error);
+      if (error instanceof Error) {
+        console.error('Error message:', error.message);
+      }
+      Alert.alert('Error', 'Failed to fetch orders. Please try again.');
+      setOrders([]);
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  }, [driftService, hasUserAccount, orderFilter]);
+
+  // Fetch orders when dependencies change
+  useEffect(() => {
+    console.log('📋 Orders useEffect triggered:', {
+      hasUserAccount,
+      driftServiceAvailable: !!driftService,
+      orderFilter,
+      isInitializing
+    });
+
+    if (hasUserAccount && driftService && !isInitializing) {
+      console.log('✅ All conditions met, fetching orders...');
+      fetchUserOrders();
+    } else {
+      console.log('❌ Conditions not met for fetching orders');
+    }
+  }, [orderFilter, hasUserAccount, driftService, isInitializing, fetchUserOrders]);
+
+  // Show order confirmation with calculated details
+  const handleShowOrderConfirmation = useCallback(async (leverage?: number, isLong?: boolean) => {
+    if (!driftService || !selectedMarket) {
+      Alert.alert('Error', 'Service not ready');
+      return;
+    }
+
+    const orderAmount = parseFloat(amount) || 15;
+    const orderLeverage = leverage || 10; // Default to 10x if no leverage provided
+
+    if (orderAmount <= 0) {
+      Alert.alert('Error', 'Order size must be greater than 0');
+      return;
+    }
+
+    if (isLong !== undefined) {
+      setIsLongOrder(isLong);
+    }
+
+    try {
+      const marketIndex = selectedMarket.contract_index;
+      const currentPrice = parseFloat(selectedMarket.last_price);
+      const baseAssetAmount = orderAmount / orderLeverage;
+
+      // Get real data from Drift APIs
+      const [
+        currentPosition,
+        perpMarketAccount,
+        userLeverage,
+        totalCollateral,
+        freeCollateral
+      ] = await Promise.all([
+        driftService.getPerpPosition(marketIndex).catch(() => null),
+        driftService.getPerpMarketAccount(marketIndex),
+        driftService.getLeverage().catch(() => null),
+        driftService.getTotalCollateral().catch(() => null),
+        driftService.getFreeCollateral().catch(() => null)
+      ]);
+
+      // Calculate current position size in base asset terms
+      const currentPositionSize = currentPosition
+        ? parseFloat((currentPosition.baseAssetAmount.toNumber() / 1e9).toFixed(3))
+        : 0;
+
+      // Calculate new position after the trade
+      const newPositionSize = currentPositionSize + baseAssetAmount;
+
+      // Get real oracle price for auction calculations
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : currentPrice;
+
+      // Calculate auction prices using real oracle data (matching Swift implementation)
+      const auctionStartPrice = oraclePrice * 0.99; // 1% below oracle (for LONG)
+      const maxPrice = oraclePrice * 1.01; // 1% above oracle (for LONG)
+
+      // Use standard Drift fee tiers (these are the typical rates as percentages)
+      const makerFee = -0.0025; // -0.0025% maker rebate
+      const takerFee = 0.05; // 0.05% taker fee
+
+      // Calculate estimated liquidation price using simplified margin calculation
+      let estimatedLiqPrice = 'None';
+      if (newPositionSize > 0 && totalCollateral && freeCollateral) {
+        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+        const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
+
+        // Simplified liquidation price calculation
+        const positionNotional = newPositionSize * currentPrice;
+        const requiredMargin = positionNotional * maintenanceMarginRatio;
+        const availableMargin = totalCollateralUsd;
+
+        if (availableMargin > requiredMargin) {
+          const maxLoss = availableMargin - requiredMargin;
+          const liquidationPrice = currentPrice - (maxLoss / newPositionSize);
+          estimatedLiqPrice = liquidationPrice > 0 ? `$${liquidationPrice.toFixed(3)}` : 'None';
+        }
+      }
+
+      // Set order details with real data
+      setOrderDetails({
+        feeTier: `${takerFee.toFixed(3)}% / ${makerFee.toFixed(4)}%`,
+        estimatedLiquidationPrice: currentPositionSize === 0 ? `None → ${estimatedLiqPrice}` : estimatedLiqPrice,
+        currentPosition: currentPositionSize.toString(),
+        newPosition: `${newPositionSize.toFixed(3)} ${isLongOrder ? 'LONG' : 'SHORT'}`,
+        orderValue: `$${orderAmount.toFixed(2)}`,
+        auctionStartPrice: `$${auctionStartPrice.toFixed(5)}`,
+        maxPrice: `$${maxPrice.toFixed(5)}`
+      });
+
+      // Show confirmation modal
+      setOrderConfirmationVisible(true);
+    } catch (error) {
+      console.error('Error calculating order details:', error);
+      Alert.alert('Error', 'Unable to calculate order details');
+    }
+  }, [driftService, selectedMarket, amount, isLongOrder]);
+
+  // Place order
+  const handlePlaceOrder = useCallback(async (leverage?: number) => {
+    if (!driftService || !selectedMarket) {
+      Alert.alert('Error', 'Service not ready');
+      return;
+    }
+
+    setIsProcessingOrder(true);
+
+    try {
+      // Get the market index for the selected market
+      const marketIndex = selectedMarket.contract_index;
+
+      // Get leverage from params or use default
+      const orderLeverage = leverage || 10;
+
+      // Calculate the base asset amount (considering leverage)
+      const orderAmount = parseFloat(amount) || 15;
+      const baseAssetAmount = orderAmount / orderLeverage;
+
+      console.log(`Placing ${isLongOrder ? 'long' : 'short'} order: ${orderAmount} USD, ${orderLeverage}x leverage, ${baseAssetAmount} base asset`);
+
+      // Place the order using Swift API
+      const result = await driftService.placeSwiftMarketOrder(
+        marketIndex,
+        isLongOrder ? PositionDirection.LONG : PositionDirection.SHORT,
+        baseAssetAmount
+      );
+
+      console.log('Order placed:', result);
+      Alert.alert('Success', `${isLongOrder ? 'Long' : 'Short'} order placed successfully!`);
+
+      // Refresh orders
+      await fetchUserOrders();
+
+      // Close all modals
+      setOrderConfirmationVisible(false);
+      return true;
+    } catch (error) {
+      console.error('Error placing order:', error);
+      Alert.alert(
+        'Order Failed',
+        error instanceof Error ? error.message : 'An error occurred while placing the order'
+      );
+      return false;
+    } finally {
+      setIsProcessingOrder(false);
+    }
+  }, [driftService, selectedMarket, amount, isLongOrder, fetchUserOrders]);
+
+  const handleOrderFilterChange = (filter: 'open' | 'filled' | 'all') => {
+    setOrderFilter(filter);
+  };
+
+  const handleCloseOrderConfirmation = useCallback(() => {
+    setOrderConfirmationVisible(false);
+    setOrderDetails(null);
+  }, []);
+
+  return {
+    // Orders state
+    orders,
+    isLoadingOrders,
+    orderFilter,
+    
+    // Order confirmation state
+    isOrderConfirmationVisible,
+    orderDetails,
+    isLongOrder,
+    isProcessingOrder,
+    
+    // Handlers
+    fetchUserOrders,
+    handleOrderFilterChange,
+    handleShowOrderConfirmation,
+    handlePlaceOrder,
+    handleCloseOrderConfirmation,
+    setIsLongOrder,
+  };
+}; 
