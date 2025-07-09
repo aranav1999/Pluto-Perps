@@ -29,7 +29,7 @@ export function BalanceSection({
                 <View style={styles.balanceContent}>
                     <View style={styles.balanceInfo}>
                         <Text style={styles.balanceLabel}>
-                            {activeTab === 'holdings' ? 'Total Holdings' : 'Available Collateral'}
+                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Available Balance'}
                         </Text>
                         <Text style={styles.balanceAmount}>
                             {isLoading ? '...' : activeTab === 'holdings'
@@ -63,15 +63,21 @@ const styles = StyleSheet.create({
     container: {
         marginTop: 8,
         marginBottom: 8,
-        paddingHorizontal: 4,
+        paddingHorizontal: 0,
     },
     balanceCard: {
-        backgroundColor: 'rgba(30, 38, 50, 0.4)',
-        borderRadius: 14,
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderRadius: 16,
         paddingVertical: 12,
         paddingHorizontal: 16,
         borderWidth: 1,
-        borderColor: 'rgba(58, 193, 225, 0.1)',
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+        shadowColor: 'rgba(0, 0, 0, 0.4)',
+        shadowOffset: {width: 0, height: 8},
+        shadowOpacity: 0.2,
+        shadowRadius: 24,
+        elevation: 12,
     },
     balanceContent: {
         flexDirection: 'row',
