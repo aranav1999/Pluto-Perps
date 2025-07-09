@@ -7,11 +7,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
 import { BalanceSection } from './BalanceSection';
+import { PerpPositionCard } from './PerpPositionCard';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
+import { useOrderBasedPositions } from '../hooks/useOrderBasedPositions';
+import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -61,20 +64,31 @@ export const Holdings: React.FC<HoldingsProps> = ({
   spotBalance,
   perpBalance,
   balanceSectionLoading,
-}) => {
+  }) => {
   const { t } = useTranslation();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const [containerWidth, setContainerWidth] = useState(0);
-  const PADDING = 4; // Corresponds to the padding in tabContainer
+  const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
+
+  // Get markets data for positions
+  const { markets } = usePerpsData();
+
+  // Use new order-based positions hook
+  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = useOrderBasedPositions(
+    markets,
+    hasDriftUserAccount
+  );
 
   useEffect(() => {
     if (containerWidth > 0) {
-      const tabWidth = (containerWidth - PADDING * 2) / 2;
+      // Calculate available width inside the container (excluding padding)
+      const availableWidth = containerWidth - CONTAINER_PADDING;
+      const tabWidth = availableWidth / 2;
       const targetValue = activeTab === 'holdings' ? 0 : tabWidth;
 
       Animated.spring(slideAnim, {
         toValue: targetValue,
-        useNativeDriver: true, // Use native driver for smoother animation
+        useNativeDriver: true,
         tension: 70,
         friction: 12,
       }).start();
@@ -83,7 +97,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
 
   const animatedStyle = {
     transform: [{ translateX: slideAnim }],
-    width: containerWidth > 0 ? (containerWidth - PADDING * 2) / 2 : '50%',
+    width: containerWidth > 0 ? (containerWidth - CONTAINER_PADDING) / 2 : 0,
   };
 
   return (
@@ -92,8 +106,9 @@ export const Holdings: React.FC<HoldingsProps> = ({
       <View
         style={styles.tabContainer}
         onLayout={(event) => {
-          if (containerWidth === 0) {
-            setContainerWidth(event.nativeEvent.layout.width);
+          const newWidth = event.nativeEvent.layout.width;
+          if (containerWidth !== newWidth) {
+            setContainerWidth(newWidth);
           }
         }}
       >
@@ -205,41 +220,6 @@ export const Holdings: React.FC<HoldingsProps> = ({
           <View style={styles.cashSection}>
             <View style={styles.cashHeader}>
               <Text style={styles.cashTitle}>Cash</Text>
-              <View style={styles.actionButtons}>
-                <TouchableOpacity
-                  style={styles.actionButton}
-                  onPress={onTransferToSpot}
-                >
-                  <BlurView intensity={3} style={styles.buttonBlurView} />
-                  <View style={styles.buttonShineContainer}>
-                    <LinearGradient
-                      colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-                      locations={[0, 0.3, 0.6, 1]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 0.7, y: 0.7 }}
-                      style={styles.buttonShineGradient}
-                    />
-                  </View>
-                  <Icons.arrowRIght width={16} height={16} color={COLORS.brandPrimary} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.depositButton}
-                  onPress={onDriftDeposit}
-                >
-                  <BlurView intensity={3} style={styles.buttonBlurView} />
-                  <View style={styles.buttonShineContainer}>
-                    <LinearGradient
-                      colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-                      locations={[0, 0.3, 0.6, 1]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 0.7, y: 0.7 }}
-                      style={styles.buttonShineGradient}
-                    />
-                  </View>
-                  <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
-                  <Text style={styles.depositButtonText}>Deposit</Text>
-                </TouchableOpacity>
-              </View>
             </View>
 
             {isDriftLoading ? (
@@ -307,6 +287,43 @@ export const Holdings: React.FC<HoldingsProps> = ({
               </View>
             )}
           </View>
+
+          {/* Open Positions Section */}
+          {hasDriftUserAccount && !isDriftLoading && (
+            <View style={styles.positionsSection}>
+              <View style={styles.cashHeader}>
+                <Text style={styles.cashTitle}>Open Positions</Text>
+              </View>
+
+              {isLoadingPositions ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                  <Text style={styles.loadingText}>Loading positions...</Text>
+                </View>
+              ) : positions && positions.length > 0 ? (
+                <View style={styles.tokensContainer}>
+                  {positions.map((position: any, index: number) => (
+                    <PerpPositionCard
+                      key={`${position.marketIndex}-${position.direction}`}
+                      position={position}
+                      index={index}
+                      isLast={index === positions.length - 1}
+                      onClosePosition={handleClosePosition}
+                      formatUsd={formatUsd}
+                      getProfitColor={getProfitColor}
+                      getProfitPrefix={getProfitPrefix}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.noPositionsContainer}>
+                  <Text style={styles.noPositionsText}>
+                    No open positions. Start trading to see your positions here.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
         </View>
       )}
     </View>

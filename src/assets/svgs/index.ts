@@ -53,6 +53,8 @@ import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
 import CloseIcon from './CloseIcon';
 import ReferralCardBg from './referral-card-bg.svg';
+import LongArrow from './long-arrow.svg';
+import ShortArrow from './short-arrow.svg';
 
 export default {
   Google,
@@ -109,4 +111,6 @@ export default {
   GiftIcon,
   CloseIcon,
   ReferralCardBg,
+  LongArrow,
+  ShortArrow,
 };
