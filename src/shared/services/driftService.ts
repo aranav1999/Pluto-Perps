@@ -1678,6 +1678,153 @@ if (takeProfitPrice !== undefined) {
   }
 
   /**
+   * Calculate liquidation price for a specific perp position
+   * This uses Drift's internal margin calculations for accuracy
+   * @param marketIndex - The market index of the position
+   * @returns Promise with liquidation price in USD, or null if position doesn't exist
+   */
+  public async getLiquidationPrice(marketIndex: number): Promise<number | null> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      // Get the specific position
+      const position = user.getPerpPosition(marketIndex);
+      if (!position || position.baseAssetAmount.isZero()) {
+        return null; // No position exists
+      }
+
+      // Get market account for this position
+      const perpMarket = this.getPerpMarketAccount(marketIndex);
+      if (!perpMarket) {
+        console.warn(`No perp market found for index ${marketIndex}`);
+        return null;
+      }
+
+      // Get current oracle price
+      const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
+      if (!oracleInfo?.price) {
+        console.warn(`No oracle price found for market ${marketIndex}`);
+        return null;
+      }
+
+      const currentPrice = oracleInfo.price.toNumber() / 1e6;
+      const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
+      const isLong = baseAssetAmount > 0;
+
+      console.log(`🔍 Calculating liquidation price for market ${marketIndex}:`, {
+        currentPrice,
+        baseAssetAmount,
+        isLong,
+        quoteAssetAmount: position.quoteAssetAmount.toNumber() / 1e6
+      });
+
+      // Get user's margin requirements and collateral
+      const [
+        totalCollateral,
+        marginRequirement,
+        freeCollateral,
+        unrealizedPnl
+      ] = await Promise.all([
+        user.getTotalCollateral(),
+        user.getMaintenanceMarginRequirement(), // Use maintenance margin for liquidation
+        user.getFreeCollateral(),
+        user.getUnrealizedPNL(false, marketIndex) // Get PnL for this specific position
+      ]);
+
+      const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+      const marginReqUsd = marginRequirement.toNumber() / 1e6;
+      const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+      const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
+
+      console.log(`📊 Margin calculation data:`, {
+        totalCollateralUsd,
+        marginReqUsd,
+        freeCollateralUsd,
+        unrealizedPnlUsd
+      });
+
+      // Use Drift's maintenance margin ratio from the market
+      // This is typically stored in the market account
+      // Handle different possible types for marginRatioMaintenance
+      let maintenanceMarginRatio: number;
+      try {
+        // Try to get the maintenance margin ratio from the market
+        const marginRatio = (perpMarket as any).marginRatioMaintenance;
+        if (typeof marginRatio === 'number') {
+          maintenanceMarginRatio = marginRatio / 10000; // Convert from basis points
+        } else if (marginRatio && typeof marginRatio.toNumber === 'function') {
+          maintenanceMarginRatio = marginRatio.toNumber() / 10000; // Convert from basis points
+        } else {
+          // Default to 3% if we can't get the market-specific ratio
+          maintenanceMarginRatio = 0.03;
+          console.warn(`Could not get maintenance margin ratio for market ${marketIndex}, using default 3%`);
+        }
+      } catch (error) {
+        // Default to 3% if we can't get the market-specific ratio
+        maintenanceMarginRatio = 0.03;
+        console.warn(`Error getting maintenance margin ratio for market ${marketIndex}, using default 3%`);
+      }
+      
+      console.log(`📈 Market margin ratio: ${maintenanceMarginRatio} (${maintenanceMarginRatio * 100}%)`);
+
+      // Calculate liquidation price using the proper margin requirements
+      // At liquidation: Total Collateral = Maintenance Margin Requirement
+      // We need to find the price where this equation holds
+
+      const positionNotional = Math.abs(baseAssetAmount) * currentPrice;
+      const entryPrice = Math.abs(position.quoteAssetAmount.toNumber() / 1e6) / Math.abs(baseAssetAmount);
+
+      // For liquidation calculation, we need to account for:
+      // 1. The position's notional value at liquidation price
+      // 2. The unrealized PnL at that price  
+      // 3. Other positions and collateral
+
+      // Simplified but more accurate calculation:
+      // liquidationPrice = entryPrice +/- (availableCollateral / positionSize)
+      // where availableCollateral is the buffer above maintenance margin
+
+      let liquidationPrice: number;
+
+      if (isLong) {
+        // For long positions, liquidation happens when price drops
+        // Loss = (entryPrice - liquidationPrice) * positionSize
+        // At liquidation: totalCollateral - loss = maintenanceMargin
+        const collateralBuffer = totalCollateralUsd - marginReqUsd;
+        const maxLoss = Math.max(0, collateralBuffer);
+        liquidationPrice = entryPrice - (maxLoss / Math.abs(baseAssetAmount));
+      } else {
+        // For short positions, liquidation happens when price rises  
+        // Loss = (liquidationPrice - entryPrice) * positionSize
+        const collateralBuffer = totalCollateralUsd - marginReqUsd;
+        const maxLoss = Math.max(0, collateralBuffer);
+        liquidationPrice = entryPrice + (maxLoss / Math.abs(baseAssetAmount));
+      }
+
+      console.log(`🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${isLong ? 'LONG' : 'SHORT'} position`);
+      console.log(`📍 Entry price: $${entryPrice.toFixed(4)}, Current price: $${currentPrice.toFixed(4)}`);
+
+      // Ensure liquidation price is positive and reasonable
+      if (liquidationPrice <= 0 || !isFinite(liquidationPrice)) {
+        console.warn(`Invalid liquidation price calculated: ${liquidationPrice}`);
+        return null;
+      }
+
+      return liquidationPrice;
+
+    } catch (error) {
+      console.error(`Error calculating liquidation price for market ${marketIndex}:`, error);
+      return null;
+    }
+  }
+
+  /**
    * Cancel an order by order ID
    * @param orderId - The order ID to cancel
    * @returns Promise with transaction signature
