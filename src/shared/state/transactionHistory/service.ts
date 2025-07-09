@@ -325,7 +325,7 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
       
       // Filter out very small token transfers (dust)
       if (Math.abs(tokenAmount) < 0.00001) {
-        console.log(`🚫 Filtering out small token transfer: ${tokenAmount} ${transfer.symbol || 'Token'}`);
+        console.log(`🚫 Filtering out small token transfer: ${tokenAmount} ${transfer.symbol}`);
         return null;
       }
       
@@ -403,16 +403,259 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
 };
 
 /**
+ * Fetch Drift perp orders from the Drift API
+ */
+const fetchDriftPerpOrders = async (
+  walletAddress: string,
+  limit: number = 30
+): Promise<any[]> => {
+  try {
+    console.log('Fetching Drift perp orders...');
+    
+    // Use the Drift API to fetch perp orders
+    const url = `https://data.api.drift.trade/user/${walletAddress}/orders/perp`;
+    
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Drift API error: ${response.status} - ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    
+    if (!data.success || !Array.isArray(data.records)) {
+      console.warn('Drift API returned unsuccessful response or invalid data format');
+      return [];
+    }
+
+    // Convert Drift orders to BirdeyeTransaction format for compatibility
+    const convertedOrders = data.records
+      .slice(0, limit) // Apply limit
+      .map((order: any) => convertDriftOrderToBirdeyeTransaction(order));
+    
+    console.log(`Drift perp orders fetched: ${data.records.length}, converted: ${convertedOrders.length}`);
+    return convertedOrders;
+    
+  } catch (error: any) {
+    console.error('Error fetching Drift perp orders:', error);
+    return []; // Return empty array instead of throwing to allow graceful fallback
+  }
+};
+
+/**
+ * Convert Drift order to BirdeyeTransaction format for UI compatibility
+ */
+export const convertDriftOrderToBirdeyeTransaction = (driftOrder: any): any => {
+  // Extract relevant information from Drift order
+  const {
+    orderId,
+    userOrderId,
+    marketIndex,
+    marketType,
+    direction,
+    baseAssetAmount,
+    quoteAssetAmount,
+    price,
+    status,
+    orderType,
+    slot,
+    ts,
+    txSig,
+    fillStatus,
+    explanation,
+    auctionStartPrice,
+    auctionEndPrice,
+    triggerPrice,
+    triggerCondition,
+    reduceOnly,
+    postOnly,
+    immediateOrCancel,
+    maxTs,
+    oracleOffset
+  } = driftOrder;
+
+  // Determine the token symbol based on market index (simplified mapping)
+  const getMarketSymbol = (marketIndex: number): string => {
+    const marketMap: Record<number, string> = {
+      0: 'SOL',
+      1: 'BTC',
+      2: 'ETH',
+      3: 'APT',
+      4: 'DOGE',
+      5: 'AVAX',
+      6: 'MATIC',
+      7: 'OP',
+      8: 'ARB',
+      9: 'NEAR',
+      10: 'JTO',
+      11: 'WIF',
+      12: 'JUP',
+      13: 'PYTH',
+      14: 'TIA',
+      15: 'BONK',
+      16: 'W',
+      17: 'TNSR',
+      18: 'DRIFT'
+    };
+    return marketMap[marketIndex] || 'UNKNOWN';
+  };
+
+  const marketSymbol = getMarketSymbol(marketIndex);
+  
+  // Convert direction to human-readable
+  const directionText = direction === 'long' ? 'LONG' : 'SHORT';
+  
+  // Convert order type to human-readable
+  const getOrderTypeText = (type: string): string => {
+    switch (type) {
+      case 'market': return 'Market';
+      case 'limit': return 'Limit';
+      case 'triggerMarket': return 'Stop Market';
+      case 'triggerLimit': return 'Stop Limit';
+      case 'oracle': return 'Oracle';
+      default: return type || 'Unknown';
+    }
+  };
+
+  // Convert status to description
+  const getStatusDescription = (status: string, fillStatus?: string, explanation?: string): string => {
+    if (explanation) return explanation;
+    if (fillStatus) return fillStatus;
+    
+    switch (status) {
+      case 'open': return 'Open Order';
+      case 'filled': return 'Filled';
+      case 'cancelled': return 'Cancelled';
+      case 'canceled': return 'Cancelled';
+      default: return status || 'Unknown';
+    }
+  };
+
+  // Create a BirdeyeTransaction-compatible object
+  return {
+    // Core transaction data
+    tx_hash: txSig || `drift_order_${orderId}`,
+    block_unix_time: ts || Math.floor(Date.now() / 1000), // ts is already in seconds
+    
+    // Add proper timestamp for UI
+    timestamp: ts ? ts * 1000 : Date.now(), // Convert seconds to milliseconds
+    
+    // Source identification
+    source: 'Drift Protocol',
+    tx_type: 'perp_order',
+    
+    // Transaction description
+    description: `${getOrderTypeText(orderType)} ${getStatusDescription(status, fillStatus, explanation)} - ${marketSymbol}-PERP`,
+    
+    // Base and quote token info (for perp orders, base is the market token, quote is typically USD)
+    base: {
+      address: '', // Perp orders don't have token addresses like spot transactions
+      symbol: marketSymbol,
+      name: `${marketSymbol} Perpetual`,
+      decimals: 9
+    },
+    quote: {
+      address: '',
+      symbol: 'USD',
+      name: 'USD',
+      decimals: 6
+    },
+    
+    // Transaction amounts (API already returns decimal strings, no division needed)
+    base_amount: baseAssetAmount ? Math.abs(parseFloat(baseAssetAmount)) : 0,
+    quote_amount: quoteAssetAmount ? Math.abs(parseFloat(quoteAssetAmount)) : 0,
+    
+    // Use filled amounts for better accuracy (actual executed amounts)
+    base_amount_filled: driftOrder.baseAssetAmountFilled ? Math.abs(parseFloat(driftOrder.baseAssetAmountFilled)) : 0,
+    quote_amount_filled: driftOrder.quoteAssetAmountFilled ? Math.abs(parseFloat(driftOrder.quoteAssetAmountFilled)) : 0,
+    
+    // Price data (API already returns decimal strings)
+    price_in_usd: price && parseFloat(price) > 0 ? parseFloat(price) : 
+                  (driftOrder.quoteAssetAmountFilled && driftOrder.baseAssetAmountFilled && parseFloat(driftOrder.baseAssetAmountFilled) > 0) ?
+                  parseFloat(driftOrder.quoteAssetAmountFilled) / parseFloat(driftOrder.baseAssetAmountFilled) :
+                  (driftOrder.auctionStartPrice ? parseFloat(driftOrder.auctionStartPrice) : null),
+    
+    // Additional Drift-specific data
+    drift_data: {
+      orderId,
+      userOrderId,
+      marketIndex,
+      marketType,
+      direction,
+      orderType,
+      status,
+      fillStatus,
+      explanation,
+      slot,
+      triggerPrice: triggerPrice ? parseFloat(triggerPrice) : null,
+      triggerCondition,
+      reduceOnly,
+      postOnly,
+      immediateOrCancel,
+      auctionStartPrice: auctionStartPrice ? parseFloat(auctionStartPrice) : null,
+      auctionEndPrice: auctionEndPrice ? parseFloat(auctionEndPrice) : null,
+    },
+    
+    // Enriched data for UI compatibility
+    enrichedType: 'PERP_ORDER',
+    enrichedData: {
+      direction: direction === 'long' ? 'IN' : 'OUT', // Long = buying/IN, Short = selling/OUT
+      inputSymbol: direction === 'long' ? 'USD' : marketSymbol,
+      outputSymbol: direction === 'long' ? marketSymbol : 'USD',
+      orderDetails: {
+        type: getOrderTypeText(orderType),
+        status: getStatusDescription(status, fillStatus, explanation),
+        amount: baseAssetAmount ? Math.abs(parseFloat(baseAssetAmount)) : 0,
+        amountFilled: driftOrder.baseAssetAmountFilled ? Math.abs(parseFloat(driftOrder.baseAssetAmountFilled)) : 0,
+        quoteAmountFilled: driftOrder.quoteAssetAmountFilled ? Math.abs(parseFloat(driftOrder.quoteAssetAmountFilled)) : 0,
+        price: price && parseFloat(price) > 0 ? parseFloat(price) : 
+               (driftOrder.quoteAssetAmountFilled && driftOrder.baseAssetAmountFilled && parseFloat(driftOrder.baseAssetAmountFilled) > 0) ?
+               parseFloat(driftOrder.quoteAssetAmountFilled) / parseFloat(driftOrder.baseAssetAmountFilled) :
+               (driftOrder.auctionStartPrice ? parseFloat(driftOrder.auctionStartPrice) : null),
+        marketSymbol: `${marketSymbol}-PERP`
+      }
+    }
+  };
+};
+
+/**
  * Fetch comprehensive transaction history combining swaps and transfers
  */
 export const fetchWalletTransactionHistory = async (
   walletAddress: string,
   limit: number = 50,
-  offset: number = 0
+  offset: number = 0,
+  dataSource: 'wallet' | 'perps' = 'wallet'
 ): Promise<TransactionHistoryResponse> => {
   try {
-    console.log(`Fetching comprehensive transaction history for wallet: ${walletAddress}, limit: ${limit}, offset: ${offset}`);
+    console.log(`Fetching ${dataSource} transaction history for wallet: ${walletAddress}, limit: ${limit}, offset: ${offset}`);
     
+    if (dataSource === 'perps') {
+      // Fetch Drift perp orders only
+      const perpOrders = await fetchDriftPerpOrders(walletAddress, limit + offset);
+      
+      // Apply pagination by slicing the results
+      const paginatedOrders = perpOrders.slice(offset, offset + limit);
+      const hasMore = perpOrders.length > offset + limit;
+      
+      console.log(`Drift perp orders: ${perpOrders.length} total, returning ${paginatedOrders.length} (offset: ${offset})`);
+      
+      return {
+        data: {
+          items: paginatedOrders,
+          has_next: hasMore,
+        },
+        success: true,
+      };
+    }
+    
+    // Default: fetch wallet transactions (swaps and transfers)
     // For pagination, we need to adjust our approach since APIs might have different pagination methods
     // For now, we'll fetch more data and skip the offset locally
     const adjustedLimit = limit + offset;

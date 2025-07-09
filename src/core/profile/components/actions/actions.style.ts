@@ -10,7 +10,7 @@ export const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 16,
     paddingVertical: 12,
-    paddingTop: 50, // Account for transparent header
+    paddingTop: 0,
   },
   centered: {
     flex: 1,
