@@ -25,6 +25,7 @@ import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
 import TradeControls from './components/TradeControls';
 import PerpsChart from './components/PerpsChart';
+import LeverageDrawer from './components/LeverageDrawer';
 
 // Import hooks
 import { usePerpsData } from './hooks/usePerpsData';
@@ -43,21 +44,22 @@ const PerpsScreen = () => {
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
   const { balance, hasUserAccount, isLoadingBalance, isProcessingDeposit, isProcessingWithdraw, walletBalances, handleDriftDeposit, handleWithdraw } = usePerpsBalances();
-  const { 
+  const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
     isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
     isTokenSelectionModalVisible, setTokenSelectionModalVisible, isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible,
-    isOrdersModalVisible, setOrdersModalVisible, depositAmount, withdrawAmount, selectedToken, setSelectedToken, selectedWithdrawToken, setSelectedWithdrawToken,
+    isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
+    depositAmount, withdrawAmount, selectedToken, setSelectedToken, selectedWithdrawToken, setSelectedWithdrawToken,
     searchQuery, chartTimeframe, currentPrice, value, amount,
     handlePriceChange, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
-    handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal
+    handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
-  
-  const { 
+
+  const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
-    fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation
+    fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount);
-  
+
   const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
 
   // Pan responder for market modal
@@ -105,19 +107,11 @@ const PerpsScreen = () => {
 
   // Navigation handlers
   const handleOpenLongOrder = () => {
-    (navigation as any).navigate('LeverageScreen', {
-      isLong: true,
-      selectedMarket: selectedMarket?.ticker_id || 'SOL-PERP',
-      amount: amount || '15',
-    });
+    handleOpenLeverageDrawer(true);
   };
 
   const handleOpenShortOrder = () => {
-    (navigation as any).navigate('LeverageScreen', {
-      isLong: false,
-      selectedMarket: selectedMarket?.ticker_id || 'SOL-PERP',
-      amount: amount || '15',
-    });
+    handleOpenLeverageDrawer(false);
   };
 
   const handleDeposit = () => {
@@ -126,6 +120,22 @@ const PerpsScreen = () => {
 
   const handleOpenOrdersModal = () => {
     setOrdersModalVisible(true);
+  };
+
+  const handlePlaceOrderFromDrawer = async (leverage: number) => {
+    // Set the order direction and place the order directly
+    try {
+      // Set the order direction first  
+      setIsLongOrder(leverageDrawerIsLong);
+
+      // Place the order with the specified leverage
+      const success = await handlePlaceOrder(leverage);
+      if (success) {
+        handleCloseLeverageDrawer();
+      }
+    } catch (error) {
+      console.error('Error placing order from drawer:', error);
+    }
   };
 
   // Calculate if user has insufficient balance
@@ -229,6 +239,19 @@ const PerpsScreen = () => {
         onFilterChange={handleOrderFilterChange}
         onRefresh={fetchUserOrders}
         selectedMarketSymbol={selectedMarket?.base_currency || 'SOL'}
+      />
+
+      <LeverageDrawer
+        visible={isLeverageDrawerVisible}
+        onClose={handleCloseLeverageDrawer}
+        onReopen={() => handleOpenLeverageDrawer(leverageDrawerIsLong)}
+        isLong={leverageDrawerIsLong}
+        selectedMarketSymbol={selectedMarket?.base_currency || 'SOL'}
+        orderAmount={parseFloat(amount) || 15}
+        onPlaceOrder={handlePlaceOrderFromDrawer}
+        isProcessingOrder={isProcessingOrder}
+        currentPrice={currentPrice || undefined}
+        marketIndex={selectedMarket?.contract_index}
       />
 
       <View style={{ flex: 1 }}>
