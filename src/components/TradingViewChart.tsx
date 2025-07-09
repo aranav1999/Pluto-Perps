@@ -203,10 +203,10 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
           'study_templates',
           'tick_labels',
           'header_symbol_search',
-          'header_saveload',
-          'compare_symbol',
+          'header_compare',
           'bottom_toolbar',
-          'settings_menu',
+          'header_settings',
+          'header_screenshot',
         ],
         enabled_features: [
           'side_toolbar_in_fullscreen_mode',
@@ -218,6 +218,11 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
           'touch_friendly_mobile',
           'mobile_trading_chart',
         ],
+        overrides: {
+          'paneProperties.legendProperties.showSeriesTitle': false,
+          'paneProperties.topMargin': 15,
+          'paneProperties.bottomMargin': 15,
+        },
       },
     };
 
