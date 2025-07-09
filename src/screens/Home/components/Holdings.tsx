@@ -74,7 +74,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
   const { markets } = usePerpsData();
 
   // Use new order-based positions hook
-  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = useOrderBasedPositions(
+  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss, fetchUserPositions } = useOrderBasedPositions(
     markets,
     hasDriftUserAccount
   );
@@ -293,6 +293,18 @@ export const Holdings: React.FC<HoldingsProps> = ({
             <View style={styles.positionsSection}>
               <View style={styles.cashHeader}>
                 <Text style={styles.cashTitle}>Open Positions</Text>
+                <TouchableOpacity
+                  style={styles.refreshButton}
+                  onPress={fetchUserPositions}
+                  disabled={isLoadingPositions}
+                >
+                  <Text style={[
+                    styles.refreshButtonText,
+                    { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
+                  ]}>
+                    ↻
+                  </Text>
+                </TouchableOpacity>
               </View>
 
               {isLoadingPositions ? (

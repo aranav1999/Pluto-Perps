@@ -55,7 +55,7 @@ export const useOrderBasedPositions = (
     // Process filled orders to calculate net positions
     const filledOrders = orders.filter(order => 
       order.lastActionStatus === 'filled' && 
-      order.orderType === 'market'
+      (order.orderType === 'market' || order.orderType === 'oracle')
     );
 
     console.log(`📊 Processing ${filledOrders.length} filled orders`);
@@ -84,17 +84,21 @@ export const useOrderBasedPositions = (
         positionMap[marketIndex].shortValue += quoteValue;
       }
 
-      console.log(`📈 Order ${order.orderId}: ${order.direction.toUpperCase()} ${baseAmount} (${order.symbol}) for $${quoteValue}`);
+      console.log(`📈 Order ${order.orderId}: ${order.direction.toUpperCase()} ${baseAmount} (${order.symbol}) for $${quoteValue} ${order.reduceOnly ? '(REDUCE ONLY)' : ''} - Type: ${order.orderType}`);
     });
 
-    // Process trigger orders for take profit/stop loss
+    // Log the final position calculations
+    console.log(`📋 Position Summary for all markets:`, positionMap);
+
+    // Process trigger orders for take profit/stop loss (exclude cancelled orders)
     const triggerOrders = orders.filter(order => 
       order.status === 'open' && 
       order.orderType === 'triggerMarket' && 
-      order.reduceOnly === true
+      order.reduceOnly === true &&
+      order.lastActionStatus !== 'cancelled'
     );
 
-    console.log(`🎯 Processing ${triggerOrders.length} trigger orders`);
+    console.log(`🎯 Processing ${triggerOrders.length} active trigger orders (excluding ${orders.filter(o => o.orderType === 'triggerMarket' && o.lastActionStatus === 'cancelled').length} cancelled trigger orders)`);
 
     triggerOrders.forEach(order => {
       const marketIndex = order.marketIndex;
@@ -142,10 +146,40 @@ export const useOrderBasedPositions = (
       const marketIndex = parseInt(marketIndexStr);
       const netBaseAmount = posData.longAmount - posData.shortAmount;
       
-      // Skip if position is too small (effectively closed)
-      if (Math.abs(netBaseAmount) < 0.001) {
-        console.log(`❌ Skipping market ${marketIndex} - net position too small: ${netBaseAmount}`);
+      console.log(`🔍 Market ${marketIndex} analysis:`, {
+        longAmount: posData.longAmount,
+        shortAmount: posData.shortAmount,
+        netPosition: netBaseAmount,
+        netPositionFormatted: netBaseAmount.toFixed(6),
+        longValue: posData.longValue,
+        shortValue: posData.shortValue,
+        totalAmount: Math.abs(posData.longAmount) + Math.abs(posData.shortAmount),
+        imbalancePercentage: Math.abs(posData.longAmount) + Math.abs(posData.shortAmount) > 0 
+          ? (Math.abs(netBaseAmount) / (Math.abs(posData.longAmount) + Math.abs(posData.shortAmount)) * 100).toFixed(4) + '%'
+          : 'N/A'
+      });
+      
+      // Skip if position is effectively closed (accounting for floating point precision and small dust)
+      // Use 0.1 threshold (~$15 for SOL) to filter out settlement discrepancies and dust
+      if (Math.abs(netBaseAmount) < 0.1) {
+        console.log(`❌ Skipping market ${marketIndex} - position closed or too small: ${netBaseAmount.toFixed(6)} (< 0.1 threshold)`);
         continue;
+      }
+
+      // Also skip if the total amounts are very small (dust)
+      if (Math.abs(posData.longAmount) < 0.00001 && Math.abs(posData.shortAmount) < 0.00001) {
+        console.log(`❌ Skipping market ${marketIndex} - no meaningful position data`);
+        continue;
+      }
+
+      // Additional check: if long and short amounts are very close (within 0.1%), consider it closed
+      const totalAmount = Math.abs(posData.longAmount) + Math.abs(posData.shortAmount);
+      if (totalAmount > 0) {
+        const imbalancePercentage = Math.abs(netBaseAmount) / totalAmount;
+        if (imbalancePercentage < 0.001) { // Less than 0.1% imbalance
+          console.log(`❌ Skipping market ${marketIndex} - position essentially balanced (${(imbalancePercentage * 100).toFixed(3)}% imbalance)`);
+          continue;
+        }
       }
 
       const market = markets.find(m => m.contract_index === marketIndex);
@@ -228,32 +262,162 @@ export const useOrderBasedPositions = (
 
     try {
       setIsLoadingPositions(true);
-      console.log('🔍 Fetching user orders to calculate positions...');
+      console.log('🔍 Fetching user positions using SDK...');
 
-      // Get orders from API
-      const ordersResponse = await driftService.getUserOrdersFromApi('perp');
-      const orders = ordersResponse?.records || [];
-      
-      console.log(`📊 Received ${orders.length} order records from API`);
+      // Use the same approach as the official usePerpsPositions hook
+      const user = driftService.getUser();
+      const perpPositions = user.getActivePerpPositions();
 
-      if (orders.length === 0) {
-        setPositions([]);
-        return;
+      console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
+
+      // Filter and convert positions to display format (same as official hook)
+      const formattedPositions = await Promise.all(
+        perpPositions.map(async (position) => {
+          const marketIndex = position.marketIndex;
+          const perpMarket = driftService.getPerpMarketAccount(marketIndex);
+
+          if (!perpMarket) {
+            console.log(`⚠️ No perp market found for index ${marketIndex}`);
+            return null;
+          }
+
+          // Calculate position details
+          const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
+          const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
+
+          console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
+
+          // CRITICAL: Filter out positions with zero or very small base asset amounts (same thresholds as official hook)
+          if (Math.abs(baseAssetAmount) < 0.0001) {
+            console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
+            return null;
+          }
+
+          // Also check for positions that are effectively closed
+          if (Math.abs(quoteAssetAmount) < 0.01) {
+            console.log(`❌ Skipping position ${marketIndex} - quote asset amount too small: ${quoteAssetAmount}`);
+            return null;
+          }
+
+          // Get current price for PnL calculations
+          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
+
+          if (currentPrice === 0) {
+            console.log(`⚠️ No valid price for market ${marketIndex}`);
+            return null;
+          }
+
+          const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
+          const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
+
+          // Calculate unrealized PnL
+          const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
+          const pnlValue = unrealizedPnl.toNumber() / 1e6;
+          const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
+
+          // Calculate leverage (simplified)
+          const totalCollateral = await driftService.getTotalCollateral();
+          const collateralValue = totalCollateral.toNumber() / 1e6;
+          const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
+          const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
+
+          // Get trigger orders for take profit/stop loss
+          let actualStopLossPrice = null;
+          let actualTakeProfitPrice = null;
+
+          try {
+            const ordersResponse = await driftService.getUserOrdersFromApi('perp');
+            const apiOrders = ordersResponse?.records || [];
+            
+            // Filter for open trigger orders for this market
+            const relevantOrders = apiOrders.filter((order: any) => 
+              order.marketIndex === marketIndex && 
+              order.status === 'open' && 
+              order.orderType === 'triggerMarket' &&
+              order.reduceOnly === true &&
+              order.lastActionStatus !== 'cancelled'
+            );
+
+            for (const order of relevantOrders) {
+              const triggerPrice = parseFloat((order as any).triggerPrice);
+              const isLongPosition = baseAssetAmount > 0;
+              const orderDirection = (order as any).direction;
+              
+              // Check if this is a closing order for the position
+              const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
+              
+              if (isClosingOrder) {
+                if (isLongPosition) {
+                  if (triggerPrice < currentPrice) {
+                    actualStopLossPrice = triggerPrice;
+                  } else if (triggerPrice > currentPrice) {
+                    actualTakeProfitPrice = triggerPrice;
+                  }
+                } else {
+                  if (triggerPrice > currentPrice) {
+                    actualStopLossPrice = triggerPrice;
+                  } else if (triggerPrice < currentPrice) {
+                    actualTakeProfitPrice = triggerPrice;
+                  }
+                }
+              }
+            }
+          } catch (error) {
+            console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
+          }
+
+          // Get liquidation price
+          const liquidationPrice = await driftService.getLiquidationPrice(marketIndex);
+
+          console.log(`✅ Valid position ${marketIndex}: ${direction} ${Math.abs(baseAssetAmount).toFixed(4)} ${markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL'}`);
+
+          return {
+            marketIndex,
+            market: markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL',
+            direction,
+            leverage: Math.round(leverage),
+            collateral: Math.abs(quoteAssetAmount),
+            entryPrice,
+            currentPrice,
+            pnlValue,
+            pnlPercentage,
+            takeProfitPrice: actualTakeProfitPrice,
+            stopLossPrice: actualStopLossPrice,
+            liquidationPrice: liquidationPrice || 0,
+            baseAssetAmount,
+            notionalValue,
+          };
+        })
+      );
+
+      // Filter out null positions and positions with invalid data (same as official hook)
+      const validPositions = formattedPositions.filter((pos): pos is Position => {
+        if (!pos) return false;
+
+        // Additional validation to ensure position has meaningful values
+        if (Math.abs(pos.baseAssetAmount) < 0.0001) return false;
+        if (Math.abs(pos.collateral) < 0.01) return false;
+        if (pos.entryPrice <= 0 || !isFinite(pos.entryPrice)) return false;
+        if (pos.currentPrice <= 0 || !isFinite(pos.currentPrice)) return false;
+
+        return true;
+      });
+
+      setPositions(validPositions);
+      console.log(`✅ Fetched ${validPositions.length} valid open positions from SDK`);
+
+      if (validPositions.length === 0) {
+        console.log('📭 No open positions found from SDK');
       }
 
-      // Calculate positions from orders
-      const calculatedPositions = await calculatePositionsFromOrders(orders);
-      setPositions(calculatedPositions);
-      
-      console.log(`✅ Calculated ${calculatedPositions.length} positions from order data`);
-
     } catch (error) {
-      console.error('❌ Error fetching positions from orders:', error);
+      console.error('❌ Error fetching positions from SDK:', error);
       setPositions([]);
     } finally {
       setIsLoadingPositions(false);
     }
-  }, [driftService, hasUserAccount, calculatePositionsFromOrders]);
+  }, [driftService, hasUserAccount, markets]);
 
   const handleClosePosition = useCallback(async (marketIndex: number) => {
     if (!driftService) {

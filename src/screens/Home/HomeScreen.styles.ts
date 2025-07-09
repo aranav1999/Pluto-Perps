@@ -1267,4 +1267,18 @@ export const styles = StyleSheet.create({
     height: '80%',
     opacity: 0.3,
   },
+
+  // Refresh button styles
+  refreshButton: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: 'transparent',
+  },
+  refreshButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
 }); 
