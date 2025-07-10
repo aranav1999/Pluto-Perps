@@ -15,6 +15,7 @@ import COLORS from '@/assets/colors';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { useOrderBasedPositions } from '../hooks/useOrderBasedPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
+import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -151,7 +152,10 @@ export const Holdings: React.FC<HoldingsProps> = ({
       {/* Holdings Tab Content */}
       {activeTab === 'holdings' && (
         <>
-          {tokens && tokens.length > 0 ? (
+          {/* Show shimmer when loading and no cached data */}
+          {balanceSectionLoading && (!tokens || tokens.length === 0) ? (
+            <HoldingsListShimmer />
+          ) : tokens && tokens.length > 0 ? (
             <>
               <View style={styles.tokensContainer}>
                 {visibleTokens.map((token, index) => (
@@ -222,11 +226,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
               <Text style={styles.cashTitle}>Cash</Text>
             </View>
 
-            {isDriftLoading ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-                <Text style={styles.loadingText}>Loading balances...</Text>
-              </View>
+            {isDriftLoading && driftAvailableCollateral === 0 && driftUtilizedCollateral === 0 ? (
+              <PerpsCashShimmer />
             ) : (
               <View style={styles.balanceContainer}>
                 <View style={styles.balanceRow}>
@@ -307,11 +308,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
                 </TouchableOpacity>
               </View>
 
-              {isLoadingPositions ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-                  <Text style={styles.loadingText}>Loading positions...</Text>
-                </View>
+              {isLoadingPositions && (!positions || positions.length === 0) ? (
+                <HoldingsListShimmer />
               ) : positions && positions.length > 0 ? (
                 <View style={styles.tokensContainer}>
                   {positions.map((position: any, index: number) => (

@@ -6,6 +6,7 @@ import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 
 export const useDrift = () => {
   const { wallet, connected, signAllTransactions, signTransaction, signMessage, address } = useWallet();
@@ -22,7 +23,53 @@ export const useDrift = () => {
         return;
       }
 
-      console.log('Starting Drift service setup...');
+      // ✅ PRIORITY 1: Check for early initialized drift service first
+      if (earlyDriftInitializer.isDriftServiceReady()) {
+        const currentAddress = earlyDriftInitializer.getWalletAddress();
+        
+        // Make sure the early initialized service is for the same wallet
+        if (currentAddress === address || currentAddress === wallet.publicKey) {
+          console.log('✅ useDrift: Using early initialized Drift service');
+          const earlyService = await earlyDriftInitializer.getDriftService();
+          
+          if (earlyService) {
+            setDriftService(earlyService);
+            dataPrefetchService.setDriftService(earlyService);
+            console.log('✅ useDrift: Early initialized service ready immediately');
+            return;
+          }
+        } else {
+          console.log('⚠️ useDrift: Early initialized service is for different wallet, clearing it');
+          earlyDriftInitializer.clear();
+        }
+      }
+
+      // ✅ PRIORITY 2: Check if early initialization is in progress for the same wallet
+      if (earlyDriftInitializer.isCurrentlyInitializing()) {
+        const currentAddress = earlyDriftInitializer.getWalletAddress();
+        
+        if (currentAddress === address || currentAddress === wallet.publicKey) {
+          console.log('⏳ useDrift: Waiting for early drift initialization to complete...');
+          setIsInitializing(true);
+          
+          try {
+            const earlyService = await earlyDriftInitializer.getDriftService();
+            if (earlyService) {
+              console.log('✅ useDrift: Early initialization completed, using service');
+              setDriftService(earlyService);
+              dataPrefetchService.setDriftService(earlyService);
+              return;
+            }
+          } catch (error) {
+            console.warn('⚠️ useDrift: Early initialization failed, falling back to regular init:', error);
+          } finally {
+            setIsInitializing(false);
+          }
+        }
+      }
+
+      // ✅ PRIORITY 3: Fallback to regular drift service initialization
+      console.log('🔄 useDrift: Starting regular Drift service setup...');
       setIsInitializing(true);
 
       try {
@@ -42,9 +89,9 @@ export const useDrift = () => {
         // Set the drift service in the prefetch service so it can use it for balance prefetching
         dataPrefetchService.setDriftService(service);
         
-        console.log('Drift service setup completed');
+        console.log('✅ useDrift: Regular drift service setup completed');
       } catch (error) {
-        console.error('Failed to initialize Drift service:', error);
+        console.error('❌ useDrift: Failed to initialize Drift service:', error);
         setDriftService(null);
       } finally {
         setIsInitializing(false);
