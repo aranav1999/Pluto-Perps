@@ -106,6 +106,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
 
   const handleSelectMarket = (market: DriftMarket) => {
     onSelectMarket(market);
+    onClose(); // Close the modal after selection
     setSearchQuery('');
   };
 

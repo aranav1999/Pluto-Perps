@@ -21,7 +21,7 @@ import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
@@ -56,6 +56,9 @@ export default function HomeScreen() {
 
   // State for holdings section tabs
   const [activeHoldingsTab, setActiveHoldingsTab] = useState<'holdings' | 'perps'>('holdings');
+
+  // State for cash details drawer
+  const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
 
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
@@ -174,7 +177,7 @@ export default function HomeScreen() {
     // Update cached spot balance when calculated value changes and cache to storage
     if (spotWalletValue > 0 || !isInitialized) {
       setCachedSpotBalance(spotWalletValue);
-      
+
       // Cache to storage for future instant loading
       if (walletAddress && spotWalletValue > 0) {
         driftBalanceCache.storeSpotBalance(walletAddress, {
@@ -198,13 +201,13 @@ export default function HomeScreen() {
   // ✅ Stable values for BalanceSection - always show cached data
   const stableSpotBalance = cachedSpotBalance > 0 ? cachedSpotBalance : spotWalletValue;
   const stablePerpBalance = cachedPerpBalance !== undefined ? cachedPerpBalance : perpBalance || 0;
-  
+
   // ✅ Smart loading state - only show loading if we don't have any cached data
   const balanceSectionIsLoading = !hasLoadedFromCache && (loading || perpBalanceLoading) && stableSpotBalance === 0 && stablePerpBalance === 0;
 
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;
-  
+
   // ✅ Smart loading for net worth - only show shimmer if no cached data exists
   const showNetWorthShimmer = loading && displayTotalValue === 0 && !hasLoadedFromCache;
 
@@ -273,42 +276,42 @@ export default function HomeScreen() {
           const cachedBalance = await driftBalanceCache.getCachedBalance(walletAddress);
           if (cachedBalance) {
             console.log('⚡ HomeScreen: Using cached drift balance for instant display:', cachedBalance.balance);
-            
-                         // Show cached data immediately
-             dispatch(setPerpBalance({ 
-               balance: cachedBalance.balance, 
-               hasUserAccount: cachedBalance.hasUserAccount 
-             }));
-             setDriftAvailableCollateral(cachedBalance.freeCollateral);
-             setDriftUtilizedCollateral(cachedBalance.marginRequirement);
-             setDriftUnrealizedProfit(cachedBalance.unrealizedPnl + cachedBalance.unrealizedFundingPnl);
-             setHasDriftUserAccount(cachedBalance.hasUserAccount);
-             setIsDriftLoading(false);
-             
-             // ✅ Mark that we've loaded from cache so BalanceSection doesn't show loading
-             setHasLoadedFromCache(true);
-             
-                          console.log('✅ HomeScreen: Cached balance displayed, will refresh in background');
-             // Continue to load fresh data in background without showing loading
-             // The fresh data will update when ready
-           }
 
-           // Load cached spot balance for instant display
-           const cachedSpotBalance = await driftBalanceCache.getCachedSpotBalance(walletAddress);
-           if (cachedSpotBalance) {
-             console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalance.balance);
-             setCachedSpotBalance(cachedSpotBalance.balance);
-             setHasLoadedFromCache(true);
-           }
-         } catch (error) {
-           console.warn('⚠️ HomeScreen: Error loading cached balance:', error);
-         }
-       }
+            // Show cached data immediately
+            dispatch(setPerpBalance({
+              balance: cachedBalance.balance,
+              hasUserAccount: cachedBalance.hasUserAccount
+            }));
+            setDriftAvailableCollateral(cachedBalance.freeCollateral);
+            setDriftUtilizedCollateral(cachedBalance.marginRequirement);
+            setDriftUnrealizedProfit(cachedBalance.unrealizedPnl + cachedBalance.unrealizedFundingPnl);
+            setHasDriftUserAccount(cachedBalance.hasUserAccount);
+            setIsDriftLoading(false);
+
+            // ✅ Mark that we've loaded from cache so BalanceSection doesn't show loading
+            setHasLoadedFromCache(true);
+
+            console.log('✅ HomeScreen: Cached balance displayed, will refresh in background');
+            // Continue to load fresh data in background without showing loading
+            // The fresh data will update when ready
+          }
+
+          // Load cached spot balance for instant display
+          const cachedSpotBalance = await driftBalanceCache.getCachedSpotBalance(walletAddress);
+          if (cachedSpotBalance) {
+            console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalance.balance);
+            setCachedSpotBalance(cachedSpotBalance.balance);
+            setHasLoadedFromCache(true);
+          }
+        } catch (error) {
+          console.warn('⚠️ HomeScreen: Error loading cached balance:', error);
+        }
+      }
 
       // PRIORITY 1: If Redux already has the perp balance from early initialization, use it
       if (perpBalance !== undefined && hasPerpUserAccount !== undefined && !perpBalanceLoading) {
         console.log('✅ HomeScreen: Using existing Redux perp balance:', perpBalance);
-        
+
         // Get additional balance data from early initializer if available
         const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
         if (additionalData) {
@@ -321,7 +324,7 @@ export default function HomeScreen() {
           setDriftUtilizedCollateral(0);
           setDriftUnrealizedProfit(0);
         }
-        
+
         setHasDriftUserAccount(hasPerpUserAccount);
         setIsDriftLoading(false);
         setHasLoadedFromCache(true);
@@ -332,7 +335,7 @@ export default function HomeScreen() {
       if (earlyDriftInitializer.isDriftServiceReady()) {
         console.log('✅ HomeScreen: Using early initialized Drift service');
         const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-        
+
         if (additionalData) {
           console.log('✅ HomeScreen: Balance already loaded by early initializer');
           setDriftAvailableCollateral(additionalData.freeCollateral || 0);
@@ -361,14 +364,14 @@ export default function HomeScreen() {
       if (earlyDriftInitializer.isCurrentlyInitializing()) {
         console.log('⏳ HomeScreen: Waiting for early drift initialization to complete...');
         setIsDriftLoading(true);
-        
+
         // Wait for early initialization to complete
         try {
           const earlyDriftService = await earlyDriftInitializer.getDriftService();
           if (earlyDriftService) {
             console.log('✅ HomeScreen: Early initialization completed, using service');
             const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-            
+
             if (additionalData) {
               setDriftAvailableCollateral(additionalData.freeCollateral || 0);
               setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
@@ -496,7 +499,7 @@ export default function HomeScreen() {
         setIsDriftLoading(true);
 
         const userExists = await service.hasUserAccount();
-        
+
         if (userExists) {
           const [
             totalCollateral,
@@ -814,6 +817,10 @@ export default function HomeScreen() {
     }
   };
 
+  const handleCashPress = () => {
+    setIsCashDrawerVisible(true);
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -914,6 +921,7 @@ export default function HomeScreen() {
                 driftUnrealizedProfit={driftUnrealizedProfit}
                 onDriftDeposit={handleDriftDeposit}
                 onTransferToSpot={handleTransferToSpot}
+                onCashPress={handleCashPress}
                 formatUsd={formatUsd}
                 getProfitColor={getProfitColor}
                 getProfitPrefix={getProfitPrefix}
@@ -977,6 +985,19 @@ export default function HomeScreen() {
         visible={isReceiveModalVisible}
         onClose={() => setIsReceiveModalVisible(false)}
         walletAddress={walletAddress || ''}
+      />
+
+      {/* Cash Details Drawer */}
+      <CashDetailsDrawer
+        visible={isCashDrawerVisible}
+        onClose={() => setIsCashDrawerVisible(false)}
+        isDriftLoading={isDriftLoading}
+        driftAvailableCollateral={driftAvailableCollateral}
+        driftUtilizedCollateral={driftUtilizedCollateral}
+        driftUnrealizedProfit={driftUnrealizedProfit}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
       />
     </View>
   );

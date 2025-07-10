@@ -135,8 +135,14 @@ export const usePerpsData = () => {
     loadTokenImages();
   }, []);
 
-  const handleSelectMarket = (market: DriftMarket) => {
+  const handleSelectMarket = (market: DriftMarket, onMarketChange?: () => void) => {
     console.log('PerpsScreen: Market selected:', market.ticker_id);
+    
+    // Reset price state before changing market to prevent stale data
+    if (onMarketChange) {
+      onMarketChange();
+    }
+    
     setSelectedMarket(market);
   };
 
