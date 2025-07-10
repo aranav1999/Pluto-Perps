@@ -53,9 +53,6 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
           style={{ marginRight: 8 }}
         />
         <Text style={styles.headerTitle}>{selectedMarket.ticker_id}</Text>
-        <View style={styles.headerBadge}>
-          <Text style={styles.headerBadgeText}>101x</Text>
-        </View>
         {/* Dropdown arrow to indicate it's clickable */}
         <View style={styles.dropdownArrow}>
           <Text style={styles.dropdownArrowText}>▼</Text>

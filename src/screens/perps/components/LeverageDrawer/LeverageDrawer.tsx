@@ -30,7 +30,7 @@ interface LeverageDrawerProps {
 }
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.85;
+const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.65;
 
 const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     visible,
@@ -152,7 +152,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Close the drawer before navigation
             onClose();
 
-            navigation.navigate('StopLossScreen' as never, {
+            (navigation as any).navigate('StopLossScreen', {
                 marketIndex,
                 currentPrice: priceToUse,
                 positionSize: orderAmount,
@@ -162,7 +162,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 existingTakeProfit: takeProfitPrice,
                 onPricesSet: handlePricesSet,
                 isFromLeverageDrawer: true,
-            } as never);
+            });
             console.log('Navigation call completed successfully');
         } catch (error) {
             console.error('Navigation error:', error);
@@ -195,7 +195,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Close the drawer before navigation
             onClose();
 
-            navigation.navigate('StopLossScreen' as never, {
+            (navigation as any).navigate('StopLossScreen', {
                 marketIndex,
                 currentPrice: priceToUse,
                 positionSize: orderAmount,
@@ -205,7 +205,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 existingTakeProfit: takeProfitPrice,
                 onPricesSet: handlePricesSet,
                 isFromLeverageDrawer: true,
-            } as never);
+            });
             console.log('Navigation call completed successfully');
         } catch (error) {
             console.error('Navigation error:', error);
@@ -538,7 +538,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
                         </View>
 
-                        <View style={styles.summaryRowWithIcon}>
+                        {/* <View style={styles.summaryRowWithIcon}>
                             <Text style={styles.summaryLabel}>Stop Loss</Text>
                             <View style={styles.summaryValueWithIcon}>
                                 <Text style={styles.summaryValue}>
@@ -572,7 +572,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                     <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
                                 </TouchableOpacity>
                             </View>
-                        </View>
+                        </View> */}
                     </View>
                 </View>
 

@@ -133,31 +133,53 @@ class DataPrefetchService {
 
         this.prefetchedData.markets = perpMarkets;
 
-        // Only fetch essential token data to avoid overwhelming the network
+        // Fetch token data for all markets
         const symbols = perpMarkets.map((m) => m.base_currency);
-        const uniqueSymbols = [...new Set(symbols)].slice(0, 3); // Limit to top 3 only
+        const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
         
         const addresses: Record<string, string> = {};
         const imageUrls: Record<string, string> = {};
 
-        // Only fetch token addresses for essential tokens (SOL, BTC, ETH)
-        const prioritySymbols = uniqueSymbols.filter(symbol => 
-          ['SOL', 'BTC', 'ETH', 'USDC'].includes(symbol)
-        );
+        // Known token addresses for perp markets
+        const knownTokenAddresses: Record<string, string> = {
+          'SOL': 'So11111111111111111111111111111111111111112',
+          'ETH': '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
+          'BTC': '9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E',
+          'XRP': 'Ga2AXHpfAF6mv2ekZwcsJFqu7wB4NV331qNH7fW9Nst8',
+          'SUI': 'BJUH9GJLaMSLV1E7B3SQLCy9eCfyr6zsrwGcpS2MkqR1',
+          '1MBONK': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+          'WIF': 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+          'HYPE': 'HYP3HUP5PaQo2X6BagXgG5XK46Ckv6Pv6J4XPLj9rQoQ',
+          'JUP': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+          'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          'TRUMP-WIN-2024-BET': 'HUxHaPfmVjppmmA3LNZgMJVgCLBhXbPCBqEaWbBLFYGn'
+        };
+
+        // Fetch token addresses for all unique symbols with known addresses as fallback
+        const prioritySymbols = uniqueSymbols;
 
         for (const symbol of prioritySymbols) {
-          try {
-            await new Promise(resolve => setTimeout(resolve, 300)); // Slower, more conservative
-            const results = await this.retryOperation(async () => {
-              return await searchTokens({ keyword: symbol, limit: 1 });
-            });
-            
-            if (results.length > 0) {
-              addresses[symbol] = results[0].address;
-              console.log(`📍 Token Address - ${symbol}: ${results[0].address}`);
+          // Check known addresses first
+          if (knownTokenAddresses[symbol]) {
+            addresses[symbol] = knownTokenAddresses[symbol];
+            console.log(`📍 Token Address (Known) - ${symbol}: ${knownTokenAddresses[symbol]}`);
+          } else {
+            // Search for unknown tokens
+            try {
+              await new Promise(resolve => setTimeout(resolve, 300)); // Slower, more conservative
+              const results = await this.retryOperation(async () => {
+                return await searchTokens({ keyword: symbol, limit: 1 });
+              });
+              
+              if (results.length > 0) {
+                addresses[symbol] = results[0].address;
+                console.log(`📍 Token Address (Search) - ${symbol}: ${results[0].address}`);
+              } else {
+                console.warn(`⚠️ No address found for ${symbol}`);
+              }
+            } catch (error) {
+              console.warn(`⚠️ Failed to get address for ${symbol}:`, error);
             }
-          } catch (error) {
-            console.warn(`⚠️ Failed to get address for ${symbol}:`, error);
           }
         }
 
