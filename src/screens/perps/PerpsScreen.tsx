@@ -23,7 +23,7 @@ import TokenSelectionModal from './components/TokenSelectionModal';
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
-import TradeControls from './components/TradeControls';
+import TradeControls, { FixedTradeSlider } from './components/TradeControls';
 import PerpsChart from './components/PerpsChart';
 import LeverageDrawer from './components/LeverageDrawer';
 
@@ -107,14 +107,17 @@ const PerpsScreen = () => {
 
   // Navigation handlers
   const handleOpenLongOrder = () => {
+    console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
     handleOpenLeverageDrawer(true);
   };
 
   const handleOpenShortOrder = () => {
+    console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
     handleOpenLeverageDrawer(false);
   };
 
   const handleDeposit = () => {
+    console.log('💳 handleDeposit called - opening deposit modal');
     setDepositModalVisible(true);
   };
 
@@ -141,8 +144,30 @@ const PerpsScreen = () => {
   // Calculate if user has insufficient balance
   const amountValue = parseFloat(amount) || 0;
   // Add small tolerance for floating-point precision issues (especially with Max/50% buttons)
-  const tolerance = 0.001; // 0.1 cent tolerance for rounding errors
+  const tolerance = 0.01; // 1 cent tolerance for rounding errors (increased for robustness)
   const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > (balance + tolerance);
+  
+  // Debug logging for slider function selection
+  console.log('💰 Balance check for slider:', {
+    hasUserAccount,
+    balance,
+    amountValue,
+    hasInsufficientBalance,
+    sliderLongAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenLongOrder',
+    sliderShortAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenShortOrder'
+  });
+  
+  // Debug logging for insufficient balance issues
+  if (amountValue > 0 && hasInsufficientBalance && hasUserAccount && balance > 0) {
+    console.log('🔍 Insufficient balance debug:', {
+      amount: amount,
+      amountValue: amountValue,
+      balance: balance,
+      tolerance: tolerance,
+      comparison: amountValue > (balance + tolerance),
+      difference: amountValue - balance
+    });
+  }
 
   return (
     <View style={styles.container}>
@@ -284,8 +309,6 @@ const PerpsScreen = () => {
               hasInsufficientBalance={hasInsufficientBalance}
               onValueChange={(val) => onValueChange(val, balance)}
               onAmountChange={(text) => onAmountChange(text, balance)}
-              onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
-              onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
             />
 
             <Positions
@@ -297,6 +320,14 @@ const PerpsScreen = () => {
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
+
+      {/* Fixed Trade Slider - positioned outside scroll view */}
+      <FixedTradeSlider
+        amount={amount}
+        isLoadingBalance={isLoadingBalance}
+        onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
+        onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+      />
     </View>
   );
 };

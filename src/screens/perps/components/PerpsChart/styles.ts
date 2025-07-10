@@ -8,7 +8,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   chartContainer: {
-    height: 430,
+    height: 470,
     backgroundColor: COLORS.background,
     overflow: 'hidden',
   },

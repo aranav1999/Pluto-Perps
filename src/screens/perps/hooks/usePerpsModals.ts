@@ -82,7 +82,10 @@ export const usePerpsModals = () => {
     const roundedValue = Math.round(val);
     setValue(roundedValue);
     if (balance > 0) {
-      const newAmount = (balance * (roundedValue / 100)).toFixed(2);
+      // Ensure the calculated amount never exceeds the actual balance due to rounding
+      const calculatedAmount = balance * (roundedValue / 100);
+      const roundedAmount = parseFloat(calculatedAmount.toFixed(2));
+      const newAmount = Math.min(roundedAmount, balance).toFixed(2);
       setAmount(newAmount);
     }
   }, []);
@@ -100,7 +103,10 @@ export const usePerpsModals = () => {
 
   const onMaxPress = useCallback((balance: number) => {
     setValue(100);
-    setAmount(balance.toFixed(2));
+    // Ensure the max amount never exceeds the actual balance due to rounding
+    const roundedAmount = parseFloat(balance.toFixed(2));
+    const maxAmount = Math.min(roundedAmount, balance).toFixed(2);
+    setAmount(maxAmount);
   }, []);
 
   // Modal close handlers
@@ -125,8 +131,10 @@ export const usePerpsModals = () => {
   }, []);
 
   const handleOpenLeverageDrawer = useCallback((isLong: boolean) => {
+    console.log('🎯 handleOpenLeverageDrawer called with isLong:', isLong);
     setLeverageDrawerIsLong(isLong);
     setLeverageDrawerVisible(true);
+    console.log('✅ LeverageDrawer state updated - visible: true, isLong:', isLong);
   }, []);
 
   // Keypad handlers
