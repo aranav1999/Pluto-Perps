@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,11 @@ import {
   Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import LottieView from 'lottie-react-native';
 import COLORS from '@/assets/colors';
 import styles from './styles';
+import dogWakingAnimation from '@/assets/animation/dog-waking.json';
+import SVGS from '@/assets/svgs';
 
 interface FixedTradeSliderProps {
   amount: string;
@@ -25,14 +28,110 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
 }) => {
   // Slider state and animations
   const [sliderAnimation] = useState(new Animated.Value(0));
-  const [longProgress] = useState(new Animated.Value(0));
-  const [shortProgress] = useState(new Animated.Value(0));
   const [isSliding, setIsSliding] = useState(false);
   const [dragDirection, setDragDirection] = useState<'long' | 'short' | null>(null);
+  
+  // Dog animation references
+  const dogScale = useRef(new Animated.Value(1)).current;
+  const dogRotation = useRef(new Animated.Value(0)).current;
+  
+  // Handle border animation
+  const borderColorAnim = useRef(new Animated.Value(0)).current;
+  
+  // Background gradient animations
+  const leftGradientProgress = useRef(new Animated.Value(0)).current;
+  const rightGradientProgress = useRef(new Animated.Value(0)).current;
+  
+  // Text fade animations
+  const shortTextOpacity = useRef(new Animated.Value(1)).current;
+  const longTextOpacity = useRef(new Animated.Value(1)).current;
+
+  // Arrow shimmer animations
+  const leftArrowShimmer = useRef(new Animated.Value(0)).current;
+  const rightArrowShimmer = useRef(new Animated.Value(0)).current;
+  const arrowsOpacity = useRef(new Animated.Value(1)).current;
 
   const screenWidth = Dimensions.get('window').width;
   const sliderWidth = screenWidth - 64; // Account for padding
-  const dragThreshold = sliderWidth * 0.5; // Reduced from 0.7 to 0.5 for easier triggering
+  const dragThreshold = sliderWidth * 0.3; // Reduced from 0.7 to 0.5 for easier triggering
+
+  const isDisabled = !amount || parseFloat(amount) <= 0 || isLoadingBalance;
+
+  // Start shimmer animations
+  React.useEffect(() => {
+    if (!isSliding && !isDisabled) {
+      // Left arrow shimmer
+      const leftShimmerAnimation = Animated.loop(
+        Animated.sequence([
+          Animated.timing(leftArrowShimmer, {
+            toValue: 1,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(leftArrowShimmer, {
+            toValue: 0,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      // Right arrow shimmer (offset by 750ms for alternating effect)
+      const rightShimmerAnimation = Animated.loop(
+        Animated.sequence([
+          Animated.delay(750),
+          Animated.timing(rightArrowShimmer, {
+            toValue: 1,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(rightArrowShimmer, {
+            toValue: 0,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      leftShimmerAnimation.start();
+      rightShimmerAnimation.start();
+
+      return () => {
+        leftShimmerAnimation.stop();
+        rightShimmerAnimation.stop();
+      };
+    }
+  }, [isSliding, isDisabled, leftArrowShimmer, rightArrowShimmer]);
+
+  // Dog celebration animation on successful action
+  const celebrateDog = () => {
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(dogScale, {
+          toValue: 1.3,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(dogRotation, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(dogScale, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(dogRotation, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+  };
 
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -46,35 +145,54 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       }
       setIsSliding(true);
       console.log('✅ Slider ready for drag');
+      
+      // Fade out arrows when dragging starts
+      Animated.timing(arrowsOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
     },
     
     onPanResponderMove: (_, gestureState) => {
       if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) return;
       
       const { dx } = gestureState;
+      // Simple direct mapping - no position tracking needed
       const normalizedDx = Math.max(-sliderWidth / 2, Math.min(sliderWidth / 2, dx));
       
+      // Always update slider position immediately for smooth movement
+      sliderAnimation.setValue(normalizedDx);
+      
+      // Calculate progress for gradients (0 to 1)
+      const progress = Math.min(Math.abs(normalizedDx) / (sliderWidth / 2), 1);
+      
+      // More sensitive border color transition (changes sooner)
+      const borderSensitivity = sliderWidth / 3; // More sensitive than sliderWidth / 2
+      const borderValue = Math.max(-1, Math.min(1, normalizedDx / borderSensitivity));
+      borderColorAnim.setValue(borderValue);
+      
+      // Update direction for triggering actions (but don't affect animations)
       if (dx > 10) {
-        // Dragging right - Long
-        if (dragDirection !== 'long') {
-          console.log('🚀 Switched to LONG direction');
-          setDragDirection('long');
-        }
-        const progress = Math.min(Math.abs(normalizedDx) / (sliderWidth / 2), 1);
-        longProgress.setValue(progress);
-        shortProgress.setValue(0);
+        setDragDirection('long');
       } else if (dx < -10) {
-        // Dragging left - Short
-        if (dragDirection !== 'short') {
-          console.log('📉 Switched to SHORT direction');
-          setDragDirection('short');
-        }
-        const progress = Math.min(Math.abs(normalizedDx) / (sliderWidth / 2), 1);
-        shortProgress.setValue(progress);
-        longProgress.setValue(0);
+        setDragDirection('short');
       }
       
-      sliderAnimation.setValue(normalizedDx);
+      // Simple binary logic - eliminates center glitches
+      if (normalizedDx >= 0) {
+        // Moving right or at center - show green gradient on left, fade short text
+        leftGradientProgress.setValue(progress * 0.8);
+        rightGradientProgress.setValue(0);
+        shortTextOpacity.setValue(Math.max(0, 1 - progress));
+        longTextOpacity.setValue(1);
+      } else {
+        // Moving left - show red gradient on right, fade long text
+        rightGradientProgress.setValue(progress * 0.8);
+        leftGradientProgress.setValue(0);
+        longTextOpacity.setValue(Math.max(0, 1 - progress));
+        shortTextOpacity.setValue(1);
+      }
     },
     
     onPanResponderRelease: (_, gestureState) => {
@@ -85,6 +203,44 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         dragDirection,
         dragThreshold 
       });
+
+      // Fade arrows back in when dragging ends
+      Animated.timing(arrowsOpacity, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+
+      Animated.timing(borderColorAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: false,
+      }).start();
+      
+      // Reset gradient animations
+      Animated.parallel([
+        Animated.timing(leftGradientProgress, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        Animated.timing(rightGradientProgress, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        // Reset text opacity animations
+        Animated.timing(shortTextOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(longTextOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start();
       
       if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) {
         console.log('❌ Release blocked - invalid conditions');
@@ -102,168 +258,232 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       
       if (shouldTrigger && dragDirection === 'long' && dx > 0) {
         console.log('🚀 LONG ACTION TRIGGERED!');
-        // Trigger long action with success animation
-        Animated.sequence([
-          Animated.timing(longProgress, {
-            toValue: 1,
-            duration: 200,
-            useNativeDriver: false,
-          }),
-          Animated.delay(100),
-          Animated.parallel([
-            Animated.timing(longProgress, {
-              toValue: 0,
-              duration: 300,
-              useNativeDriver: false,
-            }),
-            Animated.timing(sliderAnimation, {
-              toValue: 0,
-              duration: 300,
-              useNativeDriver: false,
-            }),
-          ]),
-        ]).start(() => {
-          console.log('🚀 Calling onLongPress...');
-          onLongPress();
-        });
+        onLongPress(); // Action is now instant
+        celebrateDog();
+        // Animate slider back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
       } else if (shouldTrigger && dragDirection === 'short' && dx < 0) {
         console.log('📉 SHORT ACTION TRIGGERED!');
-        // Trigger short action with success animation
-        Animated.sequence([
-          Animated.timing(shortProgress, {
-            toValue: 1,
-            duration: 200,
-            useNativeDriver: false,
-          }),
-          Animated.delay(100),
-          Animated.parallel([
-            Animated.timing(shortProgress, {
-              toValue: 0,
-              duration: 300,
-              useNativeDriver: false,
-            }),
-            Animated.timing(sliderAnimation, {
-              toValue: 0,
-              duration: 300,
-              useNativeDriver: false,
-            }),
-          ]),
-        ]).start(() => {
-          console.log('📉 Calling onShortPress...');
-          onShortPress();
-        });
+        onShortPress(); // Action is now instant
+        celebrateDog();
+        // Animate slider back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
       } else {
         console.log('🔄 Resetting slider - trigger conditions not met');
-        // Reset animation
-        Animated.parallel([
-          Animated.timing(sliderAnimation, {
-            toValue: 0,
-            duration: 200,
-            useNativeDriver: false,
-          }),
-          Animated.timing(longProgress, {
-            toValue: 0,
-            duration: 200,
-            useNativeDriver: false,
-          }),
-          Animated.timing(shortProgress, {
-            toValue: 0,
-            duration: 200,
-            useNativeDriver: false,
-          }),
-        ]).start();
+        // Reset animation back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: false,
+        }).start();
       }
       
       setIsSliding(false);
       setDragDirection(null);
     },
   });
+  
+  const animatedBorderColor = borderColorAnim.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: ['#FF3B30', COLORS.brandPrimaryBorder, COLORS.successGreen],
+  });
+
+  // Arrow opacity interpolations for shimmer effect
+  const leftArrowOpacity = leftArrowShimmer.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0.5, 1, 0.5],
+  });
+
+  const rightArrowOpacity = rightArrowShimmer.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0.5, 1, 0.5],
+  });
 
   return (
     <View style={styles.fixedSliderWrapper}>
       <View style={styles.sliderContainer}>
-        {/* Background Track */}
+        {/* Enhanced Background Track with gradient borders */}
         <View style={styles.sliderTrack}>
-          {/* Long Progress (Green from left) */}
+          {/* Background gradient */}
+          <LinearGradient
+            colors={[COLORS.darkerBackground, COLORS.lighterBackground, COLORS.darkerBackground]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.sliderTrackGradient}
+          />
+
+          {/* Left gradient overlay (green for long actions) */}
           <Animated.View
             style={[
-              styles.longProgressTrack,
+              styles.gradientOverlay,
+              styles.leftGradientOverlay,
               {
-                width: longProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0%', '100%'],
-                }),
+                opacity: leftGradientProgress,
               },
             ]}
-          />
-          
-          {/* Short Progress (Red from right) */}
+          >
+            <LinearGradient
+              colors={['rgba(34, 197, 94, 0.7)', 'rgba(34, 197, 94, 0.5)', 'rgba(34, 197, 94, 0.2)', 'rgba(34, 197, 94, 0.05)', 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.gradientOverlayInner}
+            />
+          </Animated.View>
+
+          {/* Right gradient overlay (red for short actions) */}
           <Animated.View
             style={[
-              styles.shortProgressTrack,
+              styles.gradientOverlay,
+              styles.rightGradientOverlay,
               {
-                width: shortProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0%', '100%'],
-                }),
+                opacity: rightGradientProgress,
               },
             ]}
-          />
-          
-          {/* Labels */}
+          >
+            <LinearGradient
+              colors={['transparent', 'rgba(255, 59, 48, 0.05)', 'rgba(255, 59, 48, 0.2)', 'rgba(255, 59, 48, 0.5)', 'rgba(255, 59, 48, 0.7)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.gradientOverlayInner}
+            />
+          </Animated.View>
+
+          {/* Enhanced Labels with better positioning */}
           <View style={styles.sliderLabels}>
             <View style={styles.longLabel}>
-              <Text style={styles.longLabelText}>🚀 Long</Text>
+              <Animated.View 
+                style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  gap: 6,
+                  opacity: shortTextOpacity 
+                }}
+              >
+                <SVGS.ShortArrow />
+                <Text style={styles.longLabelText}>Short</Text>
+              </Animated.View>
             </View>
-            <View style={styles.centerDivider} />
+            <View style={styles.centerSection} />
             <View style={styles.shortLabel}>
-              <Text style={styles.shortLabelText}>📉 Short</Text>
+              <Animated.View 
+                style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  gap: 6,
+                  opacity: longTextOpacity 
+                }}
+              >
+                <Text style={styles.shortLabelText}>Long</Text>
+                <SVGS.LongArrow />
+              </Animated.View>
             </View>
           </View>
-          
-          {/* Draggable Handle */}
+
+          {/* Enhanced Draggable Handle with glow effect */}
           <Animated.View
             style={[
               styles.sliderHandle,
               {
+                borderColor: animatedBorderColor,
                 transform: [
                   {
                     translateX: sliderAnimation,
                   },
                 ],
               },
-              (!amount || parseFloat(amount) <= 0 || isLoadingBalance) && styles.sliderHandleDisabled,
+              isDisabled && styles.sliderHandleDisabled,
             ]}
             {...panResponder.panHandlers}
           >
             <LinearGradient
-              colors={isSliding 
-                ? dragDirection === 'long' 
-                  ? ['#34C759', '#28A745']
-                  : ['#FF3B30', '#DC2626']
-                : [COLORS.greyMid, COLORS.greyDark]
+              colors={
+                isDisabled
+                  ? [
+                      'rgba(153, 153, 153, 0.2)',
+                      'rgba(183, 183, 183, 0.2)',
+                    ]
+                  : [COLORS.brandPrimaryLight, COLORS.brandPrimaryMedium]
               }
               style={styles.sliderHandleGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
             >
-              <Text style={styles.sliderHandleText}>
-                {isSliding 
-                  ? dragDirection === 'long' 
-                    ? '🚀' 
-                    : '📉'
-                  : '⚡'
-                }
-              </Text>
+              {/* Dog Animation is now INSIDE the handle */}
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  transform: [
+                    { scale: dogScale },
+                    {
+                      rotate: dogRotation.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['0deg', '360deg'],
+                      }),
+                    },
+                  ],
+                }}
+              >
+                <LottieView
+                  source={dogWakingAnimation}
+                  autoPlay={!isDisabled}
+                  loop={!isDisabled}
+                  style={styles.dogAnimation}
+                  speed={0.8}
+                />
+              </Animated.View>
             </LinearGradient>
           </Animated.View>
+
+          {/* Shimmering Double Arrow Indicators */}
+          {!isDisabled && (
+            <>
+              {/* Left Double Arrow (Short) */}
+              <Animated.View
+                style={[
+                  styles.shimmerArrow,
+                  styles.shimmerArrowLeft,
+                  {
+                    opacity: Animated.multiply(arrowsOpacity, leftArrowOpacity),
+                  },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={[styles.shimmerArrowText, styles.shimmerArrowTextShort]}>‹‹</Text>
+              </Animated.View>
+
+              {/* Right Double Arrow (Long) */}
+              <Animated.View
+                style={[
+                  styles.shimmerArrow,
+                  styles.shimmerArrowRight,
+                  {
+                    opacity: Animated.multiply(arrowsOpacity, rightArrowOpacity),
+                  },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={[styles.shimmerArrowText, styles.shimmerArrowTextLong]}>››</Text>
+              </Animated.View>
+            </>
+          )}
         </View>
-        
-        {/* Instruction Text */}
-        <Text style={styles.sliderInstructions}>
-          {!amount || parseFloat(amount) <= 0 || isLoadingBalance
-            ? 'Enter amount to trade'
-            : 'Drag left for Short • Drag right for Long'
-          }
-        </Text>
+
+        {/* Enhanced Instruction Text with gradient */}
+        <View style={styles.instructionContainer}>
+          <Text style={[styles.sliderInstructions, isDisabled && { opacity: 0.5 }]}>
+            {isDisabled
+              ? 'Enter amount to trade'
+              : 'Drag left for Short • Drag right for Long'}
+          </Text>
+        </View>
       </View>
     </View>
   );

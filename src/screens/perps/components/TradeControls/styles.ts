@@ -291,9 +291,9 @@ const styles = StyleSheet.create({
     zIndex: 1000,
   },
   sliderContainer: {
-    paddingVertical: 20,
+    paddingVertical: 10,
     paddingHorizontal: 0,
-    paddingBottom: 50, // Added extra bottom padding to avoid collision with CustomTabBar
+    paddingBottom: 45, // Added extra bottom padding to avoid collision with CustomTabBar
     alignItems: 'center',
     width: '100%',
   },
@@ -370,9 +370,9 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: COLORS.white,
-    borderWidth: 3,
-    borderColor: COLORS.borderDarkColor,
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    borderColor: COLORS.brandPrimaryBorder,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
@@ -407,6 +407,97 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 16,
     opacity: 0.8,
+  },
+  // Enhanced slider styles
+  sliderTrackGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 100,
+  },
+  progressGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 0,
+  },
+  centerSection: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  dogAnimation: {
+    width: 46,
+    height: 46,
+  },
+  handleGlowEffect: {
+    position: 'absolute',
+    top: -5,
+    left: -5,
+    right: -5,
+    bottom: -5,
+    borderRadius: 30,
+    zIndex: -1,
+  },
+  instructionContainer: {
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  instructionUnderline: {
+    height: 2,
+    width: '80%',
+    borderRadius: 1,
+    marginTop: 4,
+  },
+  // Gradient overlay styles for sliding feedback
+  gradientOverlay: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: '95%', // Maximum coverage to reach extremely close to slider circle
+    borderRadius: 100,
+  },
+  leftGradientOverlay: {
+    left: 0,
+  },
+  rightGradientOverlay: {
+    right: 0,
+  },
+  gradientOverlayInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 100,
+  },
+  // Shimmering double arrow indicators
+  shimmerArrow: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 15,
+    width: 40,
+    height: 60,
+  },
+  shimmerArrowLeft: {
+    left: '32%',
+  },
+  shimmerArrowRight: {
+    right: '32%',
+  },
+  shimmerArrowText: {
+    fontSize: 20,
+    fontWeight: '400',
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  shimmerArrowTextShort: {
+    color: '#FF3B30',
+  },
+  shimmerArrowTextLong: {
+    color: COLORS.successGreen,
   },
 });
 
