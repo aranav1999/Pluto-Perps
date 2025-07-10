@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
@@ -34,6 +35,7 @@ export function BalanceSection({
     return (
         <View style={styles.container}>
             <View style={styles.balanceCard}>
+                <BlurView intensity={10} style={styles.blurView} />
                 <View style={styles.balanceContent}>
                     <View style={styles.balanceInfo}>
                         <Text style={styles.balanceLabel}>
@@ -123,5 +125,13 @@ const styles = StyleSheet.create({
     },
     rotatedArrow: {
         transform: [{ rotate: '180deg' }],
+    },
+    blurView: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 16,
     },
 }); 

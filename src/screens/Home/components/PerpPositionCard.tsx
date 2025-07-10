@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
@@ -79,6 +80,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   
   return (
     <TouchableOpacity style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
+      <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
         colors={gradientColors}
         start={{ x: 0, y: 0 }}
@@ -125,18 +127,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <ArrowIcon width={18} height={18} color={directionColor} />
             </View>
             
-            {/* Leverage Badge */}
-            <View style={[
-              styles.perpLeverageBadge,
-              { backgroundColor: directionBackgroundColor }
-            ]}>
-              <Text style={[
-                styles.perpLeverageText,
-                { color: directionColor }
-              ]}>
-                {position.leverage}x
-              </Text>
-            </View>
           </View>
           
           {/* Close Position Button */}
