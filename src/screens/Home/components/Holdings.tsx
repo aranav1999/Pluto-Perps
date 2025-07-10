@@ -116,6 +116,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
           }
         }}
       >
+        <BlurView intensity={10} style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}
