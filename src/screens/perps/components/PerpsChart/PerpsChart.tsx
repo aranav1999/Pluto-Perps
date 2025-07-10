@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { View, ScrollView, Dimensions } from 'react-native';
-import TradingViewChart from '@/components/TradingViewChart';
+import TradingViewChart from '@/screens/perps/components/TradingViewChart';
 import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';

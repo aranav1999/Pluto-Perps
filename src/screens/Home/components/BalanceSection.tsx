@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import { BalanceSectionShimmer } from '@/shared/components';
 
 interface BalanceSectionProps {
     activeTab: 'holdings' | 'perps';
@@ -23,6 +24,13 @@ export function BalanceSection({
     onTransferToPerps,
     onTransferToSpot
 }: BalanceSectionProps) {
+    // Show shimmer only when truly loading (no cached data available)
+    const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
+
+    if (showShimmer) {
+        return <BalanceSectionShimmer />;
+    }
+
     return (
         <View style={styles.container}>
             <View style={styles.balanceCard}>
@@ -32,7 +40,7 @@ export function BalanceSection({
                             {activeTab === 'holdings' ? 'Spot Holdings' : 'Available Balance'}
                         </Text>
                         <Text style={styles.balanceAmount}>
-                            {isLoading ? '...' : activeTab === 'holdings'
+                            {activeTab === 'holdings'
                                 ? `$${spotBalance.toFixed(2)}`
                                 : `$${availableCollateral.toFixed(2)}`
                             }

@@ -8,6 +8,7 @@ import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -82,24 +83,24 @@ export default function IntroScreen() {
       setIsCheckingAuth(true);
 
       // PRIORITIZE Redux state check first - fastest path for logged in users
-      if (isLoggedIn) {
+      if (isLoggedIn && walletAddress) {
         console.log('User logged in according to Redux state, starting transition to MainTabs');
         setDestinationScreen('MainTabs');
 
-        // Start data prefetching with delay for logged in users
-        if (walletAddress) {
-          setTimeout(() => {
-            console.log('🚀 Starting data prefetch for logged-in user');
-            dataPrefetchService.startPrefetch(walletAddress).catch(error => {
-              console.error('Data prefetch failed:', error);
-            });
-          }, 2000); // 2 second delay to let other app initialization complete
-        }
+        // ✅ IMMEDIATE: Start drift initialization (no delay)
+        console.log('🚀 IntroScreen: Starting IMMEDIATE Drift initialization');
+        earlyDriftInitializer.startEarlyInitialization(walletAddress);
 
-        // Moderate delay for better pacing - slowed down as requested
+        // ✅ IMMEDIATE: Start data prefetching (no delay)
+        console.log('🚀 IntroScreen: Starting IMMEDIATE data prefetch');
+        dataPrefetchService.startPrefetch(walletAddress).catch(error => {
+          console.error('Data prefetch failed:', error);
+        });
+
+        // Moderate delay for UI transition only
         setTimeout(() => {
           startTransitionToMainTabs();
-        }, 800); // Increased delay for more natural timing
+        }, 800);
         setIsCheckingAuth(false);
         return;
       }
@@ -110,23 +111,23 @@ export default function IntroScreen() {
         const client = getDynamicClient();
         const authUser = client?.auth?.authenticatedUser;
 
-        if (authUser) {
+        if (authUser && walletAddress) {
           console.log('User authenticated via Dynamic client, starting transition to MainTabs');
           setDestinationScreen('MainTabs');
 
-          // Start data prefetching for authenticated user
-          if (walletAddress) {
-            setTimeout(() => {
-              console.log('🚀 Starting data prefetch for authenticated user');
-              dataPrefetchService.startPrefetch(walletAddress).catch(error => {
-                console.error('Data prefetch failed:', error);
-              });
-            }, 2000); // 2 second delay
-          }
+          // ✅ IMMEDIATE: Start drift initialization for authenticated user
+          console.log('🚀 IntroScreen: Starting IMMEDIATE Drift initialization for authenticated user');
+          earlyDriftInitializer.startEarlyInitialization(walletAddress);
+
+          // ✅ IMMEDIATE: Start data prefetching
+          console.log('🚀 IntroScreen: Starting IMMEDIATE data prefetch for authenticated user');
+          dataPrefetchService.startPrefetch(walletAddress).catch(error => {
+            console.error('Data prefetch failed:', error);
+          });
 
           setTimeout(() => {
             startTransitionToMainTabs();
-          }, 800); // Consistent with above - slowed down
+          }, 800);
           setIsCheckingAuth(false);
         } else {
           console.log('User not authenticated, navigating to LoginOptions');

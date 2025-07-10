@@ -1,6 +1,20 @@
 import {SERVER_URL} from '@env';
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 
+// ✅ Callback for clearing early drift initializer on logout
+let clearEarlyDriftCallback: (() => void) | null = null;
+
+export const setEarlyDriftClearCallback = (callback: () => void) => {
+  clearEarlyDriftCallback = callback;
+};
+
+// ✅ Also clear drift balance cache on logout
+let clearDriftCacheCallback: (() => Promise<void>) | null = null;
+
+export const setDriftCacheClearCallback = (callback: () => Promise<void>) => {
+  clearDriftCacheCallback = callback;
+};
+
 export interface AuthState {
   provider: 'privy' | 'mwa' |  null;
   address: string | null;
@@ -315,6 +329,31 @@ const authSlice = createSlice({
       state.username = null;
       state.description = null;
       state.attachmentData = {};
+      
+      // ✅ Clear early drift initializer on logout
+      if (clearEarlyDriftCallback) {
+        setTimeout(() => {
+          try {
+            clearEarlyDriftCallback!();
+            console.log('[AuthReducer] Early drift initializer cleared on logout');
+          } catch (error) {
+            console.error('[AuthReducer] Error clearing early drift initializer:', error);
+          }
+        }, 100); // Small delay to ensure this runs after state update
+      }
+
+      // ✅ Clear drift balance cache on logout
+      if (clearDriftCacheCallback) {
+        setTimeout(async () => {
+          try {
+            await clearDriftCacheCallback!();
+            console.log('[AuthReducer] Drift balance cache cleared on logout');
+          } catch (error) {
+            console.error('[AuthReducer] Error clearing drift balance cache:', error);
+          }
+        }, 100);
+      }
+      
       console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
     },
     updateProfilePic(state, action: PayloadAction<string>) {

@@ -140,7 +140,9 @@ const PerpsScreen = () => {
 
   // Calculate if user has insufficient balance
   const amountValue = parseFloat(amount) || 0;
-  const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > balance;
+  // Add small tolerance for floating-point precision issues (especially with Max/50% buttons)
+  const tolerance = 0.001; // 0.1 cent tolerance for rounding errors
+  const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > (balance + tolerance);
 
   return (
     <View style={styles.container}>
@@ -280,6 +282,7 @@ const PerpsScreen = () => {
               isLoadingBalance={isLoadingBalance}
               hasInsufficientBalance={hasInsufficientBalance}
               onValueChange={(val) => onValueChange(val, balance)}
+              onAmountChange={(text) => onAmountChange(text, balance)}
               onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
               onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
             />

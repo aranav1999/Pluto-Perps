@@ -31,6 +31,9 @@ import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
 import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
 import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
+import { earlyDriftInitializer } from './src/shared/services/earlyDriftInitializer';
+// Import drift monitor for development debugging
+import './src/shared/services/driftInitializationMonitor';
 
 // Import i18n configuration
 import './src/shared/i18n';
@@ -81,6 +84,13 @@ export default function App() {
         // Then initialize notifications
         await notificationService.initialize();
         console.log('🔔 Notification service ready');
+
+        // ✅ NEW: Initialize early drift service (if user is already logged in)
+        const state = store.getState();
+        if (state.auth.isLoggedIn && state.auth.address) {
+          console.log('🚀 App.tsx: Starting early Drift initialization for logged in user');
+          earlyDriftInitializer.startEarlyInitialization(state.auth.address);
+        }
       } catch (error) {
         console.error('❌ Failed to initialize services:', error);
       }
