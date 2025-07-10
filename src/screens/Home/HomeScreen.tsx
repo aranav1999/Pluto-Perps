@@ -17,6 +17,7 @@ import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolio
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
@@ -203,22 +204,73 @@ export default function HomeScreen() {
     fetchPortfolioData();
   }, [fetchPortfolioData]);
 
-  // Load drift data effect
+  // Load drift data effect - prioritize prefetched data
   useEffect(() => {
     const loadDriftData = async () => {
+      // PRIORITY 1: If Redux already has the perp balance, don't reload
+      if (perpBalance !== undefined && hasPerpUserAccount !== undefined && !perpBalanceLoading) {
+        console.log('✅ HomeScreen: Using existing Redux perp balance:', perpBalance);
+        setDriftAvailableCollateral(0); // We'll set these to 0 for now since prefetch doesn't include them
+        setDriftUtilizedCollateral(0);
+        setDriftUnrealizedProfit(0);
+        setHasDriftUserAccount(hasPerpUserAccount);
+        setIsDriftLoading(false);
+        return;
+      }
+
+      // PRIORITY 2: Check for prefetched data
+      const prefetchedData = dataPrefetchService.getPrefetchedData();
+      if (prefetchedData.isReady && prefetchedData.driftBalance !== undefined && prefetchedData.hasUserAccount !== undefined) {
+        console.log('✅ HomeScreen: Using prefetched Drift balance:', prefetchedData.driftBalance);
+        dispatch(setPerpBalance({
+          balance: prefetchedData.driftBalance,
+          hasUserAccount: prefetchedData.hasUserAccount
+        }));
+        dispatch(setPerpBalanceLoading(false));
+
+        // Set local state
+        setDriftAvailableCollateral(prefetchedData.driftBalance); // Use balance as available collateral for now
+        setDriftUtilizedCollateral(0);
+        setDriftUnrealizedProfit(0);
+        setHasDriftUserAccount(prefetchedData.hasUserAccount);
+        setIsDriftLoading(false);
+
+        // Refresh in background if we have drift service
+        if (driftService && !isDriftInitializing) {
+          console.log('🔄 HomeScreen: Refreshing Drift data in background');
+          loadFreshDriftData();
+        }
+        return;
+      }
+
+      // PRIORITY 3: Load fresh data if nothing else is available
       if (isDriftInitializing) {
         dispatch(setPerpBalanceLoading(true));
+        setIsDriftLoading(true);
         return;
       }
 
       if (!driftService) {
         dispatch(setPerpBalanceLoading(false));
         dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        setDriftAvailableCollateral(0);
+        setDriftUtilizedCollateral(0);
+        setDriftUnrealizedProfit(0);
+        setHasDriftUserAccount(false);
+        setIsDriftLoading(false);
         return;
       }
 
+      console.log('⚠️ HomeScreen: No prefetched data, loading fresh Drift data');
+      await loadFreshDriftData();
+    };
+
+    const loadFreshDriftData = async () => {
+      if (!driftService || isDriftInitializing) return;
+
       try {
         dispatch(setPerpBalanceLoading(true));
+        setIsDriftLoading(true);
 
         // Check if user account exists
         const userExists = await driftService.hasUserAccount();
@@ -274,7 +326,7 @@ export default function HomeScreen() {
     };
 
     loadDriftData();
-  }, [driftService, isDriftInitializing, dispatch]);
+  }, [driftService, isDriftInitializing, dispatch, perpBalance, hasPerpUserAccount, perpBalanceLoading]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {

@@ -5,6 +5,7 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 export const useDrift = () => {
   const { wallet, connected, signAllTransactions, signTransaction, signMessage, address } = useWallet();
@@ -37,6 +38,10 @@ export const useDrift = () => {
         await service.init();
 
         setDriftService(service);
+        
+        // Set the drift service in the prefetch service so it can use it for balance prefetching
+        dataPrefetchService.setDriftService(service);
+        
         console.log('Drift service setup completed');
       } catch (error) {
         console.error('Failed to initialize Drift service:', error);

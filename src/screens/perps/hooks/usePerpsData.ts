@@ -4,6 +4,7 @@ import axios from 'axios';
 import { DriftMarket } from '@/shared/types/drift';
 import { searchTokens } from '@/modules/data-module/services/tokenService';
 import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 export const usePerpsData = () => {
   const [markets, setMarkets] = useState<DriftMarket[]>([]);
@@ -17,6 +18,32 @@ export const usePerpsData = () => {
     const fetchMarkets = async () => {
       try {
         setIsLoadingMarkets(true);
+        
+        // Check if we have prefetched data available
+        const prefetchedData = dataPrefetchService.getPrefetchedData();
+        
+        if (prefetchedData.isReady && prefetchedData.markets && prefetchedData.tokenAddresses && prefetchedData.tokenImages) {
+          console.log('✅ Using prefetched markets data');
+          
+          // Use prefetched data
+          setMarkets(prefetchedData.markets);
+          setTokenAddresses(prefetchedData.tokenAddresses);
+          setTokenImages(prefetchedData.tokenImages);
+          
+          // Set initial market
+          if (prefetchedData.markets.length > 0) {
+            const solPerp = prefetchedData.markets.find((m) => m.ticker_id === 'SOL-PERP');
+            setSelectedMarket(solPerp || prefetchedData.markets[0]);
+            console.log('PerpsScreen: Initial market set to:', solPerp?.ticker_id || prefetchedData.markets[0]?.ticker_id);
+          }
+          
+          setIsLoadingMarkets(false);
+          return;
+        }
+        
+        // Fallback to fetching data if prefetch not ready
+        console.log('⚠️ Prefetched data not ready, fetching markets...');
+        
         const response = await axios.get<{ contracts: DriftMarket[] }>(
           'https://data.api.drift.trade/contracts',
         );
@@ -55,6 +82,7 @@ export const usePerpsData = () => {
             console.log(`❌ Failed to get image for ${symbol}:`, error);
           }
         }
+        setTokenImages(imageUrls);
         console.log('🎯 All Token Image URLs:', imageUrls);
 
         if (perpMarkets.length > 0) {

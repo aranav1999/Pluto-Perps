@@ -4,6 +4,7 @@ import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
 import TokenImage from '@/shared/components/TokenImage';
 import { DriftMarket } from '@/shared/types/drift';
+import { usePrefetchStatus } from '../../hooks/usePrefetchStatus';
 import styles from './styles';
 
 interface PerpsHeaderProps {
@@ -21,11 +22,17 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   onMarketPress,
   onPricePress,
 }) => {
+  const { isPrefetching, isDataReady } = usePrefetchStatus();
   const renderHeaderLeftComponent = () => {
-    if (!selectedMarket) {
+    if (!selectedMarket || isPrefetching) {
       return (
         <View style={styles.headerLeftContainer}>
           <ActivityIndicator color={COLORS.white} />
+          {isPrefetching && (
+            <Text style={{ color: COLORS.white, marginLeft: 8, fontSize: 12 }}>
+              Loading markets...
+            </Text>
+          )}
         </View>
       );
     }

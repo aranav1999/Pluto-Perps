@@ -4,22 +4,78 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { calculateTokenBalances } from '../utils/perpsUtils';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 export const usePerpsBalances = () => {
   const dispatch = useAppDispatch();
   const { driftService, isInitializing } = useDrift();
   
-  // Get portfolio data from Redux state
+  // Get portfolio data from Redux state including perp balance
   const portfolioState = useAppSelector((state) => state.portfolio);
-  const { birdeyeData, solBalance, solPrice } = portfolioState;
+  const { 
+    birdeyeData, 
+    solBalance, 
+    solPrice, 
+    perpBalance, 
+    hasPerpUserAccount, 
+    perpBalanceLoading 
+  } = portfolioState;
 
-  // Local state
-  const [balance, setBalance] = useState<number>(0);
-  const [hasUserAccount, setHasUserAccount] = useState(false);
-  const [isLoadingBalance, setIsLoadingBalance] = useState(true);
+  // Check for prefetched data immediately to set initial loading state
+  const prefetchedData = dataPrefetchService.getPrefetchedData();
+  const hasInitialData = prefetchedData.isReady && 
+    prefetchedData.driftBalance !== undefined && 
+    prefetchedData.hasUserAccount !== undefined;
+
+  // Use Redux state as primary source, fallback to prefetched data, then defaults
+  const [balance, setBalance] = useState<number>(
+    perpBalance !== undefined ? perpBalance : 
+    hasInitialData ? prefetchedData.driftBalance! : 0
+  );
+  const [hasUserAccount, setHasUserAccount] = useState(
+    hasPerpUserAccount !== undefined ? hasPerpUserAccount : 
+    hasInitialData ? prefetchedData.hasUserAccount! : false
+  );
+  const [isLoadingBalance, setIsLoadingBalance] = useState(
+    perpBalanceLoading !== undefined ? perpBalanceLoading : !hasInitialData
+  );
   const [isProcessingDeposit, setIsProcessingDeposit] = useState(false);
   const [isProcessingWithdraw, setIsProcessingWithdraw] = useState(false);
   const [walletBalances, setWalletBalances] = useState<Record<string, { balance: string, usdValue: number }>>({});
+
+  // Update local state when Redux state changes
+  useEffect(() => {
+    if (perpBalance !== undefined) {
+      setBalance(perpBalance);
+      console.log('✅ Updated balance from Redux state:', perpBalance);
+    }
+  }, [perpBalance]);
+
+  useEffect(() => {
+    if (hasPerpUserAccount !== undefined) {
+      setHasUserAccount(hasPerpUserAccount);
+      console.log('✅ Updated hasUserAccount from Redux state:', hasPerpUserAccount);
+    }
+  }, [hasPerpUserAccount]);
+
+  useEffect(() => {
+    if (perpBalanceLoading !== undefined) {
+      setIsLoadingBalance(perpBalanceLoading);
+      console.log('✅ Updated isLoadingBalance from Redux state:', perpBalanceLoading);
+    }
+  }, [perpBalanceLoading]);
+
+  // Set initial Redux state if we have prefetched data but Redux is empty
+  useEffect(() => {
+    if (hasInitialData && perpBalance === undefined) {
+      console.log('✅ Setting initial Redux state from prefetched data:', prefetchedData.driftBalance);
+      dispatch(setPerpBalance({ 
+        balance: prefetchedData.driftBalance!, 
+        hasUserAccount: prefetchedData.hasUserAccount! 
+      }));
+      dispatch(setPerpBalanceLoading(false));
+    }
+  }, [hasInitialData, perpBalance, dispatch]);
 
   // Calculate wallet balances
   const getTokenBalances = useCallback(() => {
@@ -66,29 +122,50 @@ export const usePerpsBalances = () => {
     }
   }, [driftService, isInitializing, dispatch]);
 
-  // Load drift balance on init
+  // Load drift balance on init - prioritize Redux state
   useEffect(() => {
     const loadDriftBalance = async () => {
-      if (isInitializing) {
-        setIsLoadingBalance(true);
-        dispatch(setPerpBalanceLoading(true));
+      // PRIORITY 1: If Redux already has the data, don't load anything
+      if (perpBalance !== undefined && hasPerpUserAccount !== undefined && !perpBalanceLoading) {
+        console.log('✅ Using Redux state - balance already loaded:', perpBalance);
         return;
       }
 
-      if (!driftService) {
-        setIsLoadingBalance(false);
-        setBalance(0);
-        setHasUserAccount(false);
+      if (isInitializing) {
+        console.log('🔄 Drift is initializing, setting loading state');
+        return; // Don't set loading states here, they're handled by Redux effects
+      }
+
+      // PRIORITY 2: Check prefetched data if Redux is empty
+      const prefetchedData = dataPrefetchService.getPrefetchedData();
+      if (prefetchedData.isReady && prefetchedData.driftBalance !== undefined && prefetchedData.hasUserAccount !== undefined) {
+        console.log('✅ Using prefetched Drift balance:', prefetchedData.driftBalance);
+        dispatch(setPerpBalance({ 
+          balance: prefetchedData.driftBalance, 
+          hasUserAccount: prefetchedData.hasUserAccount 
+        }));
+        dispatch(setPerpBalanceLoading(false));
+        
+        // Refresh in background if we have drift service
+        if (driftService) {
+          refreshDriftBalance().catch(console.error);
+        }
+        return;
+      }
+
+      // PRIORITY 3: Fetch fresh data if nothing else is available
+      if (driftService) {
+        console.log('⚠️ No existing data, fetching fresh balance');
+        await refreshDriftBalance();
+      } else {
+        console.log('⚠️ No drift service and no cached data, setting defaults');
         dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
         dispatch(setPerpBalanceLoading(false));
-        return;
       }
-
-      await refreshDriftBalance();
     };
 
     loadDriftBalance();
-  }, [driftService, isInitializing, dispatch, refreshDriftBalance]);
+  }, [driftService, isInitializing, dispatch, refreshDriftBalance, perpBalance, hasPerpUserAccount, perpBalanceLoading]);
 
   // Deposit handler
   const handleDriftDeposit = useCallback(async (depositAmount: string) => {

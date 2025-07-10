@@ -19,6 +19,7 @@ import AnimatedBackground from './AnimatedBackground';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { createOrGetUser } from '@/shared/services/userService';
 import referralService from '@/modules/referral/services/referralService';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 
@@ -226,6 +227,14 @@ export default function LoginScreen() {
           address: info.address,
         }),
       );
+
+      // Start data prefetching for the logged-in user with delay
+      setTimeout(() => {
+        console.log('🚀 Starting data prefetch after login');
+        dataPrefetchService.startPrefetch(info.address).catch(error => {
+          console.error('Data prefetch failed after login:', error);
+        });
+      }, 1500); // 1.5 second delay to let login process complete
 
       // Track successful login completion
       analytics.trackEvent('login_completed', {

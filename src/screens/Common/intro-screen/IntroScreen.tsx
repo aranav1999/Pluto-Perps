@@ -7,6 +7,7 @@ import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -16,7 +17,8 @@ export default function IntroScreen() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'LoginOptions' | null>(null);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
-  
+  const walletAddress = useSelector((state: RootState) => state.auth.address);
+
   // Animation values
   const animatedValue = useRef(new Animated.Value(0)).current;
   const opacityValue = useRef(new Animated.Value(0)).current;
@@ -83,6 +85,17 @@ export default function IntroScreen() {
       if (isLoggedIn) {
         console.log('User logged in according to Redux state, starting transition to MainTabs');
         setDestinationScreen('MainTabs');
+
+        // Start data prefetching with delay for logged in users
+        if (walletAddress) {
+          setTimeout(() => {
+            console.log('🚀 Starting data prefetch for logged-in user');
+            dataPrefetchService.startPrefetch(walletAddress).catch(error => {
+              console.error('Data prefetch failed:', error);
+            });
+          }, 2000); // 2 second delay to let other app initialization complete
+        }
+
         // Moderate delay for better pacing - slowed down as requested
         setTimeout(() => {
           startTransitionToMainTabs();
@@ -100,6 +113,17 @@ export default function IntroScreen() {
         if (authUser) {
           console.log('User authenticated via Dynamic client, starting transition to MainTabs');
           setDestinationScreen('MainTabs');
+
+          // Start data prefetching for authenticated user
+          if (walletAddress) {
+            setTimeout(() => {
+              console.log('🚀 Starting data prefetch for authenticated user');
+              dataPrefetchService.startPrefetch(walletAddress).catch(error => {
+                console.error('Data prefetch failed:', error);
+              });
+            }, 2000); // 2 second delay
+          }
+
           setTimeout(() => {
             startTransitionToMainTabs();
           }, 800); // Consistent with above - slowed down
@@ -132,7 +156,7 @@ export default function IntroScreen() {
   const viewportHeight = animatedValue.interpolate({
     inputRange: [0, 0.5, 1],
     outputRange: [
-      screenHeight, 
+      screenHeight,
       screenHeight * 0.7, // For LoginScreen, match LoginScreen's backgroundContainer height (70%)
       screenHeight * 0.6 // For MainTabs, shrink to HomeScreen height
     ],
@@ -142,8 +166,8 @@ export default function IntroScreen() {
   const gradientOpacity = animatedValue.interpolate({
     inputRange: [0, 0.3, 0.5, 1],
     outputRange: [
-      0, 
-      0, 
+      0,
+      0,
       destinationScreen === 'LoginOptions' ? 1 : 0, // Full opacity for LoginScreen
       destinationScreen === 'MainTabs' ? 1 : 1 // Full opacity for MainTabs
     ],
@@ -153,7 +177,7 @@ export default function IntroScreen() {
   return (
     <View style={styles.fullScreenContainer}>
       <StatusBar style="light" backgroundColor="transparent" translucent={true} />
-      
+
       {/* Animated viewport that clips the image */}
       <Animated.View style={[
         styles.viewportContainer,
@@ -173,7 +197,7 @@ export default function IntroScreen() {
               colors={[
                 'transparent',
                 'transparent',
-                'rgba(12, 16, 26, 0.1)', 
+                'rgba(12, 16, 26, 0.1)',
                 'rgba(12, 16, 26, 0.25)',
                 'rgba(12, 16, 26, 0.45)',
                 'rgba(12, 16, 26, 0.65)',
@@ -187,12 +211,12 @@ export default function IntroScreen() {
             />
           </Animated.View>
         </ImageBackground>
-        
+
         {/* Animated Additional bottom fade - matches LoginScreen's AnimatedBackground */}
         <Animated.View style={[styles.bottomFadeContainer, { opacity: gradientOpacity }]}>
           <LinearGradient
             colors={[
-              'transparent', 
+              'transparent',
               'rgba(12, 16, 26, 0.3)',
               'rgba(12, 16, 26, 0.7)',
               'rgba(12, 16, 26, 0.9)',
@@ -203,7 +227,7 @@ export default function IntroScreen() {
           />
         </Animated.View>
       </Animated.View>
-      
+
       {/* Background color that shows after image animates */}
       <View style={styles.backgroundFill} />
     </View>

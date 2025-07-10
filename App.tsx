@@ -29,6 +29,8 @@ import notificationService from './src/shared/services/notificationService';
 import { usePortfolioInitializer } from './src/shared/hooks/usePortfolioInitializer';
 import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
+import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
+import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
 
 // Import i18n configuration
 import './src/shared/i18n';
@@ -69,6 +71,9 @@ export default function App() {
   useEffect(() => {
     const initServices = async () => {
       try {
+        // Set the store in data prefetch service
+        dataPrefetchService.setStore(store);
+
         // Initialize swap data cache first (preload tokens)
         await swapDataCache.initialize();
         console.log('🔄 Swap data cache ready');
@@ -95,7 +100,7 @@ export default function App() {
       try {
         // Initialize AsyncStorage
         await AsyncStorage.setItem('app_initialized', 'true');
-        
+
         // Preload TradingView WebView for better performance
         console.log('App: Starting TradingView WebView preload');
         // Removed webViewPreloadService.preloadTradingView().catch(error => {
@@ -107,7 +112,7 @@ export default function App() {
     };
 
     setupApp();
-    
+
     return () => {
       // Cleanup preloaded WebView on app unmount
       // Removed webViewPreloadService.clearPreloadedWebView();
@@ -197,19 +202,21 @@ export default function App() {
                 }}>
                 <PortfolioInitializer />
                 <SwapCacheManager />
-                <NavigationContainer ref={navigationRef}>
-                  <PostHogProvider
-                    apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                    options={{
-                      host: 'https://us.i.posthog.com',
-                    }}
-                    autocapture={{
-                      captureTouches: true,
-                      captureScreens: true,
-                    }}>
-                    <RootNavigator />
-                  </PostHogProvider>
-                </NavigationContainer>
+                <DataPrefetchProvider>
+                  <NavigationContainer ref={navigationRef}>
+                    <PostHogProvider
+                      apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                      options={{
+                        host: 'https://us.i.posthog.com',
+                      }}
+                      autocapture={{
+                        captureTouches: true,
+                        captureScreens: true,
+                      }}>
+                      <RootNavigator />
+                    </PostHogProvider>
+                  </NavigationContainer>
+                </DataPrefetchProvider>
                 <GlobalUIElements />
                 <PrivyElements
                   config={{
