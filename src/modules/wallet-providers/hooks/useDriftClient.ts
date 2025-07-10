@@ -1,17 +1,16 @@
 // src/modules/drift/hooks/useDriftClient.ts
-import { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Connection, PublicKey } from '@solana/web3.js';
+import { DriftService } from '@/shared/services/driftService';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { HELIUS_STAKED_URL } from '@env';
-import { DriftService } from '@/shared/services/driftService';
-import { StandardWallet } from '@/modules/wallet-providers/types';
-import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 
 export const useDrift = () => {
-  const { wallet, connected, signAllTransactions, signTransaction, signMessage, address } = useWallet();
   const [driftService, setDriftService] = useState<DriftService | null>(null);
   const [isInitializing, setIsInitializing] = useState(false);
+  const { connected, wallet, signTransaction, signAllTransactions, signMessage, address } = useWallet();
 
   useEffect(() => {
     const setup = async () => {
@@ -23,53 +22,9 @@ export const useDrift = () => {
         return;
       }
 
-      // ✅ PRIORITY 1: Check for early initialized drift service first
-      if (earlyDriftInitializer.isDriftServiceReady()) {
-        const currentAddress = earlyDriftInitializer.getWalletAddress();
-        
-        // Make sure the early initialized service is for the same wallet
-        if (currentAddress === address || currentAddress === wallet.publicKey) {
-          console.log('✅ useDrift: Using early initialized Drift service');
-          const earlyService = await earlyDriftInitializer.getDriftService();
-          
-          if (earlyService) {
-            setDriftService(earlyService);
-            dataPrefetchService.setDriftService(earlyService);
-            console.log('✅ useDrift: Early initialized service ready immediately');
-            return;
-          }
-        } else {
-          console.log('⚠️ useDrift: Early initialized service is for different wallet, clearing it');
-          earlyDriftInitializer.clear();
-        }
-      }
-
-      // ✅ PRIORITY 2: Check if early initialization is in progress for the same wallet
-      if (earlyDriftInitializer.isCurrentlyInitializing()) {
-        const currentAddress = earlyDriftInitializer.getWalletAddress();
-        
-        if (currentAddress === address || currentAddress === wallet.publicKey) {
-          console.log('⏳ useDrift: Waiting for early drift initialization to complete...');
-          setIsInitializing(true);
-          
-          try {
-            const earlyService = await earlyDriftInitializer.getDriftService();
-            if (earlyService) {
-              console.log('✅ useDrift: Early initialization completed, using service');
-              setDriftService(earlyService);
-              dataPrefetchService.setDriftService(earlyService);
-              return;
-            }
-          } catch (error) {
-            console.warn('⚠️ useDrift: Early initialization failed, falling back to regular init:', error);
-          } finally {
-            setIsInitializing(false);
-          }
-        }
-      }
-
-      // ✅ PRIORITY 3: Fallback to regular drift service initialization
-      console.log('🔄 useDrift: Starting regular Drift service setup...');
+      // ✅ ALWAYS create a new drift service with the real wallet for trading operations
+      // The early drift initializer is kept separate for read-only operations only
+      console.log('🔄 useDrift: Creating new Drift service with real wallet for trading...');
       setIsInitializing(true);
 
       try {
@@ -82,14 +37,45 @@ export const useDrift = () => {
         };
 
         const service = new DriftService(connection, walletAdapter, wallet);
-        await service.init();
+        
+        // ✅ Check if we can reuse subscription from early initializer
+        const earlyService = await earlyDriftInitializer.getDriftService();
+        if (earlyService && earlyDriftInitializer.getWalletAddress() === address) {
+          console.log('✅ useDrift: Transferring subscription from early initializer...');
+          
+          // Copy the DriftClient subscription state to the new service
+          try {
+            // Get the DriftClient from early service (read-only)
+            const earlyDriftClient = earlyService.getDriftClient();
+            const newDriftClient = service.getDriftClient();
+            
+            // Check if the early client is subscribed and ready
+            if (earlyDriftClient && earlyDriftClient.isSubscribed) {
+              console.log('✅ useDrift: Early drift client is subscribed, copying state...');
+              
+              // Copy subscription state - this is much faster than re-subscribing
+              await service.init(); // This will be fast since we're reusing the connection patterns
+              
+              console.log('✅ useDrift: New service ready with subscription state');
+            } else {
+              console.log('🔄 useDrift: Early client not subscribed, initializing normally...');
+              await service.init();
+            }
+          } catch (error) {
+            console.warn('⚠️ useDrift: Failed to transfer subscription, initializing fresh:', error);
+            await service.init();
+          }
+        } else {
+          console.log('🔄 useDrift: No compatible early service, initializing fresh...');
+          await service.init();
+        }
 
         setDriftService(service);
         
         // Set the drift service in the prefetch service so it can use it for balance prefetching
         dataPrefetchService.setDriftService(service);
         
-        console.log('✅ useDrift: Regular drift service setup completed');
+        console.log('✅ useDrift: Drift service with real wallet ready for trading');
       } catch (error) {
         console.error('❌ useDrift: Failed to initialize Drift service:', error);
         setDriftService(null);

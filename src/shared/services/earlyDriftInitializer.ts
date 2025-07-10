@@ -13,6 +13,15 @@ interface MockWallet {
   signMessage: () => Promise<never>;
 }
 
+/**
+ * EarlyDriftInitializer - Provides read-only drift service for early balance loading
+ * 
+ * ⚠️ IMPORTANT: This service uses a mock wallet and is ONLY for read-only operations
+ * like balance checking, position viewing, etc. It CANNOT be used for trading operations.
+ * 
+ * For trading operations, use the drift service from useDriftClient hook which
+ * provides a service with a real wallet that can sign transactions.
+ */
 class EarlyDriftInitializer {
   private static instance: EarlyDriftInitializer;
   private initializationPromise: Promise<DriftService | null> | null = null;
@@ -57,7 +66,7 @@ class EarlyDriftInitializer {
       return;
     }
 
-    console.log('🚀 Starting early Drift initialization for:', walletAddress.slice(0, 8) + '...');
+    console.log('🚀 Starting early Drift initialization (READ-ONLY) for:', walletAddress.slice(0, 8) + '...');
     this.isInitializing = true;
     this.walletAddress = walletAddress;
 
@@ -110,7 +119,7 @@ class EarlyDriftInitializer {
       .then(async (service) => {
         if (service) {
           this.driftService = service;
-          console.log('✅ Early Drift initialization completed successfully');
+          console.log('✅ Early Drift initialization (READ-ONLY) completed successfully');
           // Load balance immediately after initialization
           await this.loadInitialBalance();
         } else {
@@ -139,6 +148,8 @@ class EarlyDriftInitializer {
 
   /**
    * Get the initialized drift service (wait if still initializing)
+   * ⚠️ WARNING: This service has a mock wallet and is READ-ONLY
+   * Do NOT use for trading operations - use useDriftClient hook instead
    */
   async getDriftService(): Promise<DriftService | null> {
     if (this.driftService) {
@@ -180,7 +191,7 @@ class EarlyDriftInitializer {
   }
 
   /**
-   * Initialize the drift service
+   * Initialize the drift service with mock wallet (READ-ONLY)
    */
   private async initializeDriftService(walletAddress: string): Promise<DriftService | null> {
     // List of RPC endpoints to try in order of preference
@@ -210,21 +221,21 @@ class EarlyDriftInitializer {
         const slot = await this.connection.getSlot();
         console.log('✅ RPC connection test successful, current slot:', slot);
         
-        // Create a mock wallet for initialization
+        // Create a mock wallet for initialization - READ-ONLY operations only
         const mockWallet: MockWallet = {
           publicKey: new PublicKey(walletAddress),
           signTransaction: async () => { 
-            throw new Error('Mock wallet - not for signing transactions'); 
+            throw new Error('Early Drift service is READ-ONLY - use useDriftClient hook for trading operations'); 
           },
           signAllTransactions: async () => { 
-            throw new Error('Mock wallet - not for signing transactions'); 
+            throw new Error('Early Drift service is READ-ONLY - use useDriftClient hook for trading operations'); 
           },
           signMessage: async () => { 
-            throw new Error('Mock wallet - not for signing messages'); 
+            throw new Error('Early Drift service is READ-ONLY - use useDriftClient hook for trading operations'); 
           },
         };
 
-        console.log('🔄 Creating DriftService instance...');
+        console.log('🔄 Creating READ-ONLY DriftService instance...');
         const driftService = new DriftService(this.connection, mockWallet as any);
         
         console.log('🔄 Initializing DriftClient (this may take a few seconds)...');
@@ -232,7 +243,7 @@ class EarlyDriftInitializer {
         const success = await driftService.init();
         
         if (success) {
-          console.log('✅ DriftService initialization completed successfully with RPC:', rpcUrl.substring(0, 50) + '...');
+          console.log('✅ READ-ONLY DriftService initialization completed successfully with RPC:', rpcUrl.substring(0, 50) + '...');
           return driftService;
         } else {
           console.log('❌ DriftService initialization returned false');

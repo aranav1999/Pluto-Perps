@@ -9,6 +9,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import CloseIcon from '@/assets/svgs/CloseIcon';
 import styles from './styles';
 
 interface TradeControlsProps {
@@ -19,8 +20,6 @@ interface TradeControlsProps {
   hasInsufficientBalance: boolean;
   onValueChange: (val: number) => void;
   onAmountChange: (amount: string) => void;
-  onLongPress: () => void;
-  onShortPress: () => void;
 }
 
 const TradeControls: React.FC<TradeControlsProps> = ({
@@ -31,8 +30,6 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   hasInsufficientBalance,
   onValueChange,
   onAmountChange,
-  onLongPress,
-  onShortPress,
 }) => {
   const [isFocused, setIsFocused] = useState(false);
   const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
@@ -40,7 +37,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
     half: new Animated.Value(1),
     max: new Animated.Value(1),
   });
-  
+
   const handleMaxPress = () => {
     animateButton('max');
     setActiveQuickAction('max');
@@ -119,17 +116,15 @@ const TradeControls: React.FC<TradeControlsProps> = ({
 
   return (
     <View style={styles.controlsContainer}>
-      {/* Place Order Header with Available Balance */}
-      <View style={styles.placeOrderHeader}>
-        <View style={styles.headerLeftSection}>
-          <Text style={styles.placeOrderTitle}>Place Order</Text>
-        </View>
-        <View style={styles.headerRightSection}>
-          <Text style={styles.availableBalanceLabel}>💰 Available</Text>
+      {/* Compact Header */}
+      <View style={styles.compactHeader}>
+        <Text style={styles.sectionTitle}>Place Order</Text>
+        <View style={styles.balanceSection}>
+          <Text style={styles.balanceLabel}>Available:</Text>
           <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
             <Text style={[
-              styles.availableBalanceValue,
-              balance > 0 && styles.balanceValueClickable
+              styles.balanceAmount,
+              balance > 0 && styles.balanceAmountClickable
             ]}>
               ${isLoadingBalance ? '0.00' : balance.toFixed(2)}
             </Text>
@@ -137,164 +132,118 @@ const TradeControls: React.FC<TradeControlsProps> = ({
         </View>
       </View>
 
-      {/* Input Section with Quick Actions */}
-      <View style={styles.inputSection}>
-        <View style={styles.inputLabelContainer}>
-          <Text style={styles.inputLabel}>Amount</Text>
-          <View style={styles.quickActionButtons}>
-            <Animated.View style={{ transform: [{ scale: buttonAnimations.half }] }}>
-              {activeQuickAction === 'half' ? (
-                <LinearGradient
-                  colors={[COLORS.brandPrimary, COLORS.brandPurple]}
-                  style={[styles.quickActionButton, styles.activeQuickActionButton]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                >
-                  <TouchableOpacity 
-                    style={styles.quickActionButtonInner}
-                    onPress={handleHalfPress}
-                    disabled={isLoadingBalance || balance <= 0}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.quickActionText, styles.activeQuickActionText]}>50%</Text>
-                  </TouchableOpacity>
-                </LinearGradient>
-              ) : (
+      {/* Compact Input Row */}
+      <View style={styles.inputRow}>
+        <View style={styles.inputWrapper}>
+          <View style={[
+            styles.compactInputContainer,
+            isFocused && styles.inputContainerFocused,
+            hasInsufficientBalance && styles.inputContainerError
+          ]}>
+            <Text style={styles.compactCurrencySymbol}>$</Text>
+            <TextInput
+              style={styles.compactAmountInput}
+              value={amount}
+              onChangeText={handleAmountChange}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              placeholder="0.00"
+              placeholderTextColor={COLORS.greyMid}
+              keyboardType="decimal-pad"
+              editable={!isLoadingBalance}
+              returnKeyType="done"
+              selectTextOnFocus
+              autoCorrect={false}
+              spellCheck={false}
+            />
+            {amount && (
+              <TouchableOpacity 
+                onPress={() => onAmountChange('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.clearButton}
+              >
+                <CloseIcon />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+        
+        {/* Inline Quick Actions */}
+        <View style={styles.inlineQuickActions}>
+          <Animated.View style={{ transform: [{ scale: buttonAnimations.half }] }}>
+            {activeQuickAction === 'half' ? (
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={[styles.compactQuickButton, styles.activeQuickButton]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
                 <TouchableOpacity 
-                  style={styles.quickActionButton}
+                  style={styles.compactQuickButtonInner}
                   onPress={handleHalfPress}
                   disabled={isLoadingBalance || balance <= 0}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.quickActionText}>50%</Text>
+                  <Text style={[styles.compactQuickText, styles.activeQuickText]}>50%</Text>
                 </TouchableOpacity>
-              )}
-            </Animated.View>
-            
-            <Animated.View style={{ transform: [{ scale: buttonAnimations.max }] }}>
-              {activeQuickAction === 'max' ? (
-                <LinearGradient
-                  colors={[COLORS.brandPrimary, COLORS.brandPurple]}
-                  style={[styles.quickActionButton, styles.activeQuickActionButton]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                >
-                  <TouchableOpacity 
-                    style={styles.quickActionButtonInner}
-                    onPress={handleMaxPress}
-                    disabled={isLoadingBalance || balance <= 0}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.quickActionText, styles.activeQuickActionText]}>Max</Text>
-                  </TouchableOpacity>
-                </LinearGradient>
-              ) : (
+              </LinearGradient>
+            ) : (
+              <TouchableOpacity 
+                style={styles.compactQuickButton}
+                onPress={handleHalfPress}
+                disabled={isLoadingBalance || balance <= 0}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.compactQuickText}>50%</Text>
+              </TouchableOpacity>
+            )}
+          </Animated.View>
+          
+          <Animated.View style={{ transform: [{ scale: buttonAnimations.max }] }}>
+            {activeQuickAction === 'max' ? (
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={[styles.compactQuickButton, styles.activeQuickButton]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
                 <TouchableOpacity 
-                  style={styles.quickActionButton}
+                  style={styles.compactQuickButtonInner}
                   onPress={handleMaxPress}
                   disabled={isLoadingBalance || balance <= 0}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.quickActionText}>Max</Text>
+                  <Text style={[styles.compactQuickText, styles.activeQuickText]}>Max</Text>
                 </TouchableOpacity>
-              )}
-            </Animated.View>
-          </View>
-        </View>
-        
-        <View style={[
-          styles.inputContainer,
-          isFocused && styles.inputContainerFocused,
-          hasInsufficientBalance && styles.inputContainerError
-        ]}>
-          <Text style={styles.currencySymbol}>$</Text>
-          <TextInput
-            style={styles.amountInput}
-            value={amount}
-            onChangeText={handleAmountChange}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
-            placeholder="0.00"
-            placeholderTextColor={COLORS.greyMid}
-            keyboardType="decimal-pad"
-            editable={!isLoadingBalance}
-            returnKeyType="done"
-            selectTextOnFocus
-            autoCorrect={false}
-            spellCheck={false}
-          />
-          {amount && (
-            <TouchableOpacity 
-              onPress={() => onAmountChange('')}
-              style={styles.clearButton}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={styles.clearButtonText}>×</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        
-        {hasInsufficientBalance && (
-          <Animated.View style={styles.errorContainer}>
-            <Text style={styles.errorText}>💡 Insufficient balance</Text>
+              </LinearGradient>
+            ) : (
+              <TouchableOpacity 
+                style={styles.compactQuickButton}
+                onPress={handleMaxPress}
+                disabled={isLoadingBalance || balance <= 0}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.compactQuickText}>Max</Text>
+              </TouchableOpacity>
+            )}
           </Animated.View>
-        )}
-        
-        {amount && !hasInsufficientBalance && (
-          <View style={styles.percentageIndicator}>
-            <Text style={styles.percentageText}>
-              {Math.round(value)}% of available balance
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {/* Spacer to push Long/Short buttons down and create space for scrolling */}
-      <View style={styles.contentSpacer} />
-
-      {/* Bottom padding to ensure content doesn't hide behind fixed buttons */}
-      <View style={styles.bottomPadding} />
-
-      {/* Fixed Action Buttons */}
-      <View style={styles.fixedActionButtonsWrapper}>
-        <View style={styles.fixedActionButtonsContainer}>
-          <TouchableOpacity
-            style={[
-              styles.actionButton, 
-              styles.longButton,
-              (!amount || parseFloat(amount) <= 0 || isLoadingBalance) && styles.actionButtonDisabled
-            ]}
-            onPress={onLongPress}
-            disabled={!amount || parseFloat(amount) <= 0 || isLoadingBalance}
-            activeOpacity={0.8}
-          >
-            <LinearGradient
-              colors={['#34C759', '#28A745']}
-              style={styles.actionButtonGradient}
-            >
-              <Text style={styles.actionButtonText}>🚀 Long</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-          
-          <TouchableOpacity
-            style={[
-              styles.actionButton, 
-              styles.shortButton,
-              (!amount || parseFloat(amount) <= 0 || isLoadingBalance) && styles.actionButtonDisabled
-            ]}
-            onPress={onShortPress}
-            disabled={!amount || parseFloat(amount) <= 0 || isLoadingBalance}
-            activeOpacity={0.8}
-          >
-            <LinearGradient
-              colors={['#FF3B30', '#DC2626']}
-              style={styles.actionButtonGradient}
-            >
-              <Text style={styles.actionButtonText}>📉 Short</Text>
-            </LinearGradient>
-          </TouchableOpacity>
         </View>
       </View>
+      
+      {/* Status Messages */}
+      {hasInsufficientBalance && (
+        <Animated.View style={styles.statusMessage}>
+          <Text style={styles.errorText}>💡 Insufficient balance</Text>
+        </Animated.View>
+      )}
+      
+      {amount && !hasInsufficientBalance && (
+        <View style={styles.statusMessage}>
+          <Text style={styles.percentageText}>
+            {Math.round(value)}% of available balance
+          </Text>
+        </View>
+      )}
     </View>
   );
 };
