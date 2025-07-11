@@ -592,27 +592,10 @@ const portfolioSlice = createSlice({
       // Total portfolio value = spot wallet + perp balance
       const oldTotalValue = state.totalPortfolioValue;
       state.totalPortfolioValue = spotWalletTotal + state.perpBalance;
-      
-      console.log('📊 updateComputedValues:', {
-        spotWalletTotal: spotWalletTotal.toFixed(2),
-        perpBalance: state.perpBalance.toFixed(2),
-        oldTotalValue: oldTotalValue.toFixed(2),
-        newTotalValue: state.totalPortfolioValue.toFixed(2),
-        solBalance: state.solBalance.toFixed(4),
-        solPrice: state.solPrice.toFixed(2),
-        tokensCount: state.birdeyeData.tokens?.length || 0
-      });
     },
     setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean }>) => {
       const oldPerpBalance = state.perpBalance;
       const oldTotalValue = state.totalPortfolioValue;
-      
-      console.log('📊 Updating perp balance:', {
-        oldPerpBalance,
-        newPerpBalance: action.payload.balance,
-        oldTotalValue,
-        hasUserAccount: action.payload.hasUserAccount
-      });
       
       state.perpBalance = action.payload.balance;
       state.hasPerpUserAccount = action.payload.hasUserAccount;

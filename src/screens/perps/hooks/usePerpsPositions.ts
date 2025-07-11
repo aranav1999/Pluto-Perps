@@ -238,7 +238,7 @@ export const usePerpsPositions = (
       );
 
       // Filter out null positions and positions with invalid data
-      const validPositions = formattedPositions.filter(pos => {
+      const validPositions = formattedPositions.filter((pos): pos is Position => {
         if (!pos) return false;
 
         // Additional validation to ensure position has meaningful values
@@ -251,11 +251,6 @@ export const usePerpsPositions = (
       });
 
       setPositions(validPositions);
-      console.log(`✅ Fetched ${validPositions.length} valid open positions`);
-
-      if (validPositions.length === 0) {
-        console.log('📭 No open positions found');
-      }
 
     } catch (error) {
       console.error('❌ Error fetching positions:', error);
@@ -316,7 +311,6 @@ export const usePerpsPositions = (
       fetchUserPositions();
     } else {
       // Clear positions when conditions are not met
-      console.log('🧹 Clearing positions - conditions not met for fetching');
       setPositions([]);
     }
   }, [hasUserAccount, driftService, isInitializing, fetchUserPositions]);

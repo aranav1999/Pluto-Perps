@@ -348,7 +348,6 @@ export default function HomeScreen() {
         }
       } else {
         // If we have fresh data, update the UI with it
-        console.log('✅ HomeScreen: Using existing fresh Redux perp balance:', perpBalance);
         const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
         if (additionalData) {
           setDriftAvailableCollateral(additionalData.freeCollateral || 0);

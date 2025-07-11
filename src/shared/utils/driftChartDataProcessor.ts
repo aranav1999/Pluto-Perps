@@ -45,7 +45,6 @@ export class DriftChartDataProcessor {
     marketKey: string,
     tradeData: any
   ): CandlestickData | null {
-    console.log('🔄 Processing trade data:', tradeData);
     
     // Handle the new Drift WebSocket format with candle and trades
     if (tradeData.type === 'update' && tradeData.candle && typeof tradeData.candle === 'object') {
@@ -94,7 +93,6 @@ export class DriftChartDataProcessor {
     const price = tradeData.price || tradeData.oraclePrice || 0;
     const size = tradeData.baseAssetAmountFilled || tradeData.size || 0;
     
-    console.log(`📊 Processing individual trade: symbol=${tradeData.symbol}, ts=${timestamp}, price=${price}, size=${size}`);
     
     // Skip processing if essential data is missing
     if (!price || !size) {
@@ -125,9 +123,7 @@ export class DriftChartDataProcessor {
       };
       
       // Use appendNewCandle to maintain consistency with historical data
-      this.appendNewCandle(marketKey, currentCandle);
-      
-      console.log(`🆕 New candle created for ${marketKey}: $${price.toFixed(4)}, vol: ${size.toFixed(2)}, time: ${new Date(candleTime).toISOString()}`);
+      this.appendNewCandle(marketKey, currentCandle);      
     } else {
       // Update existing candle
       currentCandle.high = Math.max(currentCandle.high, price);
@@ -136,17 +132,11 @@ export class DriftChartDataProcessor {
       currentCandle.volume += size;
       
       // Update the candle in the array
-      this.appendNewCandle(marketKey, currentCandle);
-      
-      console.log(`🔄 Candle updated for ${marketKey}: $${price.toFixed(4)}, vol: ${currentCandle.volume.toFixed(2)}`);
+      this.appendNewCandle(marketKey, currentCandle);      
     }
     
     // Update last price
     this.lastPrice.set(marketKey, price);
-    
-    const totalCandles = this.candlestickData.get(marketKey)?.length || 0;
-    console.log(`✅ Trade processed for ${marketKey}: $${price.toFixed(4)}, total candles: ${totalCandles}`);
-    
     return currentCandle;
   }
 
@@ -387,7 +377,6 @@ export class DriftChartDataProcessor {
     if (existingIndex >= 0) {
       // Update existing candle
       existingCandles[existingIndex] = newCandle;
-      console.log(`🔄 Updated existing candle at index ${existingIndex}`);
       return true;
     } else {
       // Add new candle

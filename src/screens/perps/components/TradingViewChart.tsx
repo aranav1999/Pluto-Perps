@@ -104,12 +104,8 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
     // Real-time WebSocket connection for price updates
     useEffect(() => {
-        console.log(`🔄 TradingViewChart: Setting up WebSocket for market: ${symbol}`);
-
         const handleTradeData = (data: any) => {
             try {
-                console.log('📡 TradingViewChart: Received real-time trade data for', symbol, ':', data);
-
                 // Process trade data to get real-time price and percentage
                 const processedCandle = dataProcessor.processTrade(marketKey, data);
 
@@ -118,7 +114,6 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
                     const priceChangePercent = dataProcessor.getPriceChangePercent(marketKey);
 
                     if (latestPrice !== null && onPriceChange) {
-                        console.log(`📊 TradingViewChart: Price update for ${symbol} - $${latestPrice.toFixed(4)}, Change: ${priceChangePercent.toFixed(2)}%`);
                         onPriceChange(latestPrice, priceChangePercent);
                     }
                 }
@@ -156,11 +151,9 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
     const handleWebViewMessage = useCallback((event: any) => {
         try {
             const message = JSON.parse(event.nativeEvent.data);
-            console.log('TradingViewChart: Received message:', message.type);
 
             switch (message.type) {
                 case 'COMPONENT_READY':
-                    console.log('TradingViewChart: Hosted chart component ready');
                     // Reset retry count on successful component ready
                     retryCount.current = 0;
                     // Send configuration if not already sent
@@ -373,33 +366,8 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
         }
     }, [isWebViewLoaded, isChartReady, isDataLoaded]);
 
-    // Log current state for debugging
-    useEffect(() => {
-        console.log('TradingViewChart: Rendering with state:', {
-            formattedSymbol,
-            interval: chartInterval,
-            isWebViewLoaded,
-            isChartReady,
-            isDataLoaded,
-            isLoading,
-        });
-    });
-
-    // Log prop changes
-    useEffect(() => {
-        console.log('TradingViewChart: Props changed:', {
-            symbol,
-            interval,
-            theme,
-            height,
-            marketType,
-            timeframe,
-        });
-    }, [symbol, interval, theme, height, marketType, timeframe]);
-
     // Reset flags when WebView reloads
     const handleWebViewLoadStart = useCallback(() => {
-        console.log('TradingViewChart: WebView load started');
         setIsLoading(true);
         setIsConfigSent(false);
         setIsChartReady(false);

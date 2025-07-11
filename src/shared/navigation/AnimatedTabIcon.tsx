@@ -25,8 +25,6 @@ function AnimatedTabIcon({
   const animation = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const lottieRef = useRef<LottieView>(null);
 
-  console.log('AnimatedTabIcon render:', { focused, useLottie });
-
   // Direct animation trigger when focused changes
   if (useLottie && focused && lottieRef.current) {
     console.log('Direct animation trigger');
@@ -53,7 +51,6 @@ function AnimatedTabIcon({
     console.log('Lottie effect running:', { focused, useLottie, hasRef: !!lottieRef.current });
 
     if (useLottie && focused && lottieRef.current) {
-      console.log('Playing Lottie animation immediately');
       lottieRef.current.reset();
       lottieRef.current.play();
     } else if (useLottie && !focused && lottieRef.current) {

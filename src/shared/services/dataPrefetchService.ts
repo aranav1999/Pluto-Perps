@@ -105,12 +105,14 @@ class DataPrefetchService {
   private async prefetchMarkets(): Promise<void> {
     try {
       console.log('📊 Prefetching markets data...');
+      console.time('prefetchMarkets');
       
       // Add timeout to the request
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
       
       try {
+        console.time('fetchDriftContracts');
         // Fetch markets from Drift API with retry logic
         const response = await this.retryOperation(async () => {
           return await axios.get<{ contracts: any[] }>(
@@ -121,6 +123,7 @@ class DataPrefetchService {
             }
           );
         });
+        console.timeEnd('fetchDriftContracts');
         
         clearTimeout(timeoutId);
         
@@ -134,6 +137,7 @@ class DataPrefetchService {
         this.prefetchedData.markets = perpMarkets;
 
         // Fetch token data for all markets
+        console.time('fetchAllTokenAddresses');
         const symbols = perpMarkets.map((m) => m.base_currency);
         const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
         
@@ -162,10 +166,10 @@ class DataPrefetchService {
           // Check known addresses first
           if (knownTokenAddresses[symbol]) {
             addresses[symbol] = knownTokenAddresses[symbol];
-            console.log(`📍 Token Address (Known) - ${symbol}: ${knownTokenAddresses[symbol]}`);
           } else {
             // Search for unknown tokens
             try {
+              console.time(`searchToken-${symbol}`);
               await new Promise(resolve => setTimeout(resolve, 300)); // Slower, more conservative
               const results = await this.retryOperation(async () => {
                 return await searchTokens({ keyword: symbol, limit: 1 });
@@ -177,11 +181,14 @@ class DataPrefetchService {
               } else {
                 console.warn(`⚠️ No address found for ${symbol}`);
               }
+              console.timeEnd(`searchToken-${symbol}`);
             } catch (error) {
+              console.timeEnd(`searchToken-${symbol}`);
               console.warn(`⚠️ Failed to get address for ${symbol}:`, error);
             }
           }
         }
+        console.timeEnd('fetchAllTokenAddresses');
 
         this.prefetchedData.tokenAddresses = addresses;
 
@@ -189,6 +196,7 @@ class DataPrefetchService {
         this.prefetchedData.tokenImages = {};
 
         console.log('✅ Markets data prefetched successfully');
+        console.timeEnd('prefetchMarkets');
       } catch (error) {
         clearTimeout(timeoutId);
         throw error;

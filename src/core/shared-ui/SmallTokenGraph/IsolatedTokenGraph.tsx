@@ -6,7 +6,7 @@ import { useTokenPriceHistory } from './useTokenPriceHistory';
 
 interface IsolatedTokenGraphProps {
     tokenAddress: string;
-    width?: number | string;
+    width?: number | `${number}%`;
     height?: number;
     strokeWidth?: number;
     delayMs?: number;
@@ -52,7 +52,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
             // Otherwise start the delay process
             if (delayMs > 0) {
                 const timer = setTimeout(() => {
-                    console.log(`🎨 Graph ready for token: ${tokenAddress} (delay: ${delayMs}ms)`);
                     setIsReady(true);
                 }, delayMs);
                 return () => clearTimeout(timer);
@@ -66,8 +65,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
     useEffect(() => {
         if (isReady && tokenAddress && !hasFetched.current && !localData) {
             hasFetched.current = true;
-
-            console.log(`🚀 Starting graph data fetch for: ${tokenAddress}`);
 
             // Fetch the data
             fetchTokenPriceHistory(tokenAddress);
@@ -84,7 +81,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
             const checkInterval = setInterval(() => {
                 const priceData = getTokenPriceHistory(tokenAddress);
                 if (priceData && priceData.data.length > 0) {
-                    console.log(`✨ Graph data loaded for ${tokenAddress}:`, priceData.data.length, 'points');
                     setLocalData(priceData);
                     clearInterval(checkInterval);
                 }
@@ -107,7 +103,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
     useEffect(() => {
         if (localData && localData.data.length > 0 && !hasAnimated.current) {
             hasAnimated.current = true;
-            console.log(`🎭 Starting fade-in animation for ${tokenAddress}`);
             Animated.timing(fadeAnim, {
                 toValue: 1,
                 duration: 800, // 800ms fade-in duration
@@ -169,18 +164,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
         return path;
     }, [localData, numericWidth, height]);
 
-    // Debug logging
-    useEffect(() => {
-        if (localData) {
-            console.log(`🎯 Graph rendering for ${tokenAddress}:`, {
-                dataPoints: localData.data.length,
-                isPositive: localData.isPositive,
-                hasPath: !!pathData,
-                pathLength: pathData.length
-            });
-        }
-    }, [localData, pathData, tokenAddress]);
-
     // Don't render anything until we have data
     if (!localData || !pathData) {
         return null;
@@ -188,8 +171,6 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
 
     const strokeColor = localData.isPositive ? COLORS.brandPrimary : '#FF6B6B';
     const gradientId = `isolated-gradient-${localData.isPositive ? 'positive' : 'negative'}-${tokenAddress.slice(-6)}`;
-
-    console.log(`🖼️ Rendering graph for ${tokenAddress} with color:`, strokeColor);
 
     return (
         <Animated.View

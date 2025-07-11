@@ -31,7 +31,9 @@ const notifyCacheUpdate = () => {
 
 const addCacheUpdateListener = (listener: () => void) => {
   cacheUpdateListeners.add(listener);
-  return () => cacheUpdateListeners.delete(listener);
+  return () => {
+    cacheUpdateListeners.delete(listener);
+  };
 };
 
 const updateGlobalCache = (tokenAddress: string, data: TokenPriceHistoryCache[string]) => {
@@ -112,9 +114,7 @@ export const useTokenPriceHistory = () => {
       // Debounce fetch calls by 300ms
       return new Promise<void>((resolve) => {
         globalFetchTimeouts[normalizedAddress] = setTimeout(async () => {
-          try {
-            console.log(`📈 Fetching 24h price history for token: ${normalizedAddress}`);
-            
+          try {            
             // Special handling for SOL - try different address formats
             let priceHistory: PriceHistoryItem[] | null = null;
             
@@ -155,7 +155,6 @@ export const useTokenPriceHistory = () => {
 
               updateGlobalCache(normalizedAddress, newCacheEntry);
 
-              console.log(`✅ Price history cached for ${normalizedAddress}: ${prices.length} data points, ${isPositive ? 'positive' : 'negative'} trend`);
             } else {
               console.log(`⚠️ No price history data for token: ${normalizedAddress}`);
               // Mark as failed to prevent future attempts

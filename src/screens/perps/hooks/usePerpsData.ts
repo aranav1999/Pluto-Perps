@@ -78,7 +78,6 @@ export const usePerpsData = () => {
           // Check known addresses first
           if (knownTokenAddresses[symbol]) {
             addresses[symbol] = knownTokenAddresses[symbol];
-            console.log(`📍 Token Address (Known) - ${symbol}: ${knownTokenAddresses[symbol]}`);
           } else {
             // Search for unknown tokens
             try {
@@ -103,7 +102,6 @@ export const usePerpsData = () => {
             const imageUrl = await getTokenImageFromBirdeye(address);
             if (imageUrl) {
               imageUrls[symbol] = imageUrl;
-              console.log(`🖼️ Image URL - ${symbol}: ${imageUrl}`);
             } else {
               console.log(`⚠️ No image URL returned for ${symbol}`);
             }
@@ -112,7 +110,6 @@ export const usePerpsData = () => {
           }
         }
         setTokenImages(imageUrls);
-        console.log('🎯 All Token Image URLs:', imageUrls);
 
         if (perpMarkets.length > 0) {
           const solPerp = perpMarkets.find((m) => m.ticker_id === 'SOL-PERP');
@@ -149,7 +146,6 @@ export const usePerpsData = () => {
             const imageUrl = await getTokenImageFromBirdeye(address);
             return { symbol, imageUrl };
           } else {
-            console.warn(`No token address found for ${symbol}`);
             return { symbol, imageUrl: null };
           }
         } catch (error) {
@@ -163,7 +159,6 @@ export const usePerpsData = () => {
       results.forEach((result) => {
         if (result.status === 'fulfilled' && result.value.imageUrl) {
           images[result.value.symbol] = result.value.imageUrl;
-          console.log(`✅ Loaded image for ${result.value.symbol}`);
         }
       });
 

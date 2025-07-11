@@ -126,15 +126,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Calculate order details
     const price = currentPrice || 154.54; // Use current price from chart or recent fallback
 
-    // Debug logging
-    console.log('Liquidation calculation:', {
-        currentPrice,
-        price,
-        leverage,
-        isLong,
-        calculation: isLong ? `${price} * (1 - 1/${leverage}) = ${price * (1 - 1 / leverage)}` : `${price} * (1 + 1/${leverage}) = ${price * (1 + 1 / leverage)}`
-    });
-
     // Position size is the total notional value (order amount * leverage)
     const positionSize = orderAmount * leverage;
 

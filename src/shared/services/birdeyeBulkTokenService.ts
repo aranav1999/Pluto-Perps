@@ -132,13 +132,8 @@ export const fetchTokensMetadata = async (tokenAddresses: string[]): Promise<Map
   });
 
   if (uncachedTokens.length === 0) {
-    console.log('📦 All tokens found in cache');
     return result;
-  }
-
-  // Fetch each token individually using the single token endpoint
-  console.log('🔍 Fetching', uncachedTokens.length, 'token metadata individually from Birdeye');
-  
+  }  
   const fetchPromises = uncachedTokens.map(async (address) => {
     try {
       const url = `https://public-api.birdeye.so/defi/v3/token/meta-data/single?address=${address}&chain=solana`;
@@ -200,8 +195,6 @@ export const fetchTokensMetadata = async (tokenAddresses: string[]): Promise<Map
         result.set(address, token);
       }
     });
-
-    console.log('✅ Successfully fetched metadata for', result.size, 'out of', uncachedTokens.length, 'tokens from Birdeye');
     return result;
   } catch (error) {
     console.error('❌ Failed to fetch token metadata from Birdeye:', error);

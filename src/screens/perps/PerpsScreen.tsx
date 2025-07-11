@@ -159,35 +159,9 @@ const PerpsScreen = () => {
     }
   };
 
-  // Calculate if user has insufficient balance
   const amountValue = parseFloat(amount) || 0;
-  // Add small tolerance for floating-point precision issues (especially with Max/50% buttons)
-  const tolerance = 0.01; // 1 cent tolerance for rounding errors (increased for robustness)
-  const hasInsufficientBalance = !hasUserAccount || freeCollateral <= 0 || amountValue > (freeCollateral + tolerance); // Use freeCollateral instead of balance
-
-  // Debug logging for slider function selection
-  console.log('💰 Balance check for slider:', {
-    hasUserAccount,
-    balance,
-    freeCollateral, // Add freeCollateral to debug logs
-    amountValue,
-    hasInsufficientBalance,
-    sliderLongAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenLongOrder',
-    sliderShortAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenShortOrder'
-  });
-
-  // Debug logging for insufficient balance issues
-  if (amountValue > 0 && hasInsufficientBalance && hasUserAccount && freeCollateral > 0) { // Use freeCollateral instead of balance
-    console.log('🔍 Insufficient balance debug:', {
-      amount: amount,
-      amountValue: amountValue,
-      balance: balance,
-      freeCollateral: freeCollateral, // Add freeCollateral to debug logs
-      tolerance: tolerance,
-      comparison: amountValue > (freeCollateral + tolerance), // Use freeCollateral instead of balance
-      difference: amountValue - freeCollateral // Use freeCollateral instead of balance
-    });
-  }
+  const tolerance = 0.01;
+  const hasInsufficientBalance = !hasUserAccount || freeCollateral <= 0 || amountValue > (freeCollateral + tolerance);
 
   return (
     <View style={styles.container}>
