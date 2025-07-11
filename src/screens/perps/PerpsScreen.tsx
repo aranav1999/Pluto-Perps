@@ -131,14 +131,6 @@ const PerpsScreen = () => {
     fetchUserPositions();
   };
 
-  // Add focus effect to automatically refresh positions when returning to screen
-  useFocusEffect(
-    React.useCallback(() => {
-      console.log('🔄 PerpsScreen focused - refreshing positions automatically');
-      fetchUserPositions();
-    }, [fetchUserPositions])
-  );
-
   const handlePlaceOrderFromDrawer = async (leverage: number) => {
     // Set the order direction and place the order directly
     try {
