@@ -111,20 +111,15 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
   };
 
   const renderMarketItem = ({ item }: { item: DriftMarket }) => {
-    const getDeterministicRandom = (seed: string) => {
-      let hash = 0;
-      for (let i = 0; i < seed.length; i++) {
-        const char = seed.charCodeAt(i);
-        hash = (hash << 5) - hash + char;
-        hash |= 0; // Convert to 32bit integer
-      }
-      const random = (Math.abs(hash) % 400) / 100 + 1; // range 1.00 to 5.00
-      return (hash % 2 === 0 ? 1 : -1) * random;
-    };
-
-    const change24h = getDeterministicRandom(item.ticker_id);
-    const changeColor = change24h >= 0 ? '#34C759' : '#FF3B30';
     const tokenAddress = tokenAddresses[item.base_currency] || '';
+
+    // Calculate 24h high-low range percentage (real data)
+    const high = parseFloat(item.high || '0');
+    const low = parseFloat(item.low || '0');
+    const currentPrice = parseFloat(item.last_price || '0');
+
+    // Show high-low range as percentage of current price (this is real market data)
+    const priceRange = high > 0 && low > 0 ? (((high - low) / currentPrice) * 100) : 0;
 
     return (
       <TouchableOpacity
@@ -140,7 +135,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
           <View style={{ marginLeft: 12 }}>
             <Text style={styles.itemSymbol}>{item.ticker_id}</Text>
             <Text style={styles.itemVolume}>
-              {formatUsd(item.quote_volume)}
+              Vol: {formatUsd(item.quote_volume)}
             </Text>
           </View>
         </View>
@@ -148,9 +143,8 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
           <Text style={styles.itemPrice}>
             {formatPrice(item.last_price)}
           </Text>
-          <Text style={[styles.itemChange, { color: changeColor }]}>
-            {change24h >= 0 ? '+' : ''}
-            {change24h.toFixed(2)}%
+          <Text style={[styles.itemChange, { color: COLORS.greyMid }]}>
+            {priceRange > 0 ? `±${priceRange.toFixed(1)}%` : 'N/A'}
           </Text>
         </View>
       </TouchableOpacity>
@@ -197,7 +191,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
               <Text style={[styles.headerText, { marginRight: 40 }]}>
                 Price
               </Text>
-              <Text style={styles.headerText}>24h %</Text>
+              <Text style={styles.headerText}>Range</Text>
             </View>
           </View>
 
