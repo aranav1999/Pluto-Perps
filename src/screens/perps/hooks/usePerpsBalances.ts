@@ -5,10 +5,13 @@ import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { calculateTokenBalances } from '../utils/perpsUtils';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 
 export const usePerpsBalances = () => {
   const dispatch = useAppDispatch();
   const { driftService, isInitializing } = useDrift();
+  const walletAddress = useAppSelector((state) => state.auth.address);
   
   // Get portfolio data from Redux state including perp balance
   const portfolioState = useAppSelector((state) => state.portfolio);
@@ -39,6 +42,10 @@ export const usePerpsBalances = () => {
   const [isLoadingBalance, setIsLoadingBalance] = useState(
     perpBalanceLoading !== undefined ? perpBalanceLoading : !hasInitialData
   );
+  
+  // Add freeCollateral state - exactly like in HomeScreen.tsx
+  const [freeCollateral, setFreeCollateral] = useState<number>(0);
+  
   const [isProcessingDeposit, setIsProcessingDeposit] = useState(false);
   const [isProcessingWithdraw, setIsProcessingWithdraw] = useState(false);
   const [walletBalances, setWalletBalances] = useState<Record<string, { balance: string, usdValue: number }>>({});
@@ -101,20 +108,33 @@ export const usePerpsBalances = () => {
       setHasUserAccount(userExists);
 
       if (userExists) {
-        // Get total collateral (balance) from drift
-        const totalCollateral = await driftService.getTotalCollateral();
-        // Convert from BN to number (assuming USDC with 6 decimals)
-        const balanceNumber = totalCollateral.toNumber() / 1e6;
-        setBalance(balanceNumber);
+        // Get financial data from drift - exactly like in HomeScreen.tsx
+        const [
+          totalCollateral,
+          freeCollateralBN,
+        ] = await Promise.all([
+          driftService.getTotalCollateral(),
+          driftService.getFreeCollateral(),
+        ]);
+
+        // Convert from BN to number (assuming USDC with 6 decimals) - exactly like in HomeScreen.tsx
+        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
+
+        setBalance(totalCollateralUsd);
+        setFreeCollateral(freeCollateralUsd);
 
         // Update Redux state
-        dispatch(setPerpBalance({ balance: balanceNumber, hasUserAccount: true }));
+        dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
       } else {
         setBalance(0);
+        setFreeCollateral(0);
         dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
       }
     } catch (error) {
       console.error('Error refreshing drift balance:', error);
+      setBalance(0);
+      setFreeCollateral(0);
       dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
     } finally {
       setIsLoadingBalance(false);
@@ -122,50 +142,186 @@ export const usePerpsBalances = () => {
     }
   }, [driftService, isInitializing, dispatch]);
 
-  // Load drift balance on init - prioritize Redux state
+  // Helper function to load data from any drift service - exactly like HomeScreen.tsx
+  const loadFreshDriftDataFromService = useCallback(async (service: any) => {
+    try {
+      dispatch(setPerpBalanceLoading(true));
+      setIsLoadingBalance(true);
+
+      const userExists = await service.hasUserAccount();
+
+      if (userExists) {
+        const [
+          totalCollateral,
+          freeCollateralBN,
+        ] = await Promise.all([
+          service.getTotalCollateral(),
+          service.getFreeCollateral(),
+        ]);
+
+        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
+
+        dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
+        setBalance(totalCollateralUsd);
+        setFreeCollateral(freeCollateralUsd);
+        setHasUserAccount(true);
+      } else {
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        setBalance(0);
+        setFreeCollateral(0);
+        setHasUserAccount(false);
+      }
+    } catch (error) {
+      console.error('Error loading drift data from service:', error);
+      dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+      setBalance(0);
+      setFreeCollateral(0);
+      setHasUserAccount(false);
+    } finally {
+      dispatch(setPerpBalanceLoading(false));
+      setIsLoadingBalance(false);
+    }
+  }, [dispatch]);
+
+  // Load drift balance on init - prioritize cached data EXACTLY like HomeScreen.tsx
   useEffect(() => {
-    const loadDriftBalance = async () => {
-      // PRIORITY 1: If Redux already has the data, don't load anything
+    const loadDriftData = async () => {
+      // ⚡ PRIORITY 0: Check for cached balances first for instant display - EXACTLY like HomeScreen.tsx
+      if (walletAddress && (perpBalance === undefined || perpBalanceLoading)) {
+        try {
+          // Load cached perp balance
+          const cachedBalance = await driftBalanceCache.getCachedBalance(walletAddress);
+          
+          if (cachedBalance) {
+            // Show cached data immediately
+            dispatch(setPerpBalance({
+              balance: cachedBalance.balance,
+              hasUserAccount: cachedBalance.hasUserAccount
+            }));
+            setBalance(cachedBalance.balance);
+            setFreeCollateral(cachedBalance.freeCollateral); // Use cached freeCollateral
+            setHasUserAccount(cachedBalance.hasUserAccount);
+            setIsLoadingBalance(false);
+
+            // Continue to load fresh data in background without showing loading
+            // The fresh data will update when ready
+          } else {
+            // Check if there's any cached data (even expired) for debugging
+            const lastKnownBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+            if (lastKnownBalance) {
+              // Use expired data temporarily while loading fresh data
+              setFreeCollateral(lastKnownBalance.freeCollateral);
+              setBalance(lastKnownBalance.balance);
+              setHasUserAccount(lastKnownBalance.hasUserAccount);
+            }
+          }
+        } catch (error) {
+          console.warn('⚠️ PerpsScreen: Error loading cached balance:', error);
+        }
+      }
+
+      // PRIORITY 1: If Redux already has the perp balance from early initialization, use it
       if (perpBalance !== undefined && hasPerpUserAccount !== undefined && !perpBalanceLoading) {
-        console.log('✅ Using Redux state - balance already loaded:', perpBalance);
+        // Get additional balance data from early initializer if available
+        const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
+        
+        if (additionalData) {
+          setFreeCollateral(additionalData.freeCollateral || 0);
+        } else {
+          setFreeCollateral(0);
+        }
+
+        setHasUserAccount(hasPerpUserAccount);
+        setIsLoadingBalance(false);
         return;
       }
 
-      if (isInitializing) {
-        console.log('🔄 Drift is initializing, setting loading state');
-        return; // Don't set loading states here, they're handled by Redux effects
+      // PRIORITY 2: Check for early initialized drift service
+      if (earlyDriftInitializer.isDriftServiceReady()) {
+        const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
+
+        if (additionalData) {
+          setFreeCollateral(additionalData.freeCollateral || 0);
+          setHasUserAccount(perpBalance > 0 || hasPerpUserAccount);
+          setIsLoadingBalance(false);
+          return;
+        } else {
+          // Service is ready but balance not loaded yet, load it
+          try {
+            const earlyDriftService = await earlyDriftInitializer.getDriftService();
+            if (earlyDriftService) {
+              await loadFreshDriftDataFromService(earlyDriftService);
+              return;
+            }
+          } catch (error) {
+            console.warn('⚠️ PerpsScreen: Error getting early drift service for balance load:', error);
+          }
+        }
       }
 
-      // PRIORITY 2: Check prefetched data if Redux is empty
+      // PRIORITY 3: Check if early initialization is in progress
+      if (earlyDriftInitializer.isCurrentlyInitializing()) {
+        setIsLoadingBalance(true);
+
+        // Wait for early initialization to complete
+        try {
+          const earlyDriftService = await earlyDriftInitializer.getDriftService();
+          if (earlyDriftService) {
+            const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
+
+            if (additionalData) {
+              setFreeCollateral(additionalData.freeCollateral || 0);
+              setHasUserAccount(perpBalance > 0 || hasPerpUserAccount);
+              setIsLoadingBalance(false);
+            } else {
+              await loadFreshDriftDataFromService(earlyDriftService);
+            }
+            return;
+          }
+        } catch (error) {
+          console.warn('⚠️ PerpsScreen: Error waiting for early drift initialization:', error);
+        }
+      }
+
+      // PRIORITY 4: Check for prefetched data as fallback
       const prefetchedData = dataPrefetchService.getPrefetchedData();
       if (prefetchedData.isReady && prefetchedData.driftBalance !== undefined && prefetchedData.hasUserAccount !== undefined) {
-        console.log('✅ Using prefetched Drift balance:', prefetchedData.driftBalance);
-        dispatch(setPerpBalance({ 
-          balance: prefetchedData.driftBalance, 
-          hasUserAccount: prefetchedData.hasUserAccount 
+        dispatch(setPerpBalance({
+          balance: prefetchedData.driftBalance,
+          hasUserAccount: prefetchedData.hasUserAccount
         }));
         dispatch(setPerpBalanceLoading(false));
-        
-        // Refresh in background if we have drift service
-        if (driftService) {
-          refreshDriftBalance().catch(console.error);
-        }
+
+        setBalance(prefetchedData.driftBalance);
+        setFreeCollateral(prefetchedData.driftBalance); // Use balance as fallback for freeCollateral
+        setHasUserAccount(prefetchedData.hasUserAccount);
+        setIsLoadingBalance(false);
         return;
       }
 
-      // PRIORITY 3: Fetch fresh data if nothing else is available
-      if (driftService) {
-        console.log('⚠️ No existing data, fetching fresh balance');
-        await refreshDriftBalance();
-      } else {
-        console.log('⚠️ No drift service and no cached data, setting defaults');
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        dispatch(setPerpBalanceLoading(false));
+      // PRIORITY 5: Fallback to regular drift service
+      if (isInitializing) {
+        dispatch(setPerpBalanceLoading(true));
+        setIsLoadingBalance(true);
+        return;
       }
+
+      if (!driftService) {
+        dispatch(setPerpBalanceLoading(false));
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        setBalance(0);
+        setFreeCollateral(0);
+        setHasUserAccount(false);
+        setIsLoadingBalance(false);
+        return;
+      }
+
+      await refreshDriftBalance();
     };
 
-    loadDriftBalance();
-  }, [driftService, isInitializing, dispatch, refreshDriftBalance, perpBalance, hasPerpUserAccount, perpBalanceLoading]);
+    loadDriftData();
+  }, [driftService, isInitializing, dispatch, refreshDriftBalance, perpBalance, hasPerpUserAccount, perpBalanceLoading, walletAddress, loadFreshDriftDataFromService]);
 
   // Deposit handler
   const handleDriftDeposit = useCallback(async (depositAmount: string) => {
@@ -198,41 +354,35 @@ export const usePerpsBalances = () => {
         // Wait for the account to be confirmed and available
         console.log('Waiting for account to be available...');
         let accountReady = false;
-        let retries = 0;
-        const maxRetries = 10;
-
-        while (!accountReady && retries < maxRetries) {
+        for (let i = 0; i < 10; i++) {
           await new Promise(resolve => setTimeout(resolve, 1000));
-          accountReady = await driftService.hasUserAccount();
-          retries++;
-          console.log(`Account check attempt ${retries}: ${accountReady}`);
+          try {
+            const stillExists = await driftService.hasUserAccount();
+            if (stillExists) {
+              accountReady = true;
+              break;
+            }
+          } catch (error) {
+            console.log(`Account check attempt ${i + 1} failed:`, error);
+          }
         }
 
         if (!accountReady) {
-          throw new Error('Account initialization took too long. Please try again.');
+          throw new Error('Account initialization timed out');
         }
-
-        console.log('Account is ready for deposit');
       }
 
-      // Perform deposit - assuming USDC (spot market index 0)
-      const spotMarketIndex = 0; // USDC
-      console.log(`Depositing ${amount} USDC to Drift...`);
-      const txSig = await driftService.deposit(amount, spotMarketIndex);
-      console.log('Deposit successful:', txSig);
+      // Perform the deposit
+      const result = await driftService.deposit(amount);
+      console.log('Deposit successful:', result);
 
-      // Update balance after successful deposit
+      // Refresh balance after deposit
       await refreshDriftBalance();
 
-      Alert.alert('Success', `Successfully deposited $${amount}!`);
-      return true;
-    } catch (error) {
+      Alert.alert('Success', `Deposited $${amount.toFixed(2)} successfully`);
+    } catch (error: any) {
       console.error('Deposit error:', error);
-      Alert.alert(
-        'Deposit Failed',
-        error instanceof Error ? error.message : 'An error occurred during deposit'
-      );
-      return false;
+      Alert.alert('Deposit Failed', error.message || 'An error occurred during deposit');
     } finally {
       setIsProcessingDeposit(false);
     }
@@ -240,47 +390,43 @@ export const usePerpsBalances = () => {
 
   // Withdraw handler
   const handleWithdraw = useCallback(async (withdrawAmount: string) => {
-    if (!withdrawAmount || parseFloat(withdrawAmount) <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid withdrawal amount.');
-      return false;
+    if (!driftService) {
+      Alert.alert('Error', 'Drift service not initialized');
+      return;
     }
 
-    if (!driftService || !driftService.getDriftClient()) {
-      Alert.alert('Service Error', 'Drift service is not available.');
-      return false;
+    const amount = parseFloat(withdrawAmount);
+    if (amount <= 0) {
+      Alert.alert('Error', 'Withdraw amount must be greater than 0');
+      return;
     }
+
+    if (amount > balance) {
+      Alert.alert('Error', 'Insufficient balance');
+      return;
+    }
+
+    setIsProcessingWithdraw(true);
 
     try {
-      setIsProcessingWithdraw(true);
+      // Perform the withdrawal
+      const result = await driftService.withdraw(amount);
+      console.log('Withdrawal successful:', result);
 
-      // Get spot market index for the selected token (defaulting to SOL)
-      const spotMarketIndex = 0; // SOL = 0, USDC = 1
-
-      // Perform withdrawal
-      const signature = await driftService.withdraw(
-        parseFloat(withdrawAmount),
-        spotMarketIndex
-      );
-
-      Alert.alert(
-        'Withdrawal Successful',
-        `Your withdrawal has been processed successfully.\n\nTransaction: ${signature}`,
-      );
-
-      // Refresh data after successful withdrawal
+      // Refresh balance after withdrawal
       await refreshDriftBalance();
-      return true;
-    } catch (error) {
+
+      Alert.alert('Success', `Withdrew $${amount.toFixed(2)} successfully`);
+    } catch (error: any) {
       console.error('Withdrawal error:', error);
-      Alert.alert(
-        'Withdrawal Failed',
-        error instanceof Error ? error.message : 'An error occurred during withdrawal.'
-      );
-      return false;
+      Alert.alert('Withdrawal Failed', error.message || 'An error occurred during withdrawal');
     } finally {
       setIsProcessingWithdraw(false);
     }
-  }, [driftService, refreshDriftBalance]);
+  }, [driftService, balance, refreshDriftBalance]);
+
+  // Remove manual refresh function since the issue is fixed
+  // const forceRefreshBalance = useCallback(async () => { ... }, []);
 
   return {
     balance,
@@ -289,8 +435,9 @@ export const usePerpsBalances = () => {
     isProcessingDeposit,
     isProcessingWithdraw,
     walletBalances,
-    refreshDriftBalance,
+    freeCollateral,
     handleDriftDeposit,
     handleWithdraw,
+    // Remove forceRefreshBalance from return - no longer needed
   };
 }; 

@@ -15,6 +15,7 @@ import { useNavigation } from '@react-navigation/native';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import styles from './styles';
+import { Ionicons } from '@expo/vector-icons';
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -27,6 +28,8 @@ interface LeverageDrawerProps {
     isProcessingOrder: boolean;
     currentPrice?: number;
     marketIndex?: number;
+    freeCollateral?: number; // Add freeCollateral prop
+    // Remove forceRefreshBalance prop - no longer needed
 }
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -43,6 +46,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     isProcessingOrder,
     currentPrice,
     marketIndex,
+    freeCollateral = 0, // Add freeCollateral with default value
+    // Remove forceRefreshBalance prop - no longer needed
 }) => {
     const [leverage, setLeverage] = useState(10);
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
@@ -488,7 +493,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
                             </Text>
                         </View>
-                        <View style={styles.closeButton} />
+                        <View style={styles.headerRight}>
+                            <Text style={styles.availableLabel}>Available</Text>
+                            <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
+                            {/* Remove temporary debug button - issue is fixed */}
+                        </View>
                     </View>
 
                     {/* Leverage Slider */}

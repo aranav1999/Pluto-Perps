@@ -43,7 +43,7 @@ const PerpsScreen = () => {
 
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
-  const { balance, hasUserAccount, isLoadingBalance, isProcessingDeposit, isProcessingWithdraw, walletBalances, handleDriftDeposit, handleWithdraw } = usePerpsBalances();
+  const { balance, hasUserAccount, isLoadingBalance, isProcessingDeposit, isProcessingWithdraw, walletBalances, freeCollateral, handleDriftDeposit, handleWithdraw } = usePerpsBalances(); // Remove forceRefreshBalance - no longer needed
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
     isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
@@ -145,27 +145,29 @@ const PerpsScreen = () => {
   const amountValue = parseFloat(amount) || 0;
   // Add small tolerance for floating-point precision issues (especially with Max/50% buttons)
   const tolerance = 0.01; // 1 cent tolerance for rounding errors (increased for robustness)
-  const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > (balance + tolerance);
-  
+  const hasInsufficientBalance = !hasUserAccount || freeCollateral <= 0 || amountValue > (freeCollateral + tolerance); // Use freeCollateral instead of balance
+
   // Debug logging for slider function selection
   console.log('💰 Balance check for slider:', {
     hasUserAccount,
     balance,
+    freeCollateral, // Add freeCollateral to debug logs
     amountValue,
     hasInsufficientBalance,
     sliderLongAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenLongOrder',
     sliderShortAction: hasInsufficientBalance ? 'handleDeposit' : 'handleOpenShortOrder'
   });
-  
+
   // Debug logging for insufficient balance issues
-  if (amountValue > 0 && hasInsufficientBalance && hasUserAccount && balance > 0) {
+  if (amountValue > 0 && hasInsufficientBalance && hasUserAccount && freeCollateral > 0) { // Use freeCollateral instead of balance
     console.log('🔍 Insufficient balance debug:', {
       amount: amount,
       amountValue: amountValue,
       balance: balance,
+      freeCollateral: freeCollateral, // Add freeCollateral to debug logs
       tolerance: tolerance,
-      comparison: amountValue > (balance + tolerance),
-      difference: amountValue - balance
+      comparison: amountValue > (freeCollateral + tolerance), // Use freeCollateral instead of balance
+      difference: amountValue - freeCollateral // Use freeCollateral instead of balance
     });
   }
 
@@ -280,6 +282,8 @@ const PerpsScreen = () => {
         isProcessingOrder={isProcessingOrder}
         currentPrice={currentPrice || undefined}
         marketIndex={selectedMarket?.contract_index}
+        freeCollateral={freeCollateral}
+      // Remove forceRefreshBalance prop - issue is fixed
       />
 
       <View style={{ flex: 1 }}>
@@ -305,10 +309,11 @@ const PerpsScreen = () => {
               amount={amount}
               value={value}
               balance={balance}
+              freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
               isLoadingBalance={isLoadingBalance}
               hasInsufficientBalance={hasInsufficientBalance}
-              onValueChange={(val) => onValueChange(val, balance)}
-              onAmountChange={(text) => onAmountChange(text, balance)}
+              onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
+              onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
             />
 
             <Positions
