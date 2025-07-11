@@ -68,10 +68,13 @@ export const usePerpsPositions = (
     console.log(`🔄 Fetching positions (forceRefresh: ${forceRefresh})`);
 
     // Dispatch the thunk with force refresh parameter
-    await dispatch(fetchUserPositions({ 
+    const result = await dispatch(fetchUserPositions({ 
       walletAddress, 
       forceRefresh 
     })).unwrap();
+    
+    // Return the fetched positions
+    return result.positions || [];
   }, [dispatch, walletAddress, driftService, isInitializing]);
 
   // Handle closing a position

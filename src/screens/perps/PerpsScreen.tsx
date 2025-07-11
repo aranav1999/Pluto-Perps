@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, useCallback } from 'react';
+import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import {
   View,
   ScrollView,
@@ -13,6 +13,10 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import CustomToast from '@/shared/components/CustomToast';
 
 import styles from './PerpsScreen.styles';
+
+// Import Redux hooks
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { selectPositionsByWallet } from '@/shared/state/perpsPositions';
 
 // Import components
 import PerpsHeader from './components/PerpsHeader';
@@ -38,24 +42,36 @@ import { usePerpsModals } from './hooks/usePerpsModals';
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
 
+// Import balance refresh hook
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+
 const PerpsScreen = () => {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
+
+  // Get wallet address from Redux
+  const walletAddress = useAppSelector((state) => state.auth.address);
+
+  // Add balance refresh hook
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
 
   // Toast functions
-  const showToast = useCallback((message: string, isError: boolean = false) => {
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
     setToastMessage(message);
     setToastIsError(isError);
+    setToastShowLoading(showLoading);
     setToastVisible(true);
   }, []);
 
   const hideToast = useCallback(() => {
     setToastVisible(false);
+    setToastShowLoading(false);
   }, []);
 
   // Use custom hooks
@@ -78,6 +94,35 @@ const PerpsScreen = () => {
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
   const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
+
+  // Add ref to track polling state
+  const positionPollingRef = useRef<{
+    interval: NodeJS.Timeout | null;
+    initialPositions: any[];
+    marketIndex: number | undefined;
+    isLong: boolean;
+  }>({
+    interval: null,
+    initialPositions: [],
+    marketIndex: undefined,
+    isLong: true,
+  });
+
+  // State for pending order shimmer
+  const [pendingOrderInfo, setPendingOrderInfo] = useState<{
+    marketSymbol: string;
+    direction: 'LONG' | 'SHORT';
+    amount: number;
+  } | undefined>(undefined);
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (positionPollingRef.current.interval) {
+        clearInterval(positionPollingRef.current.interval);
+      }
+    };
+  }, []);
 
   // Pan responder for market modal
   const pan = useRef(new Animated.ValueXY()).current;
@@ -163,14 +208,194 @@ const PerpsScreen = () => {
         timestamp: new Date().toISOString()
       });
 
+      // Show initial placing toast with loading
+      showToast('Your order is getting placed...', false, true);
+
+      // Set pending order info for shimmer
+      setPendingOrderInfo({
+        marketSymbol: selectedMarket?.base_currency || 'SOL',
+        direction: leverageDrawerIsLong ? 'LONG' : 'SHORT',
+        amount: parseFloat(amount) || 15,
+      });
+
+      // Store initial state
+      positionPollingRef.current.initialPositions = [...positions];
+      positionPollingRef.current.marketIndex = selectedMarket?.contract_index;
+      positionPollingRef.current.isLong = leverageDrawerIsLong;
+
       // Pass the direction explicitly to avoid race condition with state updates
       const success = await handlePlaceOrder(leverage, leverageDrawerIsLong);
+      
       if (success) {
+        // Start polling for position confirmation
+        console.log('🔄 Starting position polling...');
+        
+        // Show order filling toast with loading
+        showToast('Your order is getting filled...', false, true);
+        
+        let pollCount = 0;
+        const maxPolls = 30; // Max 60 seconds (30 * 2 seconds)
+        let positionFound = false;
+        
+        // Clear any existing polling
+        if (positionPollingRef.current.interval) {
+          clearInterval(positionPollingRef.current.interval);
+        }
+        
+        // Start new polling
+        positionPollingRef.current.interval = setInterval(async () => {
+          // Don't continue if position already found
+          if (positionFound) {
+            return;
+          }
+          
+          pollCount++;
+          
+          try {
+            // Fetch latest positions with force refresh and get the returned positions
+            const freshPositions = await fetchUserPositions(true);
+            
+            // Handle case where freshPositions might be undefined
+            if (!freshPositions) {
+              console.log('No positions returned from fetch');
+              return;
+            }
+            
+            // Check the positions immediately
+            const initialCount = positionPollingRef.current.initialPositions.length;
+            const currentCount = freshPositions.length;
+            
+            console.log(`📊 Polling attempt ${pollCount}: initial=${initialCount}, current=${currentCount}`);
+            console.log('Fresh positions:', freshPositions.map(p => ({ 
+              market: p.market, 
+              direction: p.direction, 
+              marketIndex: p.marketIndex,
+              baseAssetAmount: p.baseAssetAmount 
+            })));
+            
+            // Look for new position or updated position for this market
+            const targetMarketIndex = positionPollingRef.current.marketIndex;
+            const targetDirection = positionPollingRef.current.isLong ? 'LONG' : 'SHORT';
+            
+            console.log(`Looking for position: marketIndex=${targetMarketIndex}, direction=${targetDirection}`);
+            
+            // Find position for this market with matching direction
+            const marketPosition = freshPositions.find(p => 
+              p.marketIndex === targetMarketIndex && 
+              p.direction === targetDirection
+            );
+            
+            if (marketPosition) {
+              console.log('Found market position:', marketPosition);
+              
+              // Check if this position is new (not in initial positions)
+              const isNewPosition = !positionPollingRef.current.initialPositions.some(p => 
+                p.marketIndex === marketPosition.marketIndex && 
+                p.direction === marketPosition.direction &&
+                Math.abs(p.baseAssetAmount - marketPosition.baseAssetAmount) < 0.0001
+              );
+              
+              console.log('Is new position?', isNewPosition);
+              
+              if (isNewPosition || currentCount > initialCount) {
+                // Position confirmed!
+                positionFound = true;
+                
+                if (positionPollingRef.current.interval) {
+                  clearInterval(positionPollingRef.current.interval);
+                  positionPollingRef.current.interval = null;
+                }
+                
+                console.log('✅ Position confirmed!');
+                
+                // Clear pending order info
+                setPendingOrderInfo(undefined);
+                
+                // Refresh perp balance after successful order placement
+                console.log('🔄 Refreshing perp balance after order confirmation');
+                try {
+                  await refreshPerpBalanceOnly();
+                } catch (error) {
+                  console.warn('Failed to refresh perp balance:', error);
+                }
+                
+                // Show success message without loading
+                showToast('Order placed successfully!', false, false);
+                
+                // Hide toast after 3 seconds
+                setTimeout(() => {
+                  hideToast();
+                }, 3000);
+                
+                return;
+              }
+            }
+            
+            // Update progress toast every 6 seconds with loading
+            if (pollCount % 3 === 0 && !positionFound) {
+              const messages = [
+                'Processing your order...',
+                'Order is being filled...',
+                'Finalizing your position...'
+              ];
+              const messageIndex = Math.floor((pollCount / 3 - 1) % messages.length);
+              showToast(messages[messageIndex], false, true);
+            }
+            
+            // Check if we've reached max polls
+            if (pollCount >= maxPolls && !positionFound) {
+              if (positionPollingRef.current.interval) {
+                clearInterval(positionPollingRef.current.interval);
+                positionPollingRef.current.interval = null;
+              }
+              
+              console.warn('⚠️ Position polling timeout');
+              
+              // Clear pending order info
+              setPendingOrderInfo(undefined);
+              
+              // Show timeout message without loading
+              showToast('Order placed but confirmation pending. Please refresh.', false, false);
+              
+              setTimeout(() => {
+                hideToast();
+              }, 4000);
+            }
+            
+          } catch (error) {
+            console.error('Error during position polling:', error);
+            
+            if (positionPollingRef.current.interval) {
+              clearInterval(positionPollingRef.current.interval);
+              positionPollingRef.current.interval = null;
+            }
+            
+            // Clear pending order info
+            setPendingOrderInfo(undefined);
+            
+            // Show error without loading
+            showToast('Order placed but unable to confirm. Please check your positions.', true, false);
+            
+            setTimeout(() => {
+              hideToast();
+            }, 4000);
+          }
+        }, 2000); // Poll every 2 seconds
+        
         return {
           success: true,
-          message: `Successfully placed ${leverageDrawerIsLong ? 'long' : 'short'} order!`
+          message: 'Order is being processed...'
         };
       } else {
+        // Clear pending order info on failure
+        setPendingOrderInfo(undefined);
+        
+        // Show error without loading
+        showToast('Failed to place order', true, false);
+        setTimeout(() => {
+          hideToast();
+        }, 3000);
+        
         return {
           success: false,
           message: 'Failed to place order'
@@ -178,6 +403,16 @@ const PerpsScreen = () => {
       }
     } catch (error) {
       console.error('Error placing order from drawer:', error);
+      
+      // Clear pending order info on error
+      setPendingOrderInfo(undefined);
+      
+      // Show error without loading
+      showToast(error instanceof Error ? error.message : 'Failed to place order', true, false);
+      setTimeout(() => {
+        hideToast();
+      }, 3000);
+      
       return {
         success: false,
         message: error instanceof Error ? error.message : 'Failed to place order'
@@ -343,6 +578,10 @@ const PerpsScreen = () => {
               onPricesUpdated={handlePricesUpdated}
               showToast={showToast}
               hideToast={hideToast}
+              fetchPositions={fetchUserPositions}
+              refreshPerpBalance={refreshPerpBalanceOnly}
+              isWaitingForNewPosition={!!pendingOrderInfo}
+              pendingOrderInfo={pendingOrderInfo}
             />
           </ScrollView>
         </KeyboardAvoidingView>
@@ -362,6 +601,8 @@ const PerpsScreen = () => {
         message={toastMessage}
         isError={toastIsError}
         onHide={hideToast}
+        showLoading={toastShowLoading}
+        autoHide={!toastShowLoading} // Don't auto-hide when loading
       />
     </View>
   );

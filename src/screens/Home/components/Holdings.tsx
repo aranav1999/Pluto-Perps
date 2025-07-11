@@ -44,7 +44,7 @@ interface HoldingsProps {
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
   onRefreshPositions?: (refreshFunction: () => void) => void;
-  showToast: (message: string, isError?: boolean) => void;
+  showToast: (message: string, isError?: boolean, showLoading?: boolean) => void;
   hideToast: () => void;
   // BalanceSection props
   spotBalance: number;
@@ -344,6 +344,9 @@ export const Holdings: React.FC<HoldingsProps> = ({
                       onPricesUpdated={onPricesUpdated}
                       showToast={showToast}
                       hideToast={hideToast}
+                      positions={positions}
+                      fetchPositions={fetchUserPositions}
+                      refreshPerpBalance={refreshPerpBalanceOnly}
                     />
                   ))}
                 </View>

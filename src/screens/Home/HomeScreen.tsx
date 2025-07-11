@@ -67,16 +67,19 @@ export default function HomeScreen() {
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
 
   // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false) => {
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
     setToastMessage(message);
     setToastIsError(isError);
+    setToastShowLoading(showLoading);
     setToastVisible(true);
   }, []);
 
   const hideToast = useCallback(() => {
     setToastVisible(false);
+    setToastShowLoading(false);
   }, []);
 
   // Drift-related state
@@ -866,6 +869,8 @@ export default function HomeScreen() {
           isVisible={toastVisible}
           isError={toastIsError}
           onHide={hideToast}
+          showLoading={toastShowLoading}
+          autoHide={!toastShowLoading} // Don't auto-hide when loading
         />
     </View>
   );
