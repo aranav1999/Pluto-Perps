@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import { useNavigation, CommonActions } from '@react-navigation/native';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
+import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -25,14 +27,14 @@ interface WithdrawModalProps {
 }
 
 // Component for token icon with fallback colors
-const TokenIcon = ({ 
-  tokenName, 
-  size = 20, 
+const TokenIcon = ({
+  tokenName,
+  size = 20,
   style,
-  tokenImages 
-}: { 
-  tokenName: string; 
-  size?: number; 
+  tokenImages
+}: {
+  tokenName: string;
+  size?: number;
   style?: any;
   tokenImages: Record<string, string>;
 }) => {
@@ -83,6 +85,48 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   tokenImages,
 }) => {
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [tokenPrice, setTokenPrice] = useState<number | null>(null);
+  const [isLoadingPrice, setIsLoadingPrice] = useState(false);
+
+  // Function to calculate USD value
+  const calculateUsdValue = useCallback((amount: string, price: number | null) => {
+    if (!price || !amount || isNaN(parseFloat(amount))) {
+      return '$0.00';
+    }
+
+    const numericAmount = parseFloat(amount);
+    const usdValue = numericAmount * price;
+    return formatUsdValue(numericAmount, price);
+  }, []);
+
+  // Function to get numeric USD value for validation
+  const getUsdValue = useCallback((amount: string, price: number | null): number => {
+    if (!price || !amount || isNaN(parseFloat(amount))) {
+      return 0;
+    }
+    const numericAmount = parseFloat(amount);
+    return numericAmount * price;
+  }, []);
+
+  // Fetch token price when token changes
+  useEffect(() => {
+    const fetchPrice = async () => {
+      if (!selectedWithdrawToken) return;
+
+      setIsLoadingPrice(true);
+      try {
+        const price = await fetchTokenPrice(selectedWithdrawToken);
+        setTokenPrice(price);
+      } catch (error) {
+        console.error('Error fetching token price:', error);
+        setTokenPrice(null);
+      } finally {
+        setIsLoadingPrice(false);
+      }
+    };
+
+    fetchPrice();
+  }, [selectedWithdrawToken]);
 
   const handleKeypadPress = useCallback((key: string) => {
     if (key === 'backspace') {
@@ -123,7 +167,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     onClose();
   };
 
-  const isValidAmount = parseFloat(withdrawAmount) > 0 && parseFloat(withdrawAmount) <= balance;
+  // Updated validation logic to check USDC equivalent
+  const withdrawAmountNum = parseFloat(withdrawAmount) || 0;
+  const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
+  const isValidAmount = withdrawAmountNum > 0 && usdEquivalent <= balance && usdEquivalent > 0;
+  const exceedsBalance = withdrawAmountNum > 0 && usdEquivalent > balance;
 
   return (
     <Modal
@@ -154,9 +202,23 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               </Text>
             </View>
 
+            {/* USD Conversion Display */}
+            <View style={styles.usdConversionContainer}>
+              {isLoadingPrice ? (
+                <ActivityIndicator size="small" color={COLORS.greyMid} />
+              ) : (
+                <Text style={[
+                  styles.usdConversionText,
+                  exceedsBalance && { color: COLORS.errorRed }
+                ]}>
+                  {calculateUsdValue(withdrawAmount, tokenPrice)}
+                </Text>
+              )}
+            </View>
+
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: {balance.toFixed(2)} {selectedWithdrawToken.symbol}
+              Available Balance: {balance.toFixed(2)} USDC
             </Text>
 
             {/* Token Selector */}
@@ -260,7 +322,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   disabled={true}
                 >
                   <Text style={styles.minimumButtonText}>
-                    {parseFloat(withdrawAmount) > balance ? 'Insufficient Balance' : 'Enter Amount'}
+                    {withdrawAmountNum === 0 ? 'Enter Amount' :
+                      exceedsBalance ? 'Insufficient Balance' :
+                        !tokenPrice ? 'Loading Price...' : 'Enter Amount'}
                   </Text>
                 </TouchableOpacity>
               )}

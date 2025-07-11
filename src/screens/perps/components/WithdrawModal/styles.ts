@@ -61,6 +61,16 @@ const newDepositModalStyles = StyleSheet.create({
         fontWeight: '600',
         marginLeft: 8,
     },
+    usdConversionContainer: {
+        alignItems: 'center',
+        marginBottom: 8,
+        minHeight: 20,
+    },
+    usdConversionText: {
+        color: COLORS.greyMid,
+        fontSize: 18,
+        fontWeight: '400',
+    },
     balanceText: {
         color: COLORS.greyMid,
         fontSize: 16,
