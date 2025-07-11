@@ -51,7 +51,6 @@ export const usePerpsModals = () => {
   // Chart event handlers
   const handlePriceChange = useCallback((price: number) => {
     setCurrentPrice(price);
-    console.log('Price update:', price);
   }, []);
 
   const handlePriceChangeWithPercent = useCallback((price: number, priceChangePercent?: number) => {
@@ -59,7 +58,6 @@ export const usePerpsModals = () => {
     if (priceChangePercent !== undefined) {
       setCurrentPriceChange(priceChangePercent);
     }
-    console.log('Price update:', price, 'Change:', priceChangePercent);
   }, []);
 
   // Function to reset price state when market changes

@@ -101,10 +101,7 @@ export class DriftChartDataProcessor {
     }
     
     // Calculate candle timestamp (rounded to interval)
-    const candleTime = Math.floor(timestamp / this.candleInterval) * this.candleInterval;
-    
-    console.log(`🕐 Trade timestamp: ${timestamp}, Candle time: ${candleTime}, Interval: ${this.candleInterval}`);
-    
+    const candleTime = Math.floor(timestamp / this.candleInterval) * this.candleInterval;    
     // Get existing candles or initialize empty array
     const existingCandles = this.candlestickData.get(marketKey) || [];
     
