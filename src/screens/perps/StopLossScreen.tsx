@@ -34,6 +34,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
+import CustomToast from '@/shared/components/CustomToast';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { showErrorNotification } from '@/shared/state/notification/reducer';
@@ -71,50 +72,6 @@ const DashedLine = () => {
         />
       ))}
     </View>
-  );
-};
-
-// Custom Toast Component
-const CustomToast = ({ message, isVisible, onHide }: { message: string; isVisible: boolean; onHide: () => void }) => {
-  const translateY = useSharedValue(-100);
-  const opacity = useSharedValue(0);
-
-  React.useEffect(() => {
-    if (isVisible) {
-      translateY.value = withSpring(0, {
-        damping: 20,
-        stiffness: 90,
-      });
-      opacity.value = withTiming(1, { duration: 300 });
-
-      // Auto hide after 3 seconds
-      setTimeout(() => {
-        translateY.value = withSpring(-100, {
-          damping: 20,
-          stiffness: 90,
-        });
-        opacity.value = withTiming(0, { duration: 300 });
-        setTimeout(onHide, 300);
-      }, 3000);
-    }
-  }, [isVisible]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-    opacity: opacity.value,
-  }));
-
-  if (!isVisible) return null;
-
-  return (
-    <Animated.View style={[styles.toastContainer, animatedStyle]}>
-      <View style={styles.toastContent}>
-        <View style={styles.toastIconContainer}>
-          <Icons.CheckIcon width={20} height={20} color={COLORS.successGreen} />
-        </View>
-        <Text style={styles.toastText}>{message}</Text>
-      </View>
-    </Animated.View>
   );
 };
 

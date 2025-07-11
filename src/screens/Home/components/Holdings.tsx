@@ -13,7 +13,7 @@ import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
-import { useOrderBasedPositions } from '../hooks/useOrderBasedPositions';
+import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 import { CashSection } from './CashSection';
@@ -89,8 +89,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
   // Get markets data for positions
   const { markets } = usePerpsData();
 
-  // Use new order-based positions hook
-  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss, fetchUserPositions } = useOrderBasedPositions(
+  // Use the centralized perps positions hook
+  const { positions, isLoadingPositions, handleClosePosition, fetchUserPositions } = usePerpsPositions(
     markets,
     hasDriftUserAccount
   );

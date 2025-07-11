@@ -116,12 +116,13 @@ export const usePerpsPositions = (
             
             console.log(`🔍 Checking ${apiOrders.length} API orders for position ${marketIndex}`);
             
-            // Filter for open trigger orders for this market
+            // Filter for open trigger orders for this market, excluding any that have been cancelled.
             const relevantOrders = apiOrders.filter((order: any) => 
               order.marketIndex === marketIndex && 
               order.status === 'open' && 
               order.orderType === 'triggerMarket' &&
-              order.reduceOnly === true
+              order.reduceOnly === true &&
+              order.lastActionStatus !== 'cancelled' // Explicitly exclude cancelled orders
             );
 
             console.log(`📊 Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
@@ -153,43 +154,38 @@ export const usePerpsPositions = (
               if (isClosingOrder) {
                 console.log(`🔍 This is a closing order for ${isLongPosition ? 'LONG' : 'SHORT'} position`);
                 
-                // Determine if this is stop loss or take profit based on trigger price vs current price
+                // --- CORRECTED LOGIC ---
+                // Use triggerCondition for accurate identification, not current price.
                 if (isLongPosition) {
-                  // For LONG positions:
-                  // - Stop loss: trigger BELOW current price 
-                  // - Take profit: trigger ABOVE current price
-                  if (triggerPrice < currentPrice) {
-                    // If multiple stop losses, use the most recent one (highest order ID)
+                  // For a LONG position, a SHORT order triggered BELOW is a STOP LOSS.
+                  if (triggerCondition === 'below') {
                     if (!actualStopLossPrice || orderId > stopLossOrderId) {
                       actualStopLossPrice = triggerPrice;
                       stopLossOrderId = orderId;
-                      console.log(`📉 Updated stop loss for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                      console.log(`📉 Set SL for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
                     }
-                  } else if (triggerPrice > currentPrice) {
-                    // If multiple take profits, use the most recent one (highest order ID)
+                  // For a LONG position, a SHORT order triggered ABOVE is a TAKE PROFIT.
+                  } else if (triggerCondition === 'above') {
                     if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
                       actualTakeProfitPrice = triggerPrice;
                       takeProfitOrderId = orderId;
-                      console.log(`📈 Updated take profit for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                      console.log(`📈 Set TP for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
                     }
                   }
-                } else {
-                  // For SHORT positions:
-                  // - Stop loss: trigger ABOVE current price
-                  // - Take profit: trigger BELOW current price
-                  if (triggerPrice > currentPrice) {
-                    // If multiple stop losses, use the most recent one (highest order ID)
+                } else { // This is a SHORT position
+                  // For a SHORT position, a LONG order triggered ABOVE is a STOP LOSS.
+                  if (triggerCondition === 'above') {
                     if (!actualStopLossPrice || orderId > stopLossOrderId) {
                       actualStopLossPrice = triggerPrice;
                       stopLossOrderId = orderId;
-                      console.log(`📈 Updated stop loss for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                      console.log(`📈 Set SL for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
                     }
-                  } else if (triggerPrice < currentPrice) {
-                    // If multiple take profits, use the most recent one (highest order ID)
+                  // For a SHORT position, a LONG order triggered BELOW is a TAKE PROFIT.
+                  } else if (triggerCondition === 'below') {
                     if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
                       actualTakeProfitPrice = triggerPrice;
                       takeProfitOrderId = orderId;
-                      console.log(`📉 Updated take profit for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                      console.log(`📉 Set TP for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
                     }
                   }
                 }
