@@ -26,6 +26,7 @@ export const usePerpsModals = () => {
   // Chart state
   const [chartTimeframe, setChartTimeframe] = useState('1m');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+  const [currentPriceChange, setCurrentPriceChange] = useState<number | null>(null);
 
   // Trade controls state
   const [value, setValue] = useState(0);
@@ -51,6 +52,21 @@ export const usePerpsModals = () => {
   const handlePriceChange = useCallback((price: number) => {
     setCurrentPrice(price);
     console.log('Price update:', price);
+  }, []);
+
+  const handlePriceChangeWithPercent = useCallback((price: number, priceChangePercent?: number) => {
+    setCurrentPrice(price);
+    if (priceChangePercent !== undefined) {
+      setCurrentPriceChange(priceChangePercent);
+    }
+    console.log('Price update:', price, 'Change:', priceChangePercent);
+  }, []);
+
+  // Function to reset price state when market changes
+  const resetPriceState = useCallback(() => {
+    console.log('Resetting price state for market change');
+    setCurrentPrice(null);
+    setCurrentPriceChange(null);
   }, []);
 
   const handleVolumeChange = useCallback((volume: number) => {
@@ -184,6 +200,7 @@ export const usePerpsModals = () => {
     setChartTimeframe,
     currentPrice,
     setCurrentPrice,
+    currentPriceChange,
 
     // Trade controls state
     value,
@@ -193,6 +210,8 @@ export const usePerpsModals = () => {
 
     // Event handlers
     handlePriceChange,
+    handlePriceChangeWithPercent,
+    resetPriceState,
     handleVolumeChange,
     handleChartReady,
     onValueChange,

@@ -14,6 +14,8 @@ import {
     getDriftDatafeedInstance,
     destroyDriftDatafeedInstance,
 } from '@/services/driftDatafeedService';
+import { driftWebSocketService } from '@/shared/services/driftWebSocketService';
+import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor';
 
 declare global {
     interface Window {
@@ -31,7 +33,7 @@ interface TradingViewChartProps {
     theme?: 'dark' | 'light';
     height?: number;
     width?: number;
-    onPriceChange?: (price: number) => void;
+    onPriceChange?: (price: number, priceChangePercent?: number) => void;
     onVolumeChange?: (volume: number) => void;
     onReady?: () => void;
     marketType?: 'spot' | 'perp';
@@ -66,6 +68,10 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
     const retryCount = useRef(0);
     const maxRetries = 3;
 
+    // Real-time WebSocket data processor
+    const [dataProcessor] = useState(() => new DriftChartDataProcessor());
+    const marketKey = `${symbol}_${marketType}`;
+
     // Format symbol for display
     const formattedSymbol = symbol.includes(':') ? symbol : `DRIFT:${symbol}`;
 
@@ -95,6 +101,56 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
             // Note: We don't destroy the singleton here as it might be used elsewhere
         };
     }, []);
+
+    // Real-time WebSocket connection for price updates
+    useEffect(() => {
+        console.log(`🔄 TradingViewChart: Setting up WebSocket for market: ${symbol}`);
+
+        const handleTradeData = (data: any) => {
+            try {
+                console.log('📡 TradingViewChart: Received real-time trade data for', symbol, ':', data);
+
+                // Process trade data to get real-time price and percentage
+                const processedCandle = dataProcessor.processTrade(marketKey, data);
+
+                if (processedCandle) {
+                    const latestPrice = dataProcessor.getLastPrice(marketKey);
+                    const priceChangePercent = dataProcessor.getPriceChangePercent(marketKey);
+
+                    if (latestPrice !== null && onPriceChange) {
+                        console.log(`📊 TradingViewChart: Price update for ${symbol} - $${latestPrice.toFixed(4)}, Change: ${priceChangePercent.toFixed(2)}%`);
+                        onPriceChange(latestPrice, priceChangePercent);
+                    }
+                }
+            } catch (error) {
+                console.error('💥 TradingViewChart: Error processing real-time trade data:', error);
+            }
+        };
+
+        // Subscribe to real-time WebSocket data
+        const tradeEventKey = `trades_${marketType}_${symbol}`;
+        console.log(`🔔 TradingViewChart: Subscribing to real-time data: ${tradeEventKey}`);
+
+        // Clear any existing data for this market in the processor
+        dataProcessor.clearMarketData(marketKey);
+
+        driftWebSocketService.addEventListener(tradeEventKey, handleTradeData);
+        driftWebSocketService.subscribeToTrades(marketType, symbol);
+
+        return () => {
+            console.log(`🔄 TradingViewChart: Cleaning up WebSocket for market: ${symbol}`);
+            console.log(`🔄 TradingViewChart: Unsubscribing from real-time data: ${tradeEventKey}`);
+
+            // Remove event listener first
+            driftWebSocketService.removeEventListener(tradeEventKey, handleTradeData);
+
+            // Then unsubscribe from trades
+            driftWebSocketService.unsubscribeFromTrades(marketType, symbol);
+
+            // Clear market data from processor
+            dataProcessor.clearMarketData(marketKey);
+        };
+    }, [symbol, marketType, dataProcessor, marketKey, onPriceChange]); // Added all dependencies
 
     // Handle messages from WebView
     const handleWebViewMessage = useCallback((event: any) => {
@@ -130,7 +186,12 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
                 case 'PRICE_UPDATE':
                     if (message.payload?.price && onPriceChange) {
-                        onPriceChange(message.payload.price);
+                        // This is from the WebView chart, but we prefer real-time WebSocket data
+                        // Only use this as fallback if WebSocket data is not available
+                        const wsPrice = dataProcessor.getLastPrice(marketKey);
+                        if (wsPrice === null) {
+                            onPriceChange(message.payload.price);
+                        }
                     }
                     break;
 
@@ -173,7 +234,7 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
         } catch (error) {
             console.error('TradingViewChart: Error parsing message:', error);
         }
-    }, [formattedSymbol, chartInterval, isConfigSent, onPriceChange, onVolumeChange, onReady, isChartReady]);
+    }, [formattedSymbol, chartInterval, isConfigSent, onPriceChange, onVolumeChange, onReady, isChartReady, dataProcessor, marketKey]);
 
     // Send chart configuration to WebView
     const sendChartConfig = useCallback(() => {

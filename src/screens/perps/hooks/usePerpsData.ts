@@ -57,12 +57,41 @@ export const usePerpsData = () => {
 
         const symbols = perpMarkets.map((m) => m.base_currency);
         const uniqueSymbols = [...new Set(symbols)];
+        
+        // Known token addresses for perp markets
+        const knownTokenAddresses: Record<string, string> = {
+          'SOL': 'So11111111111111111111111111111111111111112',
+          'ETH': '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
+          'BTC': '9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E',
+          'XRP': 'Ga2AXHpfAF6mv2ekZwcsJFqu7wB4NV331qNH7fW9Nst8',
+          'SUI': 'BJUH9GJLaMSLV1E7B3SQLCy9eCfyr6zsrwGcpS2MkqR1',
+          '1MBONK': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+          'WIF': 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+          'HYPE': 'HYP3HUP5PaQo2X6BagXgG5XK46Ckv6Pv6J4XPLj9rQoQ',
+          'JUP': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+          'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          'TRUMP-WIN-2024-BET': 'HUxHaPfmVjppmmA3LNZgMJVgCLBhXbPCBqEaWbBLFYGn' // Prediction market token
+        };
+
         const addresses: Record<string, string> = {};
         for (const symbol of uniqueSymbols) {
-          const results = await searchTokens({ keyword: symbol, limit: 1 });
-          if (results.length > 0) {
-            addresses[symbol] = results[0].address;
-            console.log(`📍 Token Address - ${symbol}: ${results[0].address}`);
+          // Check known addresses first
+          if (knownTokenAddresses[symbol]) {
+            addresses[symbol] = knownTokenAddresses[symbol];
+            console.log(`📍 Token Address (Known) - ${symbol}: ${knownTokenAddresses[symbol]}`);
+          } else {
+            // Search for unknown tokens
+            try {
+              const results = await searchTokens({ keyword: symbol, limit: 1 });
+              if (results.length > 0) {
+                addresses[symbol] = results[0].address;
+                console.log(`📍 Token Address (Search) - ${symbol}: ${results[0].address}`);
+              } else {
+                console.log(`⚠️ No address found for ${symbol}`);
+              }
+            } catch (error) {
+              console.log(`❌ Failed to search for ${symbol}:`, error);
+            }
           }
         }
         setTokenAddresses(addresses);
@@ -101,42 +130,58 @@ export const usePerpsData = () => {
     fetchMarkets();
   }, []);
 
-  // Load token images
+  // Load token images for all markets (this effect runs when markets change)
   useEffect(() => {
     const loadTokenImages = async () => {
-      const tokenAddresses = {
-        'Solana': 'So11111111111111111111111111111111111111112',
-        'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-        'SEND': 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
-      };
+      if (markets.length === 0) return;
 
-      const imagePromises = Object.entries(tokenAddresses).map(async ([tokenName, address]) => {
+      console.log('🖼️ Loading token images for all markets...');
+      const images: Record<string, string> = {};
+
+      // Get all unique symbols from markets
+      const symbols = [...new Set(markets.map((m) => m.base_currency))];
+      
+      const imagePromises = symbols.map(async (symbol) => {
         try {
-          const imageUrl = await getTokenImageFromBirdeye(address);
-          return { tokenName, imageUrl };
+          // Use the token address if we have it, otherwise try to fetch the image by symbol
+          const address = tokenAddresses[symbol];
+          if (address) {
+            const imageUrl = await getTokenImageFromBirdeye(address);
+            return { symbol, imageUrl };
+          } else {
+            console.warn(`No token address found for ${symbol}`);
+            return { symbol, imageUrl: null };
+          }
         } catch (error) {
-          console.warn(`Failed to load image for ${tokenName}:`, error);
-          return { tokenName, imageUrl: null };
+          console.warn(`Failed to load image for ${symbol}:`, error);
+          return { symbol, imageUrl: null };
         }
       });
 
       const results = await Promise.allSettled(imagePromises);
-      const images: Record<string, string> = {};
-
+      
       results.forEach((result) => {
         if (result.status === 'fulfilled' && result.value.imageUrl) {
-          images[result.value.tokenName] = result.value.imageUrl;
+          images[result.value.symbol] = result.value.imageUrl;
+          console.log(`✅ Loaded image for ${result.value.symbol}`);
         }
       });
 
       setTokenImages(images);
+      console.log('🖼️ Completed loading images for', Object.keys(images).length, 'tokens');
     };
 
     loadTokenImages();
-  }, []);
+  }, [markets, tokenAddresses]); // Run when markets or token addresses change
 
-  const handleSelectMarket = (market: DriftMarket) => {
+  const handleSelectMarket = (market: DriftMarket, onMarketChange?: () => void) => {
     console.log('PerpsScreen: Market selected:', market.ticker_id);
+    
+    // Reset price state before changing market to prevent stale data
+    if (onMarketChange) {
+      onMarketChange();
+    }
+    
     setSelectedMarket(market);
   };
 

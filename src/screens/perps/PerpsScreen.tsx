@@ -50,8 +50,8 @@ const PerpsScreen = () => {
     isTokenSelectionModalVisible, setTokenSelectionModalVisible, isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible,
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
     depositAmount, withdrawAmount, selectedToken, setSelectedToken, selectedWithdrawToken, setSelectedWithdrawToken,
-    searchQuery, chartTimeframe, currentPrice, value, amount,
-    handlePriceChange, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
+    searchQuery, chartTimeframe, currentPrice, currentPriceChange, value, amount,
+    handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
     handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
 
@@ -175,6 +175,7 @@ const PerpsScreen = () => {
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
         currentPrice={currentPrice}
+        currentPriceChange={currentPriceChange}
         onMarketPress={() => setMarketModalVisible(true)}
         onPricePress={() => setPriceModalVisible(true)}
       />
@@ -191,7 +192,7 @@ const PerpsScreen = () => {
         markets={filteredMarkets}
         isLoadingMarkets={isLoadingMarkets}
         tokenAddresses={tokenAddresses}
-        onSelectMarket={handleSelectMarket}
+        onSelectMarket={(market) => handleSelectMarket(market, resetPriceState)}
       />
 
       <DepositModal
@@ -295,7 +296,7 @@ const PerpsScreen = () => {
             <PerpsChart
               selectedMarket={selectedMarket}
               chartTimeframe={chartTimeframe}
-              onPriceChange={handlePriceChange}
+              onPriceChange={handlePriceChangeWithPercent}
               onVolumeChange={handleVolumeChange}
               onReady={handleChartReady}
             />

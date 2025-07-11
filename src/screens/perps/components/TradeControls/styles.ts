@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
   sliderContainer: {
     paddingVertical: 10,
     paddingHorizontal: 0,
-    paddingBottom: 45, // Added extra bottom padding to avoid collision with CustomTabBar
+    paddingBottom: 38, // Added extra bottom padding to avoid collision with CustomTabBar
     alignItems: 'center',
     width: '100%',
   },
@@ -444,12 +444,6 @@ const styles = StyleSheet.create({
   instructionContainer: {
     alignItems: 'center',
     marginTop: 16,
-  },
-  instructionUnderline: {
-    height: 2,
-    width: '80%',
-    borderRadius: 1,
-    marginTop: 4,
   },
   // Gradient overlay styles for sliding feedback
   gradientOverlay: {

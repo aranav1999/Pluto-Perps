@@ -16,6 +16,7 @@ import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { useOrderBasedPositions } from '../hooks/useOrderBasedPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
+import { CashSection } from './CashSection';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -35,6 +36,7 @@ interface HoldingsProps {
   driftUnrealizedProfit: number;
   onDriftDeposit: () => void;
   onTransferToSpot: () => void;
+  onCashPress: () => void;
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
@@ -58,6 +60,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
   driftUnrealizedProfit,
   onDriftDeposit,
   onTransferToSpot,
+  onCashPress,
   formatUsd,
   getProfitColor,
   getProfitPrefix,
@@ -65,7 +68,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
   spotBalance,
   perpBalance,
   balanceSectionLoading,
-  }) => {
+}) => {
   const { t } = useTranslation();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const [containerWidth, setContainerWidth] = useState(0);
@@ -222,73 +225,43 @@ export const Holdings: React.FC<HoldingsProps> = ({
       {activeTab === 'perps' && (
         <View style={styles.perpsContent}>
           {/* Cash Section */}
-          <View style={styles.cashSection}>
-            <View style={styles.cashHeader}>
-              <Text style={styles.cashTitle}>Cash</Text>
-            </View>
+          <CashSection
+            isDriftLoading={isDriftLoading}
+            driftAvailableCollateral={driftAvailableCollateral}
+            driftUtilizedCollateral={driftUtilizedCollateral}
+            driftUnrealizedProfit={driftUnrealizedProfit}
+            formatUsd={formatUsd}
+            getProfitColor={getProfitColor}
+            getProfitPrefix={getProfitPrefix}
+            onPress={onCashPress}
+          />
 
-            {isDriftLoading && driftAvailableCollateral === 0 && driftUtilizedCollateral === 0 ? (
-              <PerpsCashShimmer />
-            ) : (
-              <View style={styles.balanceContainer}>
-                <View style={styles.balanceRow}>
-                  <View style={styles.balanceItem}>
-                    <Text style={styles.balanceLabel}>Available collateral</Text>
-                    <View style={styles.infoIcon}>
-                      <Icons.infoIcon width={16} height={16} color={COLORS.greyMid} />
-                    </View>
-                  </View>
-                  <Text style={styles.balanceValue}>
-                    {formatUsd(driftAvailableCollateral)}
-                  </Text>
+          {!hasDriftUserAccount && !isDriftLoading && (
+            <View style={styles.noAccountContainer}>
+              <Text style={styles.noAccountText}>
+                No Drift account found. Create one to start trading perps.
+              </Text>
+              <TouchableOpacity
+                style={styles.createAccountButton}
+                onPress={onDriftDeposit}
+              >
+                <BlurView intensity={3} style={styles.buttonBlurView} />
+                <View style={styles.buttonShineContainer}>
+                  <LinearGradient
+                    colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                    locations={[0, 0.3, 0.6, 1]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0.7, y: 0.7 }}
+                    style={styles.buttonShineGradient}
+                  />
                 </View>
-
-                <View style={styles.balanceRow}>
-                  <Text style={styles.balanceLabel}>Utilized collateral</Text>
-                  <Text style={styles.balanceValue}>
-                    {formatUsd(driftUtilizedCollateral)}
-                  </Text>
-                </View>
-
-                <View style={styles.balanceRow}>
-                  <Text style={styles.balanceLabel}>Unrealized profit</Text>
-                  <Text style={[
-                    styles.balanceValue,
-                    { color: getProfitColor(driftUnrealizedProfit) }
-                  ]}>
-                    {getProfitPrefix(driftUnrealizedProfit)}{formatUsd(driftUnrealizedProfit)}
-                  </Text>
-                </View>
-              </View>
-            )}
-
-            {!hasDriftUserAccount && !isDriftLoading && (
-              <View style={styles.noAccountContainer}>
-                <Text style={styles.noAccountText}>
-                  No Drift account found. Create one to start trading perps.
+                <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
+                <Text style={styles.createAccountButtonText}>
+                  Create Account
                 </Text>
-                <TouchableOpacity
-                  style={styles.createAccountButton}
-                  onPress={onDriftDeposit}
-                >
-                  <BlurView intensity={3} style={styles.buttonBlurView} />
-                  <View style={styles.buttonShineContainer}>
-                    <LinearGradient
-                      colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-                      locations={[0, 0.3, 0.6, 1]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 0.7, y: 0.7 }}
-                      style={styles.buttonShineGradient}
-                    />
-                  </View>
-                  <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
-                  <Text style={styles.createAccountButtonText}>
-                    Create Account
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Open Positions Section */}
           {hasDriftUserAccount && !isDriftLoading && (
