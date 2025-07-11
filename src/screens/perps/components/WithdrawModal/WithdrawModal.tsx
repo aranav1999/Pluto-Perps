@@ -7,16 +7,18 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
+import { useNavigation, CommonActions } from '@react-navigation/native';
 import styles from './styles';
 import COLORS from '@/assets/colors';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 interface WithdrawModalProps {
   visible: boolean;
   onClose: () => void;
-  onWithdraw: (amount: string) => void;
+  onWithdraw: (amount: string, token: TokenInfo) => Promise<boolean>;
   isProcessingWithdraw: boolean;
-  selectedWithdrawToken: string;
-  onSelectWithdrawToken: (token: string) => void;
+  selectedWithdrawToken: TokenInfo;
+  onSelectWithdrawToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
   balance: number;
   tokenImages: Record<string, string>;
@@ -92,9 +94,28 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     }
   }, []);
 
-  const handleWithdraw = () => {
-    onWithdraw(withdrawAmount);
-    handleClose();
+  const navigation = useNavigation();
+
+  const handleWithdraw = async () => {
+    try {
+      const success = await onWithdraw(withdrawAmount, selectedWithdrawToken);
+      if (success) {
+        handleClose();
+        // Navigate back to wallet screen after successful withdrawal
+        navigation.dispatch(
+          CommonActions.navigate({
+            name: 'MainTabs',
+            params: {
+              screen: 'Home',
+            },
+          })
+        );
+      }
+      // If withdrawal failed, stay on current screen - error is already shown by the withdraw function
+    } catch (error) {
+      console.error('Withdrawal error in modal:', error);
+      // Stay on current screen for errors
+    }
   };
 
   const handleClose = () => {
@@ -129,13 +150,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                 {withdrawAmount || '0'}
               </Text>
               <Text style={styles.tokenSymbol}>
-                USDC
+                {selectedWithdrawToken.symbol}
               </Text>
             </View>
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: {balance.toFixed(2)} USDC
+              Available Balance: {balance.toFixed(2)} {selectedWithdrawToken.symbol}
             </Text>
 
             {/* Token Selector */}
@@ -144,13 +165,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               onPress={onOpenTokenSelection}
             >
               <TokenIcon
-                tokenName={selectedWithdrawToken}
+                tokenName={selectedWithdrawToken.symbol}
                 size={24}
                 style={{ marginRight: 8 }}
                 tokenImages={tokenImages}
               />
               <Text style={styles.tokenSelectorText}>
-                {selectedWithdrawToken === 'Solana' ? 'SOL' : selectedWithdrawToken}
+                {selectedWithdrawToken.symbol}
               </Text>
               <Text style={styles.dropdownIcon}>▼</Text>
             </TouchableOpacity>

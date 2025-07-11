@@ -7,17 +7,19 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
+import { useNavigation, CommonActions } from '@react-navigation/native';
 import styles from './styles';
 import COLORS from '@/assets/colors';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 interface DepositModalProps {
   visible: boolean;
   onClose: () => void;
   hasUserAccount: boolean;
-  onDeposit: (amount: string) => void;
+  onDeposit: (amount: string, token: TokenInfo) => Promise<boolean>;
   isProcessingDeposit: boolean;
-  selectedToken: string;
-  onSelectToken: (token: string) => void;
+  selectedToken: TokenInfo;
+  onSelectToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
   walletBalances: Record<string, { balance: string; usdValue: number }>;
   tokenImages: Record<string, string>;
@@ -98,9 +100,28 @@ const DepositModal: React.FC<DepositModalProps> = ({
     setDepositAmount('10');
   };
 
-  const handleDeposit = () => {
-    onDeposit(depositAmount);
-    handleClose();
+  const navigation = useNavigation();
+
+  const handleDeposit = async () => {
+    try {
+      const success = await onDeposit(depositAmount, selectedToken);
+      if (success) {
+        handleClose();
+        // Navigate back to wallet screen after successful deposit
+        navigation.dispatch(
+          CommonActions.navigate({
+            name: 'MainTabs',
+            params: {
+              screen: 'Home',
+            },
+          })
+        );
+      }
+      // If deposit failed, stay on current screen - error is already shown by the deposit function
+    } catch (error) {
+      console.error('Deposit error in modal:', error);
+      // Stay on current screen for errors
+    }
   };
 
   const handleClose = () => {
@@ -133,13 +154,13 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 {depositAmount || '0'}
               </Text>
               <Text style={styles.tokenSymbol}>
-                {selectedToken === 'Solana' ? 'SOL' : selectedToken}
+                {selectedToken.symbol}
               </Text>
             </View>
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Balance: {walletBalances[selectedToken]?.balance || '0.00 ' + (selectedToken === 'Solana' ? 'SOL' : selectedToken)}
+              Balance: {walletBalances[selectedToken.symbol]?.balance || '0.00 ' + selectedToken.symbol}
             </Text>
 
             {/* Token Selector */}
@@ -148,13 +169,13 @@ const DepositModal: React.FC<DepositModalProps> = ({
               onPress={onOpenTokenSelection}
             >
               <TokenIcon
-                tokenName={selectedToken}
+                tokenName={selectedToken.symbol}
                 size={24}
                 style={{ marginRight: 8 }}
                 tokenImages={tokenImages}
               />
               <Text style={styles.tokenSelectorText}>
-                {selectedToken === 'Solana' ? 'SOL' : selectedToken}
+                {selectedToken.symbol}
               </Text>
               <Text style={styles.dropdownIcon}>▼</Text>
             </TouchableOpacity>
@@ -226,7 +247,16 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 </Text>
               )}
 
-              {parseFloat(depositAmount) >= 10 ? (
+              {selectedToken.symbol !== 'SOL' && parseFloat(depositAmount) < 10 ? (
+                <TouchableOpacity
+                  style={styles.minimumButton}
+                  onPress={handleMinimumAmount}
+                >
+                  <Text style={styles.minimumButtonText}>
+                    Minimum $10
+                  </Text>
+                </TouchableOpacity>
+              ) : (
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
@@ -242,15 +272,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
                       {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
                     </Text>
                   )}
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={styles.minimumButton}
-                  onPress={handleMinimumAmount}
-                >
-                  <Text style={styles.minimumButtonText}>
-                    Minimum $10
-                  </Text>
                 </TouchableOpacity>
               )}
             </View>

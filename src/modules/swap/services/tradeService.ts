@@ -1,6 +1,6 @@
 import { Connection, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { TokenInfo } from '../../data-module/types/tokenTypes';
-import { JupiterService, SignTransactionFunction } from './jupiterService';
+import { JupiterService } from './jupiterService';
 import { AnalyticsService } from '@/shared/services/analyticsService';
 
 export type SwapProvider = 'Jupiter';
@@ -30,7 +30,7 @@ export class TradeService {
     outputToken: TokenInfo,
     inputAmount: string,
     walletPublicKey: PublicKey,
-    signTransaction: SignTransactionFunction,
+    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
     callbacks?: SwapCallback,
     provider: SwapProvider = 'Jupiter',
     options?: {
