@@ -565,6 +565,8 @@ export class DriftService {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
     }
 
+    console.log('spotMarket', spotMarket);
+
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
     if (isSol) {

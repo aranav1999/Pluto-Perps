@@ -32,7 +32,7 @@ const SEND_TOKEN: TokenInfo = {
   address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
   symbol: 'SEND',
   name: 'Send',
-  decimals: 9,
+  decimals: 6,
   logoURI: '',
 };
 
@@ -361,23 +361,41 @@ export const usePerpsBalances = () => {
       // Handle different token types with switch statement
       switch (token.symbol) {
         case 'SEND': {
-          console.log(`Withdrawing ${amount} USDC from Drift and swapping to SEND...`);
+          console.log(`Withdrawing ${amount} ${token.symbol} from Drift...`);
 
           try {
-            // First, withdraw USDC from Drift (since Drift stores USDC internally)
-            console.log(`[Withdraw] Withdrawing ${amount} USDC from Drift...`);
-            const withdrawSig = await driftService.withdraw(amount, 0, false); // spotMarketIndex 0 for USDC
+            // Step 1: Get a quote for an exact-out swap from USDC to SEND
+            console.log(`[Withdraw] Getting quote to receive ${amount} ${token.symbol}...`);
+            const quote = await JupiterService.getQuoteFromTokenInfo(
+              USDC_TOKEN,
+              SEND_TOKEN,
+              amount.toString(),
+              'ExactOut'
+            );
+
+            console.log('quote', quote);
+
+            if (!quote || !quote.inAmount) {
+              throw new Error('Could not get a swap quote. The token pair may not be available.');
+            }
+
+            const usdcToWithdraw = parseFloat(quote.inAmount) / Math.pow(10, USDC_TOKEN.decimals);
+            console.log(`[Withdraw] Required USDC: ${usdcToWithdraw}`);
+
+            // Step 2: Withdraw the required USDC amount from Drift
+            console.log(`[Withdraw] Withdrawing ${usdcToWithdraw} USDC from Drift...`);
+            const withdrawSig = await driftService.withdraw(usdcToWithdraw, 0, false); // spotMarketIndex 0 for USDC
             console.log('[Withdraw] USDC withdrawal successful:', withdrawSig);
 
             // Wait a moment for the withdrawal to settle
             await new Promise(resolve => setTimeout(resolve, 2000));
 
-            // Now swap the USDC to SEND
-            console.log(`[Withdraw] Swapping ${amount} USDC to SEND...`);
+            // Step 3: Swap the withdrawn USDC to SEND
+            console.log(`[Withdraw] Swapping ${usdcToWithdraw} USDC to SEND...`);
             const swapResponse = await TradeService.executeSwap(
               USDC_TOKEN,
               SEND_TOKEN,
-              amount.toString(),
+              usdcToWithdraw.toString(),
               publicKey,
               signTransaction,
               {
@@ -402,7 +420,7 @@ export const usePerpsBalances = () => {
             // Update balance after successful withdrawal and swap
             await refreshDriftBalance();
 
-            Alert.alert('Success', `Successfully withdrew ${amount} USDC from Drift and swapped to ${finalSendAmount.toFixed(6)} SEND!`);
+            Alert.alert('Success', `Successfully withdrew and swapped to ${finalSendAmount.toFixed(6)} SEND!`);
             return true;
 
           } catch (swapError) {
@@ -414,7 +432,7 @@ export const usePerpsBalances = () => {
               throw new Error('USDC cannot be swapped to SEND at this time. Please try withdrawing USDC or SOL directly.');
             } else if (errorMsg.includes('insufficient liquidity')) {
               throw new Error('Insufficient liquidity for USDC to SEND swap. Try reducing the amount or withdraw USDC/SOL instead.');
-      } else {
+            } else {
               throw new Error(`Failed to swap USDC to SEND: ${errorMsg}`);
             }
           }

@@ -57,7 +57,7 @@ const DEPOSIT_TOKENS: TokenInfo[] = [
     symbol: 'SEND',
     name: 'Send',
     address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
-    decimals: 9,
+    decimals: 6,
     logoURI: '',
   },
 ];
