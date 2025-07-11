@@ -52,8 +52,8 @@ export const calculateTokenBalances = (
   const balances: Record<string, { balance: string, usdValue: number }> = {};
 
   // Handle SOL balance (special case)
-  balances['Solana'] = {
-    balance: `${solBalance?.toFixed(3) || '0.000'} SOL`,
+  balances['SOL'] = {
+    balance: `${solBalance?.toFixed(6) || '0.000000'} SOL`,
     usdValue: (solBalance || 0) * (solPrice || 0)
   };
 

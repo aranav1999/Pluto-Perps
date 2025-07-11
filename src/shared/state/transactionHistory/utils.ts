@@ -90,7 +90,7 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
 
   return {
     signature: tx_hash,
-    timestamp: block_unix_time,
+    timestamp: block_unix_time * 1000, // Convert seconds to milliseconds
     description,
     enrichedType: isSwap ? 'SWAP' : (isTransfer ? 'TRANSFER' : (tx_type === 'transfer' ? 'TRANSFER' : 'SWAP')),
     enrichedData,

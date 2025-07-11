@@ -21,17 +21,17 @@ import {
   OrderTriggerCondition,
   getTriggerMarketOrderParams,
 } from '@drift-labs/sdk';
-import {getAssociatedTokenAddress} from '@solana/spl-token';
+import { getAssociatedTokenAddress, NATIVE_MINT, createAssociatedTokenAccountInstruction, createSyncNativeInstruction, createCloseAccountInstruction } from '@solana/spl-token';
 import {
   Connection,
   Transaction,
   TransactionInstruction,
-  PublicKey,
+  PublicKey, SystemProgram,
 } from '@solana/web3.js';
 import axios from 'axios';
-import {DriftMarket} from '../types/drift';
-import {TransactionService} from '@/modules/wallet-providers/services/transaction/transactionService';
-import {StandardWallet} from '@/modules/wallet-providers/types';
+import { DriftMarket } from '../types/drift';
+import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
+import { StandardWallet } from '@/modules/wallet-providers/types';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -46,7 +46,7 @@ export class DriftService {
   private wallet: DriftWallet;
   private standardWallet: StandardWallet;
   private isInitialized = false;
-  
+
   // ✅ Add callback for perp operation completion
   public onPerpOperationCompleted?: (
     operationType: 'deposit' | 'withdraw',
@@ -145,6 +145,7 @@ export class DriftService {
   }
 
   public getUser(): User {
+    const userId = this.driftClient.getUser().userAccountPublicKey
     return this.driftClient.getUser();
   }
 
@@ -218,7 +219,7 @@ export class DriftService {
     try {
       const publicKey = await this.getSwiftAccountPublicKey();
       if (!publicKey) {
-        return {publicKey: null, exists: false};
+        return { publicKey: null, exists: false };
       }
 
       const accountInfo = await this.connection.getAccountInfo(publicKey);
@@ -231,7 +232,7 @@ export class DriftService {
       };
     } catch (error) {
       console.log('Error getting Swift account info:', error);
-      return {publicKey: null, exists: false};
+      return { publicKey: null, exists: false };
     }
   }
 
@@ -431,7 +432,7 @@ export class DriftService {
     const userExists = await this.hasUserAccount();
     if (userExists) {
       console.log('Drift user account already exists.');
-      return {userExists: true};
+      return { userExists: true };
     }
 
     console.log(
@@ -510,6 +511,7 @@ export class DriftService {
   public async deposit(
     amount: number,
     spotMarketIndex: number,
+    isSol: boolean = false,
   ): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -522,7 +524,6 @@ export class DriftService {
         'User account does not exist. Please initialize account first.',
       );
     }
-
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
@@ -530,33 +531,80 @@ export class DriftService {
 
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
-    const userTokenAccount = await getAssociatedTokenAddress(
-      spotMarket.mint,
-      this.wallet.publicKey,
-    );
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
 
-    // Get the instructions for deposit
-    const instructions = await this.driftClient.getDepositTxnIx(
-      amountBN,
-      spotMarketIndex,
-      userTokenAccount,
-    );
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
 
-    // Use TransactionService to sign and send
-    const txSig = await this.signAndSendTransaction(instructions);
-    
-    console.log(`✅ Perp deposit completed: ${amount}, txSig: ${txSig}`);
-    
-    // ✅ Signal that a perp operation completed to trigger balance refresh
-    // This will be handled by the application layer to refresh portfolio balances
-    this.onPerpOperationCompleted?.('deposit', amount, txSig);
-    
-    return txSig;
+      instructions.push(
+        SystemProgram.transfer({
+          fromPubkey: this.wallet.publicKey,
+          toPubkey: wsolAta,
+          lamports: amountBN.toNumber(),
+        }),
+      );
+      instructions.push(createSyncNativeInstruction(wsolAta));
+
+      const depositInstructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+
+      instructions.push(...depositInstructions);
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      console.log({
+        userTokenAccount,
+        amountBN: amountBN.toString(),
+        spotMarketIndex,
+        mint: spotMarket.mint.toBase58(),
+      })
+
+      // Get the instructions for deposit
+      const instructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      const txSig = await this.signAndSendTransaction(instructions);
+
+      console.log(`✅ Perp deposit completed: ${amount}, txSig: ${txSig}`);
+
+      // ✅ Signal that a perp operation completed to trigger balance refresh
+      // This will be handled by the application layer to refresh portfolio balances
+      this.onPerpOperationCompleted?.('deposit', amount, txSig);
+
+      return txSig;
+    }
   }
 
   public async withdraw(
     amount: number,
     spotMarketIndex: number,
+    isSol: boolean = false,
   ): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -567,30 +615,69 @@ export class DriftService {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
     }
 
+    console.log('spotMarket', spotMarket);
+
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
-    const userTokenAccount = await getAssociatedTokenAddress(
-      spotMarket.mint,
-      this.wallet.publicKey,
-    );
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
 
-    // Get the instructions for withdraw
-    const instruction = await this.driftClient.getWithdrawIx(
-      amountBN,
-      spotMarketIndex,
-      userTokenAccount,
-    );
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
 
-    // Use TransactionService to sign and send
-    const txSig = await this.signAndSendTransaction([instruction]);
-    
-    console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
-    
-    // ✅ Signal that a perp operation completed to trigger balance refresh
-    // This will be handled by the application layer to refresh portfolio balances
-    this.onPerpOperationCompleted?.('withdraw', amount, txSig);
-    
-    return txSig;
+      const withdrawIx = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+      instructions.push(withdrawIx);
+
+      instructions.push(
+        createCloseAccountInstruction(
+          wsolAta,
+          this.wallet.publicKey,
+          this.wallet.publicKey,
+        )
+      );
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      // Get the instructions for withdraw
+      const instruction = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      const txSig = await this.signAndSendTransaction([instruction]);
+
+      console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
+
+      // ✅ Signal that a perp operation completed to trigger balance refresh
+      // This will be handled by the application layer to refresh portfolio balances
+      this.onPerpOperationCompleted?.('withdraw', amount, txSig);
+
+      return txSig;
+    }
   }
 
   public async placeSwiftMarketOrder(
@@ -1034,10 +1121,9 @@ export class DriftService {
 
         if (isVariant(directionEnum, 'short')) {
           // If we're placing a SHORT order (closing a LONG or opening SHORT)
-          finalTriggerCondition =
-            triggerPrice > currentPrice
-              ? OrderTriggerCondition.ABOVE // Take profit for LONG position
-              : OrderTriggerCondition.BELOW; // Stop loss for LONG position
+          finalTriggerCondition = triggerPrice > currentPrice
+            ? OrderTriggerCondition.ABOVE  // Take profit for LONG position
+            : OrderTriggerCondition.BELOW; // Stop loss for LONG position
         } else {
           // If we're placing a LONG order (closing a SHORT or opening LONG)
           finalTriggerCondition =
@@ -1190,8 +1276,7 @@ export class DriftService {
       : OrderTriggerCondition.ABOVE;
 
     console.log(
-      `Placing stop loss for ${
-        isLong ? 'LONG' : 'SHORT'
+      `Placing stop loss for ${isLong ? 'LONG' : 'SHORT'
       } position at price ${stopPrice}`,
     );
 
@@ -1282,8 +1367,7 @@ export class DriftService {
       : OrderTriggerCondition.BELOW;
 
     console.log(
-      `Placing take profit for ${
-        isLong ? 'LONG' : 'SHORT'
+      `Placing take profit for ${isLong ? 'LONG' : 'SHORT'
       } position at price ${takeProfitPrice}`,
     );
 
@@ -1362,16 +1446,16 @@ export class DriftService {
       if (stopLossPrice) {
         promises.push(
           this.placeStopLoss(marketIndex, amount, stopLossPrice, orderType)
-            .then(sig => ({type: 'stopLoss', signature: sig}))
-            .catch(error => ({type: 'stopLoss', error})),
+            .then(sig => ({ type: 'stopLoss', signature: sig }))
+            .catch(error => ({ type: 'stopLoss', error })),
         );
       }
 
       if (takeProfitPrice) {
         promises.push(
           this.placeTakeProfit(marketIndex, amount, takeProfitPrice, orderType)
-            .then(sig => ({type: 'takeProfit', signature: sig}))
-            .catch(error => ({type: 'takeProfit', error})),
+            .then(sig => ({ type: 'takeProfit', signature: sig }))
+            .catch(error => ({ type: 'takeProfit', error })),
         );
       }
 
@@ -1449,7 +1533,7 @@ export class DriftService {
    * @returns Promise with the last 20 trades data
    */
   public async getLastMarketTrades(symbol: string): Promise<any> {
-    return this.getMarketTrades(symbol, {limit: 20});
+    return this.getMarketTrades(symbol, { limit: 20 });
   }
 
   /**
@@ -1524,7 +1608,7 @@ export class DriftService {
     resolution: number = 1,
     limit: number = 15,
   ): Promise<any> {
-    return this.getMarketCandles(symbol, resolution, {limit});
+    return this.getMarketCandles(symbol, resolution, { limit });
   }
 
   public async getFundingRates(
@@ -1563,7 +1647,7 @@ export class DriftService {
 
   public async getPerpMarkets(): Promise<DriftMarket[]> {
     try {
-      const response = await axios.get<{contracts: DriftMarket[]}>(
+      const response = await axios.get<{ contracts: DriftMarket[] }>(
         `${DATA_API_URL}/contracts`,
       );
       return response.data.contracts;
@@ -1921,8 +2005,7 @@ export class DriftService {
       }
 
       console.log(
-        `📈 Market margin ratio: ${maintenanceMarginRatio} (${
-          maintenanceMarginRatio * 100
+        `📈 Market margin ratio: ${maintenanceMarginRatio} (${maintenanceMarginRatio * 100
         }%)`,
       );
 
@@ -1962,8 +2045,7 @@ export class DriftService {
       }
 
       console.log(
-        `🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${
-          isLong ? 'LONG' : 'SHORT'
+        `🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${isLong ? 'LONG' : 'SHORT'
         } position`,
       );
       console.log(
@@ -2054,8 +2136,7 @@ export class DriftService {
       const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
 
       console.log(
-        `Closing ${
-          isLong ? 'LONG' : 'SHORT'
+        `Closing ${isLong ? 'LONG' : 'SHORT'
         } position of size ${positionSizeNumber} on market ${marketIndex}`,
       );
       console.log(
