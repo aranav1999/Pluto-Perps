@@ -3,33 +3,60 @@ import COLORS from '@/assets/colors';
 
 const styles = StyleSheet.create({
     positionsSection: {
-        marginTop: 25,
-        marginBottom: 20,
+        padding: 16,
+        paddingTop: 12,
+        paddingBottom: 16,
+    },
+    positionsSectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 14,
     },
     positionsSectionTitle: {
         color: COLORS.white,
-        fontSize: 18,
-        fontWeight: 'bold',
-        marginBottom: 15,
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    refreshButton: {
+        backgroundColor: COLORS.lighterBackground,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        height: 40,
+        minWidth: 50,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    refreshButtonText: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '500',
     },
     positionsLoading: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 20,
+        paddingVertical: 24,
+        marginTop: 8,
     },
     positionsLoadingText: {
         color: COLORS.greyMid,
         marginLeft: 10,
         fontSize: 14,
+        fontWeight: '500',
     },
     noPositions: {
         alignItems: 'center',
-        paddingVertical: 20,
+        paddingVertical: 24,
+        marginTop: 8,
     },
     noPositionsText: {
         color: COLORS.greyMid,
         fontSize: 14,
+        fontWeight: '500',
     },
     positionCard: {
         backgroundColor: '#374151', // Darker teal background to match image

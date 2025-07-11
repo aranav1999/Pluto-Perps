@@ -60,7 +60,7 @@ const PerpsScreen = () => {
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
-  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
+  const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
 
   // Pan responder for market modal
   const pan = useRef(new Animated.ValueXY()).current;
@@ -315,6 +315,7 @@ const PerpsScreen = () => {
               isLoadingPositions={isLoadingPositions}
               onClosePosition={handleClosePosition}
               onEditStopLoss={handleEditStopLoss}
+              onRefresh={fetchUserPositions}
             />
           </ScrollView>
         </KeyboardAvoidingView>
