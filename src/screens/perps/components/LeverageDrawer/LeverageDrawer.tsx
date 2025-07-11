@@ -12,9 +12,16 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import ReanimatedAnimated, {
+    useSharedValue,
+    useAnimatedStyle,
+    withSpring,
+    withTiming,
+} from 'react-native-reanimated';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import styles from './styles';
+import { Ionicons } from '@expo/vector-icons';
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -23,14 +30,17 @@ interface LeverageDrawerProps {
     isLong: boolean;
     selectedMarketSymbol: string;
     orderAmount: number;
-    onPlaceOrder: (leverage: number) => void;
+    onPlaceOrder: (leverage: number) => Promise<{ success: boolean; message?: string }>;
     isProcessingOrder: boolean;
     currentPrice?: number;
     marketIndex?: number;
+    freeCollateral?: number;
 }
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.85;
+const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.65;
+
+// Remove CustomToast component definition since it's no longer used
 
 const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     visible,
@@ -43,10 +53,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     isProcessingOrder,
     currentPrice,
     marketIndex,
+    freeCollateral = 0,
 }) => {
     const [leverage, setLeverage] = useState(10);
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
     const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(null);
+    // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
     const dragY = useRef(new Animated.Value(0)).current;
@@ -55,20 +67,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Calculate order details
     const price = currentPrice || 154.54; // Use current price from chart or recent fallback
 
-    // Debug logging
-    console.log('Liquidation calculation:', {
-        currentPrice,
-        price,
-        leverage,
-        isLong,
-        calculation: isLong ? `${price} * (1 - 1/${leverage}) = ${price * (1 - 1 / leverage)}` : `${price} * (1 + 1/${leverage}) = ${price * (1 + 1 / leverage)}`
-    });
-
     // Position size is the total notional value (order amount * leverage)
     const positionSize = orderAmount * leverage;
 
     // Base asset amount is how much of the underlying asset we're trading
-    const baseAssetAmount = orderAmount / price;
+    // This should be calculated from the position size, not the order amount
+    const baseAssetAmount = positionSize / price;
 
     // Liquidation price calculation for perpetual futures
     // Basic formula: For Long positions, liquidation occurs when price drops by (1/leverage)
@@ -151,7 +155,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Close the drawer before navigation
             onClose();
 
-            navigation.navigate('StopLossScreen' as never, {
+            (navigation as any).navigate('StopLossScreen', {
                 marketIndex,
                 currentPrice: priceToUse,
                 positionSize: orderAmount,
@@ -161,7 +165,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 existingTakeProfit: takeProfitPrice,
                 onPricesSet: handlePricesSet,
                 isFromLeverageDrawer: true,
-            } as never);
+            });
             console.log('Navigation call completed successfully');
         } catch (error) {
             console.error('Navigation error:', error);
@@ -194,7 +198,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Close the drawer before navigation
             onClose();
 
-            navigation.navigate('StopLossScreen' as never, {
+            (navigation as any).navigate('StopLossScreen', {
                 marketIndex,
                 currentPrice: priceToUse,
                 positionSize: orderAmount,
@@ -204,7 +208,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 existingTakeProfit: takeProfitPrice,
                 onPricesSet: handlePricesSet,
                 isFromLeverageDrawer: true,
-            } as never);
+            });
             console.log('Navigation call completed successfully');
         } catch (error) {
             console.error('Navigation error:', error);
@@ -431,8 +435,22 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         );
     };
 
-    const handlePlaceOrder = () => {
-        onPlaceOrder(leverage);
+    const handlePlaceOrder = async () => {
+        try {
+            const result = await onPlaceOrder(leverage);
+
+            if (result.success) {
+                // Don't show toast here - it's handled in parent component
+                // Close drawer after successful order
+                setTimeout(() => {
+                    onClose();
+                }, 100);
+            }
+            // Don't show error toast here either - parent handles it
+        } catch (error) {
+            console.error('Order placement error:', error);
+            // Error handling is done in parent component
+        }
     };
 
     if (!visible) return null;
@@ -444,6 +462,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             onRequestClose={onClose}
             animationType="none"
         >
+            {/* Remove CustomToast component - no longer needed */}
+
             {/* Backdrop */}
             <TouchableWithoutFeedback onPress={onClose}>
                 <Animated.View
@@ -487,7 +507,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
                             </Text>
                         </View>
-                        <View style={styles.closeButton} />
+                        <View style={styles.headerRight}>
+                            <Text style={styles.availableLabel}>Available</Text>
+                            <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
+                            {/* Remove temporary debug button - issue is fixed */}
+                        </View>
                     </View>
 
                     {/* Leverage Slider */}
@@ -537,7 +561,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
                         </View>
 
-                        <View style={styles.summaryRowWithIcon}>
+                        {/* <View style={styles.summaryRowWithIcon}>
                             <Text style={styles.summaryLabel}>Stop Loss</Text>
                             <View style={styles.summaryValueWithIcon}>
                                 <Text style={styles.summaryValue}>
@@ -571,7 +595,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                     <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
                                 </TouchableOpacity>
                             </View>
-                        </View>
+                        </View> */}
                     </View>
                 </View>
 

@@ -1,0 +1,609 @@
+import React, { useState, useRef } from 'react';
+import {
+  View,
+  Text,
+  Animated,
+  PanResponder,
+  Dimensions,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import COLORS from '@/assets/colors';
+import styles from './styles';
+import SVGS from '@/assets/svgs';
+
+interface FixedTradeSliderProps {
+  amount: string;
+  isLoadingBalance: boolean;
+  onLongPress: () => void;
+  onShortPress: () => void;
+}
+
+const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
+  amount,
+  isLoadingBalance,
+  onLongPress,
+  onShortPress,
+}) => {
+  // Slider state and animations
+  const [sliderAnimation] = useState(new Animated.Value(0));
+  const [isSliding, setIsSliding] = useState(false);
+  const [dragDirection, setDragDirection] = useState<'long' | 'short' | null>(null);
+  
+  // Liquid animation refs
+  const liquidAnim1 = useRef(new Animated.Value(0)).current;
+  const liquidAnim2 = useRef(new Animated.Value(0)).current;
+  const liquidAnim3 = useRef(new Animated.Value(0)).current;
+
+  // Handle border animation
+  const borderColorAnim = useRef(new Animated.Value(0)).current;
+  
+  // Background gradient animations
+  const leftGradientProgress = useRef(new Animated.Value(0)).current;
+  const rightGradientProgress = useRef(new Animated.Value(0)).current;
+  
+  // Text fade animations
+  const shortTextOpacity = useRef(new Animated.Value(1)).current;
+  const longTextOpacity = useRef(new Animated.Value(1)).current;
+
+  // Arrow shimmer animations
+  const leftArrowShimmer = useRef(new Animated.Value(0)).current;
+  const rightArrowShimmer = useRef(new Animated.Value(0)).current;
+  const arrowsOpacity = useRef(new Animated.Value(1)).current;
+
+  const screenWidth = Dimensions.get('window').width;
+  const sliderWidth = screenWidth - 64; // Account for padding
+  const dragThreshold = sliderWidth * 0.3; // Reduced from 0.7 to 0.5 for easier triggering
+
+  const isDisabled = !amount || parseFloat(amount) <= 0 || isLoadingBalance;
+
+  // Start shimmer animations
+  React.useEffect(() => {
+    if (!isSliding && !isDisabled) {
+      // Left arrow shimmer
+      const leftShimmerAnimation = Animated.loop(
+        Animated.sequence([
+          Animated.timing(leftArrowShimmer, {
+            toValue: 1,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(leftArrowShimmer, {
+            toValue: 0,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      // Right arrow shimmer (offset by 750ms for alternating effect)
+      const rightShimmerAnimation = Animated.loop(
+        Animated.sequence([
+          Animated.delay(750),
+          Animated.timing(rightArrowShimmer, {
+            toValue: 1,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(rightArrowShimmer, {
+            toValue: 0,
+            duration: 1500,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      leftShimmerAnimation.start();
+      rightShimmerAnimation.start();
+
+      return () => {
+        leftShimmerAnimation.stop();
+        rightShimmerAnimation.stop();
+      };
+    }
+  }, [isSliding, isDisabled, leftArrowShimmer, rightArrowShimmer]);
+
+  // Start liquid animations
+  React.useEffect(() => {
+    const createLiquidAnimation = (animValue: Animated.Value, delay: number) => {
+      return Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(animValue, {
+            toValue: 1,
+            duration: 4000 + Math.random() * 2000,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animValue, {
+            toValue: 0,
+            duration: 4000 + Math.random() * 2000,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+    };
+
+    const anim1 = createLiquidAnimation(liquidAnim1, 0);
+    const anim2 = createLiquidAnimation(liquidAnim2, 1500);
+    const anim3 = createLiquidAnimation(liquidAnim3, 3000);
+
+    const animationGroup = Animated.parallel([anim1, anim2, anim3]);
+    animationGroup.start();
+
+    return () => {
+      animationGroup.stop();
+    };
+  }, [liquidAnim1, liquidAnim2, liquidAnim3]);
+
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    
+    onPanResponderGrant: () => {
+      console.log('🎯 Slider drag started', { amount, isLoadingBalance });
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) {
+        console.log('❌ Slider blocked - invalid conditions');
+        return;
+      }
+      setIsSliding(true);
+      console.log('✅ Slider ready for drag');
+      
+      // Fade out arrows when dragging starts
+      Animated.timing(arrowsOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+    },
+    
+    onPanResponderMove: (_, gestureState) => {
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) return;
+      
+      const { dx } = gestureState;
+      // Simple direct mapping - no position tracking needed
+      const normalizedDx = Math.max(-sliderWidth / 2, Math.min(sliderWidth / 2, dx));
+      
+      // Always update slider position immediately for smooth movement
+      sliderAnimation.setValue(normalizedDx);
+      
+      // Calculate progress for gradients (0 to 1)
+      const progress = Math.min(Math.abs(normalizedDx) / (sliderWidth / 2), 1);
+      
+      // More sensitive border color transition (changes sooner)
+      const borderSensitivity = sliderWidth / 3; // More sensitive than sliderWidth / 2
+      const borderValue = Math.max(-1, Math.min(1, normalizedDx / borderSensitivity));
+      borderColorAnim.setValue(borderValue);
+      
+      // Update direction for triggering actions (but don't affect animations)
+      if (dx > 10) {
+        setDragDirection('long');
+      } else if (dx < -10) {
+        setDragDirection('short');
+      }
+      
+      // Simple binary logic - eliminates center glitches
+      if (normalizedDx >= 0) {
+        // Moving right or at center - show green gradient on left, fade short text
+        leftGradientProgress.setValue(progress * 0.8);
+        rightGradientProgress.setValue(0);
+        shortTextOpacity.setValue(Math.max(0, 1 - progress));
+        longTextOpacity.setValue(1);
+      } else {
+        // Moving left - show red gradient on right, fade long text
+        rightGradientProgress.setValue(progress * 0.8);
+        leftGradientProgress.setValue(0);
+        longTextOpacity.setValue(Math.max(0, 1 - progress));
+        shortTextOpacity.setValue(1);
+      }
+    },
+    
+    onPanResponderRelease: (_, gestureState) => {
+      console.log('🏁 Slider drag ended', { 
+        amount, 
+        isLoadingBalance, 
+        dx: gestureState.dx, 
+        dragDirection,
+        dragThreshold 
+      });
+
+      // Fade arrows back in when dragging ends
+      Animated.timing(arrowsOpacity, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+
+      Animated.timing(borderColorAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: false,
+      }).start();
+      
+      // Reset gradient animations
+      Animated.parallel([
+        Animated.timing(leftGradientProgress, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        Animated.timing(rightGradientProgress, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        // Reset text opacity animations
+        Animated.timing(shortTextOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(longTextOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) {
+        console.log('❌ Release blocked - invalid conditions');
+        return;
+      }
+      
+      const { dx } = gestureState;
+      const shouldTrigger = Math.abs(dx) >= dragThreshold;
+      
+      console.log('🎯 Trigger check:', { 
+        shouldTrigger, 
+        absDx: Math.abs(dx), 
+        threshold: dragThreshold 
+      });
+      
+      if (shouldTrigger && dragDirection === 'long' && dx > 0) {
+        console.log('🚀 LONG ACTION TRIGGERED!');
+        onLongPress(); // Action is now instant
+        // Animate slider back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
+      } else if (shouldTrigger && dragDirection === 'short' && dx < 0) {
+        console.log('📉 SHORT ACTION TRIGGERED!');
+        onShortPress(); // Action is now instant
+        // Animate slider back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
+      } else {
+        console.log('🔄 Resetting slider - trigger conditions not met');
+        // Reset animation back to center
+        Animated.timing(sliderAnimation, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: false,
+        }).start();
+      }
+      
+      setIsSliding(false);
+      setDragDirection(null);
+    },
+  });
+  
+  const animatedBorderColor = borderColorAnim.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: ['#FF3B30', COLORS.brandPrimaryBorder, COLORS.successGreen],
+  });
+
+  // Arrow opacity interpolations for shimmer effect
+  const leftArrowOpacity = leftArrowShimmer.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0.5, 1, 0.5],
+  });
+
+  const rightArrowOpacity = rightArrowShimmer.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0.5, 1, 0.5],
+  });
+
+  const blob1Style = {
+    transform: [
+      {
+        translateX: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-30, 30, -30],
+        }),
+      },
+      {
+        translateY: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-30, 25, -30],
+        }),
+      },
+      {
+        scale: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.5, 1],
+        }),
+      },
+      {
+        rotate: liquidAnim1.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['0deg', '360deg'],
+        }),
+      },
+    ],
+    opacity: liquidAnim1.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [0.5, 0.9, 0.5],
+    }),
+  };
+
+  const blob2Style = {
+    transform: [
+      {
+        translateX: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [35, -25, 35],
+        }),
+      },
+      {
+        translateY: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [30, -30, 30],
+        }),
+      },
+      {
+        scale: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.6, 1],
+        }),
+      },
+      {
+        rotate: liquidAnim2.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['360deg', '0deg'],
+        }),
+      },
+    ],
+    opacity: liquidAnim2.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [0.6, 0.8, 0.6],
+    }),
+  };
+
+  const blob3Style = {
+    transform: [
+      {
+        translateX: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [10, -10, 10],
+        }),
+      },
+      {
+        translateY: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-25, 25, -25],
+        }),
+      },
+      {
+        scale: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.3, 1],
+        }),
+      },
+    ],
+    opacity: 0.4,
+  };
+
+
+  return (
+    <View style={styles.fixedSliderWrapper}>
+      <View style={styles.sliderContainer}>
+        {/* Enhanced Background Track with gradient borders */}
+        <View style={styles.sliderTrack}>
+          {/* Background gradient */}
+          <LinearGradient
+            colors={[COLORS.darkerBackground, COLORS.lighterBackground, COLORS.darkerBackground]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.sliderTrackGradient}
+          />
+
+          {/* Left gradient overlay (green for long actions) */}
+          <Animated.View
+            style={[
+              styles.gradientOverlay,
+              styles.leftGradientOverlay,
+              {
+                opacity: leftGradientProgress,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={['rgba(34, 197, 94, 0.7)', 'rgba(34, 197, 94, 0.5)', 'rgba(34, 197, 94, 0.2)', 'rgba(34, 197, 94, 0.05)', 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.gradientOverlayInner}
+            />
+          </Animated.View>
+
+          {/* Right gradient overlay (red for short actions) */}
+          <Animated.View
+            style={[
+              styles.gradientOverlay,
+              styles.rightGradientOverlay,
+              {
+                opacity: rightGradientProgress,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={['transparent', 'rgba(255, 59, 48, 0.05)', 'rgba(255, 59, 48, 0.2)', 'rgba(255, 59, 48, 0.5)', 'rgba(255, 59, 48, 0.7)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.gradientOverlayInner}
+            />
+          </Animated.View>
+
+          {/* Enhanced Labels with better positioning */}
+          <View style={styles.sliderLabels}>
+            <View style={styles.longLabel}>
+              <Animated.View 
+                style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  gap: 6,
+                  opacity: shortTextOpacity 
+                }}
+              >
+                <SVGS.ShortArrow />
+                <Text style={styles.longLabelText}>Short</Text>
+              </Animated.View>
+            </View>
+            <View style={styles.centerSection} />
+            <View style={styles.shortLabel}>
+              <Animated.View 
+                style={{ 
+                  flexDirection: 'row', 
+                  alignItems: 'center', 
+                  gap: 6,
+                  opacity: longTextOpacity 
+                }}
+              >
+                <Text style={styles.shortLabelText}>Long</Text>
+                <SVGS.LongArrow />
+              </Animated.View>
+            </View>
+          </View>
+
+          {/* Enhanced Draggable Handle with glow effect */}
+          <Animated.View
+            style={[
+              styles.sliderHandle,
+              {
+                borderColor: animatedBorderColor,
+                transform: [
+                  {
+                    translateX: sliderAnimation,
+                  },
+                ],
+              },
+              isDisabled && styles.sliderHandleDisabled,
+            ]}
+            {...panResponder.panHandlers}
+          >
+            <LinearGradient
+              colors={
+                isDisabled
+                  ? [
+                      'rgba(153, 153, 153, 0.2)',
+                      'rgba(183, 183, 183, 0.2)',
+                    ]
+                  : [COLORS.brandPrimaryLight, COLORS.brandPrimaryMedium]
+              }
+              style={styles.sliderHandleGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            >
+              {/* Liquid Gradient Animation */}
+              <View style={styles.liquidContainer}>
+                {/* Base layer with soft glow */}
+                <Animated.View style={[styles.liquidBlob, styles.liquidGlow, blob1Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.3)', 'rgba(255, 59, 48, 0.3)', 'rgba(34, 197, 94, 0.2)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </Animated.View>
+                
+                {/* Primary liquid blobs with better blending */}
+                <Animated.View style={[styles.liquidBlob, blob1Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.8)', 'rgba(255, 59, 48, 0.6)', 'rgba(34, 197, 94, 0.4)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </Animated.View>
+                
+                <Animated.View style={[styles.liquidBlob, blob2Style]}>
+                  <LinearGradient
+                    colors={['rgba(255, 59, 48, 0.7)', 'rgba(34, 197, 94, 0.6)', 'rgba(255, 59, 48, 0.4)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 1, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                  />
+                </Animated.View>
+                
+                <Animated.View style={[styles.liquidBlob, blob3Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.5)', 'rgba(255, 59, 48, 0.5)', 'rgba(34, 197, 94, 0.3)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0.5, y: 0 }}
+                    end={{ x: 0.5, y: 1 }}
+                  />
+                </Animated.View>
+                
+                {/* Overlay blending layer */}
+                <View style={styles.liquidOverlay}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.2)', 'transparent', 'rgba(255, 59, 48, 0.2)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </View>
+              </View>
+            </LinearGradient>
+          </Animated.View>
+
+          {/* Shimmering Double Arrow Indicators */}
+          {!isDisabled && (
+            <>
+              {/* Left Double Arrow (Short) */}
+              <Animated.View
+                style={[
+                  styles.shimmerArrow,
+                  styles.shimmerArrowLeft,
+                  {
+                    opacity: Animated.multiply(arrowsOpacity, leftArrowOpacity),
+                  },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={[styles.shimmerArrowText, styles.shimmerArrowTextShort]}>‹‹</Text>
+              </Animated.View>
+
+              {/* Right Double Arrow (Long) */}
+              <Animated.View
+                style={[
+                  styles.shimmerArrow,
+                  styles.shimmerArrowRight,
+                  {
+                    opacity: Animated.multiply(arrowsOpacity, rightArrowOpacity),
+                  },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={[styles.shimmerArrowText, styles.shimmerArrowTextLong]}>››</Text>
+              </Animated.View>
+            </>
+          )}
+        </View>
+
+        {/* Enhanced Instruction Text with gradient */}
+        <View style={styles.instructionContainer}>
+          <Text style={[styles.sliderInstructions, isDisabled && { opacity: 0.5 }]}>
+            {isDisabled
+              ? 'Enter amount to trade'
+              : ' '}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+};
+
+export default FixedTradeSlider; 

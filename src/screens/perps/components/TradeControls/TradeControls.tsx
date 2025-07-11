@@ -1,138 +1,251 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
+  TextInput,
+  Animated,
 } from 'react-native';
-import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import CloseIcon from '@/assets/svgs/CloseIcon';
 import styles from './styles';
 
 interface TradeControlsProps {
   amount: string;
   value: number;
   balance: number;
+  freeCollateral: number; // Add freeCollateral prop
   isLoadingBalance: boolean;
   hasInsufficientBalance: boolean;
   onValueChange: (val: number) => void;
-  onLongPress: () => void;
-  onShortPress: () => void;
+  onAmountChange: (amount: string) => void;
 }
 
 const TradeControls: React.FC<TradeControlsProps> = ({
   amount,
   value,
   balance,
+  freeCollateral, // Add freeCollateral prop
   isLoadingBalance,
   hasInsufficientBalance,
   onValueChange,
-  onLongPress,
-  onShortPress,
+  onAmountChange,
 }) => {
+  const [isFocused, setIsFocused] = useState(false);
+  const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
+  const [buttonAnimations] = useState({
+    half: new Animated.Value(1),
+    max: new Animated.Value(1),
+  });
+
+  const handleMaxPress = () => {
+    animateButton('max');
+    setActiveQuickAction('max');
+    // Use freeCollateral for max amount calculation instead of balance
+    const roundedAmount = parseFloat(freeCollateral.toFixed(2));
+    const maxAmount = Math.min(roundedAmount, freeCollateral).toFixed(2);
+    onAmountChange(maxAmount);
+    onValueChange(100);
+  };
+
+  const handleHalfPress = () => {
+    animateButton('half');
+    setActiveQuickAction('half');
+    // Use freeCollateral for half amount calculation instead of balance
+    const halfBalance = freeCollateral * 0.5;
+    const roundedAmount = parseFloat(halfBalance.toFixed(2));
+    const halfAmount = Math.min(roundedAmount, halfBalance).toFixed(2);
+    onAmountChange(halfAmount);
+    onValueChange(50);
+  };
+
+  const animateButton = (buttonType: 'half' | 'max') => {
+    const animation = buttonAnimations[buttonType];
+    Animated.sequence([
+      Animated.timing(animation, {
+        toValue: 0.95,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(animation, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const formatAmount = (inputAmount: string) => {
+    // Remove any non-numeric characters except decimal point
+    const cleaned = inputAmount.replace(/[^0-9.]/g, '');
+
+    // Ensure only one decimal point
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      return parts[0] + '.' + parts.slice(1).join('');
+    }
+
+    // Limit decimal places to 2
+    if (parts[1] && parts[1].length > 2) {
+      return parts[0] + '.' + parts[1].substring(0, 2);
+    }
+
+    return cleaned;
+  };
+
+  const handleAmountChange = (text: string) => {
+    const formattedText = formatAmount(text);
+    onAmountChange(formattedText);
+
+    // Don't call onValueChange here - it creates a feedback loop!
+    // The onAmountChange callback in usePerpsModals already handles percentage updates
+
+    // Clear active quick action if the amount doesn't match presets (using same precision-safe calculation)
+    const numericAmount = parseFloat(formattedText) || 0;
+    const halfBalance = freeCollateral * 0.5; // Use freeCollateral instead of balance
+    const halfRounded = parseFloat(halfBalance.toFixed(2));
+    const halfAmount = parseFloat(Math.min(halfRounded, halfBalance).toFixed(2));
+
+    const maxRounded = parseFloat(freeCollateral.toFixed(2)); // Use freeCollateral instead of balance
+    const maxAmount = parseFloat(Math.min(maxRounded, freeCollateral).toFixed(2));
+
+    if (numericAmount !== halfAmount && numericAmount !== maxAmount) {
+      setActiveQuickAction(null);
+    }
+  };
+
   return (
     <View style={styles.controlsContainer}>
-      {/* Place Order Header */}
-      <View style={styles.placeOrderHeader}>
-        <Text style={styles.placeOrderTitle}>Place Order</Text>
-        <Text style={styles.orderAmount}>${amount || '0'}</Text>
-      </View>
-
-      {/* Exact Clone of Second Image Slider */}
-      <View style={styles.sliderSection}>
-        <View style={styles.modernSliderContainer}>
-          {/* Tick-based Track */}
-          <View style={styles.ticksContainer}>
-            {Array.from({ length: 45 }).map((_, i) => { // 5 major ticks, with 10 minor ticks between each
-              const isMajorTick = i % 11 === 0; // Major ticks are at intervals of 11
-              return (
-                <View
-                  key={i}
-                  style={[
-                    styles.tick,
-                    isMajorTick
-                      ? styles.majorTick
-                      : styles.minorTick,
-                  ]}
-                />
-              );
-            })}
-          </View>
-
-          {/* Scale markers */}
-          <View style={styles.scaleMarkersContainer}>
-            <Text style={styles.scaleMarkerLabel}>0</Text>
-            <Text style={styles.scaleMarkerLabel}>25%</Text>
-            <Text style={styles.scaleMarkerLabel}>50%</Text>
-            <Text style={styles.scaleMarkerLabel}>75%</Text>
-            <Text style={styles.scaleMarkerLabel}>100%</Text>
-          </View>
-
-          {/* Glossy Thumb */}
-          <View
-            style={[styles.modernThumbContainer, { left: `${value}%` }]}
-          >
-            <LinearGradient
-              colors={['#63D4FF', '#1AB4E3']}
-              style={styles.modernThumb}
-            >
-              <Text style={styles.modernThumbText}>
-                {Math.round(value)}%
-              </Text>
-            </LinearGradient>
-          </View>
-
-          {/* Functional slider overlay */}
-          <Slider
-            style={styles.modernSliderOverlay}
-            minimumValue={0}
-            maximumValue={100}
-            step={1}
-            minimumTrackTintColor="transparent"
-            maximumTrackTintColor="transparent"
-            thumbTintColor="transparent"
-            onValueChange={onValueChange}
-            value={value}
-          />
-        </View>
-      </View>
-
-      {/* Available Balance - below slider with wallet icon */}
-      <View style={styles.bottomBalanceSection}>
-        <View style={styles.balanceWithIcon}>
-          <Text style={styles.availableBalanceText}>Available Balance</Text>
-        </View>
-        <Text style={styles.balanceValue}>
-          ${isLoadingBalance ? '0.00' : balance.toFixed(2)}
-        </Text>
-      </View>
-
-      {/* Spacer to push Long/Short buttons down and create space for scrolling */}
-      <View style={styles.contentSpacer} />
-
-      {/* Bottom padding to ensure content doesn't hide behind fixed buttons */}
-      <View style={styles.bottomPadding} />
-
-      {/* Fixed Action Buttons */}
-      <View style={styles.fixedActionButtonsWrapper}>
-        <View style={styles.fixedActionButtonsContainer}>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.longButton]}
-            onPress={onLongPress}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Long</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.shortButton]}
-            onPress={onShortPress}
-            disabled={isLoadingBalance}
-          >
-            <Text style={styles.actionButtonText}>Short</Text>
+      {/* Compact Header */}
+      <View style={styles.compactHeader}>
+        <Text style={styles.sectionTitle}>Place Order</Text>
+        <View style={styles.balanceSection}>
+          <Text style={styles.balanceLabel}>Available:</Text>
+          <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
+            <Text style={[
+              styles.balanceAmount,
+              freeCollateral > 0 && styles.balanceAmountClickable // Use freeCollateral for clickable state
+            ]}>
+              ${isLoadingBalance ? '0.00' : freeCollateral.toFixed(2)} {/* Use freeCollateral instead of balance */}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Compact Input Row */}
+      <View style={styles.inputRow}>
+        <View style={styles.inputWrapper}>
+          <View style={[
+            styles.compactInputContainer,
+            isFocused && styles.inputContainerFocused,
+            hasInsufficientBalance && styles.inputContainerError
+          ]}>
+            <Text style={styles.compactCurrencySymbol}>$</Text>
+            <TextInput
+              style={styles.compactAmountInput}
+              value={amount}
+              onChangeText={handleAmountChange}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              placeholder="0.00"
+              placeholderTextColor={COLORS.greyMid}
+              keyboardType="decimal-pad"
+              editable={!isLoadingBalance}
+              returnKeyType="done"
+              selectTextOnFocus
+              autoCorrect={false}
+              spellCheck={false}
+            />
+            {amount && (
+              <TouchableOpacity
+                onPress={() => onAmountChange('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.clearButton}
+              >
+                <CloseIcon />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* Inline Quick Actions */}
+        <View style={styles.inlineQuickActions}>
+          <Animated.View style={{ transform: [{ scale: buttonAnimations.half }] }}>
+            {activeQuickAction === 'half' ? (
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={[styles.compactQuickButton, styles.activeQuickButton]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <TouchableOpacity
+                  style={styles.compactQuickButtonInner}
+                  onPress={handleHalfPress}
+                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.compactQuickText, styles.activeQuickText]}>50%</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            ) : (
+              <TouchableOpacity
+                style={styles.compactQuickButton}
+                onPress={handleHalfPress}
+                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                activeOpacity={0.7}
+              >
+                <Text style={styles.compactQuickText}>50%</Text>
+              </TouchableOpacity>
+            )}
+          </Animated.View>
+
+          <Animated.View style={{ transform: [{ scale: buttonAnimations.max }] }}>
+            {activeQuickAction === 'max' ? (
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={[styles.compactQuickButton, styles.activeQuickButton]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <TouchableOpacity
+                  style={styles.compactQuickButtonInner}
+                  onPress={handleMaxPress}
+                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.compactQuickText, styles.activeQuickText]}>Max</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            ) : (
+              <TouchableOpacity
+                style={styles.compactQuickButton}
+                onPress={handleMaxPress}
+                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                activeOpacity={0.7}
+              >
+                <Text style={styles.compactQuickText}>Max</Text>
+              </TouchableOpacity>
+            )}
+          </Animated.View>
+        </View>
+      </View>
+
+      {/* Status Messages */}
+      {hasInsufficientBalance && (
+        <Animated.View style={styles.statusMessage}>
+          <Text style={styles.errorText}>💡 Insufficient balance</Text>
+        </Animated.View>
+      )}
+
+      {amount && !hasInsufficientBalance && (
+        <View style={styles.statusMessage}>
+          <Text style={styles.percentageText}>
+            {Math.round(value)}% of available balance
+          </Text>
+        </View>
+      )}
     </View>
   );
 };

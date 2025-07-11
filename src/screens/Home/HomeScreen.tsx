@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { SafeAreaView, View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions } from 'react-native';
-import { useNavigation, CommonActions } from '@react-navigation/native';
+import { useNavigation, CommonActions, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +16,17 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
-import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
+import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { NetWorthShimmer } from '@/shared/components';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import CustomToast from '@/shared/components/CustomToast';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -31,6 +37,7 @@ export default function HomeScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<HomeScreenNavigationProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const { refreshAllData } = useBalanceRefresh(); // Add comprehensive refresh hook
 
   // State for manage tokens drawer
   const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
@@ -53,12 +60,57 @@ export default function HomeScreen() {
   // State for holdings section tabs
   const [activeHoldingsTab, setActiveHoldingsTab] = useState<'holdings' | 'perps'>('holdings');
 
+  // State for cash details drawer
+  const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
+
+  // Toast state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
+
+  // Toast functions to pass down to components
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastShowLoading(showLoading);
+    setToastVisible(true);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setToastVisible(false);
+    setToastShowLoading(false);
+  }, []);
+
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
   const [driftUtilizedCollateral, setDriftUtilizedCollateral] = useState<number>(0);
   const [driftUnrealizedProfit, setDriftUnrealizedProfit] = useState<number>(0);
   const [isDriftLoading, setIsDriftLoading] = useState(true);
   const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
+
+  // Store the positions refresh function
+  const [refreshPositions, setRefreshPositions] = useState<(() => void) | null>(null);
+
+  // Create a callback to receive the refresh function from Holdings
+  const handleRefreshPositions = useCallback((refreshFunc: () => void) => {
+    console.log('📥 HomeScreen: Received refresh function from Holdings:', typeof refreshFunc);
+    setRefreshPositions(() => refreshFunc);
+  }, []);
+
+  // Create a stable wrapper function to avoid calling issues
+  const refreshPositionsWrapper = useCallback(() => {
+    try {
+      if (refreshPositions && typeof refreshPositions === 'function') {
+        console.log('🔄 Calling refreshPositions function');
+        refreshPositions();
+      } else {
+        console.warn('refreshPositions is not available or not a function:', typeof refreshPositions);
+      }
+    } catch (error) {
+      console.error('Error calling refreshPositions:', error);
+    }
+  }, [refreshPositions]);
 
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
@@ -93,6 +145,35 @@ export default function HomeScreen() {
     isInitialized
   } = portfolioState;
 
+  // Loading state - show loading if either API is loading and we don't have initialized data
+  const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
+
+  // ✅ Watch for portfolio cache invalidation to trigger refresh
+  useEffect(() => {
+    // If cache was invalidated (lastUpdated is null and we're not initialized), 
+    // and we have a wallet address, trigger a refresh
+    if (!portfolioState.isInitialized && 
+        !portfolioState.lastUpdated && 
+        walletAddress && 
+        !loading) {
+      console.log('🔄 HomeScreen: Portfolio cache invalidated, refreshing balances');
+      dispatch(fetchAllPortfolioData(walletAddress));
+    }
+  }, [portfolioState.isInitialized, portfolioState.lastUpdated, walletAddress, loading, dispatch]);
+
+  // ✅ Clear cached balances when fresh data comes in to ensure UI shows correct values
+  useEffect(() => {
+    if (portfolioState.lastUpdated && portfolioState.isInitialized) {
+      console.log('🔄 HomeScreen: Fresh portfolio data received, clearing cached balances');
+      // Reset cached values to force using fresh Redux data
+      setCachedSpotBalance(0);
+      setCachedPerpBalance(0);
+      setHasLoadedFromCache(false);
+    }
+  }, [portfolioState.lastUpdated, portfolioState.isInitialized]);
+  
+
+
   // Memoized portfolio values to prevent unnecessary re-renders
   const stablePortfolioData = React.useMemo(() => ({
     totalValue: totalPortfolioValue, // Always use computed total that includes perp balance
@@ -123,16 +204,13 @@ export default function HomeScreen() {
   const holdingsSectionOpacity = useRef(new Animated.Value(0)).current;
   const holdingsSectionTranslateY = useRef(new Animated.Value(30)).current;
 
-  // Loading state - show loading if either API is loading and we don't have initialized data
-  const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
-
   // Error state - show error only if both APIs failed
   const error = heliusError && birdeyeError;
 
   // Calculate SOL value
   const solValue = solBalance * solPrice;
 
-  // Calculate spot wallet value (SOL + tokens from birdeye, excluding perp)
+  // Calculate spot wallet value (SOL + tokens from birdeye, excluding perp) - memoized for stability
   const spotWalletValue = React.useMemo(() => {
     // Exclude SOL from token values to avoid double-counting since Birdeye includes SOL as a token
     const tokenValue = birdeyeData.tokens?.reduce((total, token) => {
@@ -145,8 +223,38 @@ export default function HomeScreen() {
     return solValue + tokenValue;
   }, [solValue, birdeyeData.tokens]);
 
+  // ✅ Stable balance states that prioritize cached data
+  const [cachedSpotBalance, setCachedSpotBalance] = useState<number>(0);
+  const [cachedPerpBalance, setCachedPerpBalance] = useState<number>(0);
+  const [hasLoadedFromCache, setHasLoadedFromCache] = useState<boolean>(false);
+
+  // ✅ Initialize cached values on mount if data is already available
+  React.useEffect(() => {
+    if (spotWalletValue > 0 && cachedSpotBalance === 0) {
+      setCachedSpotBalance(spotWalletValue);
+      setHasLoadedFromCache(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (perpBalance !== undefined && perpBalance > 0 && cachedPerpBalance === 0) {
+      setCachedPerpBalance(perpBalance);
+      setHasLoadedFromCache(true);
+    }
+  }, []);
+
+  // ✅ Stable values for BalanceSection - always show cached data
+  const stableSpotBalance = cachedSpotBalance > 0 ? cachedSpotBalance : spotWalletValue;
+  const stablePerpBalance = cachedPerpBalance !== undefined ? cachedPerpBalance : perpBalance || 0;
+
+  // ✅ Smart loading state - only show loading if we don't have any cached data
+  const balanceSectionIsLoading = !hasLoadedFromCache && (loading || perpBalanceLoading) && stableSpotBalance === 0 && stablePerpBalance === 0;
+
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;
+
+  // ✅ Smart loading for net worth - only show shimmer if no cached data exists
+  const showNetWorthShimmer = loading && displayTotalValue === 0 && !hasLoadedFromCache;
 
   // Animation value for 3D transform effect
   const screenAnimation = useRef(new Animated.Value(0)).current;
@@ -184,13 +292,6 @@ export default function HomeScreen() {
     }),
   };
 
-  // Pull to refresh handler
-  const onRefresh = useCallback(() => {
-    if (walletAddress) {
-      dispatch(fetchAllPortfolioData(walletAddress));
-    }
-  }, [dispatch, walletAddress]);
-
   // Auto-fetch portfolio data on component mount and wallet change - memoized dispatch
   const fetchPortfolioData = React.useCallback(() => {
     if (walletAddress && !isInitialized) {
@@ -203,78 +304,91 @@ export default function HomeScreen() {
     fetchPortfolioData();
   }, [fetchPortfolioData]);
 
-  // Load drift data effect
+  // ✅ Enhanced onRefresh to include both spot and perp data
+  const onRefresh = useCallback(async () => {
+    if (walletAddress) {
+      console.log('🔄 HomeScreen: Comprehensive manual refresh triggered (spot + perp data)');
+      
+      // Use the comprehensive refresh that includes both spot and perp data
+      await refreshAllData();
+    }
+  }, [refreshAllData, walletAddress]);
+
+  // Load drift data effect - should not fetch, only trigger refresh if needed
   useEffect(() => {
-    const loadDriftData = async () => {
-      if (isDriftInitializing) {
-        dispatch(setPerpBalanceLoading(true));
+    const manageDriftData = async () => {
+      if (!walletAddress) {
+        // No wallet, do nothing
         return;
       }
 
-      if (!driftService) {
-        dispatch(setPerpBalanceLoading(false));
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        return;
-      }
+      // ⚡ PRIORITY 0: Check for cached balances first for instant display
+      if (perpBalance === 0 && !hasLoadedFromCache) {
+        try {
+          // Load cached perp balance
+          const cachedBalance = await driftBalanceCache.getCachedBalance(walletAddress);
+          if (cachedBalance) {
+            console.log('⚡ HomeScreen: Using cached drift balance for instant display:', cachedBalance.balance);
 
-      try {
-        dispatch(setPerpBalanceLoading(true));
+            // Show cached data immediately
+            dispatch(setPerpBalance({
+              balance: cachedBalance.balance,
+              hasUserAccount: cachedBalance.hasUserAccount
+            }));
+            setDriftAvailableCollateral(cachedBalance.freeCollateral);
+            setDriftUtilizedCollateral(cachedBalance.marginRequirement);
+            setDriftUnrealizedProfit(cachedBalance.unrealizedPnl + cachedBalance.unrealizedFundingPnl);
+            setHasDriftUserAccount(cachedBalance.hasUserAccount);
+            setHasLoadedFromCache(true);
+          }
 
-        // Check if user account exists
-        const userExists = await driftService.hasUserAccount();
-
-        if (userExists) {
-          // Get financial data from drift
-          const [
-            totalCollateral,
-            freeCollateral,
-            marginRequirement,
-            unrealizedPnl,
-            unrealizedFundingPnl
-          ] = await Promise.all([
-            driftService.getTotalCollateral(),
-            driftService.getFreeCollateral(),
-            driftService.getMarginRequirement(),
-            driftService.getUnrealizedPerpPnl(),
-            driftService.getUnrealizedFundingPnl()
-          ]);
-
-          // Convert from BN to number (assuming USDC with 6 decimals)
-          const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-          const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-          const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
-          const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-          const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
-
-          // Use total collateral as the perp balance
-          dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
-
-          setDriftAvailableCollateral(freeCollateralUsd);
-          setDriftUtilizedCollateral(marginRequirementUsd);
-          setDriftUnrealizedProfit(unrealizedPnlUsd + unrealizedFundingPnlUsd);
-          setHasDriftUserAccount(true);
-        } else {
-          dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-          setDriftAvailableCollateral(0);
-          setDriftUtilizedCollateral(0);
-          setDriftUnrealizedProfit(0);
-          setHasDriftUserAccount(false);
+          // Load cached spot balance
+          const cachedSpotBalanceData = await driftBalanceCache.getCachedSpotBalance(walletAddress);
+          if (cachedSpotBalanceData) {
+            console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalanceData.balance);
+            setCachedSpotBalance(cachedSpotBalanceData.balance);
+            setHasLoadedFromCache(true);
+          }
+        } catch (error) {
+          console.warn('⚠️ HomeScreen: Error loading cached balance:', error);
         }
-      } catch (error) {
-        console.error('Error loading drift data:', error);
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        setDriftAvailableCollateral(0);
-        setDriftUtilizedCollateral(0);
-        setDriftUnrealizedProfit(0);
-        setHasDriftUserAccount(false);
-      } finally {
-        dispatch(setPerpBalanceLoading(false));
+      }
+      
+      // PRIORITY 1: Check if a refresh is needed
+      const currentTime = Date.now();
+      const balanceAge = portfolioState.lastUpdated ? currentTime - portfolioState.lastUpdated : Infinity;
+      const isStaleBalance = balanceAge > 5 * 60 * 1000; // 5 minutes
+      
+      // If we don't have a perp balance OR it's stale, trigger a refresh
+      if ((perpBalance === 0 && hasPerpUserAccount === false) || isStaleBalance) {
+        // Don't fetch directly - dispatch the thunk to refresh
+        if (!perpBalanceLoading) {
+          console.log('🔄 HomeScreen: Stale or missing perp balance, dispatching refresh...');
+          dispatch(refreshPerpBalance(walletAddress));
+        }
+      } else {
+        // If we have fresh data, update the UI with it
+        const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
+        if (additionalData) {
+          setDriftAvailableCollateral(additionalData.freeCollateral || 0);
+          setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
+          setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
+        }
+        setHasDriftUserAccount(hasPerpUserAccount);
         setIsDriftLoading(false);
       }
     };
 
-    loadDriftData();
-  }, [driftService, isDriftInitializing, dispatch]);
+    manageDriftData();
+  }, [
+    walletAddress, 
+    dispatch, 
+    perpBalance, 
+    hasPerpUserAccount, 
+    perpBalanceLoading, 
+    portfolioState.lastUpdated,
+    hasLoadedFromCache
+  ]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {
@@ -543,6 +657,29 @@ export default function HomeScreen() {
     }
   };
 
+  const handleCashPress = () => {
+    setIsCashDrawerVisible(true);
+  };
+
+  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+    console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit });
+    // Refresh positions to show updated prices with a small delay to allow API to update
+    console.log('Refreshing positions in HomeScreen after price update with delay...');
+    // Add 2 second delay to allow API to reflect new trigger orders
+    setTimeout(() => {
+      console.log('Executing delayed position refresh in HomeScreen');
+      refreshPositionsWrapper();
+    }, 2000);
+  };
+
+  // Add focus effect to automatically refresh positions when returning to screen
+  useFocusEffect(
+    useCallback(() => {
+      console.log('🔄 HomeScreen focused - refreshing positions automatically');
+      refreshPositionsWrapper();
+    }, [refreshPositionsWrapper])
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -572,37 +709,44 @@ export default function HomeScreen() {
             <View style={styles.netWorthSection}>
               <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
 
-              {/* Container for smooth transition between dog animation and net worth value */}
+              {/* Container for smooth transition between shimmer and net worth value */}
               <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 8 }}>
-                {/* Dog Animation - shows during loading */}
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    opacity: dogAnimationOpacity,
-                  }}
-                  pointerEvents={loading ? 'auto' : 'none'}
-                >
-                  <LottieView
-                    source={dogWakingAnimation}
-                    autoPlay={loading}
-                    loop={loading}
-                    style={{ width: 100, height: 100 }}
-                  />
-                </Animated.View>
+                {/* Shimmer - shows when truly loading with no cached data */}
+                {showNetWorthShimmer ? (
+                  <NetWorthShimmer />
+                ) : (
+                  <>
+                    {/* Dog Animation - shows during loading if we have some data */}
+                    <Animated.View
+                      style={{
+                        position: 'absolute',
+                        opacity: dogAnimationOpacity,
+                      }}
+                      pointerEvents={loading && !showNetWorthShimmer ? 'auto' : 'none'}
+                    >
+                      <LottieView
+                        source={dogWakingAnimation}
+                        autoPlay={loading && !showNetWorthShimmer}
+                        loop={loading && !showNetWorthShimmer}
+                        style={{ width: 100, height: 100 }}
+                      />
+                    </Animated.View>
 
-                {/* Net Worth Value - shows after loading */}
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    opacity: netWorthOpacity,
-                    transform: [{ scale: netWorthScale }],
-                  }}
-                  pointerEvents={!loading ? 'auto' : 'none'}
-                >
-                  <Text style={styles.netWorthValue}>
-                    ${displayTotalValue.toFixed(2)}
-                  </Text>
-                </Animated.View>
+                    {/* Net Worth Value - shows after loading */}
+                    <Animated.View
+                      style={{
+                        position: 'absolute',
+                        opacity: netWorthOpacity,
+                        transform: [{ scale: netWorthScale }],
+                      }}
+                      pointerEvents={!loading ? 'auto' : 'none'}
+                    >
+                      <Text style={styles.netWorthValue}>
+                        ${displayTotalValue.toFixed(2)}
+                      </Text>
+                    </Animated.View>
+                  </>
+                )}
               </View>
             </View>
 
@@ -636,13 +780,18 @@ export default function HomeScreen() {
                 driftUnrealizedProfit={driftUnrealizedProfit}
                 onDriftDeposit={handleDriftDeposit}
                 onTransferToSpot={handleTransferToSpot}
+                onCashPress={handleCashPress}
                 formatUsd={formatUsd}
                 getProfitColor={getProfitColor}
                 getProfitPrefix={getProfitPrefix}
-                // BalanceSection props
-                spotBalance={spotWalletValue}
-                perpBalance={perpBalance}
-                balanceSectionLoading={loading || perpBalanceLoading}
+                onPricesUpdated={handlePricesUpdated}
+                onRefreshPositions={handleRefreshPositions}
+                showToast={showToast}
+                hideToast={hideToast}
+                // BalanceSection props - use stable cached values
+                spotBalance={stableSpotBalance}
+                perpBalance={stablePerpBalance}
+                balanceSectionLoading={balanceSectionIsLoading}
               />
             </Animated.View>
           </ScrollView>
@@ -700,6 +849,29 @@ export default function HomeScreen() {
         onClose={() => setIsReceiveModalVisible(false)}
         walletAddress={walletAddress || ''}
       />
+
+      {/* Cash Details Drawer */}
+      <CashDetailsDrawer
+        visible={isCashDrawerVisible}
+        onClose={() => setIsCashDrawerVisible(false)}
+        isDriftLoading={isDriftLoading}
+        driftAvailableCollateral={driftAvailableCollateral}
+        driftUtilizedCollateral={driftUtilizedCollateral}
+        driftUnrealizedProfit={driftUnrealizedProfit}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+      />
+
+              {/* Custom Toast */}
+        <CustomToast
+          message={toastMessage}
+          isVisible={toastVisible}
+          isError={toastIsError}
+          onHide={hideToast}
+          showLoading={toastShowLoading}
+          autoHide={!toastShowLoading} // Don't auto-hide when loading
+        />
     </View>
   );
 }

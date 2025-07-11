@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import {
   View,
   ScrollView,
@@ -9,9 +9,14 @@ import {
   Dimensions,
   Alert,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import CustomToast from '@/shared/components/CustomToast';
 
 import styles from './PerpsScreen.styles';
+
+// Import Redux hooks
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { selectPositionsByWallet } from '@/shared/state/perpsPositions';
 
 // Import components
 import PerpsHeader from './components/PerpsHeader';
@@ -23,7 +28,7 @@ import TokenSelectionModal from './components/TokenSelectionModal';
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
-import TradeControls from './components/TradeControls';
+import TradeControls, { FixedTradeSlider } from './components/TradeControls';
 import PerpsChart from './components/PerpsChart';
 import LeverageDrawer from './components/LeverageDrawer';
 
@@ -37,6 +42,9 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
+
+// Import balance refresh hook
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
 const DEPOSIT_TOKENS: TokenInfo[] = [
   {
@@ -66,26 +74,80 @@ const PerpsScreen = () => {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
 
+  // Get wallet address from Redux
+  const walletAddress = useAppSelector((state) => state.auth.address);
+
+  // Add balance refresh hook
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
+
+  // Toast state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
+
+  // Toast functions
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastShowLoading(showLoading);
+    setToastVisible(true);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setToastVisible(false);
+    setToastShowLoading(false);
+  }, []);
+
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
-  const { balance, hasUserAccount, isLoadingBalance, isProcessingDeposit, isProcessingWithdraw, walletBalances, handleDriftDeposit, handleWithdraw } = usePerpsBalances();
+  const { balance, hasUserAccount, isLoadingBalance, isProcessingDeposit, isProcessingWithdraw, walletBalances, freeCollateral, handleDriftDeposit, handleWithdraw } = usePerpsBalances(); // Remove forceRefreshBalance - no longer needed
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
     isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
     isTokenSelectionModalVisible, setTokenSelectionModalVisible, isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible,
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
     depositAmount, withdrawAmount, selectedToken, setSelectedToken, selectedWithdrawToken, setSelectedWithdrawToken,
-    searchQuery, chartTimeframe, currentPrice, value, amount,
-    handlePriceChange, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
+    searchQuery, chartTimeframe, currentPrice, currentPriceChange, value, amount,
+    handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
     handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
 
   const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
-  } = usePerpsOrders(selectedMarket, hasUserAccount, amount);
+  } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
-  const { positions, isLoadingPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
+  const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition, handleEditStopLoss } = usePerpsPositions(markets, hasUserAccount, fetchUserOrders);
+
+  // Add ref to track polling state
+  const positionPollingRef = useRef<{
+    interval: NodeJS.Timeout | null;
+    initialPositions: any[];
+    marketIndex: number | undefined;
+    isLong: boolean;
+  }>({
+    interval: null,
+    initialPositions: [],
+    marketIndex: undefined,
+    isLong: true,
+  });
+
+  // State for pending order shimmer
+  const [pendingOrderInfo, setPendingOrderInfo] = useState<{
+    marketSymbol: string;
+    direction: 'LONG' | 'SHORT';
+    amount: number;
+  } | undefined>(undefined);
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (positionPollingRef.current.interval) {
+        clearInterval(positionPollingRef.current.interval);
+      }
+    };
+  }, []);
 
   // Pan responder for market modal
   const pan = useRef(new Animated.ValueXY()).current;
@@ -132,14 +194,17 @@ const PerpsScreen = () => {
 
   // Navigation handlers
   const handleOpenLongOrder = () => {
+    console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
     handleOpenLeverageDrawer(true);
   };
 
   const handleOpenShortOrder = () => {
+    console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
     handleOpenLeverageDrawer(false);
   };
 
   const handleDeposit = () => {
+    console.log('💳 handleDeposit called - opening deposit modal');
     setDepositModalVisible(true);
   };
 
@@ -147,25 +212,242 @@ const PerpsScreen = () => {
     setOrdersModalVisible(true);
   };
 
-  const handlePlaceOrderFromDrawer = async (leverage: number) => {
-    // Set the order direction and place the order directly
-    try {
-      // Set the order direction first  
-      setIsLongOrder(leverageDrawerIsLong);
+  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+    console.log('Position prices updated in PerpsScreen:', { marketIndex, stopLoss, takeProfit });
+    // Refresh positions to show updated prices
+    fetchUserPositions();
+  };
 
-      // Place the order with the specified leverage
-      const success = await handlePlaceOrder(leverage);
+  // Force refresh positions function for refresh button
+  const handleRefreshPositions = () => {
+    console.log('🔄 PerpsScreen: Force refreshing positions');
+    fetchUserPositions(true); // Force refresh = true
+  };
+
+  const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
+    // Place the order directly with explicit direction to avoid race condition
+    try {
+      console.log('🎯 handlePlaceOrderFromDrawer called with:', {
+        leverage,
+        leverageDrawerIsLong,
+        timestamp: new Date().toISOString()
+      });
+
+      // Show initial placing toast with loading
+      showToast('Your order is getting placed...', false, true);
+
+      // Set pending order info for shimmer
+      setPendingOrderInfo({
+        marketSymbol: selectedMarket?.base_currency || 'SOL',
+        direction: leverageDrawerIsLong ? 'LONG' : 'SHORT',
+        amount: parseFloat(amount) || 15,
+      });
+
+      // Store initial state
+      positionPollingRef.current.initialPositions = [...positions];
+      positionPollingRef.current.marketIndex = selectedMarket?.contract_index;
+      positionPollingRef.current.isLong = leverageDrawerIsLong;
+
+      // Pass the direction explicitly to avoid race condition with state updates
+      const success = await handlePlaceOrder(leverage, leverageDrawerIsLong);
+
       if (success) {
-        handleCloseLeverageDrawer();
+        // Start polling for position confirmation
+        console.log('🔄 Starting position polling...');
+
+        // Show order filling toast with loading
+        showToast('Your order is getting filled...', false, true);
+
+        let pollCount = 0;
+        const maxPolls = 30; // Max 60 seconds (30 * 2 seconds)
+        let positionFound = false;
+
+        // Clear any existing polling
+        if (positionPollingRef.current.interval) {
+          clearInterval(positionPollingRef.current.interval);
+        }
+
+        // Start new polling
+        positionPollingRef.current.interval = setInterval(async () => {
+          // Don't continue if position already found
+          if (positionFound) {
+            return;
+          }
+
+          pollCount++;
+
+          try {
+            // Fetch latest positions with force refresh and get the returned positions
+            const freshPositions = await fetchUserPositions(true);
+
+            // Handle case where freshPositions might be undefined
+            if (!freshPositions) {
+              console.log('No positions returned from fetch');
+              return;
+            }
+
+            // Check the positions immediately
+            const initialCount = positionPollingRef.current.initialPositions.length;
+            const currentCount = freshPositions.length;
+
+            console.log(`📊 Polling attempt ${pollCount}: initial=${initialCount}, current=${currentCount}`);
+            console.log('Fresh positions:', freshPositions.map(p => ({
+              market: p.market,
+              direction: p.direction,
+              marketIndex: p.marketIndex,
+              baseAssetAmount: p.baseAssetAmount
+            })));
+
+            // Look for new position or updated position for this market
+            const targetMarketIndex = positionPollingRef.current.marketIndex;
+            const targetDirection = positionPollingRef.current.isLong ? 'LONG' : 'SHORT';
+
+            console.log(`Looking for position: marketIndex=${targetMarketIndex}, direction=${targetDirection}`);
+
+            // Find position for this market with matching direction
+            const marketPosition = freshPositions.find(p =>
+              p.marketIndex === targetMarketIndex &&
+              p.direction === targetDirection
+            );
+
+            if (marketPosition) {
+              console.log('Found market position:', marketPosition);
+
+              // Check if this position is new (not in initial positions)
+              const isNewPosition = !positionPollingRef.current.initialPositions.some(p =>
+                p.marketIndex === marketPosition.marketIndex &&
+                p.direction === marketPosition.direction &&
+                Math.abs(p.baseAssetAmount - marketPosition.baseAssetAmount) < 0.0001
+              );
+
+              console.log('Is new position?', isNewPosition);
+
+              if (isNewPosition || currentCount > initialCount) {
+                // Position confirmed!
+                positionFound = true;
+
+                if (positionPollingRef.current.interval) {
+                  clearInterval(positionPollingRef.current.interval);
+                  positionPollingRef.current.interval = null;
+                }
+
+                console.log('✅ Position confirmed!');
+
+                // Clear pending order info
+                setPendingOrderInfo(undefined);
+
+                // Refresh perp balance after successful order placement
+                console.log('🔄 Refreshing perp balance after order confirmation');
+                try {
+                  await refreshPerpBalanceOnly();
+                } catch (error) {
+                  console.warn('Failed to refresh perp balance:', error);
+                }
+
+                // Show success message without loading
+                showToast('Order placed successfully!', false, false);
+
+                // Hide toast after 3 seconds
+                setTimeout(() => {
+                  hideToast();
+                }, 3000);
+
+                return;
+              }
+            }
+
+            // Update progress toast every 6 seconds with loading
+            if (pollCount % 3 === 0 && !positionFound) {
+              const messages = [
+                'Processing your order...',
+                'Order is being filled...',
+                'Finalizing your position...'
+              ];
+              const messageIndex = Math.floor((pollCount / 3 - 1) % messages.length);
+              showToast(messages[messageIndex], false, true);
+            }
+
+            // Check if we've reached max polls
+            if (pollCount >= maxPolls && !positionFound) {
+              if (positionPollingRef.current.interval) {
+                clearInterval(positionPollingRef.current.interval);
+                positionPollingRef.current.interval = null;
+              }
+
+              console.warn('⚠️ Position polling timeout');
+
+              // Clear pending order info
+              setPendingOrderInfo(undefined);
+
+              // Show timeout message without loading
+              showToast('Order placed but confirmation pending. Please refresh.', false, false);
+
+              setTimeout(() => {
+                hideToast();
+              }, 4000);
+            }
+
+          } catch (error) {
+            console.error('Error during position polling:', error);
+
+            if (positionPollingRef.current.interval) {
+              clearInterval(positionPollingRef.current.interval);
+              positionPollingRef.current.interval = null;
+            }
+
+            // Clear pending order info
+            setPendingOrderInfo(undefined);
+
+            // Show error without loading
+            showToast('Order placed but unable to confirm. Please check your positions.', true, false);
+
+            setTimeout(() => {
+              hideToast();
+            }, 4000);
+          }
+        }, 2000); // Poll every 2 seconds
+
+        return {
+          success: true,
+          message: 'Order is being processed...'
+        };
+      } else {
+        // Clear pending order info on failure
+        setPendingOrderInfo(undefined);
+
+        // Show error without loading
+        showToast('Failed to place order', true, false);
+        setTimeout(() => {
+          hideToast();
+        }, 3000);
+
+        return {
+          success: false,
+          message: 'Failed to place order'
+        };
       }
     } catch (error) {
       console.error('Error placing order from drawer:', error);
+
+      // Clear pending order info on error
+      setPendingOrderInfo(undefined);
+
+      // Show error without loading
+      showToast(error instanceof Error ? error.message : 'Failed to place order', true, false);
+      setTimeout(() => {
+        hideToast();
+      }, 3000);
+
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Failed to place order'
+      };
     }
   };
 
-  // Calculate if user has insufficient balance
   const amountValue = parseFloat(amount) || 0;
-  const hasInsufficientBalance = !hasUserAccount || balance <= 0 || amountValue > balance;
+  const tolerance = 0.01;
+  const hasInsufficientBalance = !hasUserAccount || freeCollateral <= 0 || amountValue > (freeCollateral + tolerance);
 
   return (
     <View style={styles.container}>
@@ -173,6 +455,7 @@ const PerpsScreen = () => {
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
         currentPrice={currentPrice}
+        currentPriceChange={currentPriceChange}
         onMarketPress={() => setMarketModalVisible(true)}
         onPricePress={() => setPriceModalVisible(true)}
       />
@@ -189,7 +472,7 @@ const PerpsScreen = () => {
         markets={filteredMarkets}
         isLoadingMarkets={isLoadingMarkets}
         tokenAddresses={tokenAddresses}
-        onSelectMarket={handleSelectMarket}
+        onSelectMarket={(market) => handleSelectMarket(market, resetPriceState)}
       />
 
       <DepositModal
@@ -285,6 +568,8 @@ const PerpsScreen = () => {
         isProcessingOrder={isProcessingOrder}
         currentPrice={currentPrice || undefined}
         marketIndex={selectedMarket?.contract_index}
+        freeCollateral={freeCollateral}
+      // Remove forceRefreshBalance prop - issue is fixed
       />
 
       <View style={{ flex: 1 }}>
@@ -301,7 +586,7 @@ const PerpsScreen = () => {
             <PerpsChart
               selectedMarket={selectedMarket}
               chartTimeframe={chartTimeframe}
-              onPriceChange={handlePriceChange}
+              onPriceChange={handlePriceChangeWithPercent}
               onVolumeChange={handleVolumeChange}
               onReady={handleChartReady}
             />
@@ -310,11 +595,11 @@ const PerpsScreen = () => {
               amount={amount}
               value={value}
               balance={balance}
+              freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
               isLoadingBalance={isLoadingBalance}
               hasInsufficientBalance={hasInsufficientBalance}
-              onValueChange={(val) => onValueChange(val, balance)}
-              onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
-              onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+              onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
+              onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
             />
 
             <Positions
@@ -322,10 +607,36 @@ const PerpsScreen = () => {
               isLoadingPositions={isLoadingPositions}
               onClosePosition={handleClosePosition}
               onEditStopLoss={handleEditStopLoss}
+              onRefresh={handleRefreshPositions}
+              onPricesUpdated={handlePricesUpdated}
+              showToast={showToast}
+              hideToast={hideToast}
+              fetchPositions={fetchUserPositions}
+              refreshPerpBalance={refreshPerpBalanceOnly}
+              isWaitingForNewPosition={!!pendingOrderInfo}
+              pendingOrderInfo={pendingOrderInfo}
             />
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
+
+      {/* Fixed Trade Slider - positioned outside scroll view */}
+      <FixedTradeSlider
+        amount={amount}
+        isLoadingBalance={isLoadingBalance}
+        onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
+        onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+      />
+
+      {/* Toast */}
+      <CustomToast
+        isVisible={toastVisible}
+        message={toastMessage}
+        isError={toastIsError}
+        onHide={hideToast}
+        showLoading={toastShowLoading}
+        autoHide={!toastShowLoading} // Don't auto-hide when loading
+      />
     </View>
   );
 };

@@ -35,6 +35,7 @@ export const usePerpsModals = () => {
   // Chart state
   const [chartTimeframe, setChartTimeframe] = useState('1m');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+  const [currentPriceChange, setCurrentPriceChange] = useState<number | null>(null);
 
   // Trade controls state
   const [value, setValue] = useState(0);
@@ -59,7 +60,20 @@ export const usePerpsModals = () => {
   // Chart event handlers
   const handlePriceChange = useCallback((price: number) => {
     setCurrentPrice(price);
-    console.log('Price update:', price);
+  }, []);
+
+  const handlePriceChangeWithPercent = useCallback((price: number, priceChangePercent?: number) => {
+    setCurrentPrice(price);
+    if (priceChangePercent !== undefined) {
+      setCurrentPriceChange(priceChangePercent);
+    }
+  }, []);
+
+  // Function to reset price state when market changes
+  const resetPriceState = useCallback(() => {
+    console.log('Resetting price state for market change');
+    setCurrentPrice(null);
+    setCurrentPriceChange(null);
   }, []);
 
   const handleVolumeChange = useCallback((volume: number) => {
@@ -75,7 +89,10 @@ export const usePerpsModals = () => {
     const roundedValue = Math.round(val);
     setValue(roundedValue);
     if (balance > 0) {
-      const newAmount = (balance * (roundedValue / 100)).toFixed(2);
+      // Ensure the calculated amount never exceeds the actual balance due to rounding
+      const calculatedAmount = balance * (roundedValue / 100);
+      const roundedAmount = parseFloat(calculatedAmount.toFixed(2));
+      const newAmount = Math.min(roundedAmount, balance).toFixed(2);
       setAmount(newAmount);
     }
   }, []);
@@ -93,7 +110,10 @@ export const usePerpsModals = () => {
 
   const onMaxPress = useCallback((balance: number) => {
     setValue(100);
-    setAmount(balance.toFixed(2));
+    // Ensure the max amount never exceeds the actual balance due to rounding
+    const roundedAmount = parseFloat(balance.toFixed(2));
+    const maxAmount = Math.min(roundedAmount, balance).toFixed(2);
+    setAmount(maxAmount);
   }, []);
 
   // Modal close handlers
@@ -118,8 +138,10 @@ export const usePerpsModals = () => {
   }, []);
 
   const handleOpenLeverageDrawer = useCallback((isLong: boolean) => {
+    console.log('🎯 handleOpenLeverageDrawer called with isLong:', isLong);
     setLeverageDrawerIsLong(isLong);
     setLeverageDrawerVisible(true);
+    console.log('✅ LeverageDrawer state updated - visible: true, isLong:', isLong);
   }, []);
 
   // Keypad handlers
@@ -185,6 +207,7 @@ export const usePerpsModals = () => {
     setChartTimeframe,
     currentPrice,
     setCurrentPrice,
+    currentPriceChange,
 
     // Trade controls state
     value,
@@ -194,6 +217,8 @@ export const usePerpsModals = () => {
 
     // Event handlers
     handlePriceChange,
+    handlePriceChangeWithPercent,
+    resetPriceState,
     handleVolumeChange,
     handleChartReady,
     onValueChange,

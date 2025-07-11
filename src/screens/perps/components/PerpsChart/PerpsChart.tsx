@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { View, ScrollView, Dimensions } from 'react-native';
-import TradingViewChart from '@/components/TradingViewChart';
+import TradingViewChart from '@/screens/perps/components/TradingViewChart';
 import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
@@ -8,7 +8,7 @@ import styles from './styles';
 interface PerpsChartProps {
   selectedMarket: DriftMarket | null;
   chartTimeframe: string;
-  onPriceChange: (price: number) => void;
+  onPriceChange: (price: number, priceChangePercent?: number) => void;
   onVolumeChange: (volume: number) => void;
   onReady: () => void;
 }
@@ -37,7 +37,7 @@ const PerpsChart: React.FC<PerpsChartProps> = ({
 
   return (
     <View style={styles.chartSection}>
-      <View 
+      <View
         style={styles.chartContainer}
         onTouchStart={handleChartTouchStart}
         onTouchEnd={handleChartTouchEnd}
@@ -57,9 +57,9 @@ const PerpsChart: React.FC<PerpsChartProps> = ({
             onReady={onReady}
           />
         ) : (
-          <ChartSkeleton 
-            width={Dimensions.get('window').width} 
-            height={430} 
+          <ChartSkeleton
+            width={Dimensions.get('window').width}
+            height={430}
           />
         )}
       </View>

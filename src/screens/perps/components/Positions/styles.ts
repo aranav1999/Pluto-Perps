@@ -3,33 +3,60 @@ import COLORS from '@/assets/colors';
 
 const styles = StyleSheet.create({
     positionsSection: {
-        marginTop: 25,
-        marginBottom: 20,
+        padding: 16,
+        paddingTop: 12,
+        paddingBottom: 16,
+    },
+    positionsSectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 14,
     },
     positionsSectionTitle: {
         color: COLORS.white,
-        fontSize: 18,
-        fontWeight: 'bold',
-        marginBottom: 15,
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    refreshButton: {
+        backgroundColor: COLORS.lighterBackground,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        height: 40,
+        minWidth: 50,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    refreshButtonText: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '500',
     },
     positionsLoading: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 20,
+        paddingVertical: 24,
+        marginTop: 8,
     },
     positionsLoadingText: {
         color: COLORS.greyMid,
         marginLeft: 10,
         fontSize: 14,
+        fontWeight: '500',
     },
     noPositions: {
         alignItems: 'center',
-        paddingVertical: 20,
+        paddingVertical: 24,
+        marginTop: 8,
     },
     noPositionsText: {
         color: COLORS.greyMid,
         fontSize: 14,
+        fontWeight: '500',
     },
     positionCard: {
         backgroundColor: '#374151', // Darker teal background to match image
@@ -123,6 +150,101 @@ const styles = StyleSheet.create({
         color: COLORS.white,
         fontSize: 10,
         fontWeight: '600',
+    },
+    // Pending Position Shimmer Styles
+    pendingPositionCard: {
+        backgroundColor: 'rgba(255, 255, 255, 0.02)',
+        borderRadius: 16,
+        marginBottom: 12,
+        overflow: 'hidden',
+        position: 'relative',
+    },
+    pendingPositionBlurView: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 16,
+    },
+    pendingPositionGradient: {
+        borderRadius: 16,
+        padding: 16,
+        minHeight: 140,
+        position: 'relative',
+    },
+    pendingPositionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 16,
+        zIndex: 2,
+    },
+    pendingPositionHeaderLeft: {
+        flex: 1,
+    },
+    pendingPositionSymbolContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    pendingTokenImageContainer: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        overflow: 'hidden',
+    },
+    pendingPositionTextContainer: {
+        flex: 1,
+        marginLeft: 8,
+    },
+    pendingPositionSymbol: {
+        color: COLORS.white,
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    pendingPositionSubtext: {
+        color: COLORS.brandPrimary,
+        fontSize: 12,
+        fontWeight: '500',
+        marginTop: 2,
+    },
+    pendingProcessingIndicator: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 8,
+        zIndex: 2,
+    },
+    pendingProcessingText: {
+        color: COLORS.brandPrimary,
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    pendingPositionGrid: {
+        gap: 12,
+        zIndex: 2,
+    },
+    pendingPositionRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: 12,
+    },
+    pendingPositionDetail: {
+        flex: 1,
+        alignItems: 'flex-start',
+    },
+    pendingDetailLabel: {
+        color: 'rgba(255, 255, 255, 0.6)',
+        fontSize: 12,
+        fontWeight: '500',
+        marginBottom: 6,
+    },
+    pendingPnlContainer: {
+        alignItems: 'flex-start',
     },
 });
 

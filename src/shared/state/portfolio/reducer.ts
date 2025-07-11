@@ -4,6 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HELIUS_API_KEY, BIRDEYE_API_KEY } from '@env';
 import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
 import { processAssetItems } from '@/modules/data-module/hooks/useFetchTokens';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { triggerPositionsRefresh } from '../perpsPositions';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -85,6 +88,8 @@ export interface PortfolioState {
   // Meta
   lastUpdated: number | null;
   isInitialized: boolean;
+  
+
 }
 
 const initialState: PortfolioState = {
@@ -365,6 +370,153 @@ const toggleAndSaveTokenVisibility = createAsyncThunk(
   }
 );
 
+// ✅ Add action to trigger full balance refresh after perp operations
+const refreshAllBalancesAfterPerpOperation = createAsyncThunk(
+  'portfolio/refreshAllBalancesAfterPerpOperation',
+  async (walletAddress: string, { dispatch }) => {
+    console.log('🔄 Refreshing all balances after perp operation for:', walletAddress);
+    
+    // Clear any cached data to force fresh fetch
+    // This ensures we get actual on-chain balances, not cached values
+    
+    // Fetch fresh portfolio data (spot balances) AND perp balance in parallel
+    const refreshPromises = [
+      dispatch(fetchAllPortfolioData(walletAddress)),
+      dispatch(refreshPerpBalance(walletAddress))
+    ];
+    
+    await Promise.allSettled(refreshPromises);
+    
+    // Signal that positions should also be refreshed
+    // This will be picked up by components that use positions
+    dispatch(triggerPositionsRefresh(walletAddress));
+    
+    return walletAddress;
+  }
+);
+
+// Add thunk to clear all caches and refresh everything (including positions)
+const refreshAllDataComprehensive = createAsyncThunk(
+  'portfolio/refreshAllDataComprehensive',
+  async (walletAddress: string, { dispatch }) => {
+    console.log('🔄 Comprehensive refresh: clearing all caches and refreshing spot + perp data');
+    
+    // Clear portfolio cache
+    dispatch(invalidatePortfolioCache());
+    
+    // Fetch fresh data in parallel: spot + perp
+    const refreshPromises = [
+      dispatch(fetchAllPortfolioData(walletAddress)),
+      dispatch(refreshPerpBalance(walletAddress))
+    ];
+    
+    // Signal positions refresh
+    dispatch(triggerPositionsRefresh(walletAddress));
+    
+    // Wait for all to complete
+    await Promise.allSettled(refreshPromises);
+    
+    return walletAddress;
+  }
+);
+
+// ✅ Add action to refresh perp balance specifically
+const refreshPerpBalance = createAsyncThunk(
+  'portfolio/refreshPerpBalance',
+  async (walletAddress: string, { dispatch, rejectWithValue }) => {
+    console.log('🔄 Refreshing perp balance for:', walletAddress);
+    
+    try {
+      // Get the drift service from early initializer if available
+      const driftService = earlyDriftInitializer.isDriftServiceReady() ? await earlyDriftInitializer.getDriftService() : null;
+      
+      if (!driftService) {
+        console.warn('No drift service available for perp balance refresh');
+        return rejectWithValue('Drift service not available');
+      }
+      
+      // Check if user account exists
+      const userExists = await driftService.hasUserAccount();
+      
+      if (!userExists) {
+        console.log('No drift user account, setting zero balance');
+        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        return { balance: 0, hasUserAccount: false };
+      }
+      
+      // Get fresh balance data from drift
+      const [
+        totalCollateral,
+        freeCollateral,
+        marginRequirement,
+        unrealizedPnl,
+        unrealizedFundingPnl
+      ] = await Promise.all([
+        driftService.getTotalCollateral(),
+        driftService.getFreeCollateral(),
+        driftService.getMarginRequirement(),
+        driftService.getUnrealizedPerpPnl(),
+        driftService.getUnrealizedFundingPnl()
+      ]);
+      
+      // Convert from BN to number (assuming USDC with 6 decimals)
+      const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+      const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+      const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
+      const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
+      const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
+      
+      console.log('✅ Fresh perp balance data:', {
+        totalCollateralUsd,
+        freeCollateralUsd,
+        marginRequirementUsd,
+        unrealizedPnlUsd,
+        unrealizedFundingPnlUsd
+      });
+      
+      // ✅ Update the early initializer with the fresh data
+      earlyDriftInitializer.setAdditionalBalanceData({
+        freeCollateral: freeCollateralUsd,
+        marginRequirement: marginRequirementUsd,
+        unrealizedPnl: unrealizedPnlUsd,
+        unrealizedFundingPnl: unrealizedFundingPnlUsd
+      });
+      
+      // Update Redux state with fresh data
+      dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
+      
+      // Store fresh data in cache for future use
+      try {
+        await driftBalanceCache.storeBalance(walletAddress, {
+          balance: totalCollateralUsd,
+          freeCollateral: freeCollateralUsd,
+          marginRequirement: marginRequirementUsd,
+          unrealizedPnl: unrealizedPnlUsd,
+          unrealizedFundingPnl: unrealizedFundingPnlUsd,
+          hasUserAccount: true
+        });
+      } catch (cacheError) {
+        console.warn('Failed to cache perp balance:', cacheError);
+      }
+      
+      return { 
+        balance: totalCollateralUsd, 
+        hasUserAccount: true,
+        additionalData: {
+          freeCollateral: freeCollateralUsd,
+          marginRequirement: marginRequirementUsd,
+          unrealizedPnl: unrealizedPnlUsd,
+          unrealizedFundingPnl: unrealizedFundingPnlUsd
+        }
+      };
+      
+    } catch (error: any) {
+      console.error('Error refreshing perp balance:', error);
+      return rejectWithValue(error.message || 'Failed to refresh perp balance');
+    }
+  }
+);
+
 const portfolioSlice = createSlice({
   name: 'portfolio',
   initialState,
@@ -436,12 +588,24 @@ const portfolioSlice = createSlice({
       }
       
       // Total portfolio value = spot wallet + perp balance
+      const oldTotalValue = state.totalPortfolioValue;
       state.totalPortfolioValue = spotWalletTotal + state.perpBalance;
     },
     setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean }>) => {
+      const oldPerpBalance = state.perpBalance;
+      const oldTotalValue = state.totalPortfolioValue;
+      
       state.perpBalance = action.payload.balance;
       state.hasPerpUserAccount = action.payload.hasUserAccount;
+      
+      // Always update computed values when perp balance changes
       portfolioSlice.caseReducers.updateComputedValues(state);
+      
+      console.log('📊 Updated total portfolio value:', {
+        newTotalValue: state.totalPortfolioValue,
+        perpBalance: state.perpBalance,
+        changeInTotal: state.totalPortfolioValue - oldTotalValue
+      });
     },
     setPerpBalanceLoading: (state, action: PayloadAction<boolean>) => {
       state.perpBalanceLoading = action.payload;
@@ -451,6 +615,29 @@ const portfolioSlice = createSlice({
       state.hasPerpUserAccount = false;
       portfolioSlice.caseReducers.updateComputedValues(state);
     },
+    
+    // ✅ Add action to invalidate cache and force refresh
+    invalidatePortfolioCache: (state) => {
+      console.log('🗑️ Invalidating portfolio cache to force fresh data');
+      state.lastUpdated = null;
+      state.isInitialized = false;
+      // Reset loading states to allow fresh fetch
+      state.heliusLoading = false;
+      state.birdeyeLoading = false;
+      state.perpBalanceLoading = false;
+    },
+    
+    // ✅ Add action to mark that perp operation completed (for triggering refresh)
+    markPerpOperationCompleted: (state, action: PayloadAction<{ operationType: 'deposit' | 'withdraw'; amount: number }>) => {
+      const { operationType, amount } = action.payload;
+      console.log(`✅ Perp ${operationType} completed: ${amount}. Cache will be refreshed.`);
+      
+      // Mark cache as stale to trigger refresh
+      state.lastUpdated = Date.now() - (10 * 60 * 1000); // Make it 10 minutes old to force refresh
+      state.isInitialized = false;
+    },
+    
+
   },
   extraReducers: (builder) => {
     // Helius portfolio
@@ -499,6 +686,27 @@ const portfolioSlice = createSlice({
       .addCase(fetchAllPortfolioData.fulfilled, (state, action) => {
         state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
+      })
+      .addCase(fetchAllPortfolioData.rejected, (state, action) => {
+        console.error('Error fetching portfolio data:', action.error);
+        state.heliusLoading = false;
+        state.birdeyeLoading = false;
+        state.heliusError = action.error.message || 'Failed to fetch portfolio data';
+        state.birdeyeError = action.error.message || 'Failed to fetch portfolio data';
+        state.isInitialized = true; // Still mark as initialized even on error to prevent retry loops
+      })
+      
+      // Handle refreshPerpBalance
+      .addCase(refreshPerpBalance.pending, (state) => {
+        state.perpBalanceLoading = true;
+      })
+      .addCase(refreshPerpBalance.fulfilled, (state, action) => {
+        state.perpBalanceLoading = false;
+        // The balance is already updated by the setPerpBalance dispatch in the thunk
+      })
+      .addCase(refreshPerpBalance.rejected, (state, action) => {
+        state.perpBalanceLoading = false;
+        console.error('Error refreshing perp balance:', action.payload);
       });
 
     // Hidden tokens
@@ -520,10 +728,35 @@ const portfolioSlice = createSlice({
           state.hiddenTokens = action.payload.portfolio.hiddenTokens;
         }
       });
+
+    // ✅ Handle refresh after perp operations
+    builder
+      .addCase(refreshAllBalancesAfterPerpOperation.pending, (state) => {
+        console.log('🔄 Starting full balance refresh after perp operation');
+      })
+      .addCase(refreshAllBalancesAfterPerpOperation.fulfilled, (state, action) => {
+        console.log('✅ Full balance refresh completed after perp operation');
+        // Ensure computed values are updated with fresh data
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      })
+      .addCase(refreshAllBalancesAfterPerpOperation.rejected, (state, action) => {
+        console.warn('⚠️ Full balance refresh failed after perp operation:', action.error.message);
+      });
   },
 });
 
-export const { clearPortfolioData, toggleTokenVisibility, setTokenVisibility, resetTokenVisibility, updateComputedValues, setPerpBalance, setPerpBalanceLoading, clearPerpBalance } = portfolioSlice.actions;
+export const { 
+  clearPortfolioData, 
+  toggleTokenVisibility, 
+  setTokenVisibility, 
+  resetTokenVisibility, 
+  updateComputedValues, 
+  setPerpBalance, 
+  setPerpBalanceLoading, 
+  clearPerpBalance,
+  invalidatePortfolioCache,
+  markPerpOperationCompleted
+} = portfolioSlice.actions;
 
 export { 
   fetchHeliusPortfolio, 
@@ -532,7 +765,10 @@ export {
   fetchAllPortfolioData,
   loadHiddenTokens,
   saveHiddenTokens,
-  toggleAndSaveTokenVisibility
+  toggleAndSaveTokenVisibility,
+  refreshAllBalancesAfterPerpOperation,
+  refreshAllDataComprehensive,
+  refreshPerpBalance
 };
 
 export default portfolioSlice.reducer; 

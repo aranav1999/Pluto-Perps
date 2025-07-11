@@ -7,6 +7,14 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
     },
+    clickableContainer: {
+        paddingVertical: 4,
+        paddingHorizontal: 8,
+        borderRadius: 8,
+        // backgroundColor: 'rgba(255, 255, 255, 0.05)', // Subtle background to indicate clickability
+        // borderWidth: 1,
+        // borderColor: 'rgba(255, 255, 255, 0.1)',
+    },
     headerTitle: {
         color: COLORS.white,
         marginRight: 8,
@@ -18,14 +26,26 @@ const styles = StyleSheet.create({
         borderRadius: 4,
         paddingHorizontal: 6,
         paddingVertical: 2,
+        marginRight: 6,
     },
     headerBadgeText: {
         color: COLORS.white,
         fontWeight: 'bold',
         fontSize: TYPOGRAPHY.size.xs,
     },
+    dropdownArrow: {
+        marginLeft: 4,
+        opacity: 0.7,
+    },
+    dropdownArrowText: {
+        color: COLORS.white,
+        fontSize: 10,
+        lineHeight: 12,
+    },
     headerRightContainer: {
-        alignItems: 'flex-end',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
     },
     headerPrice: {
         color: COLORS.white,
@@ -35,18 +55,8 @@ const styles = StyleSheet.create({
     headerChange: {
         color: '#34C759', // Green for positive change
         fontSize: TYPOGRAPHY.size.sm,
-    },
-    liveIndicator: {
-        backgroundColor: '#22c55e',
-        borderRadius: 4,
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-        marginTop: 2,
-    },
-    liveText: {
-        color: COLORS.white,
-        fontSize: TYPOGRAPHY.size.xs,
-        fontWeight: TYPOGRAPHY.weights.bold,
+        fontWeight: TYPOGRAPHY.weights.medium,
+        marginRight: 8,
     },
 });
 

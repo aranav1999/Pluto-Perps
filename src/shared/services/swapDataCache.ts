@@ -200,7 +200,6 @@ class SwapDataCacheService {
       if (price !== null) {
         cached.price = price;
         cached.lastPriceUpdate = Date.now();
-        console.log(`[SwapDataCache] Updated price for ${cached.metadata.symbol}: $${price}`);
       }
     } catch (error) {
       console.warn(`[SwapDataCache] Failed to update price for ${tokenAddress}:`, error);

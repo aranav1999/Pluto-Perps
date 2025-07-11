@@ -1,8 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import { BalanceSectionShimmer } from '@/shared/components';
 
 interface BalanceSectionProps {
     activeTab: 'holdings' | 'perps';
@@ -23,16 +25,24 @@ export function BalanceSection({
     onTransferToPerps,
     onTransferToSpot
 }: BalanceSectionProps) {
+    // Show shimmer only when truly loading (no cached data available)
+    const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
+
+    if (showShimmer) {
+        return <BalanceSectionShimmer />;
+    }
+
     return (
         <View style={styles.container}>
             <View style={styles.balanceCard}>
+                <BlurView intensity={10} style={styles.blurView} />
                 <View style={styles.balanceContent}>
                     <View style={styles.balanceInfo}>
                         <Text style={styles.balanceLabel}>
-                            {activeTab === 'holdings' ? 'Total Holdings' : 'Available Collateral'}
+                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Available Balance'}
                         </Text>
                         <Text style={styles.balanceAmount}>
-                            {isLoading ? '...' : activeTab === 'holdings'
+                            {activeTab === 'holdings'
                                 ? `$${spotBalance.toFixed(2)}`
                                 : `$${availableCollateral.toFixed(2)}`
                             }
@@ -63,15 +73,21 @@ const styles = StyleSheet.create({
     container: {
         marginTop: 8,
         marginBottom: 8,
-        paddingHorizontal: 4,
+        paddingHorizontal: 0,
     },
     balanceCard: {
-        backgroundColor: 'rgba(30, 38, 50, 0.4)',
-        borderRadius: 14,
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderRadius: 16,
         paddingVertical: 12,
         paddingHorizontal: 16,
         borderWidth: 1,
-        borderColor: 'rgba(58, 193, 225, 0.1)',
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+        shadowColor: 'rgba(0, 0, 0, 0.4)',
+        shadowOffset: {width: 0, height: 8},
+        shadowOpacity: 0.2,
+        shadowRadius: 24,
+        elevation: 12,
     },
     balanceContent: {
         flexDirection: 'row',
@@ -109,5 +125,13 @@ const styles = StyleSheet.create({
     },
     rotatedArrow: {
         transform: [{ rotate: '180deg' }],
+    },
+    blurView: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 16,
     },
 }); 

@@ -57,15 +57,29 @@ const LeverageScreen = () => {
         setIsProcessingOrder(true);
 
         try {
-            // Calculate the base asset amount (considering leverage)
+            // Calculate the base asset amount correctly for perpetual futures
             const orderAmount = parseFloat(amount) || 15;
-            const baseAssetAmount = orderAmount / leverage;
+
+            // Get current market price (mock price for now)
+            const currentPrice = 200; // Mock price for SOL
+
+            // For perpetual futures: orderAmount is the margin/collateral
+            // Total notional value = margin × leverage
+            // Base asset amount = notional value / current price
+            const notionalValue = orderAmount * leverage;
+            const baseAssetAmount = notionalValue / currentPrice;
 
             // Get market index - assuming SOL-PERP has index 0 for now
             // In a real app, you'd map selectedMarket to the correct market index
             const marketIndex = 0;
 
-            console.log(`Placing ${isLong ? 'long' : 'short'} order: ${orderAmount} USD, ${leverage}x leverage, ${baseAssetAmount} base asset`);
+            console.log(`Placing ${isLong ? 'long' : 'short'} order:`, {
+                orderAmount: `$${orderAmount}`,
+                leverage: `${leverage}x`,
+                notionalValue: `$${notionalValue}`,
+                currentPrice: `$${currentPrice}`,
+                baseAssetAmount: `${baseAssetAmount} SOL`
+            });
 
             // Place the order using Swift API
             const result = await driftService.placeSwiftMarketOrder(
@@ -149,11 +163,15 @@ const LeverageScreen = () => {
 
     // Calculate order details
     const orderAmount = parseFloat(amount) || 15;
-    const baseAssetAmount = orderAmount / leverage;
     const currentPrice = 200; // Mock price for SOL
+
+    // Correct calculation: notional value = margin × leverage, base asset = notional / price
+    const notionalValue = orderAmount * leverage;
+    const baseAssetAmount = notionalValue / currentPrice;
+
     const estimatedLiquidationPrice = isLong
-        ? (currentPrice * 0.95).toFixed(2)
-        : (currentPrice * 1.05).toFixed(2);
+        ? (currentPrice * (1 - 1 / leverage)).toFixed(2)
+        : (currentPrice * (1 + 1 / leverage)).toFixed(2);
 
     return (
         <View style={styles.container}>
@@ -271,7 +289,7 @@ const LeverageScreen = () => {
 
                             <View style={orderModalStyles.detailRow}>
                                 <Text style={orderModalStyles.detailLabel}>Position Size</Text>
-                                <Text style={orderModalStyles.detailValue}>{baseAssetAmount.toFixed(4)} SOL</Text>
+                                <Text style={orderModalStyles.detailValue}>${notionalValue.toFixed(2)} ({baseAssetAmount.toFixed(4)} SOL)</Text>
                             </View>
 
                             <View style={orderModalStyles.detailRow}>

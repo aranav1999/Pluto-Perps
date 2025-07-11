@@ -17,7 +17,8 @@ interface OrderDetails {
 export const usePerpsOrders = (
   selectedMarket: DriftMarket | null,
   hasUserAccount: boolean,
-  amount: string
+  amount: string,
+  currentPrice?: number // Add real-time price parameter
 ) => {
   const { driftService, isInitializing } = useDrift();
 
@@ -123,8 +124,22 @@ export const usePerpsOrders = (
 
     try {
       const marketIndex = selectedMarket.contract_index;
-      const currentPrice = parseFloat(selectedMarket.last_price);
-      const baseAssetAmount = orderAmount / orderLeverage;
+      
+      // Use real-time price from chart/WebSocket, fallback to market data if not available
+      const priceForCalculation = currentPrice || parseFloat(selectedMarket.last_price);
+      
+      console.log('Price sources:', {
+        realtimePrice: currentPrice,
+        marketPrice: parseFloat(selectedMarket.last_price),
+        usingPrice: priceForCalculation
+      });
+      
+      // Calculate the base asset amount correctly for perpetual futures
+      // For perpetual futures: orderAmount is the margin/collateral
+      // Total notional value = margin × leverage
+      // Base asset amount = notional value / current price
+      const notionalValue = orderAmount * orderLeverage;
+      const baseAssetAmount = notionalValue / priceForCalculation;
 
       // Get real data from Drift APIs
       const [
@@ -151,7 +166,7 @@ export const usePerpsOrders = (
 
       // Get real oracle price for auction calculations
       const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-      const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : currentPrice;
+      const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : priceForCalculation;
 
       // Calculate auction prices using real oracle data (matching Swift implementation)
       const auctionStartPrice = oraclePrice * 0.99; // 1% below oracle (for LONG)
@@ -169,13 +184,13 @@ export const usePerpsOrders = (
         const maintenanceMarginRatio = 0.03; // 3% maintenance margin (Drift's typical rate)
 
         // Simplified liquidation price calculation
-        const positionNotional = newPositionSize * currentPrice;
+        const positionNotional = newPositionSize * priceForCalculation;
         const requiredMargin = positionNotional * maintenanceMarginRatio;
         const availableMargin = totalCollateralUsd;
 
         if (availableMargin > requiredMargin) {
           const maxLoss = availableMargin - requiredMargin;
-          const liquidationPrice = currentPrice - (maxLoss / newPositionSize);
+          const liquidationPrice = priceForCalculation - (maxLoss / newPositionSize);
           estimatedLiqPrice = liquidationPrice > 0 ? `$${liquidationPrice.toFixed(3)}` : 'None';
         }
       }
@@ -200,7 +215,7 @@ export const usePerpsOrders = (
   }, [driftService, selectedMarket, amount, isLongOrder]);
 
   // Place order
-  const handlePlaceOrder = useCallback(async (leverage?: number) => {
+  const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean) => {
     if (!driftService || !selectedMarket) {
       Alert.alert('Error', 'Service not ready');
       return;
@@ -215,21 +230,46 @@ export const usePerpsOrders = (
       // Get leverage from params or use default
       const orderLeverage = leverage || 10;
 
-      // Calculate the base asset amount (considering leverage)
+      // Use explicit isLong parameter if provided, otherwise fall back to state
+      // This fixes the race condition where state might not be updated yet
+      const orderIsLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
+
+      // Calculate the base asset amount correctly for perpetual futures
       const orderAmount = parseFloat(amount) || 15;
-      const baseAssetAmount = orderAmount / orderLeverage;
+      
+      // Use real-time price from chart/WebSocket, fallback to market data if not available
+      const priceForCalculation = currentPrice || parseFloat(selectedMarket.last_price) || 154.54;
+      
+      console.log('Order placement price sources:', {
+        realtimePrice: currentPrice,
+        marketPrice: parseFloat(selectedMarket.last_price),
+        usingPrice: priceForCalculation
+      });
+      
+      // For perpetual futures: orderAmount is the margin/collateral
+      // Total notional value = margin × leverage
+      // Base asset amount = notional value / current price
+      const notionalValue = orderAmount * orderLeverage;
+      const baseAssetAmount = notionalValue / priceForCalculation;
 
-      console.log(`Placing ${isLongOrder ? 'long' : 'short'} order: ${orderAmount} USD, ${orderLeverage}x leverage, ${baseAssetAmount} base asset`);
+      console.log(`Placing ${orderIsLong ? 'long' : 'short'} order:`, {
+        orderAmount: `$${orderAmount}`,
+        leverage: `${orderLeverage}x`,
+        notionalValue: `$${notionalValue}`,
+        currentPrice: `$${priceForCalculation}`,
+        baseAssetAmount: `${baseAssetAmount} ${selectedMarket.base_currency}`,
+        explicitDirection: explicitIsLong !== undefined ? `${explicitIsLong}` : 'using state',
+        finalDirection: orderIsLong
+      });
 
-      // Place the order using Swift API
+      // Place the order using Swift API with explicit direction
       const result = await driftService.placeSwiftMarketOrder(
         marketIndex,
-        isLongOrder ? PositionDirection.LONG : PositionDirection.SHORT,
+        orderIsLong ? PositionDirection.LONG : PositionDirection.SHORT,
         baseAssetAmount
       );
 
       console.log('Order placed:', result);
-      Alert.alert('Success', `${isLongOrder ? 'Long' : 'Short'} order placed successfully!`);
 
       // Refresh orders
       await fetchUserOrders();

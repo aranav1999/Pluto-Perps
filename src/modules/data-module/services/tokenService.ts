@@ -115,7 +115,6 @@ export async function fetchTokenPrice(tokenInfo: TokenInfo | null): Promise<numb
   }
 
   try {
-    console.log(`[TokenService] Fetching price for ${tokenInfo.symbol} (${tokenInfo.address})`);
     
     // Use Birdeye API to get token price
     const response = await fetch(`https://public-api.birdeye.so/defi/v3/token/market-data?address=${tokenInfo.address}&chain=solana`, {
@@ -134,7 +133,6 @@ export async function fetchTokenPrice(tokenInfo: TokenInfo | null): Promise<numb
       const data = await response.json();
       
       if (data.success && data.data && typeof data.data.price === 'number') {
-        console.log(`[TokenService] Birdeye returned price for ${tokenInfo.symbol}: ${data.data.price}`);
         return data.data.price;
       } else {
         console.log(`[TokenService] Birdeye API returned invalid price data:`, JSON.stringify(data));
@@ -513,9 +511,7 @@ export async function searchTokens(params: TokenSearchParams): Promise<TokenInfo
     });
     
     const url = `${BIRDEYE_BASE_URL}/defi/v3/search?${queryParams.toString()}`;
-    
-    console.log(`[TokenService] Searching tokens with URL: ${url}`);
-    
+      
     const response = await fetch(url, {
       method: 'GET',
       headers: BIRDEYE_HEADERS
