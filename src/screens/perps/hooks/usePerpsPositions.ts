@@ -266,52 +266,33 @@ export const usePerpsPositions = (
   }, [driftService, hasUserAccount, markets]);
 
   // Handle closing a position
-  const handleClosePosition = useCallback(async (marketIndex: number) => {
+  const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
     if (!driftService) {
-      Alert.alert('Error', 'Service not ready');
-      return;
+      return { success: false, message: 'Service not ready' };
     }
 
-    // Show confirmation dialog
-    Alert.alert(
-      'Close Position',
-      'Are you sure you want to close this position?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel'
-        },
-        {
-          text: 'Close',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              console.log(`Closing position for market index: ${marketIndex}`);
+    try {
+      console.log(`Closing position for market index: ${marketIndex}`);
 
-              const result = await driftService.closePosition(marketIndex);
-              console.log('Position closed successfully:', result);
+      const result = await driftService.closePosition(marketIndex);
+      console.log('Position closed successfully:', result);
 
-              Alert.alert('Success', 'Position closed successfully!');
+      // Refresh positions to update UI
+      await fetchUserPositions();
 
-              // Refresh positions to update UI
-              await fetchUserPositions();
+      // Refresh orders if function is provided
+      if (refreshOrders) {
+        refreshOrders();
+      }
 
-              // Refresh orders if function is provided
-              if (refreshOrders) {
-                refreshOrders();
-              }
-
-            } catch (error) {
-              console.error('Error closing position:', error);
-              Alert.alert(
-                'Close Position Failed',
-                error instanceof Error ? error.message : 'An error occurred while closing the position'
-              );
-            }
-          }
-        }
-      ]
-    );
+      return { success: true, message: 'Position closed successfully!' };
+    } catch (error) {
+      console.error('Error closing position:', error);
+      return { 
+        success: false, 
+        message: error instanceof Error ? error.message : 'An error occurred while closing the position' 
+      };
+    }
   }, [driftService, fetchUserPositions, refreshOrders]);
 
   // Handle editing stop loss and take profit

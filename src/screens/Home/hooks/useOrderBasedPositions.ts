@@ -475,41 +475,26 @@ export const useOrderBasedPositions = (
     }
   }, [driftService, hasUserAccount, markets]);
 
-  const handleClosePosition = useCallback(async (marketIndex: number) => {
+  const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
     if (!driftService) {
-      Alert.alert('Error', 'Service not ready');
-      return;
+      return { success: false, message: 'Service not ready' };
     }
 
-    Alert.alert(
-      'Close Position',
-      'Are you sure you want to close this position?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel'
-        },
-        {
-          text: 'Close',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              console.log(`Closing position for market index: ${marketIndex}`);
-              const result = await driftService.closePosition(marketIndex);
-              console.log('Position closed successfully:', result);
-              Alert.alert('Success', 'Position closed successfully!');
-              await fetchUserPositions(); // Refresh positions
-            } catch (error) {
-              console.error('Error closing position:', error);
-              Alert.alert(
-                'Close Position Failed',
-                error instanceof Error ? error.message : 'An error occurred while closing the position'
-              );
-            }
-          }
-        }
-      ]
-    );
+    try {
+      console.log(`Closing position for market index: ${marketIndex}`);
+      const result = await driftService.closePosition(marketIndex);
+      console.log('Position closed successfully:', result);
+      
+      await fetchUserPositions(); // Refresh positions
+      
+      return { success: true, message: 'Position closed successfully!' };
+    } catch (error) {
+      console.error('Error closing position:', error);
+      return { 
+        success: false, 
+        message: error instanceof Error ? error.message : 'An error occurred while closing the position' 
+      };
+    }
   }, [driftService, fetchUserPositions]);
 
   const handleEditStopLoss = useCallback((position: Position) => {

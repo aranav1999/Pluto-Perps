@@ -30,7 +30,7 @@ interface Position {
 interface PositionsProps {
   positions: Position[];
   isLoadingPositions: boolean;
-  onClosePosition: (marketIndex: number) => void;
+  onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;

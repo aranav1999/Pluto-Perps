@@ -264,7 +264,6 @@ export const usePerpsOrders = (
       );
 
       console.log('Order placed:', result);
-      Alert.alert('Success', `${isLongOrder ? 'Long' : 'Short'} order placed successfully!`);
 
       // Refresh orders
       await fetchUserOrders();

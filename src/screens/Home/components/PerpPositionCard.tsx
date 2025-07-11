@@ -1,8 +1,14 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, Image, Alert, ActivityIndicator } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
@@ -28,7 +34,7 @@ interface PerpPositionCardProps {
   position: Position;
   index: number;
   isLast: boolean;
-  onClosePosition: (marketIndex: number) => void;
+  onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
@@ -53,6 +59,65 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
+// Custom Toast Component
+const CustomToast = ({ message, isVisible, isError, onHide }: {
+  message: string;
+  isVisible: boolean;
+  isError?: boolean;
+  onHide: () => void;
+}) => {
+  const translateY = useSharedValue(-100);
+  const opacity = useSharedValue(0);
+
+  React.useEffect(() => {
+    if (isVisible) {
+      translateY.value = withSpring(0, {
+        damping: 20,
+        stiffness: 90,
+      });
+      opacity.value = withTiming(1, { duration: 300 });
+
+      // Auto hide after 3 seconds
+      setTimeout(() => {
+        translateY.value = withSpring(-100, {
+          damping: 20,
+          stiffness: 90,
+        });
+        opacity.value = withTiming(0, { duration: 300 });
+        setTimeout(onHide, 300);
+      }, 3000);
+    }
+  }, [isVisible]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+    opacity: opacity.value,
+  }));
+
+  if (!isVisible) return null;
+
+  return (
+    <Animated.View style={[styles.toastContainer, animatedStyle]}>
+      <View style={[
+        styles.toastContent,
+        {
+          backgroundColor: isError ? 'rgba(93, 34, 42, 0.95)' : 'rgba(26, 67, 54, 0.95)',
+          borderColor: isError ? 'rgba(239, 68, 68, 0.3)' : 'rgba(46, 189, 107, 0.3)',
+        }
+      ]}>
+        <View style={styles.toastIconContainer}>
+          {isError ? (
+            <Icons.CloseIcon size={20} color="#EF4444" />
+          ) : (
+            <Icons.CheckIcon width={20} height={20} color={COLORS.successGreen} />
+          )}
+        </View>
+        <Text style={styles.toastText}>{message}</Text>
+      </View>
+    </Animated.View>
+  );
+};
+
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   position,
   index,
@@ -64,6 +129,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   onPricesUpdated,
 }) => {
   const navigation = useNavigation();
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+  const [isClosingPosition, setIsClosingPosition] = useState(false);
 
   // Get static token image URL based on market symbol
   const tokenImageUri = getTokenImageUrl(position.market);
@@ -87,6 +156,33 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     });
   };
 
+  // Handler for closing position with toast
+  const handleClosePosition = async () => {
+    if (isClosingPosition) return; // Prevent multiple clicks
+
+    try {
+      setIsClosingPosition(true);
+      const result = await onClosePosition(position.marketIndex);
+
+      if (result.success) {
+        setToastMessage(result.message || 'Position closed successfully!');
+        setToastIsError(false);
+        setToastVisible(true);
+      } else {
+        setToastMessage(result.message || 'Failed to close position');
+        setToastIsError(true);
+        setToastVisible(true);
+      }
+    } catch (error) {
+      console.error('Error closing position:', error);
+      setToastMessage(error instanceof Error ? error.message : 'Failed to close position');
+      setToastIsError(true);
+      setToastVisible(true);
+    } finally {
+      setIsClosingPosition(false);
+    }
+  };
+
   // Dynamic values based on position direction
   const ArrowIcon = position.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = position.direction === 'LONG';
@@ -103,7 +199,14 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   ];
 
   return (
-    <TouchableOpacity style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
+    <View style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
+      <CustomToast
+        message={toastMessage}
+        isVisible={toastVisible}
+        isError={toastIsError}
+        onHide={() => setToastVisible(false)}
+      />
+
       <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
         colors={gradientColors}
@@ -155,10 +258,18 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
           {/* Close Position Button */}
           <TouchableOpacity
-            style={styles.perpCloseButton}
-            onPress={() => onClosePosition(position.marketIndex)}
+            style={[styles.perpCloseButton, isClosingPosition && { opacity: 0.7 }]}
+            onPress={handleClosePosition}
+            disabled={isClosingPosition}
           >
-            <Text style={styles.perpCloseButtonText}>Close Position</Text>
+            {isClosingPosition ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                <Text style={styles.perpCloseButtonText}>Closing...</Text>
+              </View>
+            ) : (
+              <Text style={styles.perpCloseButtonText}>Close Position</Text>
+            )}
           </TouchableOpacity>
         </View>
 
@@ -230,6 +341,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           </View>
         </View>
       </LinearGradient>
-    </TouchableOpacity>
+    </View>
   );
 }; 

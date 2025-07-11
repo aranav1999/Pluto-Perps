@@ -24,6 +24,9 @@ import Animated, {
   runOnJS,
   useDerivedValue,
   withTiming,
+  withSpring,
+  withSequence,
+  withDelay,
 } from 'react-native-reanimated';
 import { ReText } from 'react-native-redash';
 
@@ -33,7 +36,7 @@ import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
+import { showErrorNotification } from '@/shared/state/notification/reducer';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
@@ -71,6 +74,50 @@ const DashedLine = () => {
   );
 };
 
+// Custom Toast Component
+const CustomToast = ({ message, isVisible, onHide }: { message: string; isVisible: boolean; onHide: () => void }) => {
+  const translateY = useSharedValue(-100);
+  const opacity = useSharedValue(0);
+
+  React.useEffect(() => {
+    if (isVisible) {
+      translateY.value = withSpring(0, {
+        damping: 20,
+        stiffness: 90,
+      });
+      opacity.value = withTiming(1, { duration: 300 });
+
+      // Auto hide after 3 seconds
+      setTimeout(() => {
+        translateY.value = withSpring(-100, {
+          damping: 20,
+          stiffness: 90,
+        });
+        opacity.value = withTiming(0, { duration: 300 });
+        setTimeout(onHide, 300);
+      }, 3000);
+    }
+  }, [isVisible]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+    opacity: opacity.value,
+  }));
+
+  if (!isVisible) return null;
+
+  return (
+    <Animated.View style={[styles.toastContainer, animatedStyle]}>
+      <View style={styles.toastContent}>
+        <View style={styles.toastIconContainer}>
+          <Icons.CheckIcon width={20} height={20} color={COLORS.successGreen} />
+        </View>
+        <Text style={styles.toastText}>{message}</Text>
+      </View>
+    </Animated.View>
+  );
+};
+
 export default function StopLossScreen() {
   const navigation = useNavigation();
   const route = useRoute();
@@ -89,6 +136,8 @@ export default function StopLossScreen() {
 
   const { driftService } = useDrift();
   const [isProcessing, setIsProcessing] = useState(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
 
   const maxPrice = currentPrice * (1 + PRICE_RANGE_FACTOR);
   const minPrice = currentPrice * (1 - PRICE_RANGE_FACTOR);
@@ -230,11 +279,9 @@ export default function StopLossScreen() {
       if (results.stopLossSignature) orderTypes.push('stop loss');
       if (results.takeProfitSignature) orderTypes.push('take profit');
 
-      // Show success toast notification
-      dispatch(showSuccessNotification({
-        message: `Successfully placed ${orderTypes.join(' and ')} order(s)`,
-        signature: results.stopLossSignature || results.takeProfitSignature
-      }));
+      // Show custom toast notification
+      setToastMessage(`Successfully placed ${orderTypes.join(' and ')} order(s)`);
+      setToastVisible(true);
 
       // Call the callback to refresh positions before navigating back
       if (onPricesSet) {
@@ -242,8 +289,10 @@ export default function StopLossScreen() {
         onPricesSet(stopLossPrice, takeProfitPrice);
       }
 
-      // Navigate back immediately
-      navigation.goBack();
+      // Navigate back after toast is shown
+      setTimeout(() => {
+        navigation.goBack();
+      }, 2000);
     } catch (error) {
       console.error('Error placing trigger orders:', error);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -409,6 +458,11 @@ export default function StopLossScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar style="light" />
+      <CustomToast
+        message={toastMessage}
+        isVisible={toastVisible}
+        onHide={() => setToastVisible(false)}
+      />
       {renderHeader()}
       <View style={styles.content}>
         <View style={styles.priceScaleContainer}>
@@ -666,5 +720,39 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.lg,
     fontWeight: TYPOGRAPHY.weights.bold,
     color: '#4DD0E1',
+  },
+  toastContainer: {
+    position: 'absolute',
+    top: 60,
+    left: 20,
+    right: 20,
+    zIndex: 1000,
+  },
+  toastContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(26, 67, 54, 0.95)',
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(46, 189, 107, 0.3)',
+  },
+  toastIconContainer: {
+    marginRight: 12,
+  },
+  toastText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    flex: 1,
   },
 });
