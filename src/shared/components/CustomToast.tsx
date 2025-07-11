@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Text,
@@ -7,6 +7,7 @@ import {
   Platform,
   Dimensions,
   ActivityIndicator,
+  Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -36,6 +37,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
   const shimmerAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const { top } = useSafeAreaInsets();
+  const [isRendered, setIsRendered] = useState(false);
 
   // Shimmer animation for loading state
   useEffect(() => {
@@ -47,7 +49,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
           useNativeDriver: true,
         })
       );
-      
+
       const pulseAnimation = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
@@ -75,49 +77,32 @@ const CustomToast: React.FC<CustomToastProps> = ({
 
   useEffect(() => {
     if (isVisible) {
-      // Show toast with elegant spring animation
+      setIsRendered(true);
+      // Show toast with elegant easing animation
       Animated.parallel([
-        Animated.spring(translateY, {
+        Animated.timing(translateY, {
           toValue: 0,
+          duration: 500,
+          easing: Easing.out(Easing.quad),
           useNativeDriver: true,
-          tension: 50,
-          friction: 8,
         }),
         Animated.timing(opacity, {
           toValue: 1,
-          duration: 400,
+          duration: 500,
           useNativeDriver: true,
         }),
-        Animated.spring(scale, {
+        Animated.timing(scale, {
           toValue: 1,
+          duration: 500,
+          easing: Easing.out(Easing.quad),
           useNativeDriver: true,
-          tension: 50,
-          friction: 8,
         }),
       ]).start();
 
       // Auto hide after delay only if autoHide is true and not loading
       if (autoHide && !showLoading) {
         const timer = setTimeout(() => {
-          Animated.parallel([
-            Animated.timing(translateY, {
-              toValue: -200,
-              duration: 400,
-              useNativeDriver: true,
-            }),
-            Animated.timing(opacity, {
-              toValue: 0,
-              duration: 400,
-              useNativeDriver: true,
-            }),
-            Animated.timing(scale, {
-              toValue: 0.8,
-              duration: 400,
-              useNativeDriver: true,
-            }),
-          ]).start(() => {
-            onHide?.();
-          });
+          onHide?.();
         }, 3000);
 
         return () => clearTimeout(timer);
@@ -127,22 +112,26 @@ const CustomToast: React.FC<CustomToastProps> = ({
       Animated.parallel([
         Animated.timing(translateY, {
           toValue: -200,
-          duration: 400,
+          duration: 500,
+          easing: Easing.in(Easing.quad),
           useNativeDriver: true,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 400,
+          duration: 500,
           useNativeDriver: true,
         }),
         Animated.timing(scale, {
           toValue: 0.8,
-          duration: 400,
+          duration: 500,
+          easing: Easing.in(Easing.quad),
           useNativeDriver: true,
         }),
-      ]).start();
+      ]).start(() => {
+        setIsRendered(false);
+      });
     }
-  }, [isVisible, translateY, opacity, scale, onHide, showLoading, autoHide]);
+  }, [isVisible, showLoading, autoHide, onHide]);
 
   // Shimmer interpolation for loading effect
   const shimmerTranslateX = shimmerAnim.interpolate({
@@ -155,14 +144,14 @@ const CustomToast: React.FC<CustomToastProps> = ({
     if (showLoading) {
       return (
         <View style={styles.iconContainer}>
-          <ActivityIndicator 
-            size="small" 
-            color={COLORS.white} 
+          <ActivityIndicator
+            size="small"
+            color={COLORS.white}
           />
         </View>
       );
     }
-    
+
     if (isError) {
       return (
         <View style={[styles.iconContainer, styles.errorIcon]}>
@@ -170,7 +159,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
         </View>
       );
     }
-    
+
     return (
       <View style={[styles.iconContainer, styles.successIcon]}>
         <Text style={styles.iconText}>✓</Text>
@@ -178,7 +167,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
     );
   };
 
-  if (!isVisible) return null;
+  if (!isRendered) return null;
 
   // Gradient colors based on state
   const getGradientColors = (): [string, string, ...string[]] => {
@@ -242,31 +231,36 @@ const CustomToast: React.FC<CustomToastProps> = ({
             <View style={styles.textContainer}>
               <Text style={styles.message}>{message}</Text>
               {showLoading && (
-                <View style={styles.loadingDots}>
-                  <Animated.View style={[styles.dot, { opacity: shimmerAnim }]} />
-                  <Animated.View 
-                    style={[
-                      styles.dot, 
-                      { 
-                        opacity: shimmerAnim.interpolate({
-                          inputRange: [0, 0.5, 1],
-                          outputRange: [0.3, 1, 0.3],
-                        })
-                      }
-                    ]} 
-                  />
-                  <Animated.View 
-                    style={[
-                      styles.dot, 
-                      { 
-                        opacity: shimmerAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.3, 1],
-                        })
-                      }
-                    ]} 
-                  />
-                </View>
+                <>
+                  <View style={styles.loadingDots}>
+                    <Animated.View style={[styles.dot, { opacity: shimmerAnim }]} />
+                    <Animated.View
+                      style={[
+                        styles.dot,
+                        {
+                          opacity: shimmerAnim.interpolate({
+                            inputRange: [0, 0.5, 1],
+                            outputRange: [0.3, 1, 0.3],
+                          }),
+                        },
+                      ]}
+                    />
+                    <Animated.View
+                      style={[
+                        styles.dot,
+                        {
+                          opacity: shimmerAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.3, 1],
+                          }),
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.subMessage}>
+                    It usually takes a bit of time to confirm the order.
+                  </Text>
+                </>
               )}
             </View>
           </View>
@@ -302,8 +296,8 @@ const styles = StyleSheet.create({
     }),
   },
   gradientContainer: {
-    paddingVertical: 20,
-    paddingHorizontal: 24,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -327,7 +321,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.3)',
   },
@@ -355,9 +349,15 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
+  subMessage: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 13,
+    fontWeight: '400',
+    marginTop: 4,
+  },
   loadingDots: {
     flexDirection: 'row',
-    marginTop: 8,
+    marginTop: 4,
     gap: 4,
   },
   dot: {

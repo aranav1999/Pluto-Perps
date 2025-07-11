@@ -225,92 +225,92 @@ const PerpsScreen = () => {
 
       // Pass the direction explicitly to avoid race condition with state updates
       const success = await handlePlaceOrder(leverage, leverageDrawerIsLong);
-      
+
       if (success) {
         // Start polling for position confirmation
         console.log('🔄 Starting position polling...');
-        
+
         // Show order filling toast with loading
         showToast('Your order is getting filled...', false, true);
-        
+
         let pollCount = 0;
         const maxPolls = 30; // Max 60 seconds (30 * 2 seconds)
         let positionFound = false;
-        
+
         // Clear any existing polling
         if (positionPollingRef.current.interval) {
           clearInterval(positionPollingRef.current.interval);
         }
-        
+
         // Start new polling
         positionPollingRef.current.interval = setInterval(async () => {
           // Don't continue if position already found
           if (positionFound) {
             return;
           }
-          
+
           pollCount++;
-          
+
           try {
             // Fetch latest positions with force refresh and get the returned positions
             const freshPositions = await fetchUserPositions(true);
-            
+
             // Handle case where freshPositions might be undefined
             if (!freshPositions) {
               console.log('No positions returned from fetch');
               return;
             }
-            
+
             // Check the positions immediately
             const initialCount = positionPollingRef.current.initialPositions.length;
             const currentCount = freshPositions.length;
-            
+
             console.log(`📊 Polling attempt ${pollCount}: initial=${initialCount}, current=${currentCount}`);
-            console.log('Fresh positions:', freshPositions.map(p => ({ 
-              market: p.market, 
-              direction: p.direction, 
+            console.log('Fresh positions:', freshPositions.map(p => ({
+              market: p.market,
+              direction: p.direction,
               marketIndex: p.marketIndex,
-              baseAssetAmount: p.baseAssetAmount 
+              baseAssetAmount: p.baseAssetAmount
             })));
-            
+
             // Look for new position or updated position for this market
             const targetMarketIndex = positionPollingRef.current.marketIndex;
             const targetDirection = positionPollingRef.current.isLong ? 'LONG' : 'SHORT';
-            
+
             console.log(`Looking for position: marketIndex=${targetMarketIndex}, direction=${targetDirection}`);
-            
+
             // Find position for this market with matching direction
-            const marketPosition = freshPositions.find(p => 
-              p.marketIndex === targetMarketIndex && 
+            const marketPosition = freshPositions.find(p =>
+              p.marketIndex === targetMarketIndex &&
               p.direction === targetDirection
             );
-            
+
             if (marketPosition) {
               console.log('Found market position:', marketPosition);
-              
+
               // Check if this position is new (not in initial positions)
-              const isNewPosition = !positionPollingRef.current.initialPositions.some(p => 
-                p.marketIndex === marketPosition.marketIndex && 
+              const isNewPosition = !positionPollingRef.current.initialPositions.some(p =>
+                p.marketIndex === marketPosition.marketIndex &&
                 p.direction === marketPosition.direction &&
                 Math.abs(p.baseAssetAmount - marketPosition.baseAssetAmount) < 0.0001
               );
-              
+
               console.log('Is new position?', isNewPosition);
-              
+
               if (isNewPosition || currentCount > initialCount) {
                 // Position confirmed!
                 positionFound = true;
-                
+
                 if (positionPollingRef.current.interval) {
                   clearInterval(positionPollingRef.current.interval);
                   positionPollingRef.current.interval = null;
                 }
-                
+
                 console.log('✅ Position confirmed!');
-                
+
                 // Clear pending order info
                 setPendingOrderInfo(undefined);
-                
+
                 // Refresh perp balance after successful order placement
                 console.log('🔄 Refreshing perp balance after order confirmation');
                 try {
@@ -318,19 +318,19 @@ const PerpsScreen = () => {
                 } catch (error) {
                   console.warn('Failed to refresh perp balance:', error);
                 }
-                
+
                 // Show success message without loading
                 showToast('Order placed successfully!', false, false);
-                
+
                 // Hide toast after 3 seconds
                 setTimeout(() => {
                   hideToast();
                 }, 3000);
-                
+
                 return;
               }
             }
-            
+
             // Update progress toast every 6 seconds with loading
             if (pollCount % 3 === 0 && !positionFound) {
               const messages = [
@@ -341,47 +341,47 @@ const PerpsScreen = () => {
               const messageIndex = Math.floor((pollCount / 3 - 1) % messages.length);
               showToast(messages[messageIndex], false, true);
             }
-            
+
             // Check if we've reached max polls
             if (pollCount >= maxPolls && !positionFound) {
               if (positionPollingRef.current.interval) {
                 clearInterval(positionPollingRef.current.interval);
                 positionPollingRef.current.interval = null;
               }
-              
+
               console.warn('⚠️ Position polling timeout');
-              
+
               // Clear pending order info
               setPendingOrderInfo(undefined);
-              
+
               // Show timeout message without loading
               showToast('Order placed but confirmation pending. Please refresh.', false, false);
-              
+
               setTimeout(() => {
                 hideToast();
               }, 4000);
             }
-            
+
           } catch (error) {
             console.error('Error during position polling:', error);
-            
+
             if (positionPollingRef.current.interval) {
               clearInterval(positionPollingRef.current.interval);
               positionPollingRef.current.interval = null;
             }
-            
+
             // Clear pending order info
             setPendingOrderInfo(undefined);
-            
+
             // Show error without loading
             showToast('Order placed but unable to confirm. Please check your positions.', true, false);
-            
+
             setTimeout(() => {
               hideToast();
             }, 4000);
           }
         }, 2000); // Poll every 2 seconds
-        
+
         return {
           success: true,
           message: 'Order is being processed...'
@@ -389,13 +389,13 @@ const PerpsScreen = () => {
       } else {
         // Clear pending order info on failure
         setPendingOrderInfo(undefined);
-        
+
         // Show error without loading
         showToast('Failed to place order', true, false);
         setTimeout(() => {
           hideToast();
         }, 3000);
-        
+
         return {
           success: false,
           message: 'Failed to place order'
@@ -403,16 +403,16 @@ const PerpsScreen = () => {
       }
     } catch (error) {
       console.error('Error placing order from drawer:', error);
-      
+
       // Clear pending order info on error
       setPendingOrderInfo(undefined);
-      
+
       // Show error without loading
       showToast(error instanceof Error ? error.message : 'Failed to place order', true, false);
       setTimeout(() => {
         hideToast();
       }, 3000);
-      
+
       return {
         success: false,
         message: error instanceof Error ? error.message : 'Failed to place order'
