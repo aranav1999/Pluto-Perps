@@ -43,6 +43,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
 // Removed webview preload service import since it's not functional
 
+import PreloadChart from '@/shared/components/PreloadChart';
+
 // Loading component for PersistGate
 const PersistLoading = () => (
   <View
@@ -213,6 +215,7 @@ export default function App() {
                 <PortfolioInitializer />
                 <SwapCacheManager />
                 <DataPrefetchProvider>
+                  <PreloadChart />
                   <NavigationContainer ref={navigationRef}>
                     <PostHogProvider
                       apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"

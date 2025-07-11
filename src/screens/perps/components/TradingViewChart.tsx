@@ -259,7 +259,6 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
                     'header_symbol_search',
                     'header_compare',
                     'bottom_toolbar',
-                    'header_settings',
                     'header_screenshot',
                 ],
                 enabled_features: [
@@ -294,6 +293,27 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
                 console.log('TradingViewChart: Drift datafeed enabled');
             }
         }, 100);
+
+        // Send UI customization
+        setTimeout(() => {
+            if (webViewRef.current) {
+                const uiCustomizationMessage = {
+                    type: 'UPDATE_UI_CUSTOMIZATION',
+                    payload: {
+                        colors: {
+                            background: COLORS.background,
+                            text: COLORS.white,
+                            gridlines: COLORS.borderDarkColor,
+                            upColor: '#26a699', // Custom green color for bullish candles
+                            downColor: '#EF4444', // Traditional red for bearish
+                            border: COLORS.borderDarkColor,
+                        },
+                    },
+                };
+                webViewRef.current.postMessage(JSON.stringify(uiCustomizationMessage));
+                console.log('TradingViewChart: UI customization sent');
+            }
+        }, 200);
 
         configSentRef.current = true;
         setIsConfigSent(true);

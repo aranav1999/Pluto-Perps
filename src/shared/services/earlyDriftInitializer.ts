@@ -5,6 +5,7 @@ import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/
 import { setEarlyDriftClearCallback, setDriftCacheClearCallback } from '@/shared/state/auth/reducer';
 import { HELIUS_STAKED_URL } from '@env';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
 
 interface MockWallet {
   publicKey: PublicKey;
@@ -120,6 +121,8 @@ class EarlyDriftInitializer {
         if (service) {
           this.driftService = service;
           console.log('✅ Early Drift initialization (READ-ONLY) completed successfully');
+          getDriftDatafeedInstance(); // Initialize datafeed early for chart real-time
+          console.log('✅ Early initialization of Drift datafeed completed');
           // Load balance immediately after initialization
           await this.loadInitialBalance();
         } else {
