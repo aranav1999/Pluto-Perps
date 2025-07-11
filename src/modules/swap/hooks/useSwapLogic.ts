@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Linking } from 'react-native';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { useIsFocused } from '@react-navigation/native';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { swapDataCache } from '@/shared/services/swapDataCache';
@@ -13,7 +13,6 @@ import {
   ensureCompleteTokenInfo,
 } from '@/modules/data-module';
 import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService';
-import { SignTransactionFunction } from '@/modules/swap/services/jupiterService';
 import { AnalyticsService } from '@/shared/services/analyticsService';
 
 // Time after which to assume PumpSwap transactions have succeeded (in milliseconds)
@@ -34,7 +33,7 @@ export function useSwapLogic(
   routeParams: SwapRouteParams = {},
   userPublicKey: PublicKey | null,
   connected: boolean,
-  signTransaction: SignTransactionFunction,
+  signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
   navigation: any,
   analytics?: AnalyticsService
 ) {

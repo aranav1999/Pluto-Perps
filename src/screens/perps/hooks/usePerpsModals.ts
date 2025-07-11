@@ -1,5 +1,14 @@
 import React, { useState, useCallback } from 'react';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+
+const defaultSolToken: TokenInfo = {
+  address: 'So11111111111111111111111111111111111111112',
+  symbol: 'SOL',
+  name: 'Solana',
+  decimals: 9,
+  logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+};
 
 export const usePerpsModals = () => {
   const route = useRoute();
@@ -19,8 +28,8 @@ export const usePerpsModals = () => {
   // Form states
   const [depositAmount, setDepositAmount] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [selectedToken, setSelectedToken] = useState('Solana');
-  const [selectedWithdrawToken, setSelectedWithdrawToken] = useState('Solana');
+  const [selectedToken, setSelectedToken] = useState<TokenInfo>(defaultSolToken);
+  const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<TokenInfo>(defaultSolToken);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Chart state

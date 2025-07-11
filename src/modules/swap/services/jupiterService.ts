@@ -138,16 +138,6 @@ export interface JupiterQuoteData {
 }
 
 /**
- * Interface for the signTransaction function that should be passed to executeSwap
- */
-export interface SignTransactionFunction {
-  (params: {
-    transaction: Transaction | VersionedTransaction;
-    connection: Connection;
-  }): Promise<Transaction | VersionedTransaction>;
-}
-
-/**
  * JupiterService - Provides methods for interacting with Jupiter Ultra API
  * 
  * This service handles Jupiter Ultra operations like:
@@ -363,6 +353,9 @@ export class JupiterService {
       
       if (!response.ok) {
         const errorText = await response.text();
+        const body = await response.json();
+        console.log('[JupiterService] ❌ Execute error:', body);
+        console.log('[JupiterService] ❌ Execute error:', errorText);
         const userFriendlyMessage = this.getUserFriendlyError(errorText, response.status);
         throw new Error(userFriendlyMessage);
       }
@@ -618,7 +611,7 @@ export class JupiterService {
     outputToken: TokenInfo,
     inputAmount: string,
     walletPublicKey: PublicKey,
-    signTransaction: SignTransactionFunction,
+    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
     callbacks?: SwapCallback,
     analytics?: AnalyticsService,
     outputUsdValue?: number // Optional USD value from swap screen
@@ -764,10 +757,12 @@ export class JupiterService {
       try {
         console.log('[JupiterService] ✍️ Signing transaction with Privy signTransaction');
         
-        const signedTransaction = await signTransaction({
-          transaction,
-          connection
-        });
+        const signedTransaction = await signTransaction(transaction);
+
+        console.log({
+          signedTransaction: Buffer.from(signedTransaction.serialize()).toString('base64')
+        })
+        
         
         console.log('[JupiterService] ✅ Transaction signed successfully');
         

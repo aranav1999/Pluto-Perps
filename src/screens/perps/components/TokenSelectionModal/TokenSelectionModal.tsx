@@ -7,16 +7,18 @@ import {
   Image,
 } from 'react-native';
 import styles from './styles';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 interface TokenSelectionModalProps {
   visible: boolean;
   onClose: () => void;
-  onSelectToken: (token: string) => void;
+  onSelectToken: (token: TokenInfo) => void;
   walletBalances: Record<string, { balance: string; usdValue: number }>;
   tokenImages: Record<string, string>;
   title?: string;
   isWithdraw?: boolean;
   availableBalance?: number;
+  tokenOptions: TokenInfo[];
 }
 
 // Component for token icon with fallback colors
@@ -76,23 +78,14 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
   title = 'Select Payment Method',
   isWithdraw = false,
   availableBalance = 0,
+  tokenOptions,
 }) => {
-  const handleSelectToken = (token: string) => {
+  const handleSelectToken = (token: TokenInfo) => {
     onSelectToken(token);
     onClose();
   };
 
-  const getTokenOptions = () => {
-    if (isWithdraw) {
-      // For withdraw, only show Solana and USDC
-      return ['Solana', 'USDC'];
-    } else {
-      // For deposit, show all tokens including Credit/Debit Card
-      return ['Solana', 'USDC', 'SEND', 'Credit / Debit Card'];
-    }
-  };
-
-  const getBalanceDisplay = (tokenName: string) => {
+  const getBalanceDisplay = (token: TokenInfo) => {
     if (isWithdraw) {
       return {
         amount: `Available: $${availableBalance.toFixed(2)}`,
@@ -100,8 +93,8 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
       };
     } else {
       return {
-        amount: walletBalances[tokenName]?.balance || `0.00 ${tokenName === 'Solana' ? 'SOL' : tokenName}`,
-        usd: `$${walletBalances[tokenName]?.usdValue?.toFixed(2) || '0.00'}`,
+        amount: walletBalances[token.symbol]?.balance || `0.00 ${token.symbol}`,
+        usd: `$${walletBalances[token.symbol]?.usdValue?.toFixed(2) || '0.00'}`,
       };
     }
   };
@@ -125,18 +118,18 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
 
           {/* Token Options */}
           <View style={styles.tokenList}>
-            {getTokenOptions().map((tokenName) => {
-              const balance = getBalanceDisplay(tokenName);
+            {tokenOptions.map((token) => {
+              const balance = getBalanceDisplay(token);
               
               return (
                 <TouchableOpacity
-                  key={tokenName}
+                  key={token.address}
                   style={styles.tokenOption}
-                  onPress={() => handleSelectToken(tokenName)}
+                  onPress={() => handleSelectToken(token)}
                 >
                   <View style={styles.tokenInfo}>
-                    <TokenIcon tokenName={tokenName} size={40} style={{ marginRight: 12 }} tokenImages={tokenImages} />
-                    <Text style={styles.tokenName}>{tokenName}</Text>
+                    <TokenIcon tokenName={token.symbol} size={40} style={{ marginRight: 12 }} tokenImages={tokenImages} />
+                    <Text style={styles.tokenName}>{token.name}</Text>
                   </View>
                   <View style={styles.tokenBalance}>
                     <Text style={styles.balanceAmount}>

@@ -21,8 +21,8 @@ import {
   OrderTriggerCondition,
   getTriggerMarketOrderParams
 } from '@drift-labs/sdk';
-import { getAssociatedTokenAddress } from '@solana/spl-token';
-import { Connection, Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
+import { getAssociatedTokenAddress, NATIVE_MINT, createAssociatedTokenAccountInstruction, createSyncNativeInstruction, createCloseAccountInstruction } from '@solana/spl-token';
+import { Connection, Transaction, TransactionInstruction, PublicKey, SystemProgram } from '@solana/web3.js';
 import axios from 'axios';
 import { DriftMarket } from '../types/drift';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
@@ -127,6 +127,7 @@ export class DriftService {
   }
 
   public getUser(): User {
+    const userId = this.driftClient.getUser().userAccountPublicKey
     return this.driftClient.getUser();
   }
 
@@ -470,6 +471,7 @@ export class DriftService {
   public async deposit(
     amount: number,
     spotMarketIndex: number,
+    isSol: boolean = false,
   ): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -480,7 +482,6 @@ export class DriftService {
     if (!userExists) {
       throw new Error('User account does not exist. Please initialize account first.');
     }
-
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
@@ -488,25 +489,72 @@ export class DriftService {
 
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
-    const userTokenAccount = await getAssociatedTokenAddress(
-      spotMarket.mint,
-      this.wallet.publicKey,
-    );
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
 
-    // Get the instructions for deposit
-    const instructions = await this.driftClient.getDepositTxnIx(
-      amountBN,
-      spotMarketIndex,
-      userTokenAccount,
-    );
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
 
-    // Use TransactionService to sign and send
-    return await this.signAndSendTransaction(instructions);
+      instructions.push(
+        SystemProgram.transfer({
+          fromPubkey: this.wallet.publicKey,
+          toPubkey: wsolAta,
+          lamports: amountBN.toNumber(),
+        }),
+      );
+      instructions.push(createSyncNativeInstruction(wsolAta));
+
+      const depositInstructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+
+      instructions.push(...depositInstructions);
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      console.log({
+        userTokenAccount,
+        amountBN: amountBN.toString(),
+        spotMarketIndex,
+        mint: spotMarket.mint.toBase58(),
+      })
+
+      // Get the instructions for deposit
+      const instructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      return await this.signAndSendTransaction(instructions);
+    }
   }
 
   public async withdraw(
     amount: number,
     spotMarketIndex: number,
+    isSol: boolean = false,
   ): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -519,20 +567,57 @@ export class DriftService {
 
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
-    const userTokenAccount = await getAssociatedTokenAddress(
-      spotMarket.mint,
-      this.wallet.publicKey,
-    );
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
 
-    // Get the instructions for withdraw
-    const instruction = await this.driftClient.getWithdrawIx(
-      amountBN,
-      spotMarketIndex,
-      userTokenAccount,
-    );
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
 
-    // Use TransactionService to sign and send
-    return await this.signAndSendTransaction([instruction]);
+      const withdrawIx = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+      instructions.push(withdrawIx);
+
+      instructions.push(
+        createCloseAccountInstruction(
+          wsolAta,
+          this.wallet.publicKey,
+          this.wallet.publicKey,
+        )
+      );
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      // Get the instructions for withdraw
+      const instruction = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      return await this.signAndSendTransaction([instruction]);
+    }
   }
 
   public async placeSwiftMarketOrder(
@@ -614,30 +699,30 @@ export class DriftService {
       let takeProfitOrderParams = null;
 
       if (stopLossPrice !== undefined) {
-  stopLossOrderParams = getTriggerMarketOrderParams({
-    marketIndex,
-    marketType: MarketType.PERP,
-    direction: direction === 'long' ? 'short' : 'long',
-    baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-    triggerCondition:
-      direction === 'long' ? OrderTriggerCondition.BELOW : OrderTriggerCondition.ABOVE,
-    triggerPrice: new BN(stopLossPrice * 1e6),
-    reduceOnly: true,
-  }) as any;
-}
+        stopLossOrderParams = getTriggerMarketOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: direction === 'long' ? 'short' : 'long',
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition:
+            direction === 'long' ? OrderTriggerCondition.BELOW : OrderTriggerCondition.ABOVE,
+          triggerPrice: new BN(stopLossPrice * 1e6),
+          reduceOnly: true,
+        }) as any;
+      }
 
-if (takeProfitPrice !== undefined) {
-  takeProfitOrderParams = getTriggerMarketOrderParams({
-    marketIndex,
-    marketType: MarketType.PERP,
-    direction: direction === 'long' ? 'short' : 'long',
-    baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-    triggerCondition:
-      direction === 'long' ? OrderTriggerCondition.ABOVE : OrderTriggerCondition.BELOW,
-    triggerPrice: new BN(takeProfitPrice * 1e6),
-    reduceOnly: true,
-  }) as any;
-}
+      if (takeProfitPrice !== undefined) {
+        takeProfitOrderParams = getTriggerMarketOrderParams({
+          marketIndex,
+          marketType: MarketType.PERP,
+          direction: direction === 'long' ? 'short' : 'long',
+          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+          triggerCondition:
+            direction === 'long' ? OrderTriggerCondition.ABOVE : OrderTriggerCondition.BELOW,
+          triggerPrice: new BN(takeProfitPrice * 1e6),
+          reduceOnly: true,
+        }) as any;
+      }
 
       const orderMessage = {
         signedMsgOrderParams: orderParams as OrderParams,
@@ -932,10 +1017,10 @@ if (takeProfitPrice !== undefined) {
         // For SHORT positions: stop loss is ABOVE current price, take profit is BELOW
         const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
         const currentPrice = oracleInfo.price.toNumber() / 1e6; // Convert from micro-units
-        
+
         if (isVariant(directionEnum, 'short')) {
           // If we're placing a SHORT order (closing a LONG or opening SHORT)
-          finalTriggerCondition = triggerPrice > currentPrice 
+          finalTriggerCondition = triggerPrice > currentPrice
             ? OrderTriggerCondition.ABOVE  // Take profit for LONG position
             : OrderTriggerCondition.BELOW; // Stop loss for LONG position
         } else {
@@ -948,7 +1033,7 @@ if (takeProfitPrice !== undefined) {
 
       // 3. Define Order parameters based on order type
       let orderParams: Partial<OrderParams>;
-      
+
       if (orderType === 'market') {
         orderParams = getTriggerMarketOrderParams({
           marketIndex,
@@ -964,7 +1049,7 @@ if (takeProfitPrice !== undefined) {
         if (!limitPrice) {
           throw new Error('Limit price is required for trigger limit orders');
         }
-        
+
         orderParams = getTriggerLimitOrderParams({
           marketIndex,
           marketType: MarketType.PERP,
@@ -1078,7 +1163,7 @@ if (takeProfitPrice !== undefined) {
     try {
       // Create trigger order parameters
       let orderParams: OrderParams;
-      
+
       if (orderType === 'market') {
         orderParams = getTriggerMarketOrderParams({
           marketIndex,
@@ -1093,7 +1178,7 @@ if (takeProfitPrice !== undefined) {
         if (!limitPrice) {
           throw new Error('Limit price is required for stop limit orders');
         }
-        
+
         orderParams = getTriggerLimitOrderParams({
           marketIndex,
           marketType: MarketType.PERP,
@@ -1109,7 +1194,7 @@ if (takeProfitPrice !== undefined) {
       // Place the order directly on-chain
       const txSig = await this.driftClient.placePerpOrder(orderParams);
       console.log(`Stop loss order placed successfully. TxSig: ${txSig}`);
-      
+
       return txSig;
 
     } catch (error) {
@@ -1159,7 +1244,7 @@ if (takeProfitPrice !== undefined) {
     try {
       // Create trigger order parameters
       let orderParams: OrderParams;
-      
+
       if (orderType === 'market') {
         orderParams = getTriggerMarketOrderParams({
           marketIndex,
@@ -1174,7 +1259,7 @@ if (takeProfitPrice !== undefined) {
         if (!limitPrice) {
           throw new Error('Limit price is required for take profit limit orders');
         }
-        
+
         orderParams = getTriggerLimitOrderParams({
           marketIndex,
           marketType: MarketType.PERP,
@@ -1190,7 +1275,7 @@ if (takeProfitPrice !== undefined) {
       // Place the order directly on-chain
       const txSig = await this.driftClient.placePerpOrder(orderParams);
       console.log(`Take profit order placed successfully. TxSig: ${txSig}`);
-      
+
       return txSig;
 
     } catch (error) {
@@ -1226,7 +1311,7 @@ if (takeProfitPrice !== undefined) {
     try {
       // Place orders concurrently if both prices are provided
       const promises: Promise<any>[] = [];
-      
+
       if (stopLossPrice) {
         promises.push(
           this.placeStopLoss(marketIndex, amount, stopLossPrice, orderType)
@@ -1234,7 +1319,7 @@ if (takeProfitPrice !== undefined) {
             .catch(error => ({ type: 'stopLoss', error }))
         );
       }
-      
+
       if (takeProfitPrice) {
         promises.push(
           this.placeTakeProfit(marketIndex, amount, takeProfitPrice, orderType)
@@ -1248,7 +1333,7 @@ if (takeProfitPrice !== undefined) {
       }
 
       const outcomes = await Promise.all(promises);
-      
+
       // Process results
       for (const outcome of outcomes) {
         if (outcome.error) {
@@ -1771,7 +1856,7 @@ if (takeProfitPrice !== undefined) {
         maintenanceMarginRatio = 0.03;
         console.warn(`Error getting maintenance margin ratio for market ${marketIndex}, using default 3%`);
       }
-      
+
       console.log(`📈 Market margin ratio: ${maintenanceMarginRatio} (${maintenanceMarginRatio * 100}%)`);
 
       // Calculate liquidation price using the proper margin requirements

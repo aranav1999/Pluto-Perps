@@ -280,7 +280,7 @@ export function useWallet() {
   }, [wallet, solanaWallet, authState.address]);
 
 
-  const signTransaction = async (transaction: Transaction) => {
+  const signTransaction = async (transaction: Transaction | VersionedTransaction) => {
     if (!solanaWallets || solanaWallets.length === 0) {
       throw new Error('No Privy embedded wallet available');
     }

@@ -33,9 +33,34 @@ import { usePerpsBalances } from './hooks/usePerpsBalances';
 import { usePerpsOrders } from './hooks/usePerpsOrders';
 import { usePerpsPositions } from './hooks/usePerpsPositions';
 import { usePerpsModals } from './hooks/usePerpsModals';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
+
+const DEPOSIT_TOKENS: TokenInfo[] = [
+  {
+    symbol: 'SOL',
+    name: 'Solana',
+    address: 'So11111111111111111111111111111111111111112',
+    decimals: 9,
+    logoURI: '',
+  },
+  {
+    symbol: 'USDC',
+    name: 'USD Coin',
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    logoURI: '',
+  },
+  {
+    symbol: 'SEND',
+    name: 'Send',
+    address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
+    decimals: 9,
+    logoURI: '',
+  },
+];
 
 const PerpsScreen = () => {
   const navigation = useNavigation();
@@ -171,10 +196,13 @@ const PerpsScreen = () => {
         visible={isDepositModalVisible}
         onClose={handleCloseDepositModal}
         hasUserAccount={hasUserAccount}
-        onDeposit={handleDriftDeposit}
+        onDeposit={async (amount: string, token: TokenInfo) => {
+          const result = await handleDriftDeposit(amount, token);
+          return result === true;
+        }}
         isProcessingDeposit={isProcessingDeposit}
         selectedToken={selectedToken}
-        onSelectToken={setSelectedToken}
+        onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
         onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
         walletBalances={walletBalances}
         tokenImages={tokenImages}
@@ -183,7 +211,7 @@ const PerpsScreen = () => {
       <TokenSelectionModal
         visible={isTokenSelectionModalVisible}
         onClose={() => setTokenSelectionModalVisible(false)}
-        onSelectToken={(token) => {
+        onSelectToken={(token: TokenInfo) => {
           setSelectedToken(token);
           setTokenSelectionModalVisible(false);
         }}
@@ -191,15 +219,19 @@ const PerpsScreen = () => {
         tokenImages={tokenImages}
         title="Select Payment Method"
         isWithdraw={false}
+        tokenOptions={DEPOSIT_TOKENS}
       />
 
       <WithdrawModal
         visible={isWithdrawModalVisible}
         onClose={handleCloseWithdrawModal}
-        onWithdraw={handleWithdraw}
+        onWithdraw={async (amount: string, token: TokenInfo) => {
+          const result = await handleWithdraw(amount, token);
+          return result === true;
+        }}
         isProcessingWithdraw={isProcessingWithdraw}
         selectedWithdrawToken={selectedWithdrawToken}
-        onSelectWithdrawToken={setSelectedWithdrawToken}
+        onSelectWithdrawToken={(token: TokenInfo) => setSelectedWithdrawToken(token)}
         onOpenTokenSelection={() => setWithdrawTokenSelectionModalVisible(true)}
         balance={balance}
         tokenImages={tokenImages}
@@ -208,7 +240,7 @@ const PerpsScreen = () => {
       <TokenSelectionModal
         visible={isWithdrawTokenSelectionModalVisible}
         onClose={() => setWithdrawTokenSelectionModalVisible(false)}
-        onSelectToken={(token) => {
+        onSelectToken={(token: TokenInfo) => {
           setSelectedWithdrawToken(token);
           setWithdrawTokenSelectionModalVisible(false);
         }}
@@ -217,6 +249,7 @@ const PerpsScreen = () => {
         title="Select Token to Withdraw"
         isWithdraw={true}
         availableBalance={balance}
+        tokenOptions={DEPOSIT_TOKENS}
       />
 
       <OrderConfirmationModal

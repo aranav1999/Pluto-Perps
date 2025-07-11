@@ -56,6 +56,7 @@ export const usePerpsData = () => {
           }
         }
         console.log('🎯 All Token Image URLs:', imageUrls);
+        setTokenImages(imageUrls);
 
         if (perpMarkets.length > 0) {
           const solPerp = perpMarkets.find((m) => m.ticker_id === 'SOL-PERP');
@@ -77,7 +78,7 @@ export const usePerpsData = () => {
   useEffect(() => {
     const loadTokenImages = async () => {
       const tokenAddresses = {
-        'Solana': 'So11111111111111111111111111111111111111112',
+        'SOL': 'So11111111111111111111111111111111111111112',
         'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
         'SEND': 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
       };
@@ -101,7 +102,7 @@ export const usePerpsData = () => {
         }
       });
 
-      setTokenImages(images);
+      setTokenImages(prevImages => ({ ...prevImages, ...images }));
     };
 
     loadTokenImages();
