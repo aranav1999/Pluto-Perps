@@ -132,13 +132,16 @@ const PerpsScreen = () => {
   };
 
   const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
-    // Set the order direction and place the order directly
+    // Place the order directly with explicit direction to avoid race condition
     try {
-      // Set the order direction first  
-      setIsLongOrder(leverageDrawerIsLong);
+      console.log('🎯 handlePlaceOrderFromDrawer called with:', {
+        leverage,
+        leverageDrawerIsLong,
+        timestamp: new Date().toISOString()
+      });
 
-      // Place the order with the specified leverage
-      const success = await handlePlaceOrder(leverage);
+      // Pass the direction explicitly to avoid race condition with state updates
+      const success = await handlePlaceOrder(leverage, leverageDrawerIsLong);
       if (success) {
         return {
           success: true,
