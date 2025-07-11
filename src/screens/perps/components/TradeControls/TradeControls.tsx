@@ -16,6 +16,7 @@ interface TradeControlsProps {
   amount: string;
   value: number;
   balance: number;
+  freeCollateral: number; // Add freeCollateral prop
   isLoadingBalance: boolean;
   hasInsufficientBalance: boolean;
   onValueChange: (val: number) => void;
@@ -26,6 +27,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   amount,
   value,
   balance,
+  freeCollateral, // Add freeCollateral prop
   isLoadingBalance,
   hasInsufficientBalance,
   onValueChange,
@@ -41,9 +43,9 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   const handleMaxPress = () => {
     animateButton('max');
     setActiveQuickAction('max');
-    // Ensure the max amount never exceeds the actual balance due to rounding
-    const roundedAmount = parseFloat(balance.toFixed(2));
-    const maxAmount = Math.min(roundedAmount, balance).toFixed(2);
+    // Use freeCollateral for max amount calculation instead of balance
+    const roundedAmount = parseFloat(freeCollateral.toFixed(2));
+    const maxAmount = Math.min(roundedAmount, freeCollateral).toFixed(2);
     onAmountChange(maxAmount);
     onValueChange(100);
   };
@@ -51,8 +53,8 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   const handleHalfPress = () => {
     animateButton('half');
     setActiveQuickAction('half');
-    // Ensure the half amount never exceeds half the actual balance due to rounding
-    const halfBalance = balance * 0.5;
+    // Use freeCollateral for half amount calculation instead of balance
+    const halfBalance = freeCollateral * 0.5;
     const roundedAmount = parseFloat(halfBalance.toFixed(2));
     const halfAmount = Math.min(roundedAmount, halfBalance).toFixed(2);
     onAmountChange(halfAmount);
@@ -78,37 +80,37 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   const formatAmount = (inputAmount: string) => {
     // Remove any non-numeric characters except decimal point
     const cleaned = inputAmount.replace(/[^0-9.]/g, '');
-    
+
     // Ensure only one decimal point
     const parts = cleaned.split('.');
     if (parts.length > 2) {
       return parts[0] + '.' + parts.slice(1).join('');
     }
-    
+
     // Limit decimal places to 2
     if (parts[1] && parts[1].length > 2) {
       return parts[0] + '.' + parts[1].substring(0, 2);
     }
-    
+
     return cleaned;
   };
 
   const handleAmountChange = (text: string) => {
     const formattedText = formatAmount(text);
     onAmountChange(formattedText);
-    
+
     // Don't call onValueChange here - it creates a feedback loop!
     // The onAmountChange callback in usePerpsModals already handles percentage updates
-    
+
     // Clear active quick action if the amount doesn't match presets (using same precision-safe calculation)
     const numericAmount = parseFloat(formattedText) || 0;
-    const halfBalance = balance * 0.5;
+    const halfBalance = freeCollateral * 0.5; // Use freeCollateral instead of balance
     const halfRounded = parseFloat(halfBalance.toFixed(2));
     const halfAmount = parseFloat(Math.min(halfRounded, halfBalance).toFixed(2));
-    
-    const maxRounded = parseFloat(balance.toFixed(2));
-    const maxAmount = parseFloat(Math.min(maxRounded, balance).toFixed(2));
-    
+
+    const maxRounded = parseFloat(freeCollateral.toFixed(2)); // Use freeCollateral instead of balance
+    const maxAmount = parseFloat(Math.min(maxRounded, freeCollateral).toFixed(2));
+
     if (numericAmount !== halfAmount && numericAmount !== maxAmount) {
       setActiveQuickAction(null);
     }
@@ -124,9 +126,9 @@ const TradeControls: React.FC<TradeControlsProps> = ({
           <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
             <Text style={[
               styles.balanceAmount,
-              balance > 0 && styles.balanceAmountClickable
+              freeCollateral > 0 && styles.balanceAmountClickable // Use freeCollateral for clickable state
             ]}>
-              ${isLoadingBalance ? '0.00' : balance.toFixed(2)}
+              ${isLoadingBalance ? '0.00' : freeCollateral.toFixed(2)} {/* Use freeCollateral instead of balance */}
             </Text>
           </TouchableOpacity>
         </View>
@@ -157,7 +159,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
               spellCheck={false}
             />
             {amount && (
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => onAmountChange('')}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 style={styles.clearButton}
@@ -167,7 +169,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
             )}
           </View>
         </View>
-        
+
         {/* Inline Quick Actions */}
         <View style={styles.inlineQuickActions}>
           <Animated.View style={{ transform: [{ scale: buttonAnimations.half }] }}>
@@ -178,27 +180,27 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
               >
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleHalfPress}
-                  disabled={isLoadingBalance || balance <= 0}
+                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>50%</Text>
                 </TouchableOpacity>
               </LinearGradient>
             ) : (
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleHalfPress}
-                disabled={isLoadingBalance || balance <= 0}
+                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>50%</Text>
               </TouchableOpacity>
             )}
           </Animated.View>
-          
+
           <Animated.View style={{ transform: [{ scale: buttonAnimations.max }] }}>
             {activeQuickAction === 'max' ? (
               <LinearGradient
@@ -207,20 +209,20 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
               >
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleMaxPress}
-                  disabled={isLoadingBalance || balance <= 0}
+                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>Max</Text>
                 </TouchableOpacity>
               </LinearGradient>
             ) : (
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleMaxPress}
-                disabled={isLoadingBalance || balance <= 0}
+                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>Max</Text>
@@ -229,14 +231,14 @@ const TradeControls: React.FC<TradeControlsProps> = ({
           </Animated.View>
         </View>
       </View>
-      
+
       {/* Status Messages */}
       {hasInsufficientBalance && (
         <Animated.View style={styles.statusMessage}>
           <Text style={styles.errorText}>💡 Insufficient balance</Text>
         </Animated.View>
       )}
-      
+
       {amount && !hasInsufficientBalance && (
         <View style={styles.statusMessage}>
           <Text style={styles.percentageText}>
