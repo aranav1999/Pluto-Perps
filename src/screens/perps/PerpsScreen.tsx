@@ -131,7 +131,7 @@ const PerpsScreen = () => {
     fetchUserPositions();
   };
 
-  const handlePlaceOrderFromDrawer = async (leverage: number) => {
+  const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
     // Set the order direction and place the order directly
     try {
       // Set the order direction first  
@@ -140,10 +140,22 @@ const PerpsScreen = () => {
       // Place the order with the specified leverage
       const success = await handlePlaceOrder(leverage);
       if (success) {
-        handleCloseLeverageDrawer();
+        return {
+          success: true,
+          message: `Successfully placed ${leverageDrawerIsLong ? 'long' : 'short'} order!`
+        };
+      } else {
+        return {
+          success: false,
+          message: 'Failed to place order'
+        };
       }
     } catch (error) {
       console.error('Error placing order from drawer:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Failed to place order'
+      };
     }
   };
 
