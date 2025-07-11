@@ -16,7 +16,7 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
-import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
@@ -25,6 +25,7 @@ import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetails
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<HomeScreenNavigationProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const { refreshAllData } = useBalanceRefresh(); // Add comprehensive refresh hook
 
   // State for manage tokens drawer
   const [isManageTokensVisible, setIsManageTokensVisible] = useState(false);
@@ -100,6 +102,35 @@ export default function HomeScreen() {
     isInitialized
   } = portfolioState;
 
+  // Loading state - show loading if either API is loading and we don't have initialized data
+  const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
+
+  // ✅ Watch for portfolio cache invalidation to trigger refresh
+  useEffect(() => {
+    // If cache was invalidated (lastUpdated is null and we're not initialized), 
+    // and we have a wallet address, trigger a refresh
+    if (!portfolioState.isInitialized && 
+        !portfolioState.lastUpdated && 
+        walletAddress && 
+        !loading) {
+      console.log('🔄 HomeScreen: Portfolio cache invalidated, refreshing balances');
+      dispatch(fetchAllPortfolioData(walletAddress));
+    }
+  }, [portfolioState.isInitialized, portfolioState.lastUpdated, walletAddress, loading, dispatch]);
+
+  // ✅ Clear cached balances when fresh data comes in to ensure UI shows correct values
+  useEffect(() => {
+    if (portfolioState.lastUpdated && portfolioState.isInitialized) {
+      console.log('🔄 HomeScreen: Fresh portfolio data received, clearing cached balances');
+      // Reset cached values to force using fresh Redux data
+      setCachedSpotBalance(0);
+      setCachedPerpBalance(0);
+      setHasLoadedFromCache(false);
+    }
+  }, [portfolioState.lastUpdated, portfolioState.isInitialized]);
+  
+
+
   // Memoized portfolio values to prevent unnecessary re-renders
   const stablePortfolioData = React.useMemo(() => ({
     totalValue: totalPortfolioValue, // Always use computed total that includes perp balance
@@ -129,9 +160,6 @@ export default function HomeScreen() {
   // Animation values for smooth entrance of holdings section
   const holdingsSectionOpacity = useRef(new Animated.Value(0)).current;
   const holdingsSectionTranslateY = useRef(new Animated.Value(30)).current;
-
-  // Loading state - show loading if either API is loading and we don't have initialized data
-  const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
 
   // Error state - show error only if both APIs failed
   const error = heliusError && birdeyeError;
@@ -171,32 +199,6 @@ export default function HomeScreen() {
       setHasLoadedFromCache(true);
     }
   }, []);
-
-  // ✅ Update cached balances when real data is available
-  React.useEffect(() => {
-    // Update cached spot balance when calculated value changes and cache to storage
-    if (spotWalletValue > 0 || !isInitialized) {
-      setCachedSpotBalance(spotWalletValue);
-
-      // Cache to storage for future instant loading
-      if (walletAddress && spotWalletValue > 0) {
-        driftBalanceCache.storeSpotBalance(walletAddress, {
-          balance: spotWalletValue,
-          solBalance: solBalance,
-          solPrice: solPrice
-        }).catch(error => {
-          console.warn('⚠️ Failed to cache spot balance:', error);
-        });
-      }
-    }
-  }, [spotWalletValue, isInitialized, walletAddress, solBalance, solPrice]);
-
-  React.useEffect(() => {
-    // Update cached perp balance when Redux state changes
-    if (perpBalance !== undefined) {
-      setCachedPerpBalance(perpBalance);
-    }
-  }, [perpBalance]);
 
   // ✅ Stable values for BalanceSection - always show cached data
   const stableSpotBalance = cachedSpotBalance > 0 ? cachedSpotBalance : spotWalletValue;
@@ -247,13 +249,6 @@ export default function HomeScreen() {
     }),
   };
 
-  // Pull to refresh handler
-  const onRefresh = useCallback(() => {
-    if (walletAddress) {
-      dispatch(fetchAllPortfolioData(walletAddress));
-    }
-  }, [dispatch, walletAddress]);
-
   // Auto-fetch portfolio data on component mount and wallet change - memoized dispatch
   const fetchPortfolioData = React.useCallback(() => {
     if (walletAddress && !isInitialized) {
@@ -266,11 +261,26 @@ export default function HomeScreen() {
     fetchPortfolioData();
   }, [fetchPortfolioData]);
 
-  // Load drift data effect - prioritize cached balance for instant display
+  // ✅ Enhanced onRefresh to include both spot and perp data
+  const onRefresh = useCallback(async () => {
+    if (walletAddress) {
+      console.log('🔄 HomeScreen: Comprehensive manual refresh triggered (spot + perp data)');
+      
+      // Use the comprehensive refresh that includes both spot and perp data
+      await refreshAllData();
+    }
+  }, [refreshAllData, walletAddress]);
+
+  // Load drift data effect - should not fetch, only trigger refresh if needed
   useEffect(() => {
-    const loadDriftData = async () => {
+    const manageDriftData = async () => {
+      if (!walletAddress) {
+        // No wallet, do nothing
+        return;
+      }
+
       // ⚡ PRIORITY 0: Check for cached balances first for instant display
-      if (walletAddress && (perpBalance === undefined || perpBalanceLoading)) {
+      if (perpBalance === 0 && !hasLoadedFromCache) {
         try {
           // Load cached perp balance
           const cachedBalance = await driftBalanceCache.getCachedBalance(walletAddress);
@@ -286,269 +296,57 @@ export default function HomeScreen() {
             setDriftUtilizedCollateral(cachedBalance.marginRequirement);
             setDriftUnrealizedProfit(cachedBalance.unrealizedPnl + cachedBalance.unrealizedFundingPnl);
             setHasDriftUserAccount(cachedBalance.hasUserAccount);
-            setIsDriftLoading(false);
-
-            // ✅ Mark that we've loaded from cache so BalanceSection doesn't show loading
             setHasLoadedFromCache(true);
-
-            console.log('✅ HomeScreen: Cached balance displayed, will refresh in background');
-            // Continue to load fresh data in background without showing loading
-            // The fresh data will update when ready
           }
 
-          // Load cached spot balance for instant display
-          const cachedSpotBalance = await driftBalanceCache.getCachedSpotBalance(walletAddress);
-          if (cachedSpotBalance) {
-            console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalance.balance);
-            setCachedSpotBalance(cachedSpotBalance.balance);
+          // Load cached spot balance
+          const cachedSpotBalanceData = await driftBalanceCache.getCachedSpotBalance(walletAddress);
+          if (cachedSpotBalanceData) {
+            console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalanceData.balance);
+            setCachedSpotBalance(cachedSpotBalanceData.balance);
             setHasLoadedFromCache(true);
           }
         } catch (error) {
           console.warn('⚠️ HomeScreen: Error loading cached balance:', error);
         }
       }
-
-      // PRIORITY 1: If Redux already has the perp balance from early initialization, use it
-      if (perpBalance !== undefined && hasPerpUserAccount !== undefined && !perpBalanceLoading) {
-        console.log('✅ HomeScreen: Using existing Redux perp balance:', perpBalance);
-
-        // Get additional balance data from early initializer if available
+      
+      // PRIORITY 1: Check if a refresh is needed
+      const currentTime = Date.now();
+      const balanceAge = portfolioState.lastUpdated ? currentTime - portfolioState.lastUpdated : Infinity;
+      const isStaleBalance = balanceAge > 5 * 60 * 1000; // 5 minutes
+      
+      // If we don't have a perp balance OR it's stale, trigger a refresh
+      if ((perpBalance === 0 && hasPerpUserAccount === false) || isStaleBalance) {
+        // Don't fetch directly - dispatch the thunk to refresh
+        if (!perpBalanceLoading) {
+          console.log('🔄 HomeScreen: Stale or missing perp balance, dispatching refresh...');
+          dispatch(refreshPerpBalance(walletAddress));
+        }
+      } else {
+        // If we have fresh data, update the UI with it
+        console.log('✅ HomeScreen: Using existing fresh Redux perp balance:', perpBalance);
         const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
         if (additionalData) {
-          console.log('✅ HomeScreen: Using additional balance data from early initializer');
           setDriftAvailableCollateral(additionalData.freeCollateral || 0);
           setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
           setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
-        } else {
-          setDriftAvailableCollateral(0);
-          setDriftUtilizedCollateral(0);
-          setDriftUnrealizedProfit(0);
         }
-
         setHasDriftUserAccount(hasPerpUserAccount);
         setIsDriftLoading(false);
-        setHasLoadedFromCache(true);
-        return;
-      }
-
-      // PRIORITY 2: Check for early initialized drift service
-      if (earlyDriftInitializer.isDriftServiceReady()) {
-        console.log('✅ HomeScreen: Using early initialized Drift service');
-        const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-
-        if (additionalData) {
-          console.log('✅ HomeScreen: Balance already loaded by early initializer');
-          setDriftAvailableCollateral(additionalData.freeCollateral || 0);
-          setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
-          setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
-          setHasDriftUserAccount(perpBalance > 0 || hasPerpUserAccount);
-          setIsDriftLoading(false);
-          setHasLoadedFromCache(true);
-          return;
-        } else {
-          // Service is ready but balance not loaded yet, load it
-          console.log('📊 HomeScreen: Loading balance from early initialized service');
-          try {
-            const earlyDriftService = await earlyDriftInitializer.getDriftService();
-            if (earlyDriftService) {
-              await loadFreshDriftDataFromService(earlyDriftService);
-              return;
-            }
-          } catch (error) {
-            console.warn('⚠️ HomeScreen: Error getting early drift service for balance load:', error);
-          }
-        }
-      }
-
-      // PRIORITY 3: Check if early initialization is in progress
-      if (earlyDriftInitializer.isCurrentlyInitializing()) {
-        console.log('⏳ HomeScreen: Waiting for early drift initialization to complete...');
-        setIsDriftLoading(true);
-
-        // Wait for early initialization to complete
-        try {
-          const earlyDriftService = await earlyDriftInitializer.getDriftService();
-          if (earlyDriftService) {
-            console.log('✅ HomeScreen: Early initialization completed, using service');
-            const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-
-            if (additionalData) {
-              setDriftAvailableCollateral(additionalData.freeCollateral || 0);
-              setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
-              setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
-              setHasDriftUserAccount(perpBalance > 0 || hasPerpUserAccount);
-              setIsDriftLoading(false);
-              setHasLoadedFromCache(true);
-            } else {
-              await loadFreshDriftDataFromService(earlyDriftService);
-            }
-            return;
-          }
-        } catch (error) {
-          console.warn('⚠️ HomeScreen: Error waiting for early drift initialization:', error);
-        }
-      }
-
-      // PRIORITY 4: Check for prefetched data as fallback
-      const prefetchedData = dataPrefetchService.getPrefetchedData();
-      if (prefetchedData.isReady && prefetchedData.driftBalance !== undefined && prefetchedData.hasUserAccount !== undefined) {
-        console.log('✅ HomeScreen: Using prefetched Drift balance as fallback:', prefetchedData.driftBalance);
-        dispatch(setPerpBalance({
-          balance: prefetchedData.driftBalance,
-          hasUserAccount: prefetchedData.hasUserAccount
-        }));
-        dispatch(setPerpBalanceLoading(false));
-
-        setDriftAvailableCollateral(prefetchedData.driftBalance);
-        setDriftUtilizedCollateral(0);
-        setDriftUnrealizedProfit(0);
-        setHasDriftUserAccount(prefetchedData.hasUserAccount);
-        setIsDriftLoading(false);
-        setHasLoadedFromCache(true);
-        return;
-      }
-
-      // PRIORITY 5: Fallback to regular drift service
-      if (isDriftInitializing) {
-        dispatch(setPerpBalanceLoading(true));
-        setIsDriftLoading(true);
-        return;
-      }
-
-      if (!driftService) {
-        console.log('❌ HomeScreen: No drift service available, setting zero balance');
-        dispatch(setPerpBalanceLoading(false));
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        setDriftAvailableCollateral(0);
-        setDriftUtilizedCollateral(0);
-        setDriftUnrealizedProfit(0);
-        setHasDriftUserAccount(false);
-        setIsDriftLoading(false);
-        return;
-      }
-
-      console.log('⚠️ HomeScreen: Falling back to regular drift service');
-      await loadFreshDriftData();
-    };
-
-    const loadFreshDriftData = async () => {
-      if (!driftService || isDriftInitializing) return;
-
-      try {
-        dispatch(setPerpBalanceLoading(true));
-        setIsDriftLoading(true);
-
-        // Check if user account exists
-        const userExists = await driftService.hasUserAccount();
-
-        if (userExists) {
-          // Get financial data from drift
-          const [
-            totalCollateral,
-            freeCollateral,
-            marginRequirement,
-            unrealizedPnl,
-            unrealizedFundingPnl
-          ] = await Promise.all([
-            driftService.getTotalCollateral(),
-            driftService.getFreeCollateral(),
-            driftService.getMarginRequirement(),
-            driftService.getUnrealizedPerpPnl(),
-            driftService.getUnrealizedFundingPnl()
-          ]);
-
-          // Convert from BN to number (assuming USDC with 6 decimals)
-          const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-          const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-          const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
-          const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-          const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
-
-          // Use total collateral as the perp balance
-          dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
-
-          setDriftAvailableCollateral(freeCollateralUsd);
-          setDriftUtilizedCollateral(marginRequirementUsd);
-          setDriftUnrealizedProfit(unrealizedPnlUsd + unrealizedFundingPnlUsd);
-          setHasDriftUserAccount(true);
-        } else {
-          dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-          setDriftAvailableCollateral(0);
-          setDriftUtilizedCollateral(0);
-          setDriftUnrealizedProfit(0);
-          setHasDriftUserAccount(false);
-        }
-      } catch (error) {
-        console.error('Error loading drift data:', error);
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        setDriftAvailableCollateral(0);
-        setDriftUtilizedCollateral(0);
-        setDriftUnrealizedProfit(0);
-        setHasDriftUserAccount(false);
-      } finally {
-        dispatch(setPerpBalanceLoading(false));
-        setIsDriftLoading(false);
-        setHasLoadedFromCache(true);
       }
     };
 
-    // ✅ Helper function to load data from any drift service
-    const loadFreshDriftDataFromService = async (service: any) => {
-      try {
-        dispatch(setPerpBalanceLoading(true));
-        setIsDriftLoading(true);
-
-        const userExists = await service.hasUserAccount();
-
-        if (userExists) {
-          const [
-            totalCollateral,
-            freeCollateral,
-            marginRequirement,
-            unrealizedPnl,
-            unrealizedFundingPnl
-          ] = await Promise.all([
-            service.getTotalCollateral(),
-            service.getFreeCollateral(),
-            service.getMarginRequirement(),
-            service.getUnrealizedPerpPnl(),
-            service.getUnrealizedFundingPnl()
-          ]);
-
-          const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-          const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-          const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
-          const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-          const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
-
-          dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
-          setDriftAvailableCollateral(freeCollateralUsd);
-          setDriftUtilizedCollateral(marginRequirementUsd);
-          setDriftUnrealizedProfit(unrealizedPnlUsd + unrealizedFundingPnlUsd);
-          setHasDriftUserAccount(true);
-        } else {
-          dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-          setDriftAvailableCollateral(0);
-          setDriftUtilizedCollateral(0);
-          setDriftUnrealizedProfit(0);
-          setHasDriftUserAccount(false);
-        }
-      } catch (error) {
-        console.error('Error loading drift data from service:', error);
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        setDriftAvailableCollateral(0);
-        setDriftUtilizedCollateral(0);
-        setDriftUnrealizedProfit(0);
-        setHasDriftUserAccount(false);
-      } finally {
-        dispatch(setPerpBalanceLoading(false));
-        setIsDriftLoading(false);
-        setHasLoadedFromCache(true);
-      }
-    };
-
-    loadDriftData();
-  }, [driftService, isDriftInitializing, dispatch, perpBalance, hasPerpUserAccount, perpBalanceLoading, walletAddress]);
+    manageDriftData();
+  }, [
+    walletAddress, 
+    dispatch, 
+    perpBalance, 
+    hasPerpUserAccount, 
+    perpBalanceLoading, 
+    portfolioState.lastUpdated,
+    hasLoadedFromCache
+  ]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {

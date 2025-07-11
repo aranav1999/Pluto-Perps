@@ -46,6 +46,13 @@ export class DriftService {
   private wallet: DriftWallet;
   private standardWallet: StandardWallet;
   private isInitialized = false;
+  
+  // ✅ Add callback for perp operation completion
+  public onPerpOperationCompleted?: (
+    operationType: 'deposit' | 'withdraw',
+    amount: number,
+    txSignature: string
+  ) => void;
 
   constructor(
     connection: Connection,
@@ -536,7 +543,15 @@ export class DriftService {
     );
 
     // Use TransactionService to sign and send
-    return await this.signAndSendTransaction(instructions);
+    const txSig = await this.signAndSendTransaction(instructions);
+    
+    console.log(`✅ Perp deposit completed: ${amount}, txSig: ${txSig}`);
+    
+    // ✅ Signal that a perp operation completed to trigger balance refresh
+    // This will be handled by the application layer to refresh portfolio balances
+    this.onPerpOperationCompleted?.('deposit', amount, txSig);
+    
+    return txSig;
   }
 
   public async withdraw(
@@ -567,7 +582,15 @@ export class DriftService {
     );
 
     // Use TransactionService to sign and send
-    return await this.signAndSendTransaction([instruction]);
+    const txSig = await this.signAndSendTransaction([instruction]);
+    
+    console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
+    
+    // ✅ Signal that a perp operation completed to trigger balance refresh
+    // This will be handled by the application layer to refresh portfolio balances
+    this.onPerpOperationCompleted?.('withdraw', amount, txSig);
+    
+    return txSig;
   }
 
   public async placeSwiftMarketOrder(

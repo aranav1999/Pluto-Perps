@@ -7,10 +7,12 @@ import { calculateTokenBalances } from '../utils/perpsUtils';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
 export const usePerpsBalances = () => {
   const dispatch = useAppDispatch();
   const { driftService, isInitializing } = useDrift();
+  const { refreshAfterPerpOperation } = useBalanceRefresh();
   const walletAddress = useAppSelector((state) => state.auth.address);
   
   // Get portfolio data from Redux state including perp balance
@@ -372,12 +374,12 @@ export const usePerpsBalances = () => {
         }
       }
 
-      // Perform the deposit
-      const result = await driftService.deposit(amount);
-      console.log('Deposit successful:', result);
+      // Perform the deposit (USDC is spot market index 0)
+      const txSignature = await driftService.deposit(amount, 0);
+      console.log('Deposit successful:', txSignature);
 
-      // Refresh balance after deposit
-      await refreshDriftBalance();
+      // Refresh balance after deposit with transaction signature
+      refreshAfterPerpOperation('deposit', amount, txSignature);
 
       Alert.alert('Success', `Deposited $${amount.toFixed(2)} successfully`);
     } catch (error: any) {
@@ -386,7 +388,7 @@ export const usePerpsBalances = () => {
     } finally {
       setIsProcessingDeposit(false);
     }
-  }, [driftService, refreshDriftBalance]);
+  }, [driftService, refreshAfterPerpOperation]);
 
   // Withdraw handler
   const handleWithdraw = useCallback(async (withdrawAmount: string) => {
@@ -409,12 +411,12 @@ export const usePerpsBalances = () => {
     setIsProcessingWithdraw(true);
 
     try {
-      // Perform the withdrawal
-      const result = await driftService.withdraw(amount);
-      console.log('Withdrawal successful:', result);
+      // Perform the withdrawal (USDC is spot market index 0)
+      const txSignature = await driftService.withdraw(amount, 0);
+      console.log('Withdrawal successful:', txSignature);
 
-      // Refresh balance after withdrawal
-      await refreshDriftBalance();
+      // Refresh balance after withdrawal with transaction signature
+      refreshAfterPerpOperation('withdraw', amount, txSignature);
 
       Alert.alert('Success', `Withdrew $${amount.toFixed(2)} successfully`);
     } catch (error: any) {
@@ -423,7 +425,7 @@ export const usePerpsBalances = () => {
     } finally {
       setIsProcessingWithdraw(false);
     }
-  }, [driftService, balance, refreshDriftBalance]);
+  }, [driftService, balance, refreshAfterPerpOperation]);
 
   // Remove manual refresh function since the issue is fixed
   // const forceRefreshBalance = useCallback(async () => { ... }, []);

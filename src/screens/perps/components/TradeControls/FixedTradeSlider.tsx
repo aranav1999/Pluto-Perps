@@ -7,10 +7,8 @@ import {
   Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import LottieView from 'lottie-react-native';
 import COLORS from '@/assets/colors';
 import styles from './styles';
-import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import SVGS from '@/assets/svgs';
 
 interface FixedTradeSliderProps {
@@ -31,10 +29,11 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const [isSliding, setIsSliding] = useState(false);
   const [dragDirection, setDragDirection] = useState<'long' | 'short' | null>(null);
   
-  // Dog animation references
-  const dogScale = useRef(new Animated.Value(1)).current;
-  const dogRotation = useRef(new Animated.Value(0)).current;
-  
+  // Liquid animation refs
+  const liquidAnim1 = useRef(new Animated.Value(0)).current;
+  const liquidAnim2 = useRef(new Animated.Value(0)).current;
+  const liquidAnim3 = useRef(new Animated.Value(0)).current;
+
   // Handle border animation
   const borderColorAnim = useRef(new Animated.Value(0)).current;
   
@@ -103,35 +102,37 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
     }
   }, [isSliding, isDisabled, leftArrowShimmer, rightArrowShimmer]);
 
-  // Dog celebration animation on successful action
-  const celebrateDog = () => {
-    Animated.sequence([
-      Animated.parallel([
-        Animated.timing(dogScale, {
-          toValue: 1.3,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(dogRotation, {
-          toValue: 1,
-          duration: 400,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.parallel([
-        Animated.timing(dogScale, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.timing(dogRotation, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]),
-    ]).start();
-  };
+  // Start liquid animations
+  React.useEffect(() => {
+    const createLiquidAnimation = (animValue: Animated.Value, delay: number) => {
+      return Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(animValue, {
+            toValue: 1,
+            duration: 4000 + Math.random() * 2000,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animValue, {
+            toValue: 0,
+            duration: 4000 + Math.random() * 2000,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+    };
+
+    const anim1 = createLiquidAnimation(liquidAnim1, 0);
+    const anim2 = createLiquidAnimation(liquidAnim2, 1500);
+    const anim3 = createLiquidAnimation(liquidAnim3, 3000);
+
+    const animationGroup = Animated.parallel([anim1, anim2, anim3]);
+    animationGroup.start();
+
+    return () => {
+      animationGroup.stop();
+    };
+  }, [liquidAnim1, liquidAnim2, liquidAnim3]);
 
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -259,7 +260,6 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       if (shouldTrigger && dragDirection === 'long' && dx > 0) {
         console.log('🚀 LONG ACTION TRIGGERED!');
         onLongPress(); // Action is now instant
-        celebrateDog();
         // Animate slider back to center
         Animated.timing(sliderAnimation, {
           toValue: 0,
@@ -269,7 +269,6 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       } else if (shouldTrigger && dragDirection === 'short' && dx < 0) {
         console.log('📉 SHORT ACTION TRIGGERED!');
         onShortPress(); // Action is now instant
-        celebrateDog();
         // Animate slider back to center
         Animated.timing(sliderAnimation, {
           toValue: 0,
@@ -306,6 +305,97 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
     inputRange: [0, 0.5, 1],
     outputRange: [0.5, 1, 0.5],
   });
+
+  const blob1Style = {
+    transform: [
+      {
+        translateX: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-30, 30, -30],
+        }),
+      },
+      {
+        translateY: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-30, 25, -30],
+        }),
+      },
+      {
+        scale: liquidAnim1.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.5, 1],
+        }),
+      },
+      {
+        rotate: liquidAnim1.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['0deg', '360deg'],
+        }),
+      },
+    ],
+    opacity: liquidAnim1.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [0.5, 0.9, 0.5],
+    }),
+  };
+
+  const blob2Style = {
+    transform: [
+      {
+        translateX: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [35, -25, 35],
+        }),
+      },
+      {
+        translateY: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [30, -30, 30],
+        }),
+      },
+      {
+        scale: liquidAnim2.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.6, 1],
+        }),
+      },
+      {
+        rotate: liquidAnim2.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['360deg', '0deg'],
+        }),
+      },
+    ],
+    opacity: liquidAnim2.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [0.6, 0.8, 0.6],
+    }),
+  };
+
+  const blob3Style = {
+    transform: [
+      {
+        translateX: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [10, -10, 10],
+        }),
+      },
+      {
+        translateY: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [-25, 25, -25],
+        }),
+      },
+      {
+        scale: liquidAnim3.interpolate({
+          inputRange: [0, 0.5, 1],
+          outputRange: [1, 1.3, 1],
+        }),
+      },
+    ],
+    opacity: 0.4,
+  };
+
 
   return (
     <View style={styles.fixedSliderWrapper}>
@@ -416,29 +506,56 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
             >
-              {/* Dog Animation is now INSIDE the handle */}
-              <Animated.View
-                pointerEvents="none"
-                style={{
-                  transform: [
-                    { scale: dogScale },
-                    {
-                      rotate: dogRotation.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: ['0deg', '360deg'],
-                      }),
-                    },
-                  ],
-                }}
-              >
-                <LottieView
-                  source={dogWakingAnimation}
-                  autoPlay={!isDisabled}
-                  loop={!isDisabled}
-                  style={styles.dogAnimation}
-                  speed={0.8}
-                />
-              </Animated.View>
+              {/* Liquid Gradient Animation */}
+              <View style={styles.liquidContainer}>
+                {/* Base layer with soft glow */}
+                <Animated.View style={[styles.liquidBlob, styles.liquidGlow, blob1Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.3)', 'rgba(255, 59, 48, 0.3)', 'rgba(34, 197, 94, 0.2)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </Animated.View>
+                
+                {/* Primary liquid blobs with better blending */}
+                <Animated.View style={[styles.liquidBlob, blob1Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.8)', 'rgba(255, 59, 48, 0.6)', 'rgba(34, 197, 94, 0.4)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </Animated.View>
+                
+                <Animated.View style={[styles.liquidBlob, blob2Style]}>
+                  <LinearGradient
+                    colors={['rgba(255, 59, 48, 0.7)', 'rgba(34, 197, 94, 0.6)', 'rgba(255, 59, 48, 0.4)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 1, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                  />
+                </Animated.View>
+                
+                <Animated.View style={[styles.liquidBlob, blob3Style]}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.5)', 'rgba(255, 59, 48, 0.5)', 'rgba(34, 197, 94, 0.3)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0.5, y: 0 }}
+                    end={{ x: 0.5, y: 1 }}
+                  />
+                </Animated.View>
+                
+                {/* Overlay blending layer */}
+                <View style={styles.liquidOverlay}>
+                  <LinearGradient
+                    colors={['rgba(34, 197, 94, 0.2)', 'transparent', 'rgba(255, 59, 48, 0.2)']}
+                    style={styles.liquidGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                </View>
+              </View>
             </LinearGradient>
           </Animated.View>
 

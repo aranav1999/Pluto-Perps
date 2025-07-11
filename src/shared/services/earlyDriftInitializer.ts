@@ -387,6 +387,17 @@ class EarlyDriftInitializer {
     this.additionalBalanceData = data;
   }
 
+  /**
+   * ✅ Method to update additional balance data from outside
+   */
+  public setAdditionalBalanceData(data: any): void {
+    console.log('🔄 EarlyDriftInitializer: Updating additional balance data from external source', data);
+    this.storeAdditionalBalanceData(data);
+  }
+
+  /**
+   * Get additional balance data for HomeScreen
+   */
   getAdditionalBalanceData(): any {
     return this.additionalBalanceData;
   }

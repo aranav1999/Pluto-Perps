@@ -17,6 +17,8 @@ import { useOrderBasedPositions } from '../hooks/useOrderBasedPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 import { CashSection } from './CashSection';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -74,6 +76,12 @@ export const Holdings: React.FC<HoldingsProps> = ({
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
 
+  // Get portfolio state to listen for position refresh triggers
+  const lastPositionsRefreshTrigger = useAppSelector((state) => state.portfolio.lastPositionsRefreshTrigger);
+  
+  // Get balance refresh functions
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
+
   // Get markets data for positions
   const { markets } = usePerpsData();
 
@@ -82,6 +90,34 @@ export const Holdings: React.FC<HoldingsProps> = ({
     markets,
     hasDriftUserAccount
   );
+
+  // ✅ Listen for position refresh triggers and refresh positions
+  useEffect(() => {
+    if (lastPositionsRefreshTrigger && hasDriftUserAccount && fetchUserPositions) {
+      console.log('🔄 Holdings: Position refresh triggered, refreshing positions');
+      fetchUserPositions();
+    }
+  }, [lastPositionsRefreshTrigger, hasDriftUserAccount, fetchUserPositions]);
+  
+  // ✅ Enhanced refresh function that refreshes both positions and balances
+  const handleRefreshPositionsAndBalance = async () => {
+    if (!hasDriftUserAccount) return;
+    
+    console.log('🔄 Holdings: Refreshing positions and perp balance');
+    
+    try {
+      // Refresh both positions and perp balance in parallel
+      const promises = [
+        fetchUserPositions(),
+        refreshPerpBalanceOnly()
+      ];
+      
+      await Promise.allSettled(promises);
+      console.log('✅ Holdings: Refresh completed');
+    } catch (error) {
+      console.error('❌ Holdings: Error during refresh:', error);
+    }
+  };
 
   useEffect(() => {
     if (containerWidth > 0) {
@@ -270,7 +306,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
                 <Text style={styles.cashTitle}>Open Positions</Text>
                 <TouchableOpacity
                   style={styles.refreshButton}
-                  onPress={fetchUserPositions}
+                  onPress={handleRefreshPositionsAndBalance}
                   disabled={isLoadingPositions}
                 >
                   <Text style={[

@@ -6,11 +6,14 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { HELIUS_STAKED_URL } from '@env';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { markPerpOperationCompleted, refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 
 export const useDrift = () => {
   const [driftService, setDriftService] = useState<DriftService | null>(null);
   const [isInitializing, setIsInitializing] = useState(false);
   const { connected, wallet, signTransaction, signAllTransactions, signMessage, address } = useWallet();
+  const dispatch = useAppDispatch();
 
   useEffect(() => {
     const setup = async () => {
@@ -37,6 +40,89 @@ export const useDrift = () => {
         };
 
         const service = new DriftService(connection, walletAdapter, wallet);
+        
+        // ✅ Set up callback for perp operations to refresh portfolio balances
+        service.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+          console.log(`🔄 useDrift: Perp ${operationType} completed, triggering enhanced balance refresh`);
+          
+          // Use the enhanced refresh function with transaction signature
+          if (address) {
+            // Import and use the balance refresh hook functionality
+            // Since we can't use hooks here, we'll create a simple version
+            console.log('🔄 useDrift: Starting balance refresh with transaction confirmation');
+            
+            // Mark operation completed immediately
+            dispatch(markPerpOperationCompleted({ operationType, amount }));
+            
+            // Enhanced refresh with transaction confirmation
+            const performEnhancedRefresh = async () => {
+              try {
+                // Wait for transaction confirmation
+                console.log(`⏳ Waiting for transaction confirmation: ${txSignature}`);
+                let confirmed = false;
+                
+                // Try to confirm transaction for up to 30 attempts (60 seconds)
+                for (let attempt = 1; attempt <= 30; attempt++) {
+                  try {
+                    const response = await fetch('https://api.mainnet-beta.solana.com', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        jsonrpc: '2.0',
+                        id: 1,
+                        method: 'getSignatureStatuses',
+                        params: [[txSignature]]
+                      })
+                    });
+                    
+                    const data = await response.json();
+                    const status = data.result?.value?.[0];
+                    
+                    if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+                      console.log(`✅ Transaction confirmed after ${attempt} attempts`);
+                      confirmed = true;
+                      break;
+                    }
+                    
+                    if (status?.err) {
+                      console.error('❌ Transaction failed:', status.err);
+                      break;
+                    }
+                    
+                    // Wait 2 seconds before next attempt
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    
+                  } catch (error) {
+                    console.warn(`⚠️ Confirmation attempt ${attempt} failed:`, error);
+                    if (attempt === 30) {
+                      console.warn('⚠️ Max confirmation attempts reached, proceeding anyway');
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                  }
+                }
+                
+                if (!confirmed) {
+                  console.warn('⚠️ Transaction confirmation timeout, refreshing anyway');
+                }
+                
+                // Now refresh balances
+                console.log('🔄 useDrift: Refreshing balances after confirmation wait');
+                dispatch(refreshAllBalancesAfterPerpOperation(address));
+                
+              } catch (error) {
+                console.error('❌ Error during enhanced refresh:', error);
+                // Fallback to basic refresh
+                setTimeout(() => {
+                  console.log('🔄 useDrift: Fallback balance refresh');
+                  dispatch(refreshAllBalancesAfterPerpOperation(address));
+                }, 5000);
+              }
+            };
+            
+            // Start the enhanced refresh process
+            performEnhancedRefresh();
+          }
+        };
         
         // ✅ Check if we can reuse subscription from early initializer
         const earlyService = await earlyDriftInitializer.getDriftService();
@@ -94,7 +180,7 @@ export const useDrift = () => {
         setDriftService(null);
       }
     };
-  }, [connected, wallet && 'publicKey' in wallet ? wallet.publicKey : null]); // Only depend on publicKey, not entire wallet object
+  }, [connected, wallet && 'publicKey' in wallet ? wallet.publicKey : null, dispatch, address]); // Add dispatch and address to dependencies
 
   return { driftService, isInitializing };
 };

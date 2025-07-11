@@ -432,6 +432,38 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
   },
+  liquidContainer: {
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: 25,
+  },
+  liquidBlob: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    top: -25,
+    left: -25,
+  },
+  liquidGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 50,
+  },
+  liquidGlow: {
+    transform: [{ scale: 1.2 }],
+    opacity: 0.6,
+  },
+  liquidOverlay: {
+    position: 'absolute',
+    width: '100%',
+    height: '100%',
+    borderRadius: 25,
+    top: 0,
+    left: 0,
+  },
   handleGlowEffect: {
     position: 'absolute',
     top: -5,
