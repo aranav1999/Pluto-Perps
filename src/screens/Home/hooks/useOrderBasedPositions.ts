@@ -322,49 +322,105 @@ export const useOrderBasedPositions = (
           const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
           const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
 
-          // Get trigger orders for take profit/stop loss
+          // Get actual stop loss and take profit orders for this position
           let actualStopLossPrice = null;
           let actualTakeProfitPrice = null;
+          let stopLossOrderId = 0;
+          let takeProfitOrderId = 0;
 
           try {
+            // Use API to get orders since it shows trigger orders more reliably
             const ordersResponse = await driftService.getUserOrdersFromApi('perp');
             const apiOrders = ordersResponse?.records || [];
+            
+            console.log(`🔍 HomeScreen: Checking ${apiOrders.length} API orders for position ${marketIndex}`);
             
             // Filter for open trigger orders for this market
             const relevantOrders = apiOrders.filter((order: any) => 
               order.marketIndex === marketIndex && 
               order.status === 'open' && 
               order.orderType === 'triggerMarket' &&
-              order.reduceOnly === true &&
-              order.lastActionStatus !== 'cancelled'
+              order.reduceOnly === true
             );
+
+            console.log(`📊 HomeScreen: Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
+              orderId: o.orderId,
+              direction: o.direction,
+              triggerPrice: o.triggerPrice,
+              triggerCondition: o.triggerCondition,
+              reduceOnly: o.reduceOnly
+            })));
 
             for (const order of relevantOrders) {
               const triggerPrice = parseFloat((order as any).triggerPrice);
+              const orderId = (order as any).orderId;
               const isLongPosition = baseAssetAmount > 0;
-              const orderDirection = (order as any).direction;
-              
+              const orderDirection = (order as any).direction; // "long" or "short"
+              const triggerCondition = (order as any).triggerCondition; // "above" or "below"
+
+              console.log(`🔍 HomeScreen: Analyzing order ${orderId}:`, {
+                triggerPrice,
+                isLongPosition,
+                currentPrice,
+                orderDirection,
+                triggerCondition
+              });
+
               // Check if this is a closing order for the position
               const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
               
               if (isClosingOrder) {
                 if (isLongPosition) {
+                  // For LONG positions:
+                  // - Stop loss: trigger BELOW current price
+                  // - Take profit: trigger ABOVE current price
                   if (triggerPrice < currentPrice) {
-                    actualStopLossPrice = triggerPrice;
+                    // If multiple stop losses, use the most recent one (highest order ID)
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📉 HomeScreen: Updated stop loss for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
                   } else if (triggerPrice > currentPrice) {
-                    actualTakeProfitPrice = triggerPrice;
+                    // If multiple take profits, use the most recent one (highest order ID)
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📈 HomeScreen: Updated take profit for LONG position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
                   }
                 } else {
+                  // For SHORT positions:
+                  // - Stop loss: trigger ABOVE current price
+                  // - Take profit: trigger BELOW current price
                   if (triggerPrice > currentPrice) {
-                    actualStopLossPrice = triggerPrice;
+                    // If multiple stop losses, use the most recent one (highest order ID)
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📈 HomeScreen: Updated stop loss for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
                   } else if (triggerPrice < currentPrice) {
-                    actualTakeProfitPrice = triggerPrice;
+                    // If multiple take profits, use the most recent one (highest order ID)
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📉 HomeScreen: Updated take profit for SHORT position: $${triggerPrice.toFixed(3)} (order ${orderId}, ${triggerCondition})`);
+                    }
                   }
                 }
               }
             }
+
+            console.log(`✅ HomeScreen: Final results for position ${marketIndex}:`, {
+              actualStopLossPrice,
+              actualTakeProfitPrice,
+              stopLossOrderId,
+              takeProfitOrderId
+            });
+
           } catch (error) {
-            console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
+            console.warn(`⚠️ HomeScreen: Could not fetch trigger orders for position ${marketIndex}:`, error);
           }
 
           // Get liquidation price

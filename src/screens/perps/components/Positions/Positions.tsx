@@ -33,6 +33,7 @@ interface PositionsProps {
   onClosePosition: (marketIndex: number) => void;
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
+  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
 }
 
 const Positions: React.FC<PositionsProps> = ({
@@ -41,6 +42,7 @@ const Positions: React.FC<PositionsProps> = ({
   onClosePosition,
   onEditStopLoss,
   onRefresh,
+  onPricesUpdated,
 }) => {
   // Helper functions for PerpPositionCard
   const formatUsd = (value: number): string => {
@@ -87,6 +89,7 @@ const Positions: React.FC<PositionsProps> = ({
             formatUsd={formatUsd}
             getProfitColor={getProfitColor}
             getProfitPrefix={getProfitPrefix}
+            onPricesUpdated={onPricesUpdated}
           />
         ))
       )}

@@ -42,6 +42,8 @@ interface HoldingsProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
+  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
+  onRefreshPositions?: (refreshFunction: () => void) => void;
   // BalanceSection props
   spotBalance: number;
   perpBalance: number;
@@ -66,6 +68,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
   formatUsd,
   getProfitColor,
   getProfitPrefix,
+  onPricesUpdated,
+  onRefreshPositions,
   // BalanceSection props
   spotBalance,
   perpBalance,
@@ -91,14 +95,16 @@ export const Holdings: React.FC<HoldingsProps> = ({
     hasDriftUserAccount
   );
 
-  // ✅ Listen for position refresh triggers and refresh positions
+  // Pass the fetchUserPositions function to parent component
   useEffect(() => {
-    if (lastPositionsRefreshTrigger && hasDriftUserAccount && fetchUserPositions) {
-      console.log('🔄 Holdings: Position refresh triggered, refreshing positions');
-      fetchUserPositions();
+    if (onRefreshPositions) {
+      console.log('📤 Holdings: Passing fetchUserPositions to parent:', typeof fetchUserPositions);
+      onRefreshPositions(fetchUserPositions);
+    } else {
+      console.log('📤 Holdings: No onRefreshPositions callback provided');
     }
-  }, [lastPositionsRefreshTrigger, hasDriftUserAccount, fetchUserPositions]);
-  
+  }, [onRefreshPositions, fetchUserPositions]);
+
   // ✅ Enhanced refresh function that refreshes both positions and balances
   const handleRefreshPositionsAndBalance = async () => {
     if (!hasDriftUserAccount) return;
@@ -332,6 +338,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
                       formatUsd={formatUsd}
                       getProfitColor={getProfitColor}
                       getProfitPrefix={getProfitPrefix}
+                      onPricesUpdated={onPricesUpdated}
                     />
                   ))}
                 </View>

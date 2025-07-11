@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
+import { useNavigation } from '@react-navigation/native';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
@@ -31,6 +32,7 @@ interface PerpPositionCardProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
+  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
 }
 
 // Simple token image mapping - no API calls needed
@@ -47,7 +49,7 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
     'RAY': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R/logo.png',
     'POPCAT': 'https://dd.dexscreener.com/ds-data/tokens/solana/7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr.png'
   };
-  
+
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
@@ -59,25 +61,47 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   formatUsd,
   getProfitColor,
   getProfitPrefix,
+  onPricesUpdated,
 }) => {
+  const navigation = useNavigation();
+
   // Get static token image URL based on market symbol
   const tokenImageUri = getTokenImageUrl(position.market);
-  
+
+  // Handler for editing stop loss and take profit
+  const handleEditPrices = () => {
+    (navigation as any).navigate('StopLossScreen', {
+      marketIndex: position.marketIndex,
+      currentPrice: position.currentPrice,
+      positionSize: position.baseAssetAmount,
+      isLong: position.direction === 'LONG',
+      symbol: position.market,
+      existingStopLoss: position.stopLossPrice,
+      existingTakeProfit: position.takeProfitPrice,
+      onPricesSet: (stopLoss: number | null, takeProfit: number | null) => {
+        console.log('Prices set in StopLossScreen:', { stopLoss, takeProfit });
+        if (onPricesUpdated) {
+          onPricesUpdated(position.marketIndex, stopLoss, takeProfit);
+        }
+      },
+    });
+  };
+
   // Dynamic values based on position direction
   const ArrowIcon = position.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = position.direction === 'LONG';
   const directionColor = isLongPosition ? COLORS.successGreen : COLORS.errorRed;
   const directionBackgroundColor = isLongPosition ? COLORS.successGreenLight : `${COLORS.errorRed}15`;
-  
+
   // Dynamic gradient colors
   const gradientColors: [string, string, ...string[]] = [
     'transparent',
     COLORS.brandPrimaryLight,
-    COLORS.brandPrimaryMedium, 
+    COLORS.brandPrimaryMedium,
     COLORS.brandPrimaryLight,
     'transparent'
   ];
-  
+
   return (
     <TouchableOpacity style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
       <BlurView intensity={10} style={styles.buttonBlurView} />
@@ -117,20 +141,20 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   </View>
                 )}
               </View>
-              
+
               {/* Position Text */}
               <Text style={styles.perpPositionSymbol}>
                 {position.market} {position.direction}
               </Text>
-              
+
               {/* Direction Arrow */}
               <ArrowIcon width={18} height={18} color={directionColor} />
             </View>
-            
+
           </View>
-          
+
           {/* Close Position Button */}
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.perpCloseButton}
             onPress={() => onClosePosition(position.marketIndex)}
           >
@@ -152,12 +176,26 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             </View>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
-              <Text style={[
-                styles.perpDetailValue,
-                { color: getProfitColor(position.pnlValue) }
-              ]}>
-                {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))} ({position.pnlPercentage.toFixed(2)}%)
-              </Text>
+              <View style={styles.perpPnlContainer}>
+                <Text
+                  style={[
+                    styles.perpDetailValue,
+                    { color: getProfitColor(position.pnlValue) }
+                  ]}
+                  numberOfLines={1}
+                >
+                  {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
+                </Text>
+                <Text
+                  style={[
+                    styles.perpPnlPercentage,
+                    { color: getProfitColor(position.pnlValue) }
+                  ]}
+                  numberOfLines={1}
+                >
+                  ({position.pnlPercentage.toFixed(2)}%)
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -169,7 +207,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <Text style={styles.perpDetailValue}>
                   {position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--'}
                 </Text>
-                <TouchableOpacity style={styles.perpEditButton}>
+                <TouchableOpacity style={styles.perpEditButton} onPress={handleEditPrices}>
                   <Icons.EditIcon width={12} height={12} color={COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
@@ -180,7 +218,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <Text style={styles.perpDetailValue}>
                   {position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'}
                 </Text>
-                <TouchableOpacity style={styles.perpEditButton}>
+                <TouchableOpacity style={styles.perpEditButton} onPress={handleEditPrices}>
                   <Icons.EditIcon width={12} height={12} color={COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>

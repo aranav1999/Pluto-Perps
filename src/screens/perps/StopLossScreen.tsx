@@ -12,7 +12,6 @@ import {
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   PanGestureHandler,
   PanGestureHandlerGestureEvent,
@@ -33,6 +32,8 @@ import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
@@ -73,6 +74,7 @@ const DashedLine = () => {
 export default function StopLossScreen() {
   const navigation = useNavigation();
   const route = useRoute();
+  const dispatch = useAppDispatch();
   const {
     marketIndex,
     currentPrice,
@@ -228,19 +230,28 @@ export default function StopLossScreen() {
       if (results.stopLossSignature) orderTypes.push('stop loss');
       if (results.takeProfitSignature) orderTypes.push('take profit');
 
-      Alert.alert(
-        'Orders Placed',
-        `Successfully placed ${orderTypes.join(' and ')} order(s).`,
-        [{ text: 'OK', onPress: () => navigation.goBack() }],
-      );
+      // Show success toast notification
+      dispatch(showSuccessNotification({
+        message: `Successfully placed ${orderTypes.join(' and ')} order(s)`,
+        signature: results.stopLossSignature || results.takeProfitSignature
+      }));
+
+      // Call the callback to refresh positions before navigating back
+      if (onPricesSet) {
+        console.log('Calling onPricesSet after successful order placement');
+        onPricesSet(stopLossPrice, takeProfitPrice);
+      }
+
+      // Navigate back immediately
+      navigation.goBack();
     } catch (error) {
       console.error('Error placing trigger orders:', error);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert(
-        'Error',
-        error instanceof Error ? error.message : 'Failed to place orders.',
-        [{ text: 'OK' }],
-      );
+
+      // Show error toast notification
+      dispatch(showErrorNotification({
+        message: error instanceof Error ? error.message : 'Failed to place orders'
+      }));
     } finally {
       setIsProcessing(false);
     }
@@ -492,16 +503,11 @@ export default function StopLossScreen() {
           onPress={handleDone}
           disabled={isProcessing}
         >
-          <LinearGradient
-            colors={['#00C2FF', '#007AFF']}
-            style={styles.doneButtonGradient}
-          >
-            {isProcessing ? (
-              <ActivityIndicator color={COLORS.white} size="small" />
-            ) : (
-              <Text style={styles.doneButtonText}>Done</Text>
-            )}
-          </LinearGradient>
+          {isProcessing ? (
+            <ActivityIndicator color="#4DD0E1" size="small" />
+          ) : (
+            <Text style={styles.doneButtonText}>Done</Text>
+          )}
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -645,16 +651,13 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   doneButton: {
-    borderRadius: 25,
+    borderRadius: 12,
     height: 50,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  doneButtonGradient: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: 'rgba(77, 208, 225, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(77, 208, 225, 0.3)',
   },
   doneButtonDisabled: {
     opacity: 0.5,
@@ -662,6 +665,6 @@ const styles = StyleSheet.create({
   doneButtonText: {
     fontSize: TYPOGRAPHY.size.lg,
     fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
+    color: '#4DD0E1',
   },
 });

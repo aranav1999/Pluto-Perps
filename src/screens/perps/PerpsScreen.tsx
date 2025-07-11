@@ -9,7 +9,7 @@ import {
   Dimensions,
   Alert,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 import styles from './PerpsScreen.styles';
 
@@ -123,6 +123,12 @@ const PerpsScreen = () => {
 
   const handleOpenOrdersModal = () => {
     setOrdersModalVisible(true);
+  };
+
+  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+    console.log('Position prices updated in PerpsScreen:', { marketIndex, stopLoss, takeProfit });
+    // Refresh positions to show updated prices
+    fetchUserPositions();
   };
 
   const handlePlaceOrderFromDrawer = async (leverage: number) => {
@@ -322,6 +328,7 @@ const PerpsScreen = () => {
               onClosePosition={handleClosePosition}
               onEditStopLoss={handleEditStopLoss}
               onRefresh={fetchUserPositions}
+              onPricesUpdated={handlePricesUpdated}
             />
           </ScrollView>
         </KeyboardAvoidingView>
