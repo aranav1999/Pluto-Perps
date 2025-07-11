@@ -1,25 +1,23 @@
-import { useState, useCallback, useEffect } from 'react';
-import { Alert } from 'react-native';
+import { useCallback, useEffect } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { DriftMarket } from '@/shared/types/drift';
-
-interface Position {
-  marketIndex: number;
-  market: string;
-  direction: 'LONG' | 'SHORT';
-  leverage: number;
-  collateral: number;
-  entryPrice: number;
-  currentPrice: number;
-  pnlValue: number;
-  pnlPercentage: number;
-  takeProfitPrice: number | null;
-  stopLossPrice: number | null;
-  liquidationPrice: number;
-  baseAssetAmount: number;
-  notionalValue: number;
-}
+import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import {
+  fetchUserPositions,
+  triggerPositionsRefresh,
+  updatePositionPrices,
+  setDriftServiceReady,
+} from '@/shared/state/perpsPositions';
+import {
+  selectPositionsByWallet,
+  selectLoadingByWallet,
+  selectErrorByWallet,
+  selectHasUserAccountByWallet,
+  selectIsDataStaleByWallet,
+} from '@/shared/state/perpsPositions';
+import { Position } from '@/shared/state/perpsPositions/types';
 
 export const usePerpsPositions = (
   markets: DriftMarket[],
@@ -27,249 +25,78 @@ export const usePerpsPositions = (
   refreshOrders?: () => void
 ) => {
   const navigation = useNavigation();
+  const dispatch = useAppDispatch();
+  const walletAddress = useAppSelector(state => state.auth.address);
   const { driftService, isInitializing } = useDrift();
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
-  // Positions state
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [isLoadingPositions, setIsLoadingPositions] = useState(false);
+  // Get data from Redux
+  const positions = useAppSelector(state => 
+    walletAddress ? selectPositionsByWallet(state, walletAddress) : []
+  );
+  const isLoadingPositions = useAppSelector(state => 
+    walletAddress ? selectLoadingByWallet(state, walletAddress) : false
+  );
+  const error = useAppSelector(state => 
+    walletAddress ? selectErrorByWallet(state, walletAddress) : null
+  );
+  const hasPerpUserAccount = useAppSelector(state => 
+    walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
+  );
+  const isDataStale = useAppSelector(state => 
+    walletAddress ? selectIsDataStaleByWallet(state, walletAddress) : true
+  );
 
-  // Fetch user positions
-  const fetchUserPositions = useCallback(async () => {
-    if (!driftService || !hasUserAccount) {
-      console.log('Cannot fetch positions: service not available or no user account');
-      setPositions([]); // Clear positions when no account
+
+
+  // Update drift service ready state
+  useEffect(() => {
+    if (!isInitializing && driftService) {
+      dispatch(setDriftServiceReady(true));
+    } else {
+      dispatch(setDriftServiceReady(false));
+    }
+  }, [driftService, isInitializing, dispatch]);
+
+  // Fetch user positions with optional force refresh
+  const fetchUserPositionsCallback = useCallback(async (forceRefresh: boolean = false) => {
+    if (!walletAddress || !driftService || isInitializing) {
+      console.log('Cannot fetch positions: missing requirements');
       return;
     }
 
-    try {
-      setIsLoadingPositions(true);
-      console.log('🔍 Fetching user positions...');
+    console.log(`🔄 Fetching positions (forceRefresh: ${forceRefresh})`);
 
-      // Get active perpetual positions from DriftService
-      const user = driftService.getUser();
-      const perpPositions = user.getActivePerpPositions();
-
-      console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
-
-      // Filter and convert positions to display format
-      const formattedPositions = await Promise.all(
-        perpPositions.map(async (position) => {
-          const marketIndex = position.marketIndex;
-          const perpMarket = driftService.getPerpMarketAccount(marketIndex);
-
-          if (!perpMarket) {
-            console.log(`⚠️ No perp market found for index ${marketIndex}`);
-            return null;
-          }
-
-          // Calculate position details
-          const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
-          const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
-
-          console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
-
-          // CRITICAL: Filter out positions with zero or very small base asset amounts
-          if (Math.abs(baseAssetAmount) < 0.0001) {
-            console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
-            return null;
-          }
-
-          // Also check for positions that are effectively closed
-          if (Math.abs(quoteAssetAmount) < 0.01) {
-            console.log(`❌ Skipping position ${marketIndex} - quote asset amount too small: ${quoteAssetAmount}`);
-            return null;
-          }
-
-          // Get current price for PnL calculations
-          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
-
-          if (currentPrice === 0) {
-            console.log(`⚠️ No valid price for market ${marketIndex}`);
-            return null;
-          }
-
-          const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
-          const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
-
-          // Calculate unrealized PnL
-          const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
-          const pnlValue = unrealizedPnl.toNumber() / 1e6;
-          const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
-
-          // Calculate leverage (simplified)
-          const totalCollateral = await driftService.getTotalCollateral();
-          const collateralValue = totalCollateral.toNumber() / 1e6;
-          const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
-          const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
-
-          // Get actual stop loss and take profit orders for this position
-          let actualStopLossPrice = null;
-          let actualTakeProfitPrice = null;
-          let stopLossOrderId = 0;
-          let takeProfitOrderId = 0;
-
-          try {
-            // Use API to get orders since it shows trigger orders more reliably
-            const ordersResponse = await driftService.getUserOrdersFromApi('perp');
-            const apiOrders = ordersResponse?.records || [];
-            
-            console.log(`🔍 Checking ${apiOrders.length} API orders for position ${marketIndex}`);
-            
-            // Filter for open trigger orders for this market, excluding any that have been cancelled.
-            const relevantOrders = apiOrders.filter((order: any) => 
-              order.marketIndex === marketIndex && 
-              order.status === 'open' && 
-              order.orderType === 'triggerMarket' &&
-              order.reduceOnly === true &&
-              order.lastActionStatus !== 'cancelled' // Explicitly exclude cancelled orders
-            );
-
-            console.log(`📊 Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
-              orderId: o.orderId,
-              direction: o.direction,
-              triggerPrice: o.triggerPrice,
-              triggerCondition: o.triggerCondition,
-              reduceOnly: o.reduceOnly
-            })));
-
-            for (const order of relevantOrders) {
-              const triggerPrice = parseFloat((order as any).triggerPrice);
-              const orderId = (order as any).orderId;
-              const isLongPosition = baseAssetAmount > 0;
-              const orderDirection = (order as any).direction; // "long" or "short"
-              const triggerCondition = (order as any).triggerCondition; // "above" or "below"
-
-              console.log(`🔍 Analyzing order ${orderId}:`, {
-                triggerPrice,
-                isLongPosition,
-                currentPrice,
-                orderDirection,
-                triggerCondition
-              });
-
-              // Check if this is a closing order for the position
-              const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
-              
-              if (isClosingOrder) {
-                console.log(`🔍 This is a closing order for ${isLongPosition ? 'LONG' : 'SHORT'} position`);
-                
-                // --- CORRECTED LOGIC ---
-                // Use triggerCondition for accurate identification, not current price.
-                if (isLongPosition) {
-                  // For a LONG position, a SHORT order triggered BELOW is a STOP LOSS.
-                  if (triggerCondition === 'below') {
-                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
-                      actualStopLossPrice = triggerPrice;
-                      stopLossOrderId = orderId;
-                      console.log(`📉 Set SL for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
-                    }
-                  // For a LONG position, a SHORT order triggered ABOVE is a TAKE PROFIT.
-                  } else if (triggerCondition === 'above') {
-                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
-                      actualTakeProfitPrice = triggerPrice;
-                      takeProfitOrderId = orderId;
-                      console.log(`📈 Set TP for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
-                    }
-                  }
-                } else { // This is a SHORT position
-                  // For a SHORT position, a LONG order triggered ABOVE is a STOP LOSS.
-                  if (triggerCondition === 'above') {
-                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
-                      actualStopLossPrice = triggerPrice;
-                      stopLossOrderId = orderId;
-                      console.log(`📈 Set SL for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
-                    }
-                  // For a SHORT position, a LONG order triggered BELOW is a TAKE PROFIT.
-                  } else if (triggerCondition === 'below') {
-                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
-                      actualTakeProfitPrice = triggerPrice;
-                      takeProfitOrderId = orderId;
-                      console.log(`📉 Set TP for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
-                    }
-                  }
-                }
-              }
-            }
-
-            console.log(`✅ Final results for position ${marketIndex}:`, {
-              actualStopLossPrice,
-              actualTakeProfitPrice,
-              stopLossOrderId,
-              takeProfitOrderId
-            });
-
-          } catch (error) {
-            console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
-          }
-
-          // Get actual liquidation price from Drift's margin calculations
-          const liquidationPrice = await driftService.getLiquidationPrice(marketIndex);
-
-          console.log(`✅ Valid position ${marketIndex}: ${direction} ${Math.abs(baseAssetAmount).toFixed(4)} ${markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL'}`);
-          
-          if (liquidationPrice) {
-            console.log(`🎯 Liquidation price: $${liquidationPrice.toFixed(3)}`);
-          } else {
-            console.log(`⚠️ Could not calculate liquidation price for position ${marketIndex}`);
-          }
-
-          return {
-            marketIndex,
-            market: markets.find(m => m.contract_index === marketIndex)?.base_currency || 'SOL',
-            direction,
-            leverage: Math.round(leverage),
-            collateral: Math.abs(quoteAssetAmount),
-            entryPrice,
-            currentPrice,
-            pnlValue,
-            pnlPercentage,
-            takeProfitPrice: actualTakeProfitPrice,
-            stopLossPrice: actualStopLossPrice,
-            liquidationPrice: liquidationPrice || 0, // Use 0 as fallback if calculation fails
-            baseAssetAmount,
-            notionalValue,
-          };
-        })
-      );
-
-      // Filter out null positions and positions with invalid data
-      const validPositions = formattedPositions.filter((pos): pos is Position => {
-        if (!pos) return false;
-
-        // Additional validation to ensure position has meaningful values
-        if (Math.abs(pos.baseAssetAmount) < 0.0001) return false;
-        if (Math.abs(pos.collateral) < 0.01) return false;
-        if (pos.entryPrice <= 0 || !isFinite(pos.entryPrice)) return false;
-        if (pos.currentPrice <= 0 || !isFinite(pos.currentPrice)) return false;
-
-        return true;
-      });
-
-      setPositions(validPositions);
-
-    } catch (error) {
-      console.error('❌ Error fetching positions:', error);
-      setPositions([]);
-    } finally {
-      setIsLoadingPositions(false);
-    }
-  }, [driftService, hasUserAccount, markets]);
+    // Dispatch the thunk with force refresh parameter
+    await dispatch(fetchUserPositions({ 
+      walletAddress, 
+      forceRefresh 
+    })).unwrap();
+  }, [dispatch, walletAddress, driftService, isInitializing]);
 
   // Handle closing a position
   const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    if (!driftService) {
+    if (!walletAddress || !driftService) {
       return { success: false, message: 'Service not ready' };
     }
 
-    try {
-      console.log(`Closing position for market index: ${marketIndex}`);
+    // Ensure we're not using the read-only drift service
+    if (isInitializing) {
+      return { success: false, message: 'Drift service is still initializing' };
+    }
 
+    try {
+      console.log(`Closing position for market ${marketIndex} using active drift service`);
+
+      // Use the driftService directly to close the position
       const result = await driftService.closePosition(marketIndex);
       console.log('Position closed successfully:', result);
 
-      // Refresh positions to update UI
-      await fetchUserPositions();
+      // Refresh positions and balances after closing
+      await Promise.all([
+        fetchUserPositionsCallback(),
+        refreshPerpBalanceOnly()
+      ]);
 
       // Refresh orders if function is provided
       if (refreshOrders) {
@@ -278,13 +105,13 @@ export const usePerpsPositions = (
 
       return { success: true, message: 'Position closed successfully!' };
     } catch (error) {
-      console.error('Error closing position:', error);
+      console.error(`Error closing position for market ${marketIndex}:`, error);
       return { 
         success: false, 
         message: error instanceof Error ? error.message : 'An error occurred while closing the position' 
       };
     }
-  }, [driftService, fetchUserPositions, refreshOrders]);
+  }, [walletAddress, driftService, isInitializing, refreshOrders, fetchUserPositionsCallback, refreshPerpBalanceOnly]);
 
   // Handle editing stop loss and take profit
   const handleEditStopLoss = useCallback((position: Position) => {
@@ -298,23 +125,37 @@ export const usePerpsPositions = (
       symbol: `${position.market}-PERP`,
       existingStopLoss: position.stopLossPrice, // Will be null if no stop loss order exists
       existingTakeProfit: position.takeProfitPrice, // Will be null if no take profit order exists
+      onPricesSet: (stopLoss: number | null, takeProfit: number | null) => {
+        console.log('Prices set in StopLossScreen:', { stopLoss, takeProfit });
+        if (walletAddress) {
+          // Update the position prices in Redux
+          dispatch(updatePositionPrices({
+            walletAddress,
+            marketIndex: position.marketIndex,
+            stopLoss,
+            takeProfit,
+          }));
+        }
+      },
     });
-  }, [navigation]);
+  }, [navigation, dispatch, walletAddress]);
 
-  // Fetch positions when dependencies change
+  // Fetch positions when dependencies change or when stale
   useEffect(() => {
-    if (hasUserAccount && driftService && !isInitializing) {
-      fetchUserPositions();
-    } else {
-      // Clear positions when conditions are not met
-      setPositions([]);
+    if (hasUserAccount && walletAddress && driftService && !isInitializing) {
+      // Fetch if data is stale or doesn't exist
+      if (isDataStale || positions.length === 0) {
+        fetchUserPositionsCallback();
+      }
     }
-  }, [hasUserAccount, driftService, isInitializing, fetchUserPositions]);
+  }, [hasUserAccount, walletAddress, driftService, isInitializing, isDataStale, fetchUserPositionsCallback]);
+
+
 
   return {
     positions,
     isLoadingPositions,
-    fetchUserPositions,
+    fetchUserPositions: fetchUserPositionsCallback,
     handleClosePosition,
     handleEditStopLoss,
   };

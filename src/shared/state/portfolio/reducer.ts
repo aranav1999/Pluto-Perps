@@ -6,6 +6,7 @@ import { fetchUserAssets } from '@/modules/data-module/utils/fetch';
 import { processAssetItems } from '@/modules/data-module/hooks/useFetchTokens';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { triggerPositionsRefresh } from '../perpsPositions';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -88,8 +89,7 @@ export interface PortfolioState {
   lastUpdated: number | null;
   isInitialized: boolean;
   
-  // For positions refresh
-  lastPositionsRefreshTrigger: number | null;
+
 }
 
 const initialState: PortfolioState = {
@@ -121,8 +121,6 @@ const initialState: PortfolioState = {
   
   lastUpdated: null,
   isInitialized: false,
-  
-  lastPositionsRefreshTrigger: null,
 };
 
 const SOL_DECIMAL = 1000000000; // 1 SOL = 10^9 lamports
@@ -391,7 +389,7 @@ const refreshAllBalancesAfterPerpOperation = createAsyncThunk(
     
     // Signal that positions should also be refreshed
     // This will be picked up by components that use positions
-    dispatch(triggerPositionsRefresh());
+    dispatch(triggerPositionsRefresh(walletAddress));
     
     return walletAddress;
   }
@@ -413,7 +411,7 @@ const refreshAllDataComprehensive = createAsyncThunk(
     ];
     
     // Signal positions refresh
-    dispatch(triggerPositionsRefresh());
+    dispatch(triggerPositionsRefresh(walletAddress));
     
     // Wait for all to complete
     await Promise.allSettled(refreshPromises);
@@ -639,13 +637,7 @@ const portfolioSlice = createSlice({
       state.isInitialized = false;
     },
     
-    // ✅ Add action to signal that positions should be refreshed
-    triggerPositionsRefresh: (state) => {
-      console.log('🔄 Triggering positions refresh signal');
-      // This action can be used by components to know when to refresh positions
-      // We'll add a timestamp to track when refresh was triggered
-      state.lastPositionsRefreshTrigger = Date.now();
-    },
+
   },
   extraReducers: (builder) => {
     // Helius portfolio
@@ -763,8 +755,7 @@ export const {
   setPerpBalanceLoading, 
   clearPerpBalance,
   invalidatePortfolioCache,
-  markPerpOperationCompleted,
-  triggerPositionsRefresh
+  markPerpOperationCompleted
 } = portfolioSlice.actions;
 
 export { 

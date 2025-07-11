@@ -26,6 +26,7 @@ import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import CustomToast from '@/shared/components/CustomToast';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -61,6 +62,22 @@ export default function HomeScreen() {
 
   // State for cash details drawer
   const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
+
+  // Toast state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+
+  // Toast functions to pass down to components
+  const showToast = useCallback((message: string, isError: boolean = false) => {
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastVisible(true);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setToastVisible(false);
+  }, []);
 
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
@@ -766,6 +783,8 @@ export default function HomeScreen() {
                 getProfitPrefix={getProfitPrefix}
                 onPricesUpdated={handlePricesUpdated}
                 onRefreshPositions={handleRefreshPositions}
+                showToast={showToast}
+                hideToast={hideToast}
                 // BalanceSection props - use stable cached values
                 spotBalance={stableSpotBalance}
                 perpBalance={stablePerpBalance}
@@ -840,6 +859,14 @@ export default function HomeScreen() {
         getProfitColor={getProfitColor}
         getProfitPrefix={getProfitPrefix}
       />
+
+              {/* Custom Toast */}
+        <CustomToast
+          message={toastMessage}
+          isVisible={toastVisible}
+          isError={toastIsError}
+          onHide={hideToast}
+        />
     </View>
   );
 }

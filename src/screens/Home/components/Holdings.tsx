@@ -44,6 +44,8 @@ interface HoldingsProps {
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
   onRefreshPositions?: (refreshFunction: () => void) => void;
+  showToast: (message: string, isError?: boolean) => void;
+  hideToast: () => void;
   // BalanceSection props
   spotBalance: number;
   perpBalance: number;
@@ -70,6 +72,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
   getProfitPrefix,
   onPricesUpdated,
   onRefreshPositions,
+  showToast,
+  hideToast,
   // BalanceSection props
   spotBalance,
   perpBalance,
@@ -80,9 +84,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
 
-  // Get portfolio state to listen for position refresh triggers
-  const lastPositionsRefreshTrigger = useAppSelector((state) => state.portfolio.lastPositionsRefreshTrigger);
-  
+
+
   // Get balance refresh functions
   const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
@@ -109,19 +112,19 @@ export const Holdings: React.FC<HoldingsProps> = ({
   const handleRefreshPositionsAndBalance = async () => {
     if (!hasDriftUserAccount) return;
     
-    console.log('🔄 Holdings: Refreshing positions and perp balance');
+    console.log('🔄 Holdings: Force refreshing positions and perp balance');
     
     try {
-      // Refresh both positions and perp balance in parallel
+      // Refresh both positions and perp balance in parallel with force refresh
       const promises = [
-        fetchUserPositions(),
+        fetchUserPositions(true), // Force refresh = true
         refreshPerpBalanceOnly()
       ];
       
       await Promise.allSettled(promises);
-      console.log('✅ Holdings: Refresh completed');
+      console.log('✅ Holdings: Force refresh completed');
     } catch (error) {
-      console.error('❌ Holdings: Error during refresh:', error);
+      console.error('❌ Holdings: Error during force refresh:', error);
     }
   };
 
@@ -339,6 +342,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
                       getProfitColor={getProfitColor}
                       getProfitPrefix={getProfitPrefix}
                       onPricesUpdated={onPricesUpdated}
+                      showToast={showToast}
+                      hideToast={hideToast}
                     />
                   ))}
                 </View>
@@ -353,6 +358,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
           )}
         </View>
       )}
+      
     </View>
   );
 }; 

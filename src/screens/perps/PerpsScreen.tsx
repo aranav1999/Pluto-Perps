@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState, useCallback } from 'react';
 import {
   View,
   ScrollView,
@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import CustomToast from '@/shared/components/CustomToast';
 
 import styles from './PerpsScreen.styles';
 
@@ -40,6 +41,22 @@ import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatu
 const PerpsScreen = () => {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
+
+  // Toast state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+
+  // Toast functions
+  const showToast = useCallback((message: string, isError: boolean = false) => {
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastVisible(true);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setToastVisible(false);
+  }, []);
 
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
@@ -129,6 +146,12 @@ const PerpsScreen = () => {
     console.log('Position prices updated in PerpsScreen:', { marketIndex, stopLoss, takeProfit });
     // Refresh positions to show updated prices
     fetchUserPositions();
+  };
+
+  // Force refresh positions function for refresh button
+  const handleRefreshPositions = () => {
+    console.log('🔄 PerpsScreen: Force refreshing positions');
+    fetchUserPositions(true); // Force refresh = true
   };
 
   const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
@@ -313,8 +336,10 @@ const PerpsScreen = () => {
               isLoadingPositions={isLoadingPositions}
               onClosePosition={handleClosePosition}
               onEditStopLoss={handleEditStopLoss}
-              onRefresh={fetchUserPositions}
+              onRefresh={handleRefreshPositions}
               onPricesUpdated={handlePricesUpdated}
+              showToast={showToast}
+              hideToast={hideToast}
             />
           </ScrollView>
         </KeyboardAvoidingView>
@@ -326,6 +351,14 @@ const PerpsScreen = () => {
         isLoadingBalance={isLoadingBalance}
         onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
         onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+      />
+
+      {/* Toast */}
+      <CustomToast
+        isVisible={toastVisible}
+        message={toastMessage}
+        isError={toastIsError}
+        onHide={hideToast}
       />
     </View>
   );

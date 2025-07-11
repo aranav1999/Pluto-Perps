@@ -1,14 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
@@ -39,6 +33,8 @@ interface PerpPositionCardProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
+  showToast: (message: string, isError?: boolean) => void;
+  hideToast: () => void;
 }
 
 // Simple token image mapping - no API calls needed
@@ -59,65 +55,6 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
-// Custom Toast Component
-const CustomToast = ({ message, isVisible, isError, onHide }: {
-  message: string;
-  isVisible: boolean;
-  isError?: boolean;
-  onHide: () => void;
-}) => {
-  const translateY = useSharedValue(-100);
-  const opacity = useSharedValue(0);
-
-  React.useEffect(() => {
-    if (isVisible) {
-      translateY.value = withSpring(0, {
-        damping: 20,
-        stiffness: 90,
-      });
-      opacity.value = withTiming(1, { duration: 300 });
-
-      // Auto hide after 3 seconds
-      setTimeout(() => {
-        translateY.value = withSpring(-100, {
-          damping: 20,
-          stiffness: 90,
-        });
-        opacity.value = withTiming(0, { duration: 300 });
-        setTimeout(onHide, 300);
-      }, 3000);
-    }
-  }, [isVisible]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-    opacity: opacity.value,
-  }));
-
-  if (!isVisible) return null;
-
-  return (
-    <Animated.View style={[styles.toastContainer, animatedStyle]}>
-      <View style={[
-        styles.toastContent,
-        {
-          backgroundColor: isError ? 'rgba(93, 34, 42, 0.95)' : 'rgba(26, 67, 54, 0.95)',
-          borderColor: isError ? 'rgba(239, 68, 68, 0.3)' : 'rgba(46, 189, 107, 0.3)',
-        }
-      ]}>
-        <View style={styles.toastIconContainer}>
-          {isError ? (
-            <Icons.CloseIcon size={20} color="#EF4444" />
-          ) : (
-            <Icons.CheckIcon width={20} height={20} color={COLORS.successGreen} />
-          )}
-        </View>
-        <Text style={styles.toastText}>{message}</Text>
-      </View>
-    </Animated.View>
-  );
-};
-
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   position,
   index,
@@ -127,11 +64,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   getProfitColor,
   getProfitPrefix,
   onPricesUpdated,
+  showToast,
+  hideToast,
 }) => {
   const navigation = useNavigation();
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
   const [isClosingPosition, setIsClosingPosition] = useState(false);
 
   // Get static token image URL based on market symbol
@@ -165,19 +101,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       const result = await onClosePosition(position.marketIndex);
 
       if (result.success) {
-        setToastMessage(result.message || 'Position closed successfully!');
-        setToastIsError(false);
-        setToastVisible(true);
+        showToast(result.message || 'Position closed successfully!', false);
       } else {
-        setToastMessage(result.message || 'Failed to close position');
-        setToastIsError(true);
-        setToastVisible(true);
+        showToast(result.message || 'Failed to close position', true);
       }
     } catch (error) {
       console.error('Error closing position:', error);
-      setToastMessage(error instanceof Error ? error.message : 'Failed to close position');
-      setToastIsError(true);
-      setToastVisible(true);
+      showToast(error instanceof Error ? error.message : 'Failed to close position', true);
     } finally {
       setIsClosingPosition(false);
     }
@@ -200,13 +130,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
   return (
     <View style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
-      <CustomToast
-        message={toastMessage}
-        isVisible={toastVisible}
-        isError={toastIsError}
-        onHide={() => setToastVisible(false)}
-      />
-
       <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
         colors={gradientColors}

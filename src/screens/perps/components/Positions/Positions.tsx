@@ -34,6 +34,8 @@ interface PositionsProps {
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
+  showToast: (message: string, isError?: boolean) => void;
+  hideToast: () => void;
 }
 
 const Positions: React.FC<PositionsProps> = ({
@@ -43,6 +45,8 @@ const Positions: React.FC<PositionsProps> = ({
   onEditStopLoss,
   onRefresh,
   onPricesUpdated,
+  showToast,
+  hideToast,
 }) => {
   // Helper functions for PerpPositionCard
   const formatUsd = (value: number): string => {
@@ -90,6 +94,8 @@ const Positions: React.FC<PositionsProps> = ({
             getProfitColor={getProfitColor}
             getProfitPrefix={getProfitPrefix}
             onPricesUpdated={onPricesUpdated}
+            showToast={showToast}
+            hideToast={hideToast}
           />
         ))
       )}

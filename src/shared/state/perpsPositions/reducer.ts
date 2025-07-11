@@ -1,0 +1,521 @@
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { 
+  PerpsPositionsState, 
+  Position, 
+  ClosePositionPayload, 
+  FetchPositionsPayload
+} from './types';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { DriftMarket } from '@/shared/types/drift';
+import { RootState } from '../store';
+
+const initialState: PerpsPositionsState = {
+  positions: {},
+  loading: {},
+  error: {},
+  lastFetched: {},
+  isDriftServiceReady: false,
+  hasUserAccount: {},
+};
+
+// Cache duration (2 minutes)
+const CACHE_DURATION = 2 * 60 * 1000;
+
+// Helper to check if cache is valid
+const isCacheValid = (lastFetched: number): boolean => {
+  return Date.now() - lastFetched < CACHE_DURATION;
+};
+
+// Async thunk to fetch user positions
+export const fetchUserPositions = createAsyncThunk(
+  'perpsPositions/fetchUserPositions',
+  async (
+    { walletAddress, forceRefresh = false }: FetchPositionsPayload,
+    { getState, rejectWithValue }
+  ) => {
+    try {
+      // Get current state
+      const state = getState() as RootState;
+      const positionsState = state.perpsPositions;
+      
+      // Check cache unless force refresh
+      if (!forceRefresh && positionsState.lastFetched[walletAddress]) {
+        if (isCacheValid(positionsState.lastFetched[walletAddress])) {
+          console.log('✅ Using cached positions data (cache is still valid)');
+          return {
+            walletAddress,
+            positions: positionsState.positions[walletAddress] || [],
+            hasUserAccount: positionsState.hasUserAccount[walletAddress] || false,
+            fromCache: true,
+          };
+        } else {
+          console.log('🔄 Cache expired, fetching fresh data');
+        }
+      } else if (forceRefresh) {
+        console.log('🔄 Force refresh requested, bypassing cache');
+      } else {
+        console.log('🔄 No cache found, fetching fresh data');
+      }
+
+      // Get drift service
+      const driftService = earlyDriftInitializer.isDriftServiceReady() 
+        ? await earlyDriftInitializer.getDriftService() 
+        : null;
+
+      if (!driftService) {
+        console.log('Drift service not available');
+        return {
+          walletAddress,
+          positions: [],
+          hasUserAccount: false,
+          fromCache: false,
+        };
+      }
+
+      // Check if user has account
+      const hasUserAccount = await driftService.hasUserAccount();
+      
+      if (!hasUserAccount) {
+        console.log('No drift user account');
+        return {
+          walletAddress,
+          positions: [],
+          hasUserAccount: false,
+          fromCache: false,
+        };
+      }
+
+      console.log('🔍 Fetching user positions...');
+
+      // Get active perpetual positions from DriftService
+      const user = driftService.getUser();
+      const perpPositions = user.getActivePerpPositions();
+
+      console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
+
+      // Filter and convert positions to display format
+      const formattedPositions = await Promise.all(
+        perpPositions.map(async (position) => {
+          const marketIndex = position.marketIndex;
+          const perpMarket = driftService.getPerpMarketAccount(marketIndex);
+
+          if (!perpMarket) {
+            console.log(`⚠️ No perp market found for index ${marketIndex}`);
+            return null;
+          }
+
+          // Calculate position details
+          const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
+          const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
+
+          console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
+
+          // CRITICAL: Filter out positions with zero or very small base asset amounts
+          if (Math.abs(baseAssetAmount) < 0.0001) {
+            console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
+            return null;
+          }
+
+          // Also check for positions that are effectively closed
+          if (Math.abs(quoteAssetAmount) < 0.01) {
+            console.log(`❌ Skipping position ${marketIndex} - quote asset amount too small: ${quoteAssetAmount}`);
+            return null;
+          }
+
+          // Get current price for PnL calculations
+          const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
+
+          if (currentPrice === 0) {
+            console.log(`⚠️ No valid price for market ${marketIndex}`);
+            return null;
+          }
+
+          const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
+          const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
+
+          // Calculate unrealized PnL
+          const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
+          const pnlValue = unrealizedPnl.toNumber() / 1e6;
+          const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
+
+          // Calculate leverage (simplified)
+          const totalCollateral = await driftService.getTotalCollateral();
+          const collateralValue = totalCollateral.toNumber() / 1e6;
+          const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
+          const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
+
+          // Get actual stop loss and take profit orders for this position
+          let actualStopLossPrice = null;
+          let actualTakeProfitPrice = null;
+          let stopLossOrderId = 0;
+          let takeProfitOrderId = 0;
+
+          try {
+            // Use API to get orders since it shows trigger orders more reliably
+            const ordersResponse = await driftService.getUserOrdersFromApi('perp');
+            const apiOrders = ordersResponse?.records || [];
+            
+            console.log(`🔍 Checking ${apiOrders.length} API orders for position ${marketIndex}`);
+            
+            // Filter for open trigger orders for this market, excluding any that have been cancelled.
+            const relevantOrders = apiOrders.filter((order: any) => 
+              order.marketIndex === marketIndex && 
+              order.status === 'open' && 
+              order.orderType === 'triggerMarket' &&
+              order.reduceOnly === true &&
+              order.lastActionStatus !== 'cancelled' // Explicitly exclude cancelled orders
+            );
+
+            console.log(`📊 Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
+              orderId: o.orderId,
+              direction: o.direction,
+              triggerPrice: o.triggerPrice,
+              triggerCondition: o.triggerCondition,
+              reduceOnly: o.reduceOnly
+            })));
+
+            for (const order of relevantOrders) {
+              const triggerPrice = parseFloat((order as any).triggerPrice);
+              const orderId = (order as any).orderId;
+              const isLongPosition = baseAssetAmount > 0;
+              const orderDirection = (order as any).direction; // "long" or "short"
+              const triggerCondition = (order as any).triggerCondition; // "above" or "below"
+
+              console.log(`🔍 Analyzing order ${orderId}:`, {
+                triggerPrice,
+                isLongPosition,
+                currentPrice,
+                orderDirection,
+                triggerCondition
+              });
+
+              // Check if this is a closing order for the position
+              const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
+              
+              if (isClosingOrder) {
+                console.log(`🔍 This is a closing order for ${isLongPosition ? 'LONG' : 'SHORT'} position`);
+                
+                // --- CORRECTED LOGIC ---
+                // Use triggerCondition for accurate identification, not current price.
+                if (isLongPosition) {
+                  // For a LONG position, a SHORT order triggered BELOW is a STOP LOSS.
+                  if (triggerCondition === 'below') {
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📉 Set SL for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
+                    }
+                  // For a LONG position, a SHORT order triggered ABOVE is a TAKE PROFIT.
+                  } else if (triggerCondition === 'above') {
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📈 Set TP for LONG: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
+                    }
+                  }
+                } else { // This is a SHORT position
+                  // For a SHORT position, a LONG order triggered ABOVE is a STOP LOSS.
+                  if (triggerCondition === 'above') {
+                    if (!actualStopLossPrice || orderId > stopLossOrderId) {
+                      actualStopLossPrice = triggerPrice;
+                      stopLossOrderId = orderId;
+                      console.log(`📈 Set SL for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
+                    }
+                  // For a SHORT position, a LONG order triggered BELOW is a TAKE PROFIT.
+                  } else if (triggerCondition === 'below') {
+                    if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      actualTakeProfitPrice = triggerPrice;
+                      takeProfitOrderId = orderId;
+                      console.log(`📉 Set TP for SHORT: $${triggerPrice.toFixed(3)} (Order ${orderId})`);
+                    }
+                  }
+                }
+              }
+            }
+
+            console.log(`✅ Final results for position ${marketIndex}:`, {
+              actualStopLossPrice,
+              actualTakeProfitPrice,
+              stopLossOrderId,
+              takeProfitOrderId
+            });
+
+          } catch (error) {
+            console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
+          }
+
+          // Get actual liquidation price from Drift's margin calculations
+          const liquidationPrice = await driftService.getLiquidationPrice(marketIndex);
+
+          // Get market symbol from Drift service
+          const marketSymbol = getMarketSymbol(marketIndex, driftService);
+          
+          console.log(`✅ Valid position ${marketIndex}: ${direction} ${Math.abs(baseAssetAmount).toFixed(4)} ${marketSymbol}`);
+          
+          if (liquidationPrice) {
+            console.log(`🎯 Liquidation price: $${liquidationPrice.toFixed(3)}`);
+          } else {
+            console.log(`⚠️ Could not calculate liquidation price for position ${marketIndex}`);
+          }
+
+          return {
+            marketIndex,
+            market: marketSymbol,
+            direction,
+            leverage: Math.round(leverage),
+            collateral: Math.abs(quoteAssetAmount),
+            entryPrice,
+            currentPrice,
+            pnlValue,
+            pnlPercentage,
+            takeProfitPrice: actualTakeProfitPrice,
+            stopLossPrice: actualStopLossPrice,
+            liquidationPrice: liquidationPrice || 0, // Use 0 as fallback if calculation fails
+            baseAssetAmount,
+            notionalValue,
+          };
+        })
+      );
+
+      // Filter out null positions and positions with invalid data
+      const validPositions = formattedPositions.filter((pos): pos is Position => {
+        if (!pos) return false;
+
+        // Additional validation to ensure position has meaningful values
+        if (Math.abs(pos.baseAssetAmount) < 0.0001) return false;
+        if (Math.abs(pos.collateral) < 0.01) return false;
+        if (pos.entryPrice <= 0 || !isFinite(pos.entryPrice)) return false;
+        if (pos.currentPrice <= 0 || !isFinite(pos.currentPrice)) return false;
+
+        return true;
+      });
+
+      return {
+        walletAddress,
+        positions: validPositions,
+        hasUserAccount: true,
+        fromCache: false,
+      };
+
+    } catch (error: any) {
+      console.error('❌ Error fetching positions:', error);
+      return rejectWithValue(error.message || 'Failed to fetch positions');
+    }
+  }
+);
+
+// Async thunk to close a position
+export const closePosition = createAsyncThunk(
+  'perpsPositions/closePosition',
+  async ({ walletAddress, marketIndex }: ClosePositionPayload, { rejectWithValue }) => {
+    try {
+      // Get drift service
+      const driftService = earlyDriftInitializer.isDriftServiceReady() 
+        ? await earlyDriftInitializer.getDriftService() 
+        : null;
+
+      if (!driftService) {
+        return rejectWithValue('Service not ready');
+      }
+
+      console.log(`Closing position for market index: ${marketIndex}`);
+
+      const result = await driftService.closePosition(marketIndex);
+      console.log('Position closed successfully:', result);
+
+      return {
+        walletAddress,
+        marketIndex,
+        result,
+      };
+
+    } catch (error: any) {
+      console.error('Error closing position:', error);
+      return rejectWithValue(error.message || 'An error occurred while closing the position');
+    }
+  }
+);
+
+// Helper to get market symbol from Drift market account
+const getMarketSymbol = (marketIndex: number, driftService: any): string => {
+  try {
+    const perpMarket = driftService.getPerpMarketAccount(marketIndex);
+    if (perpMarket && perpMarket.name) {
+      // Convert byte array to string properly
+      let baseAssetSymbol = '';
+      
+      if (Array.isArray(perpMarket.name)) {
+        // If it's an array of bytes, convert to string
+        baseAssetSymbol = String.fromCharCode(...perpMarket.name.filter((byte: number) => byte !== 0));
+      } else if (Buffer.isBuffer(perpMarket.name)) {
+        // If it's a Buffer, convert to string
+        baseAssetSymbol = perpMarket.name.toString('utf8').replace(/\0/g, '');
+             } else if (typeof perpMarket.name === 'object' && perpMarket.name.toString) {
+         // If it's a Uint8Array or similar, try to convert properly
+         const bytes = Array.from(perpMarket.name as any) as number[];
+         baseAssetSymbol = String.fromCharCode(...bytes.filter((byte: number) => byte !== 0 && byte !== 32));
+      } else {
+        // Fallback to toString
+        baseAssetSymbol = perpMarket.name.toString();
+      }
+      
+      if (baseAssetSymbol && baseAssetSymbol.length > 0) {
+        // Clean up the symbol (remove padding, spaces, and -PERP suffix)
+        const cleanSymbol = baseAssetSymbol
+          .trim()
+          .replace(/\0/g, '') // Remove null bytes
+          .replace(/\s+/g, '') // Remove spaces
+          .replace('-PERP', ''); // Remove -PERP suffix
+        
+        console.log(`✅ Extracted market symbol for index ${marketIndex}: "${cleanSymbol}"`);
+        return cleanSymbol;
+      }
+    }
+  } catch (error) {
+    console.warn(`Failed to get market symbol for index ${marketIndex}:`, error);
+  }
+  
+  // Fallback to hardcoded map if needed
+  const marketMap: Record<number, string> = {
+    0: 'SOL',
+    1: 'BTC', 
+    2: 'ETH',
+    3: 'APT',
+    4: 'DOGE',
+    5: 'AVAX',
+    6: 'MATIC',
+    7: 'OP',
+    8: 'ARB',
+    9: 'NEAR',
+    10: 'JTO',
+    11: 'WIF',
+    12: 'JUP',
+    13: 'PYTH',
+    14: 'TIA',
+    15: 'BONK',
+    16: 'W',
+    17: 'TNSR',
+    18: 'DRIFT',
+  };
+  
+  console.log(`📋 Using fallback symbol for market index ${marketIndex}: ${marketMap[marketIndex] || 'UNKNOWN'}`);
+  return marketMap[marketIndex] || 'UNKNOWN';
+};
+
+const perpsPositionsSlice = createSlice({
+  name: 'perpsPositions',
+  initialState,
+  reducers: {
+    // Set drift service ready state
+    setDriftServiceReady: (state, action: PayloadAction<boolean>) => {
+      state.isDriftServiceReady = action.payload;
+    },
+
+    // Clear positions for a wallet
+    clearPositions: (state, action: PayloadAction<string>) => {
+      const walletAddress = action.payload;
+      delete state.positions[walletAddress];
+      delete state.loading[walletAddress];
+      delete state.error[walletAddress];
+      delete state.lastFetched[walletAddress];
+      delete state.hasUserAccount[walletAddress];
+    },
+
+    // Clear all positions data
+    clearAllPositions: (state) => {
+      state.positions = {};
+      state.loading = {};
+      state.error = {};
+      state.lastFetched = {};
+      state.hasUserAccount = {};
+    },
+
+    // Update position prices (for when stop loss/take profit are updated)
+    updatePositionPrices: (state, action: PayloadAction<{
+      walletAddress: string;
+      marketIndex: number;
+      stopLoss: number | null;
+      takeProfit: number | null;
+    }>) => {
+      const { walletAddress, marketIndex, stopLoss, takeProfit } = action.payload;
+      const positions = state.positions[walletAddress];
+      
+      if (positions) {
+        const position = positions.find(p => p.marketIndex === marketIndex);
+        if (position) {
+          position.stopLossPrice = stopLoss;
+          position.takeProfitPrice = takeProfit;
+        }
+      }
+    },
+
+    // Force refresh positions
+    triggerPositionsRefresh: (state, action: PayloadAction<string>) => {
+      const walletAddress = action.payload;
+      // Reset last fetched to force refresh on next fetch
+      state.lastFetched[walletAddress] = 0;
+    },
+  },
+  extraReducers: (builder) => {
+    // Fetch positions
+    builder
+      .addCase(fetchUserPositions.pending, (state, action) => {
+        const walletAddress = action.meta.arg.walletAddress;
+        state.loading[walletAddress] = true;
+        state.error[walletAddress] = null;
+      })
+      .addCase(fetchUserPositions.fulfilled, (state, action) => {
+        const { walletAddress, positions, hasUserAccount, fromCache } = action.payload;
+        
+        state.positions[walletAddress] = positions;
+        state.hasUserAccount[walletAddress] = hasUserAccount;
+        
+        if (!fromCache) {
+          state.lastFetched[walletAddress] = Date.now();
+        }
+        
+        state.loading[walletAddress] = false;
+      })
+      .addCase(fetchUserPositions.rejected, (state, action) => {
+        const walletAddress = action.meta.arg.walletAddress;
+        state.loading[walletAddress] = false;
+        state.error[walletAddress] = action.payload as string;
+      });
+
+    // Close position
+    builder
+      .addCase(closePosition.pending, (state, action) => {
+        const walletAddress = action.meta.arg.walletAddress;
+        state.loading[walletAddress] = true;
+      })
+      .addCase(closePosition.fulfilled, (state, action) => {
+        const { walletAddress, marketIndex } = action.payload;
+        
+        // Remove the closed position from state
+        const positions = state.positions[walletAddress];
+        if (positions) {
+          state.positions[walletAddress] = positions.filter(p => p.marketIndex !== marketIndex);
+        }
+        
+        // Mark cache as stale to force refresh
+        state.lastFetched[walletAddress] = 0;
+        state.loading[walletAddress] = false;
+      })
+      .addCase(closePosition.rejected, (state, action) => {
+        const walletAddress = action.meta.arg.walletAddress;
+        state.loading[walletAddress] = false;
+        state.error[walletAddress] = action.payload as string;
+      });
+  },
+});
+
+export const {
+  setDriftServiceReady,
+  clearPositions,
+  clearAllPositions,
+  updatePositionPrices,
+  triggerPositionsRefresh,
+} = perpsPositionsSlice.actions;
+
+export default perpsPositionsSlice.reducer; 
