@@ -40,6 +40,8 @@ interface HoldingsProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
+  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
+  onRefreshPositions?: (refreshFunction: () => void) => void;
   // BalanceSection props
   spotBalance: number;
   perpBalance: number;
@@ -64,6 +66,8 @@ export const Holdings: React.FC<HoldingsProps> = ({
   formatUsd,
   getProfitColor,
   getProfitPrefix,
+  onPricesUpdated,
+  onRefreshPositions,
   // BalanceSection props
   spotBalance,
   perpBalance,
@@ -82,6 +86,16 @@ export const Holdings: React.FC<HoldingsProps> = ({
     markets,
     hasDriftUserAccount
   );
+
+  // Pass the fetchUserPositions function to parent component
+  useEffect(() => {
+    if (onRefreshPositions) {
+      console.log('📤 Holdings: Passing fetchUserPositions to parent:', typeof fetchUserPositions);
+      onRefreshPositions(fetchUserPositions);
+    } else {
+      console.log('📤 Holdings: No onRefreshPositions callback provided');
+    }
+  }, [onRefreshPositions, fetchUserPositions]);
 
   useEffect(() => {
     if (containerWidth > 0) {
@@ -296,6 +310,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
                       formatUsd={formatUsd}
                       getProfitColor={getProfitColor}
                       getProfitPrefix={getProfitPrefix}
+                      onPricesUpdated={onPricesUpdated}
                     />
                   ))}
                 </View>

@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { SafeAreaView, View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions } from 'react-native';
-import { useNavigation, CommonActions } from '@react-navigation/native';
+import { useNavigation, CommonActions, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
@@ -66,6 +66,29 @@ export default function HomeScreen() {
   const [driftUnrealizedProfit, setDriftUnrealizedProfit] = useState<number>(0);
   const [isDriftLoading, setIsDriftLoading] = useState(true);
   const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
+
+  // Store the positions refresh function
+  const [refreshPositions, setRefreshPositions] = useState<(() => void) | null>(null);
+
+  // Create a callback to receive the refresh function from Holdings
+  const handleRefreshPositions = useCallback((refreshFunc: () => void) => {
+    console.log('📥 HomeScreen: Received refresh function from Holdings:', typeof refreshFunc);
+    setRefreshPositions(() => refreshFunc);
+  }, []);
+
+  // Create a stable wrapper function to avoid calling issues
+  const refreshPositionsWrapper = useCallback(() => {
+    try {
+      if (refreshPositions && typeof refreshPositions === 'function') {
+        console.log('🔄 Calling refreshPositions function');
+        refreshPositions();
+      } else {
+        console.warn('refreshPositions is not available or not a function:', typeof refreshPositions);
+      }
+    } catch (error) {
+      console.error('Error calling refreshPositions:', error);
+    }
+  }, [refreshPositions]);
 
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
@@ -821,6 +844,25 @@ export default function HomeScreen() {
     setIsCashDrawerVisible(true);
   };
 
+  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+    console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit });
+    // Refresh positions to show updated prices with a small delay to allow API to update
+    console.log('Refreshing positions in HomeScreen after price update with delay...');
+    // Add 2 second delay to allow API to reflect new trigger orders
+    setTimeout(() => {
+      console.log('Executing delayed position refresh in HomeScreen');
+      refreshPositionsWrapper();
+    }, 2000);
+  };
+
+  // Add focus effect to automatically refresh positions when returning to screen
+  useFocusEffect(
+    useCallback(() => {
+      console.log('🔄 HomeScreen focused - refreshing positions automatically');
+      refreshPositionsWrapper();
+    }, [refreshPositionsWrapper])
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
@@ -925,6 +967,8 @@ export default function HomeScreen() {
                 formatUsd={formatUsd}
                 getProfitColor={getProfitColor}
                 getProfitPrefix={getProfitPrefix}
+                onPricesUpdated={handlePricesUpdated}
+                onRefreshPositions={handleRefreshPositions}
                 // BalanceSection props - use stable cached values
                 spotBalance={stableSpotBalance}
                 perpBalance={stablePerpBalance}

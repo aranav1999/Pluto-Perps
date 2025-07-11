@@ -1195,6 +1195,19 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
   },
+  perpPnlContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexWrap: 'nowrap',
+    flex: 1,
+  },
+  perpPnlPercentage: {
+    color: COLORS.white,
+    fontSize: 11, // Even smaller than xs to ensure it fits
+    fontWeight: TYPOGRAPHY.weights.medium,
+    flexShrink: 0, // Prevent text from shrinking
+  },
   perpEditableValue: {
     flexDirection: 'row',
     alignItems: 'center',
