@@ -294,7 +294,6 @@ export function useSwapLogic(
     }
 
     try {
-      console.log(`[SwapScreen] Fetching price for ${tokenForPrice.symbol}...`);
       const price = await fetchTokenPrice(tokenForPrice);
       
       if (isMounted.current) {

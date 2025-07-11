@@ -461,11 +461,6 @@ export const useOrderBasedPositions = (
       });
 
       setPositions(validPositions);
-      console.log(`✅ Fetched ${validPositions.length} valid open positions from SDK`);
-
-      if (validPositions.length === 0) {
-        console.log('📭 No open positions found from SDK');
-      }
 
     } catch (error) {
       console.error('❌ Error fetching positions from SDK:', error);
@@ -521,7 +516,6 @@ export const useOrderBasedPositions = (
     if (hasUserAccount && driftService && !isInitializing) {
       fetchUserPositions();
     } else {
-      console.log('🧹 Clearing positions - conditions not met for fetching');
       setPositions([]);
     }
   }, [hasUserAccount, driftService, isInitializing, fetchUserPositions]);

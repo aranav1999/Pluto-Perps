@@ -230,10 +230,6 @@ export const enrichSwapTransactions = async (
       }),
     );
 
-    console.log(
-      `Successfully fetched metadata for ${tokenMetadataMap.size} tokens`,
-    );
-
     // Enrich each swap with the fetched metadata
     const enrichedSwaps = swaps.map(swap => {
       try {

@@ -27,7 +27,6 @@ export const useDrift = () => {
 
       // ✅ ALWAYS create a new drift service with the real wallet for trading operations
       // The early drift initializer is kept separate for read-only operations only
-      console.log('🔄 useDrift: Creating new Drift service with real wallet for trading...');
       setIsInitializing(true);
 
       try {
@@ -159,9 +158,7 @@ export const useDrift = () => {
         setDriftService(service);
         
         // Set the drift service in the prefetch service so it can use it for balance prefetching
-        dataPrefetchService.setDriftService(service);
-        
-        console.log('✅ useDrift: Drift service with real wallet ready for trading');
+        dataPrefetchService.setDriftService(service);        
       } catch (error) {
         console.error('❌ useDrift: Failed to initialize Drift service:', error);
         setDriftService(null);

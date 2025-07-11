@@ -115,23 +115,13 @@ export class DriftWebSocketService {
         try {
           const rawMessage = JSON.parse(event.data);
           
-          // Log ALL messages for debugging (but limit noise for heartbeats)
-          if (rawMessage.channel !== 'heartbeat') {
-            console.log('📨 Raw WebSocket message:', JSON.stringify(rawMessage, null, 2));
-          }
-          
           // Parse the message based on actual Drift WebSocket format
           const parsedMessage = this.parseWebSocketMessage(rawMessage);
           
           if (parsedMessage) {
-            if (parsedMessage.channel !== 'heartbeat') {
-              console.log('✅ Parsed message:', parsedMessage.channel, parsedMessage.market);
-            }
             this.handleMessage(parsedMessage);
           } else {
-            if (rawMessage.channel !== 'heartbeat') {
-              console.log('❌ Could not parse message format');
-            }
+            console.log('❌ Could not parse message format');
           }
         } catch (error) {
           console.error('❌ Error parsing WebSocket message:', error);
@@ -252,7 +242,6 @@ export class DriftWebSocketService {
     if (typeof message.data === 'string') {
       try {
         parsedData = JSON.parse(message.data);
-        console.log('📦 Parsed JSON string data:', parsedData);
       } catch (error) {
         console.error('❌ Failed to parse data JSON string:', error);
       }
