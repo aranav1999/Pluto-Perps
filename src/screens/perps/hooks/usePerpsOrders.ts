@@ -215,7 +215,7 @@ export const usePerpsOrders = (
   }, [driftService, selectedMarket, amount, isLongOrder]);
 
   // Place order
-  const handlePlaceOrder = useCallback(async (leverage?: number) => {
+  const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean) => {
     if (!driftService || !selectedMarket) {
       Alert.alert('Error', 'Service not ready');
       return;
@@ -229,6 +229,10 @@ export const usePerpsOrders = (
 
       // Get leverage from params or use default
       const orderLeverage = leverage || 10;
+
+      // Use explicit isLong parameter if provided, otherwise fall back to state
+      // This fixes the race condition where state might not be updated yet
+      const orderIsLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
 
       // Calculate the base asset amount correctly for perpetual futures
       const orderAmount = parseFloat(amount) || 15;
@@ -248,18 +252,20 @@ export const usePerpsOrders = (
       const notionalValue = orderAmount * orderLeverage;
       const baseAssetAmount = notionalValue / priceForCalculation;
 
-      console.log(`Placing ${isLongOrder ? 'long' : 'short'} order:`, {
+      console.log(`Placing ${orderIsLong ? 'long' : 'short'} order:`, {
         orderAmount: `$${orderAmount}`,
         leverage: `${orderLeverage}x`,
         notionalValue: `$${notionalValue}`,
         currentPrice: `$${priceForCalculation}`,
-        baseAssetAmount: `${baseAssetAmount} ${selectedMarket.base_currency}`
+        baseAssetAmount: `${baseAssetAmount} ${selectedMarket.base_currency}`,
+        explicitDirection: explicitIsLong !== undefined ? `${explicitIsLong}` : 'using state',
+        finalDirection: orderIsLong
       });
 
-      // Place the order using Swift API
+      // Place the order using Swift API with explicit direction
       const result = await driftService.placeSwiftMarketOrder(
         marketIndex,
-        isLongOrder ? PositionDirection.LONG : PositionDirection.SHORT,
+        orderIsLong ? PositionDirection.LONG : PositionDirection.SHORT,
         baseAssetAmount
       );
 
