@@ -427,11 +427,67 @@ const refreshPerpBalance = createAsyncThunk(
     console.log('🔄 Refreshing perp balance for:', walletAddress);
     
     try {
-      // Get the drift service from early initializer if available
-      const driftService = earlyDriftInitializer.isDriftServiceReady() ? await earlyDriftInitializer.getDriftService() : null;
+      // First, try to get the drift service from early initializer
+      let driftService = earlyDriftInitializer.isDriftServiceReady() ? await earlyDriftInitializer.getDriftService() : null;
+      
+      // If early drift service is not available, try to get it from data prefetch service as fallback
+      if (!driftService) {
+        console.log('⚠️ Early drift service not ready, checking data prefetch service...');
+        const { dataPrefetchService } = await import('@/shared/services/dataPrefetchService');
+        driftService = dataPrefetchService.getDriftService();
+      }
+      
+      // If still no drift service, check if early initializer is initializing
+      if (!driftService && earlyDriftInitializer.isCurrentlyInitializing()) {
+        console.log('⏳ Drift service is initializing, waiting...');
+        driftService = await earlyDriftInitializer.getDriftService();
+      }
+      
+      // If still no drift service, try to initialize it
+      if (!driftService && walletAddress) {
+        console.log('🔄 No drift service available, attempting to initialize...');
+        await earlyDriftInitializer.startEarlyInitialization(walletAddress);
+        
+        // Wait a bit for initialization to start
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        // Try to get the service again
+        driftService = await earlyDriftInitializer.getDriftService();
+      }
       
       if (!driftService) {
-        console.warn('No drift service available for perp balance refresh');
+        console.warn('❌ No drift service available for perp balance refresh after all attempts');
+        
+        // Try to load from cache as last resort
+        try {
+          const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+          if (cachedBalance) {
+            console.log('📦 Using cached balance as fallback:', cachedBalance.balance);
+            dispatch(setPerpBalance({ 
+              balance: cachedBalance.balance, 
+              hasUserAccount: cachedBalance.hasUserAccount 
+            }));
+            
+            // Store additional data if available
+            if (cachedBalance.freeCollateral !== undefined) {
+              earlyDriftInitializer.setAdditionalBalanceData({
+                freeCollateral: cachedBalance.freeCollateral,
+                marginRequirement: cachedBalance.marginRequirement,
+                unrealizedPnl: cachedBalance.unrealizedPnl,
+                unrealizedFundingPnl: cachedBalance.unrealizedFundingPnl
+              });
+            }
+            
+            return { 
+              balance: cachedBalance.balance, 
+              hasUserAccount: cachedBalance.hasUserAccount,
+              fromCache: true
+            };
+          }
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to load cached balance:', cacheError);
+        }
+        
         return rejectWithValue('Drift service not available');
       }
       
@@ -441,58 +497,86 @@ const refreshPerpBalance = createAsyncThunk(
       if (!userExists) {
         console.log('No drift user account, setting zero balance');
         dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        
+        // Cache the no-account state
+        try {
+          await driftBalanceCache.storeBalance(walletAddress, {
+            balance: 0,
+            hasUserAccount: false,
+            freeCollateral: 0,
+            marginRequirement: 0,
+            unrealizedPnl: 0,
+            unrealizedFundingPnl: 0
+          });
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to cache no-account state:', cacheError);
+        }
+        
         return { balance: 0, hasUserAccount: false };
       }
       
-      // Get fresh balance data from drift
-      const [
-        totalCollateral,
-        freeCollateral,
-        marginRequirement,
-        unrealizedPnl,
-        unrealizedFundingPnl
-      ] = await Promise.all([
-        driftService.getTotalCollateral(),
-        driftService.getFreeCollateral(),
-        driftService.getMarginRequirement(),
-        driftService.getUnrealizedPerpPnl(),
-        driftService.getUnrealizedFundingPnl()
-      ]);
+      // Get fresh balance data from drift with retry logic
+      let balanceData;
+      let retryCount = 0;
+      const maxRetries = 2;
       
-      // Convert from BN to number (assuming USDC with 6 decimals)
-      const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-      const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-      const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
-      const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-      const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
+      while (retryCount <= maxRetries) {
+        try {
+          const [
+            totalCollateral,
+            freeCollateral,
+            marginRequirement,
+            unrealizedPnl,
+            unrealizedFundingPnl
+          ] = await Promise.all([
+            driftService.getTotalCollateral(),
+            driftService.getFreeCollateral(),
+            driftService.getMarginRequirement(),
+            driftService.getUnrealizedPerpPnl(),
+            driftService.getUnrealizedFundingPnl()
+          ]);
+          
+          // Convert from BN to number (assuming USDC with 6 decimals)
+          balanceData = {
+            totalCollateralUsd: totalCollateral.toNumber() / 1e6,
+            freeCollateralUsd: freeCollateral.toNumber() / 1e6,
+            marginRequirementUsd: marginRequirement.toNumber() / 1e6,
+            unrealizedPnlUsd: unrealizedPnl.toNumber() / 1e6,
+            unrealizedFundingPnlUsd: unrealizedFundingPnl.toNumber() / 1e6
+          };
+          
+          break; // Success, exit retry loop
+        } catch (error) {
+          retryCount++;
+          if (retryCount > maxRetries) {
+            throw error; // Throw after max retries
+          }
+          console.warn(`⚠️ Failed to get balance data (attempt ${retryCount}/${maxRetries}):`, error);
+          await new Promise(resolve => setTimeout(resolve, 1000 * retryCount)); // Exponential backoff
+        }
+      }
       
-      console.log('✅ Fresh perp balance data:', {
-        totalCollateralUsd,
-        freeCollateralUsd,
-        marginRequirementUsd,
-        unrealizedPnlUsd,
-        unrealizedFundingPnlUsd
-      });
+      console.log('✅ Fresh perp balance data:', balanceData);
       
       // ✅ Update the early initializer with the fresh data
       earlyDriftInitializer.setAdditionalBalanceData({
-        freeCollateral: freeCollateralUsd,
-        marginRequirement: marginRequirementUsd,
-        unrealizedPnl: unrealizedPnlUsd,
-        unrealizedFundingPnl: unrealizedFundingPnlUsd
+        freeCollateral: balanceData.freeCollateralUsd,
+        marginRequirement: balanceData.marginRequirementUsd,
+        unrealizedPnl: balanceData.unrealizedPnlUsd,
+        unrealizedFundingPnl: balanceData.unrealizedFundingPnlUsd
       });
       
       // Update Redux state with fresh data
-      dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
+      dispatch(setPerpBalance({ balance: balanceData.totalCollateralUsd, hasUserAccount: true }));
       
       // Store fresh data in cache for future use
       try {
         await driftBalanceCache.storeBalance(walletAddress, {
-          balance: totalCollateralUsd,
-          freeCollateral: freeCollateralUsd,
-          marginRequirement: marginRequirementUsd,
-          unrealizedPnl: unrealizedPnlUsd,
-          unrealizedFundingPnl: unrealizedFundingPnlUsd,
+          balance: balanceData.totalCollateralUsd,
+          freeCollateral: balanceData.freeCollateralUsd,
+          marginRequirement: balanceData.marginRequirementUsd,
+          unrealizedPnl: balanceData.unrealizedPnlUsd,
+          unrealizedFundingPnl: balanceData.unrealizedFundingPnlUsd,
           hasUserAccount: true
         });
       } catch (cacheError) {
@@ -500,18 +584,38 @@ const refreshPerpBalance = createAsyncThunk(
       }
       
       return { 
-        balance: totalCollateralUsd, 
+        balance: balanceData.totalCollateralUsd, 
         hasUserAccount: true,
         additionalData: {
-          freeCollateral: freeCollateralUsd,
-          marginRequirement: marginRequirementUsd,
-          unrealizedPnl: unrealizedPnlUsd,
-          unrealizedFundingPnl: unrealizedFundingPnlUsd
+          freeCollateral: balanceData.freeCollateralUsd,
+          marginRequirement: balanceData.marginRequirementUsd,
+          unrealizedPnl: balanceData.unrealizedPnlUsd,
+          unrealizedFundingPnl: balanceData.unrealizedFundingPnlUsd
         }
       };
       
     } catch (error: any) {
-      console.error('Error refreshing perp balance:', error);
+      console.error('Error refreshing perp balance:', error.message || error);
+      
+      // As a last resort, try to show cached data
+      try {
+        const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+        if (cachedBalance) {
+          console.log('📦 Using cached balance after error:', cachedBalance.balance);
+          dispatch(setPerpBalance({ 
+            balance: cachedBalance.balance, 
+            hasUserAccount: cachedBalance.hasUserAccount 
+          }));
+          return { 
+            balance: cachedBalance.balance, 
+            hasUserAccount: cachedBalance.hasUserAccount,
+            fromCache: true
+          };
+        }
+      } catch (cacheError) {
+        console.warn('⚠️ Failed to load cached balance after error:', cacheError);
+      }
+      
       return rejectWithValue(error.message || 'Failed to refresh perp balance');
     }
   }

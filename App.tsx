@@ -32,6 +32,8 @@ import { swapDataCache } from './src/shared/services/swapDataCache';
 import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
 import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
 import { earlyDriftInitializer } from './src/shared/services/earlyDriftInitializer';
+import { earlyWebSocketInitializer } from './src/shared/services/earlyWebSocketInitializer';
+import { chartDataCache } from './src/shared/services/chartDataCache';
 // Import drift monitor for development debugging
 import './src/shared/services/driftInitializationMonitor';
 
@@ -41,9 +43,7 @@ import './src/shared/i18n';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
-// Removed webview preload service import since it's not functional
-
-import PreloadChart from '@/shared/components/PreloadChart';
+import { webViewPreloadService } from '@/shared/services/webviewPreloadService';
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -79,6 +79,20 @@ export default function App() {
         // Set the store in data prefetch service
         dataPrefetchService.setStore(store);
 
+        // ✅ Initialize WebSocket connections IMMEDIATELY for instant chart loading
+        console.log('🚀 App.tsx: Starting early WebSocket initialization...');
+        earlyWebSocketInitializer.initialize().then(() => {
+          console.log('✅ App.tsx: Early WebSocket initialization completed');
+        }).catch(error => {
+          console.error('❌ App.tsx: Early WebSocket initialization failed:', error);
+        });
+
+        // ✅ Preload chart data cache for instant display
+        console.log('📊 App.tsx: Preloading chart data cache...');
+        chartDataCache.preloadCommonMarkets().catch(error => {
+          console.warn('Failed to preload chart data:', error);
+        });
+
         // Initialize swap data cache first (preload tokens)
         await swapDataCache.initialize();
         console.log('🔄 Swap data cache ready');
@@ -104,6 +118,7 @@ export default function App() {
     return () => {
       swapDataCache.cleanup();
       notificationService.cleanup();
+      earlyWebSocketInitializer.clear();
     };
   }, []);
 
@@ -115,9 +130,9 @@ export default function App() {
 
         // Preload TradingView WebView for better performance
         console.log('App: Starting TradingView WebView preload');
-        // Removed webViewPreloadService.preloadTradingView().catch(error => {
-        //   console.error('App: Failed to preload TradingView:', error);
-        // });
+        webViewPreloadService.preloadTradingView().catch(error => {
+          console.error('App: Failed to preload TradingView:', error);
+        });
       } catch (error) {
         console.error('App initialization error:', error);
       }
@@ -127,7 +142,7 @@ export default function App() {
 
     return () => {
       // Cleanup preloaded WebView on app unmount
-      // Removed webViewPreloadService.clearPreloadedWebView();
+      webViewPreloadService.clearPreloadedWebView();
     };
   }, []);
 
@@ -215,7 +230,6 @@ export default function App() {
                 <PortfolioInitializer />
                 <SwapCacheManager />
                 <DataPrefetchProvider>
-                  <PreloadChart />
                   <NavigationContainer ref={navigationRef}>
                     <PostHogProvider
                       apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"

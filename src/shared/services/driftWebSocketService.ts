@@ -464,6 +464,10 @@ export class DriftWebSocketService {
       this.initWebSocket();
     }, 1000);
   }
+
+  public getSubscribedMarkets(): Set<string> {
+    return new Set(this.subscriptions);
+  }
 }
 
 // Singleton instance

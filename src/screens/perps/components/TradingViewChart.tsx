@@ -6,6 +6,7 @@ import {
     Text,
     ActivityIndicator,
     Dimensions,
+    Animated,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import COLORS from '@/assets/colors';
@@ -16,6 +17,8 @@ import {
 } from '@/services/driftDatafeedService';
 import { driftWebSocketService } from '@/shared/services/driftWebSocketService';
 import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor';
+import { earlyWebSocketInitializer } from '@/shared/services/earlyWebSocketInitializer';
+import { chartDataCache } from '@/shared/services/chartDataCache';
 
 declare global {
     interface Window {
@@ -46,7 +49,7 @@ export interface TradingViewChartRef {
     changeTimeframe: (newTimeframe: string) => void;
 }
 
-const TradingViewChart: React.FC<TradingViewChartProps> = ({
+const TradingViewChart: React.FC<TradingViewChartProps> = React.memo(({
     symbol,
     interval = '1',
     theme = 'dark',
@@ -58,15 +61,25 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
     timeframe = '1m',
 }) => {
     const webViewRef = useRef<WebView>(null);
+    const webViewUrlRef = useRef('https://tv-chart-perps.vercel.app/');
+    
+    // Check if WebSocket is already connected and market is pre-subscribed
+    const wsStatus = earlyWebSocketInitializer.getConnectionStatus();
+    const isMarketPreSubscribed = earlyWebSocketInitializer.isMarketSubscribed(symbol);
+    const [hasCachedData, setHasCachedData] = useState(false);
+    
+    // Always show loading initially to prevent white screen
     const [isLoading, setIsLoading] = useState(true);
     const [isChartReady, setIsChartReady] = useState(false);
-    const [isConfigSent, setIsConfigSent] = useState(false);
-    const [isDataLoaded, setIsDataLoaded] = useState(false);
-    const [isWebViewLoaded, setIsWebViewLoaded] = useState(false);
-    const configSentRef = useRef(false); // Use ref to prevent re-render loops
+    const isConfigSentRef = useRef(false); // Use ref instead of state
+    const isDataLoadedRef = useRef(false); // Start as false until data is loaded
+    const isWebViewLoadedRef = useRef(false); // Use ref instead of state
     const driftDatafeedRef = useRef<any>(null);
     const retryCount = useRef(0);
     const maxRetries = 3;
+    
+    // Loading opacity animation - start visible to prevent white screen
+    const loadingOpacity = useRef(new Animated.Value(1)).current; // Start visible
 
     // Real-time WebSocket data processor
     const [dataProcessor] = useState(() => new DriftChartDataProcessor());
@@ -90,17 +103,65 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
     };
 
     const chartInterval = getIntervalFromTimeframe(timeframe);
+    
+    // Track current symbol and interval to prevent unnecessary updates
+    const [currentSymbol, setCurrentSymbol] = useState(formattedSymbol);
+    const [currentInterval, setCurrentInterval] = useState(chartInterval);
+
+    // ✅ CRITICAL: Check for cached data IMMEDIATELY on mount
+    useEffect(() => {
+        chartDataCache.getChartData(symbol).then(cachedData => {
+            if (cachedData) {
+                setHasCachedData(true);
+                // Don't immediately hide loading - wait for WebView to be ready
+                // This prevents white screen flash
+            }
+        });
+    }, []); // Empty deps - run only once on mount
 
     // Initialize Drift datafeed
     useEffect(() => {
         console.log('TradingViewChart: Initializing Drift datafeed');
         driftDatafeedRef.current = getDriftDatafeedInstance();
+        
+        // Log WebSocket status for debugging
+        const wsStatus = earlyWebSocketInitializer.getConnectionStatus();
+        console.log('🔌 TradingViewChart: WebSocket status:', {
+            isConnected: wsStatus.isConnected,
+            connectionState: wsStatus.connectionState,
+            subscribedMarkets: wsStatus.subscribedMarkets,
+            isCurrentMarketPreSubscribed: earlyWebSocketInitializer.isMarketSubscribed(symbol)
+        });
+
+        // Load cached chart data immediately
+        const loadCachedData = async () => {
+            try {
+                const cachedData = await chartDataCache.getChartData(symbol);
+                if (cachedData) {
+                    setHasCachedData(true);
+                    
+                    // Show cached data immediately but keep skeleton until WebView loads
+                    if (onPriceChange) {
+                        console.log(`📊 TradingViewChart: Showing cached data for ${symbol}:`, cachedData.lastPrice);
+                        onPriceChange(cachedData.lastPrice, cachedData.priceChangePercent);
+                        
+                        if (onVolumeChange && cachedData.volume24h) {
+                            onVolumeChange(cachedData.volume24h);
+                        }
+                    }
+                }
+            } catch (error) {
+                console.warn('Failed to load cached chart data:', error);
+            }
+        };
+        
+        loadCachedData();
 
         return () => {
             console.log('TradingViewChart: Cleaning up Drift datafeed');
             // Note: We don't destroy the singleton here as it might be used elsewhere
         };
-    }, []);
+    }, [symbol, onPriceChange, onVolumeChange]);
 
     // Real-time WebSocket connection for price updates
     useEffect(() => {
@@ -115,6 +176,15 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
                     if (latestPrice !== null && onPriceChange) {
                         onPriceChange(latestPrice, priceChangePercent);
+                        
+                        // Cache the chart data for instant loading next time
+                        chartDataCache.storeChartData(symbol, {
+                            lastPrice: latestPrice,
+                            priceChangePercent: priceChangePercent || 0,
+                            volume24h: 0, // Will be updated separately
+                            high24h: 0,
+                            low24h: 0,
+                        }).catch(console.warn);
                     }
                 }
             } catch (error) {
@@ -124,13 +194,22 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
         // Subscribe to real-time WebSocket data
         const tradeEventKey = `trades_${marketType}_${symbol}`;
-        console.log(`🔔 TradingViewChart: Subscribing to real-time data: ${tradeEventKey}`);
+        console.log(`🔔 TradingViewChart: Setting up real-time data listener: ${tradeEventKey}`);
 
         // Clear any existing data for this market in the processor
         dataProcessor.clearMarketData(marketKey);
 
         driftWebSocketService.addEventListener(tradeEventKey, handleTradeData);
-        driftWebSocketService.subscribeToTrades(marketType, symbol);
+        
+        // Check if market is already pre-subscribed
+        if (earlyWebSocketInitializer.isMarketSubscribed(symbol)) {
+            console.log(`✅ TradingViewChart: Market ${symbol} already pre-subscribed via early init`);
+        } else {
+            console.log(`🔔 TradingViewChart: Subscribing to new market: ${symbol}`);
+            driftWebSocketService.subscribeToTrades(marketType, symbol);
+            // Also add to early initializer for future instant loading
+            earlyWebSocketInitializer.subscribeToMarket(marketType, symbol);
+        }
 
         return () => {
             console.log(`🔄 TradingViewChart: Cleaning up WebSocket for market: ${symbol}`);
@@ -144,6 +223,14 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
             // Clear market data from processor
             dataProcessor.clearMarketData(marketKey);
+            
+            // Clear any pending debounce timers
+            if (symbolUpdateTimerRef.current) {
+                clearTimeout(symbolUpdateTimerRef.current);
+            }
+            if (intervalUpdateTimerRef.current) {
+                clearTimeout(intervalUpdateTimerRef.current);
+            }
         };
     }, [symbol, marketType, dataProcessor, marketKey, onPriceChange]); // Added all dependencies
 
@@ -157,7 +244,7 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
                     // Reset retry count on successful component ready
                     retryCount.current = 0;
                     // Send configuration if not already sent
-                    if (!configSentRef.current && !isConfigSent) {
+                    if (!isConfigSentRef.current && !isConfigSentRef.current) {
                         sendChartConfig();
                     }
                     break;
@@ -196,7 +283,7 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
                 case 'DATA_LOADED':
                     console.log('TradingViewChart: Chart data loaded');
-                    setIsDataLoaded(true);
+                    isDataLoadedRef.current = true;
                     break;
 
                 case 'INTERVAL_CHANGED':
@@ -214,8 +301,7 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
                         retryCount.current++;
                         console.log(`TradingViewChart: Retrying configuration (attempt ${retryCount.current}/${maxRetries})`);
                         setTimeout(() => {
-                            configSentRef.current = false;
-                            setIsConfigSent(false);
+                            isConfigSentRef.current = false;
                             sendChartConfig();
                         }, 1000 * retryCount.current); // Exponential backoff
                     }
@@ -227,11 +313,11 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
         } catch (error) {
             console.error('TradingViewChart: Error parsing message:', error);
         }
-    }, [formattedSymbol, chartInterval, isConfigSent, onPriceChange, onVolumeChange, onReady, isChartReady, dataProcessor, marketKey]);
+    }, [formattedSymbol, chartInterval, onPriceChange, onVolumeChange, onReady, isChartReady, dataProcessor, marketKey]);
 
     // Send chart configuration to WebView
     const sendChartConfig = useCallback(() => {
-        if (!webViewRef.current || configSentRef.current) {
+        if (!webViewRef.current || isConfigSentRef.current) {
             return;
         }
 
@@ -315,98 +401,137 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
             }
         }, 200);
 
-        configSentRef.current = true;
-        setIsConfigSent(true);
+        isConfigSentRef.current = true;
         console.log('TradingViewChart: Chart config sent successfully');
     }, [formattedSymbol, chartInterval, theme]);
 
-    // Update symbol
+    // Debounce timer refs
+    const symbolUpdateTimerRef = useRef<NodeJS.Timeout | null>(null);
+    const intervalUpdateTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+    // Update symbol with debounce
     const updateSymbol = useCallback((newSymbol: string) => {
         if (!webViewRef.current || !isChartReady) {
             return;
         }
 
-        console.log('TradingViewChart: Updating symbol to:', newSymbol);
-        const message = {
-            type: 'UPDATE_SYMBOL',
-            payload: { symbol: newSymbol },
-        };
-        webViewRef.current.postMessage(JSON.stringify(message));
+        // Clear any pending update
+        if (symbolUpdateTimerRef.current) {
+            clearTimeout(symbolUpdateTimerRef.current);
+        }
+
+        // Debounce the update
+        symbolUpdateTimerRef.current = setTimeout(() => {
+            console.log('TradingViewChart: Updating symbol to:', newSymbol);
+            const message = {
+                type: 'UPDATE_SYMBOL',
+                payload: { symbol: newSymbol },
+            };
+            webViewRef.current?.postMessage(JSON.stringify(message));
+        }, 100); // 100ms debounce
     }, [isChartReady]);
 
-    // Update interval
+    // Update interval with debounce
     const updateInterval = useCallback((newInterval: string) => {
         if (!webViewRef.current || !isChartReady) {
             return;
         }
 
-        console.log('TradingViewChart: Updating interval to:', newInterval);
-        const message = {
-            type: 'UPDATE_INTERVAL',
-            payload: { interval: newInterval },
-        };
-        webViewRef.current.postMessage(JSON.stringify(message));
+        // Clear any pending update
+        if (intervalUpdateTimerRef.current) {
+            clearTimeout(intervalUpdateTimerRef.current);
+        }
+
+        // Debounce the update
+        intervalUpdateTimerRef.current = setTimeout(() => {
+            console.log('TradingViewChart: Updating interval to:', newInterval);
+            const message = {
+                type: 'UPDATE_INTERVAL',
+                payload: { interval: newInterval },
+            };
+            webViewRef.current?.postMessage(JSON.stringify(message));
+        }, 100); // 100ms debounce
     }, [isChartReady]);
 
-    // Handle prop changes
+    // Handle prop changes without causing flicker
     useEffect(() => {
-        if (isChartReady) {
-            setIsDataLoaded(false); // Reset data loaded state when symbol changes
-            setIsLoading(true); // Show loading skeleton again for new symbol
+        if (isChartReady && formattedSymbol !== currentSymbol) {
+            // Don't show loading for symbol changes - chart handles it internally
             updateSymbol(formattedSymbol);
+            setCurrentSymbol(formattedSymbol);
         }
-    }, [formattedSymbol, isChartReady, updateSymbol]);
+    }, [formattedSymbol, isChartReady, updateSymbol, currentSymbol]);
 
     useEffect(() => {
-        if (isChartReady) {
-            setIsDataLoaded(false); // Reset data loaded state when interval changes
-            setIsLoading(true); // Show loading skeleton again for new interval
+        if (isChartReady && chartInterval !== currentInterval) {
+            // Don't show loading for interval changes - they're usually instant
             updateInterval(chartInterval);
+            setCurrentInterval(chartInterval);
         }
-    }, [chartInterval, isChartReady, updateInterval]);
+    }, [chartInterval, isChartReady, updateInterval, currentInterval]);
 
     // Update loading state when all conditions are met
     useEffect(() => {
-        const allReady = isWebViewLoaded && isChartReady && isDataLoaded;
-        if (allReady && isLoading) {
-            console.log('TradingViewChart: All components ready, hiding loading skeleton');
-            setIsLoading(false);
+        // Only hide loading when WebView is properly loaded and chart is ready
+        const isReady = isWebViewLoadedRef.current && isChartReady;
+        
+        if (isReady && isLoading) {
+            console.log('TradingViewChart: Chart ready, hiding loading skeleton');
+            
+            // Hide loading with smooth animation
+            Animated.timing(loadingOpacity, {
+                toValue: 0,
+                duration: 300,
+                useNativeDriver: true,
+            }).start(() => {
+                setIsLoading(false);
+            });
         }
-    }, [isWebViewLoaded, isChartReady, isDataLoaded, isLoading]);
+    }, [isChartReady, isLoading]);
 
-    // Fallback timeout - hide loading after 15 seconds even if data not loaded
+    // Fallback timeout - hide loading after reasonable time if chart doesn't load
     useEffect(() => {
-        if (isWebViewLoaded && isChartReady && !isDataLoaded) {
+        if (isLoading) {
             const timeout = setTimeout(() => {
-                console.log('TradingViewChart: Timeout reached, hiding loading skeleton even without data loaded signal');
-                setIsDataLoaded(true); // Force data loaded state
-            }, 15000); // 15 second timeout
+                console.log('TradingViewChart: Fallback timeout reached, hiding loading skeleton');
+                if (isLoading) {
+                    Animated.timing(loadingOpacity, {
+                        toValue: 0,
+                        duration: 300,
+                        useNativeDriver: true,
+                    }).start(() => {
+                        setIsLoading(false);
+                    });
+                }
+            }, 10000); // 10 second fallback
 
             return () => clearTimeout(timeout);
         }
-    }, [isWebViewLoaded, isChartReady, isDataLoaded]);
+    }, [isLoading, loadingOpacity]);
 
     // Reset flags when WebView reloads
     const handleWebViewLoadStart = useCallback(() => {
-        setIsLoading(true);
-        setIsConfigSent(false);
-        setIsChartReady(false);
-        setIsDataLoaded(false);
-        setIsWebViewLoaded(false);
-        configSentRef.current = false; // Reset ref as well
+        // Only reset flags on first load to prevent flickering
+        if (!isWebViewLoadedRef.current) {
+            isConfigSentRef.current = false;
+            setIsChartReady(false);
+            isDataLoadedRef.current = false;
+            // Keep loading true to prevent white screen
+            setIsLoading(true);
+        }
     }, []);
 
     // Handle WebView load end
     const handleWebViewLoadEnd = useCallback(() => {
         console.log('TradingViewChart: WebView load ended');
-        setIsWebViewLoaded(true);
+        isWebViewLoadedRef.current = true;
         // Give the page a moment to initialize before sending config
         setTimeout(() => {
-            if (!configSentRef.current && !isConfigSent) {
+            if (!isConfigSentRef.current) {
                 sendChartConfig();
             }
         }, 500);
-    }, [isConfigSent, sendChartConfig]);
+    }, [sendChartConfig]);
 
     // Change symbol programmatically
     const changeSymbol = useCallback((newSymbol: string) => {
@@ -432,42 +557,80 @@ const TradingViewChart: React.FC<TradingViewChartProps> = ({
         }
     }, [isChartReady]);
 
-    return (
-        <View style={[styles.container, { height }]}>
+        return (
+        <View style={[styles.container, {height}]}>
             {isLoading && (
-                <View style={styles.loadingContainer}>
+                <Animated.View style={[styles.loadingContainer, {opacity: loadingOpacity}]}>
                     <ChartSkeleton width={screenWidth} height={height} />
-                </View>
+                </Animated.View>
             )}
-            <WebView
-                ref={webViewRef}
-                source={{ uri: 'https://tv-chart-perps.vercel.app/' }}
-                style={[styles.webView, { opacity: isLoading ? 0 : 1 }]}
-                onMessage={handleWebViewMessage}
-                javaScriptEnabled={true}
-                domStorageEnabled={true}
-                startInLoadingState={true}
-                mixedContentMode="compatibility"
-                allowsInlineMediaPlayback={true}
-                mediaPlaybackRequiresUserAction={false}
-                nestedScrollEnabled={false}
-                bounces={false}
-                scrollEnabled={true}
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                onLoadStart={handleWebViewLoadStart}
-                onLoadEnd={handleWebViewLoadEnd}
-                onError={error => {
-                    console.error('TradingViewChart: WebView error:', error);
-                    setIsLoading(false);
-                    setIsWebViewLoaded(false);
-                    setIsChartReady(false);
-                    setIsDataLoaded(false);
-                }}
-            />
+            <View style={styles.webViewContainer}>
+                <WebView
+                    ref={webViewRef}
+                    source={{uri: webViewUrlRef.current}}
+                    style={styles.webView}
+                    onMessage={handleWebViewMessage}
+                    javaScriptEnabled={true}
+                    domStorageEnabled={true}
+                    startInLoadingState={false} // Prevent native loading indicator
+                    mixedContentMode="compatibility"
+                    allowsInlineMediaPlayback={true}
+                    mediaPlaybackRequiresUserAction={false}
+                    nestedScrollEnabled={false}
+                    bounces={false}
+                    scrollEnabled={false} // Disable scrolling to prevent accidental page moves
+                    showsVerticalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={false}
+                    cacheEnabled={true}
+                    cacheMode={'LOAD_CACHE_ELSE_NETWORK'}
+                    onLoadStart={handleWebViewLoadStart}
+                    onLoadEnd={handleWebViewLoadEnd}
+                    onError={error => {
+                        console.error('TradingViewChart: WebView error:', error);
+                        setIsLoading(false);
+                        isWebViewLoadedRef.current = false;
+                        setIsChartReady(false);
+                        isDataLoadedRef.current = false;
+                    }}
+                    // iOS specific optimizations
+                    allowsBackForwardNavigationGestures={false}
+                    allowsLinkPreview={false}
+                    pagingEnabled={false}
+                    // Android specific optimizations
+                    androidLayerType="hardware"
+                    setSupportMultipleWindows={false}
+                    // Keep WebView instance alive
+                    injectedJavaScriptBeforeContentLoaded={`
+                        window.isReactNativeWebView = true;
+                        // Set background color immediately to prevent white flash
+                        document.documentElement.style.backgroundColor = '#0c101a';
+                        document.body.style.backgroundColor = '#0c101a';
+                        // Prevent page unload
+                        window.addEventListener('beforeunload', function(e) {
+                            e.preventDefault();
+                            e.returnValue = '';
+                            return false;
+                        });
+                        true;
+                    `}
+                />
+            </View>
         </View>
     );
-};
+}, (prevProps, nextProps) => {
+    // Custom comparison to prevent unnecessary re-renders
+    return (
+        prevProps.symbol === nextProps.symbol &&
+        prevProps.timeframe === nextProps.timeframe &&
+        prevProps.theme === nextProps.theme &&
+        prevProps.height === nextProps.height &&
+        prevProps.width === nextProps.width &&
+        prevProps.marketType === nextProps.marketType &&
+        prevProps.interval === nextProps.interval &&
+        prevProps.showOrderBook === nextProps.showOrderBook
+        // Don't compare callback functions as they might change on every render
+    );
+});
 
 const styles = StyleSheet.create({
     container: {
@@ -481,6 +644,13 @@ const styles = StyleSheet.create({
         backgroundColor: COLORS.background,
         width: '100%',
         height: '100%',
+        opacity: 0.99, // Prevents white flash on some devices
+    },
+    webViewContainer: {
+        flex: 1,
+        width: '100%',
+        height: '100%',
+        backgroundColor: COLORS.background,
     },
     loadingContainer: {
         position: 'absolute',

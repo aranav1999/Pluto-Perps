@@ -317,53 +317,44 @@ export default function HomeScreen() {
   // Load drift data effect - should not fetch, only trigger refresh if needed
   useEffect(() => {
     const manageDriftData = async () => {
+      // If no wallet, skip drift data management entirely
       if (!walletAddress) {
-        // No wallet, do nothing
+        setIsDriftLoading(false);
         return;
       }
 
-      // ⚡ PRIORITY 0: Check for cached balances first for instant display
-      if (perpBalance === 0 && !hasLoadedFromCache) {
-        try {
-          // Load cached perp balance
-          const cachedBalance = await driftBalanceCache.getCachedBalance(walletAddress);
-          if (cachedBalance) {
-            console.log('⚡ HomeScreen: Using cached drift balance for instant display:', cachedBalance.balance);
-
-            // Show cached data immediately
-            dispatch(setPerpBalance({
-              balance: cachedBalance.balance,
-              hasUserAccount: cachedBalance.hasUserAccount
-            }));
-            setDriftAvailableCollateral(cachedBalance.freeCollateral);
-            setDriftUtilizedCollateral(cachedBalance.marginRequirement);
-            setDriftUnrealizedProfit(cachedBalance.unrealizedPnl + cachedBalance.unrealizedFundingPnl);
-            setHasDriftUserAccount(cachedBalance.hasUserAccount);
-            setHasLoadedFromCache(true);
-          }
-
-          // Load cached spot balance
-          const cachedSpotBalanceData = await driftBalanceCache.getCachedSpotBalance(walletAddress);
-          if (cachedSpotBalanceData) {
-            console.log('⚡ HomeScreen: Using cached spot balance for instant display:', cachedSpotBalanceData.balance);
-            setCachedSpotBalance(cachedSpotBalanceData.balance);
-            setHasLoadedFromCache(true);
-          }
-        } catch (error) {
-          console.warn('⚠️ HomeScreen: Error loading cached balance:', error);
-        }
+      // Check if early drift service is still initializing
+      const isDriftInitializing = earlyDriftInitializer.isCurrentlyInitializing();
+      if (isDriftInitializing) {
+        console.log('⏳ HomeScreen: Drift is still initializing, waiting...');
+        setIsDriftLoading(true);
+        // Don't trigger refresh while initializing - it will refresh automatically when ready
+        return;
       }
-      
-      // PRIORITY 1: Check if a refresh is needed
-      const currentTime = Date.now();
-      const balanceAge = portfolioState.lastUpdated ? currentTime - portfolioState.lastUpdated : Infinity;
+
+      // Check if we have cached/recent drift balance data from redux
+      const balanceAge = portfolioState.lastUpdated ? Date.now() - portfolioState.lastUpdated : Infinity;
       const isStaleBalance = balanceAge > 5 * 60 * 1000; // 5 minutes
       
-      // If we don't have a perp balance OR it's stale, trigger a refresh
-      if ((perpBalance === 0 && hasPerpUserAccount === false) || isStaleBalance) {
-        // Don't fetch directly - dispatch the thunk to refresh
+      // Check if this is initial load with no perp data at all
+      const isInitialLoad = perpBalance === 0 && hasPerpUserAccount === false && !earlyDriftInitializer.getAdditionalBalanceData();
+      
+      // If we need to refresh (initial load OR stale data)
+      if (isInitialLoad || isStaleBalance) {
+        // Check if the drift service is ready before refreshing
+        const isDriftReady = earlyDriftInitializer.isDriftServiceReady();
+        
+        if (!isDriftReady && !perpBalanceLoading) {
+          console.log('⚠️ HomeScreen: Drift service not ready yet, attempting initialization...');
+          // Try to initialize if not already doing so
+          earlyDriftInitializer.startEarlyInitialization(walletAddress);
+          setIsDriftLoading(true);
+          return;
+        }
+        
+        // Don't fetch if already loading
         if (!perpBalanceLoading) {
-          console.log('🔄 HomeScreen: Stale or missing perp balance, dispatching refresh...');
+          console.log('🔄 HomeScreen: Refreshing perp balance...', { isInitialLoad, isStaleBalance });
           dispatch(refreshPerpBalance(walletAddress));
         }
       } else {

@@ -5,7 +5,7 @@ import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/
 import { setEarlyDriftClearCallback, setDriftCacheClearCallback } from '@/shared/state/auth/reducer';
 import { HELIUS_STAKED_URL } from '@env';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
-import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
+import { earlyWebSocketInitializer } from '@/shared/services/earlyWebSocketInitializer';
 
 interface MockWallet {
   publicKey: PublicKey;
@@ -31,6 +31,9 @@ class EarlyDriftInitializer {
   private walletAddress: string | null = null;
   private connection: Connection | null = null;
   private isDisabled = false; // Flag to disable early init if it fails repeatedly
+  private retryCount = 0;
+  private maxRetries = 3;
+  private reconnectInterval: NodeJS.Timeout | null = null;
 
   static getInstance(): EarlyDriftInitializer {
     if (!EarlyDriftInitializer.instance) {
@@ -51,14 +54,20 @@ class EarlyDriftInitializer {
    * This is non-blocking and runs in background
    */
   async startEarlyInitialization(walletAddress: string): Promise<void> {
-    if (this.isDisabled) {
-      console.log('⏭️ Early Drift initialization disabled due to previous failures');
+    if (this.isDisabled && this.retryCount >= this.maxRetries) {
+      console.log('⏭️ Early Drift initialization disabled due to max retries reached');
       return;
     }
 
-    if (this.isInitializing || this.driftService) {
-      console.log('🚀 Drift early init: Already initializing or initialized');
+    if (this.isInitializing || (this.driftService && this.walletAddress === walletAddress)) {
+      console.log('🚀 Drift early init: Already initializing or initialized for same wallet');
       return;
+    }
+
+    // If wallet changed, clear old service
+    if (this.walletAddress && this.walletAddress !== walletAddress) {
+      console.log('🔄 Wallet changed, clearing old drift service');
+      this.clearService();
     }
 
     // Validate wallet address
@@ -111,7 +120,7 @@ class EarlyDriftInitializer {
 
     // Race between initialization and timeout
     this.initializationPromise = Promise.race([
-      this.initializeDriftService(walletAddress),
+      this.initializeDriftServiceWithRetry(walletAddress),
       timeoutPromise
     ]);
 
@@ -120,11 +129,15 @@ class EarlyDriftInitializer {
       .then(async (service) => {
         if (service) {
           this.driftService = service;
+          this.retryCount = 0; // Reset retry count on success
+          this.isDisabled = false; // Re-enable on success
           console.log('✅ Early Drift initialization (READ-ONLY) completed successfully');
-          getDriftDatafeedInstance(); // Initialize datafeed early for chart real-time
-          console.log('✅ Early initialization of Drift datafeed completed');
+          
           // Load balance immediately after initialization
           await this.loadInitialBalance();
+          
+          // Set up reconnection monitoring
+          this.setupReconnectionMonitoring();
         } else {
           console.log('❌ Early Drift initialization returned null service');
           store.dispatch(setPerpBalanceLoading(false));
@@ -134,9 +147,11 @@ class EarlyDriftInitializer {
       .catch((error) => {
         console.warn('⚠️ Early Drift initialization failed:', error.message);
         
-        // If this is an RPC disabled error or all endpoints failed, disable early init
-        if (error.message?.includes('410') || error.message?.includes('All RPC endpoints failed')) {
-          console.log('🚫 Disabling early Drift initialization due to RPC issues');
+        this.retryCount++;
+        
+        // If this is an RPC disabled error or all endpoints failed, and we've hit max retries
+        if ((error.message?.includes('410') || error.message?.includes('All RPC endpoints failed')) && this.retryCount >= this.maxRetries) {
+          console.log('🚫 Disabling early Drift initialization due to repeated RPC issues');
           this.isDisabled = true;
         }
         
@@ -150,15 +165,79 @@ class EarlyDriftInitializer {
   }
 
   /**
+   * Initialize drift service with retry logic
+   */
+  private async initializeDriftServiceWithRetry(walletAddress: string): Promise<DriftService | null> {
+    let lastError: Error | null = null;
+    
+    for (let retry = 0; retry <= 1; retry++) { // Try twice
+      if (retry > 0) {
+        console.log(`🔄 Retrying Drift initialization (attempt ${retry + 1}/2)...`);
+        await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds between retries
+      }
+      
+      try {
+        const service = await this.initializeDriftService(walletAddress);
+        if (service) {
+          return service;
+        }
+      } catch (error: any) {
+        lastError = error;
+        console.warn(`⚠️ Drift initialization attempt ${retry + 1} failed:`, error.message);
+      }
+    }
+    
+    throw lastError || new Error('Failed to initialize Drift service after retries');
+  }
+
+  /**
+   * Set up monitoring to ensure drift service stays connected
+   */
+  private setupReconnectionMonitoring(): void {
+    // Clear any existing interval
+    if (this.reconnectInterval) {
+      clearInterval(this.reconnectInterval);
+    }
+    
+    // Check connection health every 30 seconds
+    this.reconnectInterval = setInterval(async () => {
+      if (!this.driftService || !this.walletAddress) {
+        return;
+      }
+      
+      try {
+        // Test if the service is still healthy by checking if user account exists
+        const hasAccount = await Promise.race([
+          this.driftService.hasUserAccount(),
+          new Promise<boolean>((_, reject) => setTimeout(() => reject(new Error('Health check timeout')), 5000))
+        ]);
+        
+        // If we get here, service is healthy
+        console.log('✅ Drift service health check passed');
+      } catch (error) {
+        console.warn('⚠️ Drift service health check failed, attempting reconnection:', error);
+        
+        // Try to reinitialize
+        if (!this.isInitializing) {
+          this.clearService();
+          this.startEarlyInitialization(this.walletAddress);
+        }
+      }
+    }, 30000); // Every 30 seconds
+  }
+
+  /**
    * Get the initialized drift service (wait if still initializing)
    * ⚠️ WARNING: This service has a mock wallet and is READ-ONLY
    * Do NOT use for trading operations - use useDriftClient hook instead
    */
   async getDriftService(): Promise<DriftService | null> {
+    // If service is ready, return it
     if (this.driftService) {
       return this.driftService;
     }
 
+    // If currently initializing, wait for it
     if (this.initializationPromise) {
       console.log('⏳ Waiting for early drift initialization to complete...');
       try {
@@ -166,6 +245,22 @@ class EarlyDriftInitializer {
       } catch (error) {
         console.warn('⚠️ Error while waiting for drift initialization:', error);
         return null;
+      }
+    }
+
+    // If not initialized and not initializing, try to get wallet and initialize
+    if (this.walletAddress && !this.isDisabled) {
+      console.log('🔄 Drift service not ready, attempting to initialize...');
+      await this.startEarlyInitialization(this.walletAddress);
+      
+      // Wait for the new initialization
+      if (this.initializationPromise) {
+        try {
+          return await this.initializationPromise;
+        } catch (error) {
+          console.warn('⚠️ Failed to initialize drift service on demand:', error);
+          return null;
+        }
       }
     }
 
@@ -217,11 +312,17 @@ class EarlyDriftInitializer {
         this.connection = new Connection(rpcUrl, {
           commitment: 'confirmed',
           wsEndpoint: undefined, // Let it auto-detect WebSocket endpoint
+          httpHeaders: {
+            'Referer': 'https://pluto-wallet.app'
+          }
         });
 
         // Test the connection first with a simple call
         console.log('🔄 Testing RPC connection...');
-        const slot = await this.connection.getSlot();
+        const slot = await Promise.race([
+          this.connection.getSlot(),
+          new Promise<number>((_, reject) => setTimeout(() => reject(new Error('RPC connection test timeout')), 10000))
+        ]);
         console.log('✅ RPC connection test successful, current slot:', slot);
         
         // Create a mock wallet for initialization - READ-ONLY operations only
@@ -243,7 +344,10 @@ class EarlyDriftInitializer {
         
         console.log('🔄 Initializing DriftClient (this may take a few seconds)...');
         // Initialize the service (this is the expensive part - blockchain subscription)
-        const success = await driftService.init();
+        const success = await Promise.race([
+          driftService.init(),
+          new Promise<boolean>((_, reject) => setTimeout(() => reject(new Error('DriftService init timeout')), 20000))
+        ]);
         
         if (success) {
           console.log('✅ READ-ONLY DriftService initialization completed successfully with RPC:', rpcUrl.substring(0, 50) + '...');
@@ -251,6 +355,12 @@ class EarlyDriftInitializer {
         } else {
           console.log('❌ DriftService initialization returned false');
           lastError = new Error('DriftService initialization returned false');
+          // Clean up failed service
+          try {
+            await driftService.cleanup();
+          } catch (e) {
+            console.warn('Error cleaning up failed drift service:', e);
+          }
         }
       } catch (error: any) {
         const errorType = this.categorizeError(error);
@@ -277,7 +387,7 @@ class EarlyDriftInitializer {
 
     // If we get here, all endpoints failed
     console.error('❌ All RPC endpoints failed. Last error:', lastError?.message);
-    return null;
+    throw lastError || new Error('All RPC endpoints failed');
   }
 
   /**
@@ -432,6 +542,9 @@ class EarlyDriftInitializer {
       });
     }
     
+    // ✅ Clear WebSocket subscriptions
+    earlyWebSocketInitializer.clear();
+    
     this.driftService = null;
     this.initializationPromise = null;
     this.isInitializing = false;
@@ -439,6 +552,11 @@ class EarlyDriftInitializer {
     this.additionalBalanceData = null;
     this.connection = null;
     this.isDisabled = false; // Reset disabled flag on logout so it can retry
+    this.retryCount = 0; // Reset retry count on logout
+    if (this.reconnectInterval) {
+      clearInterval(this.reconnectInterval);
+      this.reconnectInterval = null;
+    }
     
     // Clear Redux state
     store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
@@ -490,6 +608,23 @@ class EarlyDriftInitializer {
       hasAdditionalData: this.additionalBalanceData !== null,
       isDisabled: this.isDisabled,
     };
+  }
+
+  /**
+   * Clear the drift service instance and its dependencies
+   */
+  private clearService(): void {
+    if (this.driftService) {
+      this.driftService.cleanup();
+      this.driftService = null;
+    }
+    if (this.connection) {
+      this.connection = null;
+    }
+    if (this.reconnectInterval) {
+      clearInterval(this.reconnectInterval);
+      this.reconnectInterval = null;
+    }
   }
 }
 
