@@ -24,7 +24,7 @@ import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
 import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen, QrScannerScreen, ReferralScreen, LeverageScreen } from '@/screens';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
-import { StopLossScreen, PerpsScreen } from '@/screens/perps';
+import { StopLossScreen } from '@/screens/perps';
 
 export type RootStackParamList = {
   IntroScreen: undefined;
@@ -95,7 +95,6 @@ export type RootStackParamList = {
     existingStopLoss?: number;
     existingTakeProfit?: number;
   };
-  Perps: undefined;
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -254,7 +253,6 @@ export default function RootNavigator() {
           <Stack.Screen name="WalletCustomizeScreen" component={WalletCustomizeScreen} />
           <Stack.Screen name="LeverageScreen" component={LeverageScreen} />
           <Stack.Screen name="StopLossScreen" component={StopLossScreen} />
-          <Stack.Screen name="Perps" component={PerpsScreen} />
         </>
       );
     } else {

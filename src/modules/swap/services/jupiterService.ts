@@ -127,24 +127,11 @@ export interface JupiterSwapResponse {
   outputAmount: number;
 }
 
-export interface JupiterSwapCallback {
-  statusCallback: (status: string) => void;
-}
-
 export interface JupiterQuoteData {
+  inAmount: string;
   outAmount: string;
   requestId?: string;
   [key: string]: any;
-}
-
-/**
- * Interface for the signTransaction function that should be passed to executeSwap
- */
-export interface SignTransactionFunction {
-  (params: {
-    transaction: Transaction | VersionedTransaction;
-    connection: Connection;
-  }): Promise<Transaction | VersionedTransaction>;
 }
 
 /**
@@ -221,24 +208,27 @@ export class JupiterService {
    * Gets a swap order from Jupiter Ultra API
    */
   static async getOrder(
-    inputMint: string,
-    outputMint: string,
-    amount: string,
-    taker?: string
+    options: {
+      inputMint: string;
+      outputMint: string;
+      amount: string;
+      taker?: string;
+      swapMode?: 'ExactIn' | 'ExactOut';
+    }
   ): Promise<JupiterUltraOrderResponse> {
     try {
       console.log('[JupiterService] 🔍 Getting Jupiter Ultra order...');
-      console.log('[JupiterService] Parameters:', { inputMint, outputMint, amount, taker });
+      console.log('[JupiterService] Parameters:', options);
       
       // Validate parameters
-      if (!inputMint || !outputMint || !amount) {
+      if (!options.inputMint || !options.outputMint || !options.amount) {
         throw new Error('Missing required parameters: inputMint, outputMint, or amount');
       }
       
       // Ensure amount is a valid number and convert to string without decimals
-      const numAmount = parseFloat(amount);
+      const numAmount = parseFloat(options.amount);
       if (isNaN(numAmount) || numAmount <= 0) {
-        throw new Error(`Invalid amount: ${amount}`);
+        throw new Error(`Invalid amount: ${options.amount}`);
       }
       
       // Convert to integer string (Jupiter expects whole numbers in base units)
@@ -246,14 +236,15 @@ export class JupiterService {
       
       // Build query parameters
       const params = new URLSearchParams({
-        inputMint,
-        outputMint,
+        inputMint: options.inputMint,
+        outputMint: options.outputMint,
         amount: amountStr,
+        swapMode: options.swapMode || 'ExactIn',
       });
       
       // Add taker if provided (required for getting the transaction field)
-      if (taker) {
-        params.append('taker', taker);
+      if (options.taker) {
+        params.append('taker', options.taker);
       }
       
       // Add referral account and fee from config if available and valid
@@ -363,6 +354,9 @@ export class JupiterService {
       
       if (!response.ok) {
         const errorText = await response.text();
+        const body = await response.json();
+        console.log('[JupiterService] ❌ Execute error:', body);
+        console.log('[JupiterService] ❌ Execute error:', errorText);
         const userFriendlyMessage = this.getUserFriendlyError(errorText, response.status);
         throw new Error(userFriendlyMessage);
       }
@@ -397,11 +391,11 @@ export class JupiterService {
         swap_provider: 'Jupiter',
       });
       
-      const orderData = await this.getOrder(
+      const orderData = await this.getOrder({
         inputMint,
         outputMint,
-        Math.round(inputAmount).toString()
-      );
+        amount: Math.round(inputAmount).toString()
+      });
       
       // Convert to legacy format for backward compatibility
       const quoteData: JupiterQuoteData = {
@@ -453,7 +447,8 @@ export class JupiterService {
   static async getQuoteFromTokenInfo(
     inputToken: TokenInfo,
     outputToken: TokenInfo,
-    inputAmount: string
+    amount: string,
+    swapMode: 'ExactIn' | 'ExactOut' = 'ExactIn',
   ): Promise<JupiterQuoteData | null> {
     try {
       // Validate tokens
@@ -463,14 +458,18 @@ export class JupiterService {
       }
       
       // Convert input amount to integer with proper decimal handling
-      const inputAmountNum = parseFloat(inputAmount);
+      const inputAmountNum = parseFloat(amount);
       if (isNaN(inputAmountNum) || inputAmountNum <= 0) {
-        console.error('[JupiterService] Invalid input amount for quote:', inputAmount);
+        console.error('[JupiterService] Invalid input amount for quote:', amount);
         return null;
       }
       
+      const tokenForDecimals = swapMode === 'ExactIn' ? inputToken : outputToken;
+
+      console.log('tokenForDecimals', tokenForDecimals);
+
       // Calculate amount in lamports/base units
-      const amountInBaseUnits = inputAmountNum * Math.pow(10, inputToken.decimals);
+      const amountInBaseUnits = inputAmountNum * Math.pow(10, tokenForDecimals.decimals);
       
       // Check minimum amount (Jupiter Ultra might have minimum requirements)
       const minAmount = Math.pow(10, inputToken.decimals) * 0.001; // Minimum 0.001 of the token
@@ -479,12 +478,30 @@ export class JupiterService {
       }
       
       console.log(`[JupiterService] Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units (min: ${minAmount})`);
-      
-      return this.getQuote(
-        inputToken.address,
-        outputToken.address,
-        amountInBaseUnits
-      );
+
+      const orderData = await this.getOrder({
+        inputMint: inputToken.address,
+        outputMint: outputToken.address,
+        amount: Math.round(amountInBaseUnits).toString(),
+        swapMode: swapMode,
+      });
+
+      console.log('orderData', orderData);
+
+      // Convert to legacy format for backward compatibility
+      const quoteData: JupiterQuoteData = {
+        outAmount: orderData.outAmount,
+        requestId: orderData.requestId,
+        inAmount: orderData.inAmount,
+        swapType: orderData.swapType,
+        routePlan: orderData.routePlan,
+        slippageBps: orderData.slippageBps,
+        priceImpactPct: orderData.priceImpactPct,
+        // Store the full order data for later use
+        _ultraOrderData: orderData,
+      };
+
+      return quoteData;
     } catch (error) {
       console.error('[JupiterService] Error getting Jupiter Ultra quote:', error);
       return null;
@@ -556,12 +573,12 @@ export class JupiterService {
       console.log(`[JupiterService] Converting ${inputAmountNum} ${inputToken.symbol} to ${amountInBaseUnits} base units`);
       
       // Get order from Ultra API with taker address
-      const orderData = await this.getOrder(
-        inputToken.address,
-        outputToken.address,
-        Math.round(amountInBaseUnits).toString(),
-        walletPublicKey.toString()
-      );
+      const orderData = await this.getOrder({
+        inputMint: inputToken.address,
+        outputMint: outputToken.address,
+        amount: Math.round(amountInBaseUnits).toString(),
+        taker: walletPublicKey.toString()
+      });
       
       if (!orderData.transaction) {
         throw new Error('No transaction in Ultra order response');
@@ -618,7 +635,7 @@ export class JupiterService {
     outputToken: TokenInfo,
     inputAmount: string,
     walletPublicKey: PublicKey,
-    signTransaction: SignTransactionFunction,
+    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
     callbacks?: SwapCallback,
     analytics?: AnalyticsService,
     outputUsdValue?: number // Optional USD value from swap screen
@@ -654,12 +671,12 @@ export class JupiterService {
       
       // Get order from Jupiter Ultra API WITH taker to get the transaction
       updateStatus('Getting swap order...');
-      const orderData = await this.getOrder(
-        inputToken.address,
-        outputToken.address,
-        Math.round(inputLamports).toString(),
-        walletPublicKey.toString() // Always include taker for execution
-      );
+      const orderData = await this.getOrder({
+        inputMint: inputToken.address,
+        outputMint: outputToken.address,
+        amount: Math.round(inputLamports).toString(),
+        taker: walletPublicKey.toString() // Always include taker for execution
+      });
       
       console.log(`[JupiterService] 📊 Order received:`, {
         requestId: orderData.requestId,
@@ -764,10 +781,12 @@ export class JupiterService {
       try {
         console.log('[JupiterService] ✍️ Signing transaction with Privy signTransaction');
         
-        const signedTransaction = await signTransaction({
-          transaction,
-          connection
-        });
+        const signedTransaction = await signTransaction(transaction);
+
+        console.log({
+          signedTransaction: Buffer.from(signedTransaction.serialize()).toString('base64')
+        })
+        
         
         console.log('[JupiterService] ✅ Transaction signed successfully');
         
@@ -976,12 +995,12 @@ export class JupiterService {
       console.log('[JupiterService] 🧪 Testing Ultra API connection...');
       
       // Test with a simple SOL -> USDC quote (no taker = quote only)
-      const testOrder = await this.getOrder(
-        'So11111111111111111111111111111111111111112', // SOL
-        'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
-        '10000000', // 0.01 SOL (larger amount for better testing)
+      const testOrder = await this.getOrder({
+        inputMint: 'So11111111111111111111111111111111111111112', // SOL
+        outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+        amount: '10000000', // 0.01 SOL (larger amount for better testing)
         // No taker for test - just get quote
-      );
+      });
       
       console.log('[JupiterService] ✅ Ultra API test successful');
       console.log('[JupiterService] 📊 Test result:', {
@@ -999,48 +1018,6 @@ export class JupiterService {
     }
   }
 
-  /**
-   * Validates if a token pair is supported for swapping
-   */
-  static async validateTokenPair(
-    inputToken: TokenInfo,
-    outputToken: TokenInfo
-  ): Promise<{ isValid: boolean; error?: string }> {
-    try {
-      // Basic validation
-      if (!inputToken?.address || !outputToken?.address) {
-        return { isValid: false, error: 'Invalid token addresses' };
-      }
-
-      if (inputToken.address === outputToken.address) {
-        return { isValid: false, error: 'Cannot swap token with itself' };
-      }
-
-      // Test with a reasonable amount to see if route exists
-      // Use 1000 base units (e.g., 0.001 SOL for SOL, 0.001 USDC for USDC)
-      const testAmount = '1000'; 
-      
-      try {
-        const testOrder = await this.getOrder(
-          inputToken.address,
-          outputToken.address,
-          testAmount
-          // No taker - just testing route availability
-        );
-        
-        if (testOrder.outAmount && parseFloat(testOrder.outAmount) > 0) {
-          return { isValid: true };
-        } else {
-          return { isValid: false, error: 'No route found for this token pair' };
-        }
-      } catch (routeError: any) {
-        return { isValid: false, error: `Route validation failed: ${routeError.message}` };
-      }
-    } catch (error) {
-      console.error('[JupiterService] Error validating token pair:', error);
-      return { isValid: false, error: 'Validation error occurred' };
-    }
-  }
 
   /**
    * Gets current configuration information
