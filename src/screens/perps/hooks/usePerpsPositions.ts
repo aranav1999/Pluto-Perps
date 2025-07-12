@@ -61,21 +61,44 @@ export const usePerpsPositions = (
   // Fetch user positions with optional force refresh
   const fetchUserPositionsCallback = useCallback(async (forceRefresh: boolean = false) => {
     if (!walletAddress || !driftService || isInitializing) {
-      console.log('Cannot fetch positions: missing requirements');
+      console.log('Cannot fetch positions: missing requirements', {
+        walletAddress: !!walletAddress,
+        driftService: !!driftService,
+        isInitializing
+      });
       return;
     }
 
     console.log(`🔄 Fetching positions (forceRefresh: ${forceRefresh})`);
 
-    // Dispatch the thunk with force refresh parameter
-    const result = await dispatch(fetchUserPositions({ 
-      walletAddress, 
-      forceRefresh 
-    })).unwrap();
-    
-    // Return the fetched positions
-    return result.positions || [];
+    try {
+      // Dispatch the thunk with force refresh parameter
+      const result = await dispatch(fetchUserPositions({ 
+        walletAddress, 
+        forceRefresh 
+      })).unwrap();
+      
+      // Return the fetched positions
+      return result.positions || [];
+    } catch (error) {
+      console.error('❌ Failed to fetch positions:', error);
+      // Return empty array on error to prevent undefined
+      return [];
+    }
   }, [dispatch, walletAddress, driftService, isInitializing]);
+
+  // ✅ NEW: Fetch positions when drift service becomes ready
+  useEffect(() => {
+    if (!isInitializing && driftService && walletAddress && hasUserAccount) {
+      // Check if we need to fetch positions
+      const shouldFetch = isDataStale || (!positions || positions.length === 0);
+      
+      if (shouldFetch && !isLoadingPositions) {
+        console.log('🚀 Drift service ready, fetching positions...');
+        fetchUserPositionsCallback();
+      }
+    }
+  }, [driftService, isInitializing, walletAddress, hasUserAccount, isDataStale, positions, isLoadingPositions, fetchUserPositionsCallback]);
 
   // Handle closing a position
   const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
@@ -143,17 +166,9 @@ export const usePerpsPositions = (
     });
   }, [navigation, dispatch, walletAddress]);
 
-  // Fetch positions when dependencies change or when stale
-  useEffect(() => {
-    if (hasUserAccount && walletAddress && driftService && !isInitializing) {
-      // Fetch if data is stale or doesn't exist
-      if (isDataStale || positions.length === 0) {
-        fetchUserPositionsCallback();
-      }
-    }
-  }, [hasUserAccount, walletAddress, driftService, isInitializing, isDataStale, fetchUserPositionsCallback]);
-
-
+  // ✅ IMPROVED: Remove the duplicate effect that was causing multiple fetches
+  // The new effect above handles all cases more efficiently
+  // (Remove the old effect that was fetching based on hasUserAccount)
 
   return {
     positions,

@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { View, ScrollView, Dimensions } from 'react-native';
-import TradingViewChart from '@/screens/perps/components/TradingViewChart';
+import TradingViewChart, { CandleData } from '@/screens/perps/components/TradingViewChart';
 import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
@@ -8,7 +8,7 @@ import styles from './styles';
 interface PerpsChartProps {
   selectedMarket: DriftMarket | null;
   chartTimeframe: string;
-  onPriceChange: (price: number, priceChangePercent?: number) => void;
+  onPriceChange: (candle: CandleData) => void;
   onVolumeChange: (volume: number) => void;
   onReady: () => void;
 }

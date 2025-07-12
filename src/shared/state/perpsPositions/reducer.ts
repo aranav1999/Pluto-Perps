@@ -464,10 +464,13 @@ const perpsPositionsSlice = createSlice({
         const walletAddress = action.meta.arg.walletAddress;
         state.loading[walletAddress] = true;
         state.error[walletAddress] = null;
+        // ✅ IMPORTANT: Don't clear existing positions to prevent flicker
+        // Keep showing cached data while loading new data
       })
       .addCase(fetchUserPositions.fulfilled, (state, action) => {
         const { walletAddress, positions, hasUserAccount, fromCache } = action.payload;
         
+        // ✅ Only update positions if we have new data or explicitly no positions
         state.positions[walletAddress] = positions;
         state.hasUserAccount[walletAddress] = hasUserAccount;
         
@@ -481,13 +484,26 @@ const perpsPositionsSlice = createSlice({
         const walletAddress = action.meta.arg.walletAddress;
         state.loading[walletAddress] = false;
         state.error[walletAddress] = action.payload as string;
+        // ✅ Keep existing positions on error to prevent data loss
       });
 
     // Close position
     builder
       .addCase(closePosition.pending, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
-        state.loading[walletAddress] = true;
+        const marketIndex = action.meta.arg.marketIndex;
+        
+        // ✅ Mark specific position as closing to show appropriate UI
+        const positions = state.positions[walletAddress];
+        if (positions) {
+          const position = positions.find(p => p.marketIndex === marketIndex);
+          if (position) {
+            // Add a closing flag to the position (we'll need to update the type)
+            (position as any).isClosing = true;
+          }
+        }
+        
+        // Don't set global loading to true, just mark the specific position
       })
       .addCase(closePosition.fulfilled, (state, action) => {
         const { walletAddress, marketIndex } = action.payload;
@@ -500,11 +516,20 @@ const perpsPositionsSlice = createSlice({
         
         // Mark cache as stale to force refresh
         state.lastFetched[walletAddress] = 0;
-        state.loading[walletAddress] = false;
       })
       .addCase(closePosition.rejected, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
-        state.loading[walletAddress] = false;
+        const marketIndex = action.meta.arg.marketIndex;
+        
+        // ✅ Remove closing flag on error
+        const positions = state.positions[walletAddress];
+        if (positions) {
+          const position = positions.find(p => p.marketIndex === marketIndex);
+          if (position) {
+            delete (position as any).isClosing;
+          }
+        }
+        
         state.error[walletAddress] = action.payload as string;
       });
   },

@@ -5,7 +5,7 @@ import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/
 import { setEarlyDriftClearCallback, setDriftCacheClearCallback } from '@/shared/state/auth/reducer';
 import { HELIUS_STAKED_URL } from '@env';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
-import { earlyWebSocketInitializer } from '@/shared/services/earlyWebSocketInitializer';
+import { fetchUserPositions, setDriftServiceReady } from '@/shared/state/perpsPositions';
 
 interface MockWallet {
   publicKey: PublicKey;
@@ -136,12 +136,29 @@ class EarlyDriftInitializer {
           // Load balance immediately after initialization
           await this.loadInitialBalance();
           
+          // ✅ NEW: Fetch positions after drift is initialized
+          console.log('📊 Fetching initial positions...');
+          try {
+            // Set drift service ready first
+            store.dispatch(setDriftServiceReady(true));
+            
+            // Fetch positions
+            await store.dispatch(fetchUserPositions({ 
+              walletAddress, 
+              forceRefresh: true 
+            }));
+            console.log('✅ Initial positions fetched successfully');
+          } catch (error) {
+            console.warn('⚠️ Failed to fetch initial positions:', error);
+          }
+          
           // Set up reconnection monitoring
           this.setupReconnectionMonitoring();
         } else {
           console.log('❌ Early Drift initialization returned null service');
           store.dispatch(setPerpBalanceLoading(false));
           store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+          store.dispatch(setDriftServiceReady(false));
         }
       })
       .catch((error) => {
@@ -158,6 +175,7 @@ class EarlyDriftInitializer {
         // Don't crash the app - gracefully handle the failure
         store.dispatch(setPerpBalanceLoading(false));
         store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        store.dispatch(setDriftServiceReady(false));
       })
       .finally(() => {
         this.isInitializing = false;
@@ -543,7 +561,6 @@ class EarlyDriftInitializer {
     }
     
     // ✅ Clear WebSocket subscriptions
-    earlyWebSocketInitializer.clear();
     
     this.driftService = null;
     this.initializationPromise = null;
@@ -561,6 +578,7 @@ class EarlyDriftInitializer {
     // Clear Redux state
     store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
     store.dispatch(setPerpBalanceLoading(false));
+    store.dispatch(setDriftServiceReady(false));
   }
 
   /**

@@ -8,7 +8,7 @@ import Voice from '@react-native-voice/voice';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
 import AnimatedTabIcon from '../AnimatedTabIcon';
-import { AnimatedSearchIcon, AnimatedSwapIcon, incrementSearchAnimationTrigger, incrementSwapAnimationTrigger } from './AnimatedIcons';
+import { AnimatedSearchIcon, AnimatedSwapIcon } from './AnimatedIcons';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -35,10 +35,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const [previousTabIndex, setPreviousTabIndex] = useState(0); // Track the tab that was active before search
   const [isCollapsing, setIsCollapsing] = useState(false); // Track collapse animation state
 
-  // Perps expansion state
-  const [isPerpsExpanded, setIsPerpsExpanded] = useState(false);
-  const [previousTabIndexPerps, setPreviousTabIndexPerps] = useState(0); // Track the tab that was active before perps
-  const [isPerpsCollapsing, setIsPerpsCollapsing] = useState(false); // Track perps collapse animation state
+  // Perps expansion state removed - no longer needed
 
   // Glass bubble state and animated values
   const [tabLayouts, setTabLayouts] = useState<{ [key: string]: { x: number; width: number; height: number } }>({});
@@ -52,28 +49,32 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const searchDockWidth = useRef(new Animated.Value(48)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
+  // Add trigger states after other states.
+  const [searchTrigger, setSearchTrigger] = useState(0);
+  const [swapTrigger, setSwapTrigger] = useState(0);
+
   // Animation functions
   const expandSearch = () => {
     setIsSearchExpanded(true);
     setIsCollapsing(false);
 
     Animated.parallel([
-      Animated.spring(mainDockWidth, {
+      Animated.timing(mainDockWidth, {
         toValue: 48,
+        duration: 200,
+        easing: Easing.out(Easing.ease),
         useNativeDriver: false,
-        tension: 100,
-        friction: 8,
       }),
-      Animated.spring(searchDockWidth, {
+      Animated.timing(searchDockWidth, {
         toValue: 300,
+        duration: 200,
+        easing: Easing.out(Easing.ease),
         useNativeDriver: false,
-        tension: 100,
-        friction: 8,
       }),
       Animated.timing(searchInputOpacity, {
         toValue: 1,
-        duration: 300,
-        delay: 150,
+        duration: 200,
+        delay: 100,
         useNativeDriver: false,
       }),
     ]).start();
@@ -91,28 +92,25 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
     if (layout && isMainTab && focusedRoute) {
       Animated.parallel([
-        Animated.spring(bubbleX, {
+        Animated.timing(bubbleX, {
           toValue: layout.x,
+          duration: 150,
           useNativeDriver: false,
-          tension: 150,
-          friction: 12,
         }),
-        Animated.spring(bubbleWidth, {
+        Animated.timing(bubbleWidth, {
           toValue: layout.width,
+          duration: 150,
           useNativeDriver: false,
-          tension: 150,
-          friction: 12,
         }),
         Animated.timing(bubbleOpacity, {
           toValue: 1,
-          duration: 100,
+          duration: 150,
           useNativeDriver: false,
         }),
-        Animated.spring(bubbleScale, {
+        Animated.timing(bubbleScale, {
           toValue: 1,
+          duration: 150,
           useNativeDriver: false,
-          tension: 300,
-          friction: 4,
         }),
       ]).start();
     }
@@ -126,17 +124,17 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
     // Animate the dock widths
     Animated.parallel([
-      Animated.spring(mainDockWidth, {
+      Animated.timing(mainDockWidth, {
         toValue: 320,
+        duration: 200,
+        easing: Easing.out(Easing.ease),
         useNativeDriver: false,
-        tension: 100,
-        friction: 8,
       }),
-      Animated.spring(searchDockWidth, {
+      Animated.timing(searchDockWidth, {
         toValue: 48,
+        duration: 200,
+        easing: Easing.out(Easing.ease),
         useNativeDriver: false,
-        tension: 100,
-        friction: 8,
       }),
     ]).start(() => {
       // Only clear the collapsing state after animation completes
@@ -144,93 +142,16 @@ const CustomTabBar = ({ state, navigation }: any) => {
     });
   };
 
-  // Perps animation functions
-  const expandPerps = () => {
-    setIsPerpsExpanded(true);
-    setIsPerpsCollapsing(false);
+  // Perps animation functions removed - no longer needed
 
-    Animated.parallel([
-      Animated.spring(mainDockWidth, {
-        toValue: 48,
-        useNativeDriver: false,
-        tension: 100,
-        friction: 8,
-      }),
-      Animated.spring(searchDockWidth, {
-        toValue: 48,
-        useNativeDriver: false,
-        tension: 100,
-        friction: 8,
-      }),
-    ]).start();
-  };
-
-  const collapsePerps = () => {
-    setIsPerpsCollapsing(true);
-    // Set perps expanded to false immediately so icons render
-    setIsPerpsExpanded(false);
-
-    // Immediately start bubble animation for focused tab (don't wait for dock animation)
-    const focusedRoute = state.routes[state.index];
-    const layout = tabLayouts[focusedRoute?.name];
-    const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute?.name);
-
-    if (layout && isMainTab && focusedRoute) {
-      Animated.parallel([
-        Animated.spring(bubbleX, {
-          toValue: layout.x,
-          useNativeDriver: false,
-          tension: 150,
-          friction: 12,
-        }),
-        Animated.spring(bubbleWidth, {
-          toValue: layout.width,
-          useNativeDriver: false,
-          tension: 150,
-          friction: 12,
-        }),
-        Animated.timing(bubbleOpacity, {
-          toValue: 1,
-          duration: 100,
-          useNativeDriver: false,
-        }),
-        Animated.spring(bubbleScale, {
-          toValue: 1,
-          useNativeDriver: false,
-          tension: 300,
-          friction: 4,
-        }),
-      ]).start();
-    }
-
-    // Animate the dock widths back to normal
-    Animated.parallel([
-      Animated.spring(mainDockWidth, {
-        toValue: 320,
-        useNativeDriver: false,
-        tension: 100,
-        friction: 8,
-      }),
-      Animated.spring(searchDockWidth, {
-        toValue: 48,
-        useNativeDriver: false,
-        tension: 100,
-        friction: 8,
-      }),
-    ]).start(() => {
-      // Only clear the collapsing state after animation completes
-      setIsPerpsCollapsing(false);
-    });
-  };
-
-  // Optimized bubble animation effect
+  // Optimized bubble animation effect with fade out/in
   useEffect(() => {
     // Don't animate bubble during collapse transition or auto-transitions
-    if (isCollapsing || isPerpsCollapsing) {
+    if (isCollapsing) {
       return;
     }
 
-    if (isSearchExpanded || isPerpsExpanded) {
+    if (isSearchExpanded) {
       // Immediately hide bubble when expanded (no animation to prevent flicker)
       bubbleOpacity.setValue(0);
       bubbleScale.setValue(0.8);
@@ -245,141 +166,81 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Ensure we only animate for main tabs that have a layout
     const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute.name);
 
-    if (layout && isMainTab && !isCollapsing && !isPerpsCollapsing) {
-      // Enhanced bubble animation with subtle bounce for tab navigation
+    if (layout && isMainTab && !isCollapsing) {
+      // First fade out the bubble
       Animated.parallel([
-        Animated.spring(bubbleX, {
-          toValue: layout.x,
-          useNativeDriver: false,
-          tension: 200,
-          friction: 8,
-          restDisplacementThreshold: 0.01,
-          restSpeedThreshold: 0.01,
-        }),
-        Animated.spring(bubbleWidth, {
-          toValue: layout.width,
-          useNativeDriver: false,
-          tension: 200,
-          friction: 8,
-          restDisplacementThreshold: 0.01,
-          restSpeedThreshold: 0.01,
-        }),
         Animated.timing(bubbleOpacity, {
-          toValue: 1,
-          duration: 200,
+          toValue: 0,
+          duration: 100,
           useNativeDriver: false,
         }),
-        // Add a subtle bounce sequence for tab navigation
-        Animated.sequence([
-          Animated.spring(bubbleScale, {
-            toValue: 1.05,
-            useNativeDriver: false,
-            tension: 300,
-            friction: 5,
-          }),
-          Animated.spring(bubbleScale, {
+        Animated.timing(bubbleScale, {
+          toValue: 0.8,
+          duration: 100,
+          useNativeDriver: false,
+        }),
+      ]).start(() => {
+        // Immediately move bubble to new position (no animation)
+        bubbleX.setValue(layout.x);
+        bubbleWidth.setValue(layout.width);
+        
+        // Then fade in at new position
+        Animated.parallel([
+          Animated.timing(bubbleOpacity, {
             toValue: 1,
+            duration: 120,
             useNativeDriver: false,
-            tension: 250,
-            friction: 8,
           }),
-        ]),
-      ]).start();
+          Animated.timing(bubbleScale, {
+            toValue: 1,
+            duration: 120,
+            easing: Easing.out(Easing.ease),
+            useNativeDriver: false,
+          }),
+        ]).start();
+      });
     } else if (!isMainTab || !layout) {
       // Hide bubble if it's search tab or layout is not ready
       Animated.parallel([
         Animated.timing(bubbleOpacity, {
           toValue: 0,
-          duration: 150,
+          duration: 100,
           useNativeDriver: false,
         }),
         Animated.timing(bubbleScale, {
           toValue: 0.8,
-          duration: 150,
+          duration: 100,
           useNativeDriver: false,
         }),
       ]).start();
     }
-  }, [state.index, tabLayouts, isSearchExpanded, isCollapsing, isPerpsExpanded, isPerpsCollapsing]);
+  }, [state.index, tabLayouts, isSearchExpanded, isCollapsing]);
 
-  // Simple auto-collapse when navigating to Perps screen
-  useEffect(() => {
-    const currentRoute = state.routes[state.index];
-    
-    if (currentRoute?.name === 'Perps' && !isPerpsExpanded) {
-      // If coming from search, reset search state first
-      if (isSearchExpanded) {
-        setIsSearchExpanded(false);
-        setIsCollapsing(false);
-        searchInputOpacity.setValue(0);
-      }
-      // Simple direct call to expandPerps
-      expandPerps();
-    } else if (currentRoute?.name !== 'Perps' && isPerpsExpanded) {
-      // Auto-expand when leaving Perps screen
-      collapsePerps();
-    }
-  }, [state.index]);
+  // Perps auto-collapse logic removed - no longer needed
 
   const handleTabPress = (routeName: string, index: number) => {
     // Don't allow tab presses during collapse animation
-    if (isCollapsing || isPerpsCollapsing) return;
+    if (isCollapsing) return;
 
     // Add haptic feedback
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
     // Handle search expansion AND navigation
     if (routeName === 'Search' && !isSearchExpanded) {
-      // If coming from perps, collapse perps first
-      if (isPerpsExpanded) {
-        setIsPerpsExpanded(false);
-        setIsPerpsCollapsing(false);
-      }
-      
       // Store the current tab index before expanding search
       setPreviousTabIndex(state.index);
       expandSearch();
-      incrementSearchAnimationTrigger();
+      setSearchTrigger(t => t + 1);
       // Navigate to SearchScreen after a short delay to show the expansion animation
-      setTimeout(() => {
-        navigation.navigate(routeName);
-      }, 200);
-      return;
-    }
-
-    // Handle perps expansion AND navigation
-    if (routeName === 'Perps' && !isPerpsExpanded) {
-      // Store the current tab index before expanding perps
-      setPreviousTabIndexPerps(state.index);
-      
-      // If coming from search, reset search state first, then expand perps
-      if (isSearchExpanded) {
-        setIsSearchExpanded(false);
-        setIsCollapsing(false);
-        // Immediately reset search input opacity
-        searchInputOpacity.setValue(0);
-        
-        // Use a small delay to ensure search state is reset before expanding perps
-        setTimeout(() => {
-          expandPerps();
-        }, 50);
-      } else {
-        // If not coming from search, expand perps immediately
-        expandPerps();
-      }
-      
-      // Navigate to PerpsScreen after a short delay to show the expansion animation
-      setTimeout(() => {
-        navigation.navigate(routeName);
-      }, 200);
+      navigation.navigate(routeName);
       return;
     }
 
     // Trigger animations based on tab
     if (routeName === 'Search') {
-        incrementSearchAnimationTrigger();
+        setSearchTrigger(t => t + 1);
     } else if (routeName === 'Swap') {
-        incrementSwapAnimationTrigger();
+        setSwapTrigger(t => t + 1);
     }
 
     // Navigate to the tab
@@ -388,7 +249,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
   const handleBackPress = () => {
     // Don't allow back press during collapse animation
-    if (isCollapsing || isPerpsCollapsing) return;
+    if (isCollapsing) return;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
@@ -400,13 +261,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
       }
       // Trigger collapse animation immediately
       collapseSearch();
-    } else if (isPerpsExpanded) {
-      const previousRoute = state.routes[previousTabIndexPerps];
-      if (previousRoute) {
-        navigation.navigate(previousRoute.name);
-      }
-      // Trigger collapse animation immediately
-      collapsePerps();
     }
   };
 
@@ -501,7 +355,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={focused} size={size} />;
+        return <AnimatedSwapIcon focused={focused} size={size} trigger={swapTrigger} />;
       case 'History':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
@@ -543,7 +397,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
         );
       case 'Search':
-        return <AnimatedSearchIcon focused={focused} size={size * 0.9} />;
+        return <AnimatedSearchIcon focused={focused} size={size * 0.9} trigger={searchTrigger} />;
       default:
         return null;
     }
@@ -588,19 +442,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 color={COLORS.greyMid}
               />
             </TouchableOpacity>
-          ) : isPerpsExpanded ? (
-            // Collapsed state for Perps - show Home icon and redirect to Home screen
-            <TouchableOpacity
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                navigation.navigate('Home');
-                collapsePerps();
-              }}
-              style={styles.collapsedDockContent}
-              activeOpacity={0.7}
-            >
-              {renderTabIcon('Home', false, 24)}
-            </TouchableOpacity>
           ) : (
             // Expanded state - show all 3 icons
             <View style={styles.dockContent}>
@@ -635,21 +476,21 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
               {mainTabs.map((route: any, index: number) => {
                 const originalIndex = state.routes.findIndex((r: any) => r.name === route.name);
-                const isFocused = state.index === originalIndex && !isCollapsing && !isPerpsCollapsing;
+                const isFocused = state.index === originalIndex && !isCollapsing;
 
                 return (
                   <TouchableOpacity
                     key={route.key}
                     onLayout={(event) => {
                       const layout = event.nativeEvent.layout;
-                      if (layout.width > 0 && !isCollapsing && !isPerpsCollapsing) { // Ensure layout is valid and not collapsing
+                      if (layout.width > 0 && !isCollapsing) { // Ensure layout is valid and not collapsing
                         setTabLayouts(layouts => ({ ...layouts, [route.name]: layout }));
                       }
                     }}
                     onPress={() => handleTabPress(route.name, originalIndex)}
                     style={styles.dockButton}
                     activeOpacity={0.7}
-                    disabled={isCollapsing || isPerpsCollapsing}
+                    disabled={isCollapsing}
                   >
                     {renderTabIcon(route.name, isFocused, 24)}
                   </TouchableOpacity>

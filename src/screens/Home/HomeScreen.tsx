@@ -23,6 +23,7 @@ import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
 import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
@@ -88,29 +89,6 @@ export default function HomeScreen() {
   const [driftUnrealizedProfit, setDriftUnrealizedProfit] = useState<number>(0);
   const [isDriftLoading, setIsDriftLoading] = useState(true);
   const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
-
-  // Store the positions refresh function
-  const [refreshPositions, setRefreshPositions] = useState<(() => void) | null>(null);
-
-  // Create a callback to receive the refresh function from Holdings
-  const handleRefreshPositions = useCallback((refreshFunc: () => void) => {
-    console.log('📥 HomeScreen: Received refresh function from Holdings:', typeof refreshFunc);
-    setRefreshPositions(() => refreshFunc);
-  }, []);
-
-  // Create a stable wrapper function to avoid calling issues
-  const refreshPositionsWrapper = useCallback(() => {
-    try {
-      if (refreshPositions && typeof refreshPositions === 'function') {
-        console.log('🔄 Calling refreshPositions function');
-        refreshPositions();
-      } else {
-        console.warn('refreshPositions is not available or not a function:', typeof refreshPositions);
-      }
-    } catch (error) {
-      console.error('Error calling refreshPositions:', error);
-    }
-  }, [refreshPositions]);
 
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
@@ -292,17 +270,26 @@ export default function HomeScreen() {
     }),
   };
 
-  // Auto-fetch portfolio data on component mount and wallet change - memoized dispatch
-  const fetchPortfolioData = React.useCallback(() => {
-    if (walletAddress && !isInitialized) {
-      console.log('🚀 Auto-fetching portfolio data for wallet:', walletAddress);
-      dispatch(fetchAllPortfolioData(walletAddress));
-    }
-  }, [dispatch, walletAddress, isInitialized]);
-
+  // Auto-fetch all data on component mount and wallet change
   useEffect(() => {
-    fetchPortfolioData();
-  }, [fetchPortfolioData]);
+    if (walletAddress && !isInitialized) {
+      console.log('🚀 Auto-fetching all portfolio data for wallet:', walletAddress);
+      // Use the comprehensive refresh hook which includes spot and perp data
+      refreshAllData();
+    }
+  }, [dispatch, walletAddress, isInitialized, refreshAllData]);
+
+  // Sync UI with drift data when perp balance is available from Redux
+  useEffect(() => {
+    const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
+    if (additionalData) {
+      setDriftAvailableCollateral(additionalData.freeCollateral || 0);
+      setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
+      setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
+    }
+    setHasDriftUserAccount(hasPerpUserAccount);
+    setIsDriftLoading(perpBalanceLoading);
+  }, [hasPerpUserAccount, perpBalanceLoading, perpBalance]); // Depend on perp balance changes
 
   // ✅ Enhanced onRefresh to include both spot and perp data
   const onRefresh = useCallback(async () => {
@@ -313,73 +300,6 @@ export default function HomeScreen() {
       await refreshAllData();
     }
   }, [refreshAllData, walletAddress]);
-
-  // Load drift data effect - should not fetch, only trigger refresh if needed
-  useEffect(() => {
-    const manageDriftData = async () => {
-      // If no wallet, skip drift data management entirely
-      if (!walletAddress) {
-        setIsDriftLoading(false);
-        return;
-      }
-
-      // Check if early drift service is still initializing
-      const isDriftInitializing = earlyDriftInitializer.isCurrentlyInitializing();
-      if (isDriftInitializing) {
-        console.log('⏳ HomeScreen: Drift is still initializing, waiting...');
-        setIsDriftLoading(true);
-        // Don't trigger refresh while initializing - it will refresh automatically when ready
-        return;
-      }
-
-      // Check if we have cached/recent drift balance data from redux
-      const balanceAge = portfolioState.lastUpdated ? Date.now() - portfolioState.lastUpdated : Infinity;
-      const isStaleBalance = balanceAge > 5 * 60 * 1000; // 5 minutes
-      
-      // Check if this is initial load with no perp data at all
-      const isInitialLoad = perpBalance === 0 && hasPerpUserAccount === false && !earlyDriftInitializer.getAdditionalBalanceData();
-      
-      // If we need to refresh (initial load OR stale data)
-      if (isInitialLoad || isStaleBalance) {
-        // Check if the drift service is ready before refreshing
-        const isDriftReady = earlyDriftInitializer.isDriftServiceReady();
-        
-        if (!isDriftReady && !perpBalanceLoading) {
-          console.log('⚠️ HomeScreen: Drift service not ready yet, attempting initialization...');
-          // Try to initialize if not already doing so
-          earlyDriftInitializer.startEarlyInitialization(walletAddress);
-          setIsDriftLoading(true);
-          return;
-        }
-        
-        // Don't fetch if already loading
-        if (!perpBalanceLoading) {
-          console.log('🔄 HomeScreen: Refreshing perp balance...', { isInitialLoad, isStaleBalance });
-          dispatch(refreshPerpBalance(walletAddress));
-        }
-      } else {
-        // If we have fresh data, update the UI with it
-        const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-        if (additionalData) {
-          setDriftAvailableCollateral(additionalData.freeCollateral || 0);
-          setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
-          setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
-        }
-        setHasDriftUserAccount(hasPerpUserAccount);
-        setIsDriftLoading(false);
-      }
-    };
-
-    manageDriftData();
-  }, [
-    walletAddress, 
-    dispatch, 
-    perpBalance, 
-    hasPerpUserAccount, 
-    perpBalanceLoading, 
-    portfolioState.lastUpdated,
-    hasLoadedFromCache
-  ]);
 
   // Smooth transition animation when loading state changes
   useEffect(() => {
@@ -659,16 +579,20 @@ export default function HomeScreen() {
     // Add 2 second delay to allow API to reflect new trigger orders
     setTimeout(() => {
       console.log('Executing delayed position refresh in HomeScreen');
-      refreshPositionsWrapper();
+      if (walletAddress) {
+        dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+      }
     }, 2000);
   };
 
   // Add focus effect to automatically refresh positions when returning to screen
   useFocusEffect(
     useCallback(() => {
-      console.log('🔄 HomeScreen focused - refreshing positions automatically');
-      refreshPositionsWrapper();
-    }, [refreshPositionsWrapper])
+      if (walletAddress && activeHoldingsTab === 'perps') {
+        console.log('🔄 HomeScreen focused - refreshing positions automatically');
+        dispatch(fetchUserPositions({ walletAddress, forceRefresh: false }));
+      }
+    }, [dispatch, walletAddress, activeHoldingsTab])
   );
 
   return (
@@ -776,7 +700,6 @@ export default function HomeScreen() {
                 getProfitColor={getProfitColor}
                 getProfitPrefix={getProfitPrefix}
                 onPricesUpdated={handlePricesUpdated}
-                onRefreshPositions={handleRefreshPositions}
                 showToast={showToast}
                 hideToast={hideToast}
                 // BalanceSection props - use stable cached values

@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { CandleData } from '@/screens/perps/components/TradingViewChart';
 
 const defaultSolToken: TokenInfo = {
   address: 'So11111111111111111111111111111111111111112',
@@ -58,14 +59,14 @@ export const usePerpsModals = () => {
   );
 
   // Chart event handlers
-  const handlePriceChange = useCallback((price: number) => {
-    setCurrentPrice(price);
+  const handlePriceChange = useCallback((candle: CandleData) => {
+    setCurrentPrice(candle.close);
   }, []);
 
-  const handlePriceChangeWithPercent = useCallback((price: number, priceChangePercent?: number) => {
-    setCurrentPrice(price);
-    if (priceChangePercent !== undefined) {
-      setCurrentPriceChange(priceChangePercent);
+  const handlePriceChangeWithPercent = useCallback((candle: CandleData) => {
+    setCurrentPrice(candle.close);
+    if (candle.priceChangePercent !== undefined) {
+      setCurrentPriceChange(candle.priceChangePercent);
     }
   }, []);
 

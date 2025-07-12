@@ -13,6 +13,7 @@ export interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
+  isClosing?: boolean; // ✅ NEW: Flag to indicate position is being closed
 }
 
 export interface PerpsPositionsState {

@@ -43,7 +43,6 @@ interface HoldingsProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  onRefreshPositions?: (refreshFunction: () => void) => void;
   showToast: (message: string, isError?: boolean, showLoading?: boolean) => void;
   hideToast: () => void;
   // BalanceSection props
@@ -71,7 +70,6 @@ export const Holdings: React.FC<HoldingsProps> = ({
   getProfitColor,
   getProfitPrefix,
   onPricesUpdated,
-  onRefreshPositions,
   showToast,
   hideToast,
   // BalanceSection props
@@ -97,16 +95,6 @@ export const Holdings: React.FC<HoldingsProps> = ({
     markets,
     hasDriftUserAccount
   );
-
-  // Pass the fetchUserPositions function to parent component
-  useEffect(() => {
-    if (onRefreshPositions) {
-      console.log('📤 Holdings: Passing fetchUserPositions to parent:', typeof fetchUserPositions);
-      onRefreshPositions(fetchUserPositions);
-    } else {
-      console.log('📤 Holdings: No onRefreshPositions callback provided');
-    }
-  }, [onRefreshPositions, fetchUserPositions]);
 
   // ✅ Enhanced refresh function that refreshes both positions and balances
   const handleRefreshPositionsAndBalance = async () => {
@@ -327,6 +315,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
                 </TouchableOpacity>
               </View>
 
+              {/* ✅ Updated logic: Show shimmer only when loading AND no cached data */}
               {isLoadingPositions && (!positions || positions.length === 0) ? (
                 <HoldingsListShimmer />
               ) : positions && positions.length > 0 ? (
@@ -353,7 +342,7 @@ export const Holdings: React.FC<HoldingsProps> = ({
               ) : (
                 <View style={styles.noPositionsContainer}>
                   <Text style={styles.noPositionsText}>
-                    No open positions. Start trading to see your positions here.
+                    {isLoadingPositions ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
                   </Text>
                 </View>
               )}
