@@ -12,19 +12,19 @@ const iconStyle = {
 };
 
 // Animation trigger counter for search icon
-export let searchAnimationTrigger = 0;
-export function incrementSearchAnimationTrigger() {
-  searchAnimationTrigger++;
-}
+// export let searchAnimationTrigger = 0;
+// export function incrementSearchAnimationTrigger() {
+//   searchAnimationTrigger++;
+// }
 
 // Animation trigger counter for swap icon
-export let swapAnimationTrigger = 0;
-export function incrementSwapAnimationTrigger() {
-    swapAnimationTrigger++;
-}
+// export let swapAnimationTrigger = 0;
+// export function incrementSwapAnimationTrigger() {
+//     swapAnimationTrigger++;
+// }
 
 // Animated Search Icon Component
-export const AnimatedSearchIcon = ({ focused, size }: { focused: boolean; size: number }) => {
+export const AnimatedSearchIcon = ({ focused, size, trigger = 0 }: { focused: boolean; size: number; trigger?: number }) => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const baseScale = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const [animationKey, setAnimationKey] = useState(0);
@@ -57,22 +57,17 @@ export const AnimatedSearchIcon = ({ focused, size }: { focused: boolean; size: 
 
   // Listen for external animation triggers (from tab press)
   useEffect(() => {
-    if (animationKey > 0) {
+    if (trigger > 0) {
       triggerAnimation();
     }
-  }, [animationKey]);
+  }, [trigger]);
 
-  // Set up global trigger function
+  // Trigger animation on prop change
   useEffect(() => {
-    const checkForTrigger = () => {
-      if (searchAnimationTrigger > animationKey) {
-        setAnimationKey(searchAnimationTrigger);
-      }
-    };
-
-    const interval = setInterval(checkForTrigger, 50);
-    return () => clearInterval(interval);
-  }, [animationKey]);
+    if (trigger > 0) {
+      triggerAnimation();
+    }
+  }, [trigger]);
 
   // Also trigger on initial focus
   useEffect(() => {
@@ -116,7 +111,7 @@ export const AnimatedSearchIcon = ({ focused, size }: { focused: boolean; size: 
 };
 
 // Animated Swap Icon Component
-export const AnimatedSwapIcon = ({ focused, size }: { focused: boolean; size: number }) => {
+export const AnimatedSwapIcon = ({ focused, size, trigger = 0 }: { focused: boolean; size: number; trigger?: number }) => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const baseScale = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const [animationKey, setAnimationKey] = useState(0);
@@ -149,22 +144,17 @@ export const AnimatedSwapIcon = ({ focused, size }: { focused: boolean; size: nu
 
   // Listen for external animation triggers (from tab press)
   useEffect(() => {
-    if (animationKey > 0) {
+    if (trigger > 0) {
       triggerAnimation();
     }
-  }, [animationKey]);
+  }, [trigger]);
 
-  // Set up global trigger function
+  // Trigger on prop change
   useEffect(() => {
-    const checkForTrigger = () => {
-      if (swapAnimationTrigger > animationKey) {
-        setAnimationKey(swapAnimationTrigger);
-      }
-    };
-
-    const interval = setInterval(checkForTrigger, 50);
-    return () => clearInterval(interval);
-  }, [animationKey]);
+    if (trigger > 0) {
+      triggerAnimation();
+    }
+  }, [trigger]);
 
   // Also trigger on initial focus
   useEffect(() => {

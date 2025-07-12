@@ -31,7 +31,7 @@ import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
 import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
 import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
-import { earlyDriftInitializer } from './src/shared/services/earlyDriftInitializer';
+import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 // Import drift monitor for development debugging
 import './src/shared/services/driftInitializationMonitor';
 
@@ -41,7 +41,6 @@ import './src/shared/i18n';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
-// Removed webview preload service import since it's not functional
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -85,7 +84,7 @@ export default function App() {
         await notificationService.initialize();
         console.log('🔔 Notification service ready');
 
-        // ✅ NEW: Initialize early drift service (if user is already logged in)
+        // Initialize early drift service (if user is already logged in)
         const state = store.getState();
         if (state.auth.isLoggedIn && state.auth.address) {
           console.log('🚀 App.tsx: Starting early Drift initialization for logged in user');
@@ -110,23 +109,12 @@ export default function App() {
       try {
         // Initialize AsyncStorage
         await AsyncStorage.setItem('app_initialized', 'true');
-
-        // Preload TradingView WebView for better performance
-        console.log('App: Starting TradingView WebView preload');
-        // Removed webViewPreloadService.preloadTradingView().catch(error => {
-        //   console.error('App: Failed to preload TradingView:', error);
-        // });
       } catch (error) {
         console.error('App initialization error:', error);
       }
     };
 
     setupApp();
-
-    return () => {
-      // Cleanup preloaded WebView on app unmount
-      // Removed webViewPreloadService.clearPreloadedWebView();
-    };
   }, []);
 
   // Add deep link handling for referral links

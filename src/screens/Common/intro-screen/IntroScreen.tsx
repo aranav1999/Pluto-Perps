@@ -7,8 +7,6 @@ import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
-import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
-import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -82,76 +80,40 @@ export default function IntroScreen() {
     const checkAuthStatus = async () => {
       setIsCheckingAuth(true);
 
-      // PRIORITIZE Redux state check first - fastest path for logged in users
-      if (isLoggedIn && walletAddress) {
-        console.log('User logged in according to Redux state, starting transition to MainTabs');
-        setDestinationScreen('MainTabs');
-
-        // ✅ IMMEDIATE: Start drift initialization (no delay)
-        console.log('🚀 IntroScreen: Starting IMMEDIATE Drift initialization');
-        earlyDriftInitializer.startEarlyInitialization(walletAddress);
-
-        // ✅ IMMEDIATE: Start data prefetching (no delay)
-        console.log('🚀 IntroScreen: Starting IMMEDIATE data prefetch');
-        dataPrefetchService.startPrefetch(walletAddress).catch(error => {
-          console.error('Data prefetch failed:', error);
-        });
-
-        // Moderate delay for UI transition only
-        setTimeout(() => {
-          startTransitionToMainTabs();
-        }, 800);
-        setIsCheckingAuth(false);
-        return;
-      }
-
-      // Only if Redux state shows not logged in, check provider-specific auth
-      try {
-        // Check if user is already authenticated using Dynamic client
-        const client = getDynamicClient();
-        const authUser = client?.auth?.authenticatedUser;
-
-        if (authUser && walletAddress) {
-          console.log('User authenticated via Dynamic client, starting transition to MainTabs');
-          setDestinationScreen('MainTabs');
-
-          // ✅ IMMEDIATE: Start drift initialization for authenticated user
-          console.log('🚀 IntroScreen: Starting IMMEDIATE Drift initialization for authenticated user');
-          earlyDriftInitializer.startEarlyInitialization(walletAddress);
-
-          // ✅ IMMEDIATE: Start data prefetching
-          console.log('🚀 IntroScreen: Starting IMMEDIATE data prefetch for authenticated user');
-          dataPrefetchService.startPrefetch(walletAddress).catch(error => {
-            console.error('Data prefetch failed:', error);
-          });
-
-          setTimeout(() => {
-            startTransitionToMainTabs();
-          }, 800);
-          setIsCheckingAuth(false);
-        } else {
-          console.log('User not authenticated, navigating to LoginOptions');
-          setDestinationScreen('LoginOptions');
-          // Moderate delay for better pacing
-          setTimeout(() => {
-            startTransitionToLogin();
-          }, 900); // Increased for more natural timing
-          setIsCheckingAuth(false);
+      // Determine authentication status first
+      let isAuthenticated = isLoggedIn && !!walletAddress;
+      if (!isAuthenticated) {
+        try {
+          const client = getDynamicClient();
+          const authUser = client?.auth?.authenticatedUser;
+          if (authUser) {
+            isAuthenticated = true;
+          }
+        } catch (e) {
+          console.log('Dynamic client not ready, assuming not authenticated:', e);
+          isAuthenticated = false;
         }
-      } catch (e) {
-        console.log('Dynamic client not initialized yet or error:', e);
-        // If there's an error with provider check but we already know we're not logged in
-        // via Redux state, go to login
-        setDestinationScreen('LoginOptions');
-        setTimeout(() => {
-          startTransitionToLogin();
-        }, 900); // Consistent with other login timing - slowed down
-        setIsCheckingAuth(false);
       }
+      
+      setDestinationScreen(isAuthenticated ? 'MainTabs' : 'LoginOptions');
+      
+      // Allow intro fade animation to complete
+      await new Promise(resolve => setTimeout(resolve, 800));
+
+      // Now, start the screen transition
+      if (isAuthenticated) {
+        console.log('User is authenticated, transitioning to MainTabs.');
+        startTransitionToMainTabs();
+      } else {
+        console.log('User not authenticated, navigating to LoginOptions.');
+        startTransitionToLogin();
+      }
+      
+      setIsCheckingAuth(false);
     };
 
     checkAuthStatus();
-  }, [navigation, isLoggedIn]);
+  }, [navigation, isLoggedIn, walletAddress]);
 
   // Animate viewport height based on destination
   const viewportHeight = animatedValue.interpolate({

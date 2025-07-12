@@ -59,6 +59,10 @@ class DataPrefetchService {
     this.driftService = driftService;
   }
 
+  public getDriftService(): DriftService | null {
+    return this.driftService || null;
+  }
+
   public async startPrefetch(walletAddress?: string): Promise<void> {
     if (this.isPreloading) {
       console.log('🔄 Data prefetch already in progress');

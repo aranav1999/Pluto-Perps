@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { View, ScrollView, Dimensions } from 'react-native';
-import TradingViewChart from '@/screens/perps/components/TradingViewChart';
+import TradingViewChart, { CandleData } from '@/screens/perps/components/TradingViewChart';
 import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
@@ -8,12 +8,12 @@ import styles from './styles';
 interface PerpsChartProps {
   selectedMarket: DriftMarket | null;
   chartTimeframe: string;
-  onPriceChange: (price: number, priceChangePercent?: number) => void;
+  onPriceChange: (candle: CandleData) => void;
   onVolumeChange: (volume: number) => void;
   onReady: () => void;
 }
 
-const PerpsChart: React.FC<PerpsChartProps> = ({
+const PerpsChart: React.FC<PerpsChartProps> = React.memo(({
   selectedMarket,
   chartTimeframe,
   onPriceChange,
@@ -45,7 +45,7 @@ const PerpsChart: React.FC<PerpsChartProps> = ({
       >
         {selectedMarket ? (
           <TradingViewChart
-            key={selectedMarket.ticker_id} // Force re-render on market change
+            // Remove key to prevent component remount - symbol change will be handled internally
             symbol={selectedMarket.ticker_id}
             marketType="perp"
             height={400}
@@ -65,6 +65,6 @@ const PerpsChart: React.FC<PerpsChartProps> = ({
       </View>
     </View>
   );
-};
+});
 
 export default PerpsChart; 

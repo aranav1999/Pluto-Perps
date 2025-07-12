@@ -39,6 +39,7 @@ import { usePerpsOrders } from './hooks/usePerpsOrders';
 import { usePerpsPositions } from './hooks/usePerpsPositions';
 import { usePerpsModals } from './hooks/usePerpsModals';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { Position } from '@/shared/state/perpsPositions/types';
 
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
@@ -291,7 +292,7 @@ const PerpsScreen = () => {
             const currentCount = freshPositions.length;
 
             console.log(`📊 Polling attempt ${pollCount}: initial=${initialCount}, current=${currentCount}`);
-            console.log('Fresh positions:', freshPositions.map(p => ({
+            console.log('Fresh positions:', freshPositions.map((p: Position) => ({
               market: p.market,
               direction: p.direction,
               marketIndex: p.marketIndex,
@@ -305,7 +306,7 @@ const PerpsScreen = () => {
             console.log(`Looking for position: marketIndex=${targetMarketIndex}, direction=${targetDirection}`);
 
             // Find position for this market with matching direction
-            const marketPosition = freshPositions.find(p =>
+            const marketPosition = freshPositions.find((p: Position) =>
               p.marketIndex === targetMarketIndex &&
               p.direction === targetDirection
             );
