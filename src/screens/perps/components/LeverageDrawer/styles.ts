@@ -106,88 +106,29 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
   },
-  sliderWrapper: {
+  rulerContainer: {
     height: 80,
-    justifyContent: 'center',
-    marginHorizontal: 20,
+    justifyContent: 'flex-end',
+    position: 'relative',
+    marginBottom: 20,
   },
-  scaleContainer: {
+  centerMarker: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 60,
-  },
-  scaleMark: {
-    position: 'absolute',
-    alignItems: 'center',
-    width: 40,
-    marginLeft: -20, // Center the mark
-  },
-  scaleMarkLine: {
+    bottom: 0,
+    left: SCREEN_WIDTH / 2 - 1,
     width: 2,
+    height: 35,
     borderRadius: 1,
-    marginBottom: 4,
   },
-  scaleMarkLabel: {
-    fontSize: 12,
+  rulerTick: {
+    backgroundColor: 'white',
+    borderRadius: 1,
+  },
+  rulerTickLabel: {
+    color: 'white',
+    fontSize: 14,
     fontWeight: '500',
     textAlign: 'center',
-  },
-  smallScaleMark: {
-    position: 'absolute',
-    alignItems: 'center',
-    width: 20,
-    marginLeft: -10, // Center the mark
-  },
-  smallScaleMarkLine: {
-    width: 1,
-    height: 8,
-    borderRadius: 0.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  sliderTrack: {
-    height: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderRadius: 3,
-    position: 'relative',
-    marginTop: 30,
-  },
-  activeTrack: {
-    height: 6,
-    borderRadius: 3,
-    position: 'absolute',
-    top: 0,
-    left: 0,
-  },
-  sliderThumb: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    position: 'absolute',
-    top: -12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  thumbInner: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.white,
-  },
-  sliderTouchArea: {
-    position: 'absolute',
-    top: -20,
-    bottom: -20,
-    left: -10,
-    right: -10,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   
   // Order Summary Styles

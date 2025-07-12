@@ -8,7 +8,7 @@ import {
     Dimensions,
     ActivityIndicator,
     TouchableWithoutFeedback,
-    PanResponder,
+    FlatList,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -17,6 +17,8 @@ import ReanimatedAnimated, {
     useAnimatedStyle,
     withSpring,
     withTiming,
+    interpolate,
+    Extrapolate,
 } from 'react-native-reanimated';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
@@ -39,6 +41,40 @@ interface LeverageDrawerProps {
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.65;
+const ITEM_WIDTH = 28;
+const RULER_WIDTH = SCREEN_WIDTH;
+
+const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item: number; index: number; scrollX: ReanimatedAnimated.SharedValue<number>; selectedLeverage: number }) => {
+    const isSelected = item === selectedLeverage;
+
+    return (
+        <View style={{ width: ITEM_WIDTH, alignItems: 'center', height: 70 }}>
+            {/* Number above the line - hide if selected */}
+            {!isSelected && (
+                <Text style={{
+                    position: 'absolute',
+                    top: 10,
+                    color: 'rgba(255, 255, 255, 0.7)',
+                    fontSize: 14,
+                    fontWeight: '500',
+                    textAlign: 'center',
+                }}>
+                    {item}x
+                </Text>
+            )}
+
+            {/* Vertical line */}
+            <View style={{
+                position: 'absolute',
+                bottom: 5,
+                width: 2,
+                height: 25,
+                backgroundColor: 'rgba(255, 255, 255, 0.4)',
+                borderRadius: 1,
+            }} />
+        </View>
+    );
+});
 
 // Remove CustomToast component definition since it's no longer used
 
@@ -61,8 +97,45 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
-    const dragY = useRef(new Animated.Value(0)).current;
     const navigation = useNavigation();
+    const flatListRef = useRef<FlatList>(null);
+
+    const leverageValues = React.useMemo(() => Array.from({ length: 100 }, (_, i) => i + 1), []);
+
+    const scrollX = useSharedValue(0);
+
+    useEffect(() => {
+        const initialIndex = leverageValues.findIndex(v => v === 10);
+        if (initialIndex !== -1 && flatListRef.current) {
+            const initialOffset = initialIndex * ITEM_WIDTH;
+            scrollX.value = initialOffset;
+            // Use a longer timeout to ensure FlatList is fully mounted
+            setTimeout(() => {
+                flatListRef.current?.scrollToOffset({ offset: initialOffset, animated: false });
+            }, 100);
+        }
+    }, [leverageValues, scrollX]);
+
+    const handleScroll = (event: any) => {
+        const offsetX = event.nativeEvent.contentOffset.x;
+        scrollX.value = offsetX;
+
+        // Calculate which leverage value is in the center
+        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
+        const centerLeverage = leverageValues[centerIndex];
+        if (centerLeverage && centerLeverage !== leverage) {
+            setLeverage(centerLeverage);
+        }
+    };
+
+    const handleMomentumScrollEnd = (event: any) => {
+        const newIndex = Math.round(event.nativeEvent.contentOffset.x / ITEM_WIDTH);
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, newIndex));
+        const newLeverage = leverageValues[clampedIndex];
+        if (newLeverage && newLeverage !== leverage) {
+            setLeverage(newLeverage);
+        }
+    };
 
     // Calculate order details
     const price = currentPrice || 154.54; // Use current price from chart or recent fallback
@@ -84,9 +157,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Animate drawer
     useEffect(() => {
         if (visible) {
-            // Reset drag position
-            dragY.setValue(0);
-
             Animated.parallel([
                 Animated.timing(translateY, {
                     toValue: 0,
@@ -215,220 +285,48 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     };
 
-    // Pan responder for drag to dismiss
-    const panResponder = useRef(
-        PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: (_, gestureState) => {
-                return Math.abs(gestureState.dy) > 5;
-            },
-            onPanResponderMove: (_, gestureState) => {
-                if (gestureState.dy > 0) {
-                    dragY.setValue(gestureState.dy);
-                }
-            },
-            onPanResponderRelease: (_, gestureState) => {
-                if (gestureState.dy > 150 || gestureState.vy > 0.5) {
-                    // Close drawer
-                    Animated.parallel([
-                        Animated.timing(translateY, {
-                            toValue: DRAWER_HEIGHT,
-                            duration: 200,
-                            useNativeDriver: true,
-                        }),
-                        Animated.timing(backdropOpacity, {
-                            toValue: 0,
-                            duration: 200,
-                            useNativeDriver: true,
-                        }),
-                    ]).start(() => {
-                        onClose();
-                        dragY.setValue(0);
-                    });
-                } else {
-                    // Snap back
-                    Animated.spring(dragY, {
-                        toValue: 0,
-                        useNativeDriver: true,
-                    }).start();
-                }
-            },
-        })
-    ).current;
-
-    const handleSliderTouch = (event: any) => {
-        const { locationX } = event.nativeEvent;
-        const sliderWidth = SCREEN_WIDTH - 80; // Account for padding
-
-        // Adjust for the expanded touch area (subtract the left padding)
-        const adjustedX = locationX - 10;
-
-        // Clamp the touch position to slider bounds  
-        const clampedX = Math.max(0, Math.min(sliderWidth, adjustedX));
-        const percentage = clampedX / sliderWidth;
-
-        // Changed range: 1.1x to 100x (range of 98.9)
-        // Use more precise calculation for better responsiveness
-        const preciseValue = percentage * 98.9 + 1.1;
-        const newLeverage = Math.max(1.1, Math.min(100, Math.round(preciseValue * 10) / 10));
-
-        // Always update for maximum responsiveness
-        setLeverage(newLeverage);
-
-        // Optional: Debug logging (can be removed in production)
-        // console.log(`Touch: locationX=${locationX}, adjustedX=${adjustedX}, percentage=${percentage.toFixed(3)}, leverage=${newLeverage}`);
-    };
-
     const renderLeverageSlider = () => {
-        const sliderWidth = SCREEN_WIDTH - 80;
-        // Updated main markers for 1.1x to 100x range
-        const leverageMarks = [1.1, 25, 50, 75, 100];
-        // Small markers centered between main ones
-        const smallMarks = [
-            (1.1 + 25) / 2,    // ~13.05 (between 1.1x and 25x)
-            (25 + 50) / 2,     // 37.5 (between 25x and 50x)
-            (50 + 75) / 2,     // 62.5 (between 50x and 75x)
-            (75 + 100) / 2     // 87.5 (between 75x and 100x)
-        ];
-
-        const focusedIndex = leverageMarks.findIndex((mark, index) => {
-            const nextMark = leverageMarks[index + 1];
-            return leverage >= mark && (!nextMark || leverage < nextMark);
-        });
-
         return (
             <View style={styles.leverageSliderContainer}>
-                <Text style={styles.leverageTitle}>Set Leverage</Text>
-                <Text style={styles.leverageValue}>{leverage}x</Text>
-
-                <View style={styles.sliderWrapper}>
-                    {/* Scale marks */}
-                    <View style={styles.scaleContainer}>
-                        {/* Small markers */}
-                        {smallMarks.map((mark) => {
-                            const position = ((mark - 1.1) / 98.9) * sliderWidth;
-                            return (
-                                <View
-                                    key={`small-${mark}`}
-                                    style={[
-                                        styles.smallScaleMark,
-                                        { left: position },
-                                    ]}
-                                >
-                                    <View style={styles.smallScaleMarkLine} />
-                                </View>
-                            );
-                        })}
-
-                        {/* Main markers */}
-                        {leverageMarks.map((mark, index) => {
-                            const position = ((mark - 1.1) / 98.9) * sliderWidth;
-                            const isFocused = index === focusedIndex;
-                            const isCurrentValue = Math.abs(leverage - mark) <= 3;
-
-                            // Calculate distance between thumb and marker for smooth opacity
-                            const thumbPosition = ((leverage - 1.1) / 98.9) * sliderWidth;
-                            const distance = Math.abs(position - thumbPosition);
-
-                            // Smooth opacity transition: fade out when thumb gets close
-                            // Full opacity when distance > 35px, fade to 0 when distance < 15px
-                            const maxDistance = 35;
-                            const minDistance = 15;
-                            let textOpacity = 1;
-
-                            if (distance < maxDistance) {
-                                if (distance < minDistance) {
-                                    textOpacity = 0;
-                                } else {
-                                    // Smooth transition between minDistance and maxDistance
-                                    textOpacity = (distance - minDistance) / (maxDistance - minDistance);
-                                }
-                            }
-
-                            // Always hide text when exactly on the marker to prevent overlap
-                            if (Math.abs(leverage - mark) < 1) {
-                                textOpacity = 0;
-                            }
-
-                            return (
-                                <Animated.View
-                                    key={mark}
-                                    style={[
-                                        styles.scaleMark,
-                                        {
-                                            left: position,
-                                            transform: [{ scale: isFocused || isCurrentValue ? 1.3 : 1 }],
-                                        },
-                                    ]}
-                                >
-                                    <View
-                                        style={[
-                                            styles.scaleMarkLine,
-                                            {
-                                                height: isFocused || isCurrentValue ? 24 : 16,
-                                                backgroundColor: isFocused || isCurrentValue
-                                                    ? (isLong ? '#34C759' : '#FF3B30')
-                                                    : 'rgba(255, 255, 255, 0.4)',
-                                            },
-                                        ]}
-                                    />
-                                    <Animated.Text
-                                        style={[
-                                            styles.scaleMarkLabel,
-                                            {
-                                                color: isFocused || isCurrentValue
-                                                    ? COLORS.white
-                                                    : 'rgba(255, 255, 255, 0.7)',
-                                                fontSize: isFocused || isCurrentValue ? 14 : 12,
-                                                fontWeight: isFocused || isCurrentValue ? '600' : '500',
-                                                opacity: textOpacity,
-                                            },
-                                        ]}
-                                    >
-                                        {mark === 1.1 ? '1.1x' : `${mark}x`}
-                                    </Animated.Text>
-                                </Animated.View>
-                            );
-                        })}
-                    </View>
-
-                    {/* Slider track */}
-                    <View style={styles.sliderTrack}>
-                        {/* Active track */}
-                        <View
-                            style={[
-                                styles.activeTrack,
-                                {
-                                    width: `${((leverage - 1.1) / 98.9) * 100}%`,
-                                    backgroundColor: isLong ? '#34C759' : '#FF3B30',
-                                },
-                            ]}
-                        />
-
-                        {/* Slider thumb */}
-                        <View
-                            style={[
-                                styles.sliderThumb,
-                                {
-                                    left: ((leverage - 1.1) / 98.9) * sliderWidth - 15,
-                                    backgroundColor: isLong ? '#34C759' : '#FF3B30',
-                                },
-                            ]}
-                        >
-                            <View style={styles.thumbInner} />
-                        </View>
-                    </View>
-
-                    {/* Touch area */}
+                <Text style={styles.leverageTitle}>Leverage</Text>
+                <Text style={[styles.leverageValue, { marginBottom: 10 }]}>{leverage}x</Text>
+                <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
+                    <FlatList
+                        ref={flatListRef}
+                        data={leverageValues}
+                        renderItem={({ item, index }) => <RulerTick item={item} index={index} scrollX={scrollX} selectedLeverage={leverage} />}
+                        keyExtractor={(item) => `tick-${item}`}
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        onScroll={handleScroll}
+                        onMomentumScrollEnd={handleMomentumScrollEnd}
+                        scrollEventThrottle={16}
+                        decelerationRate="normal"
+                        contentContainerStyle={{
+                            paddingHorizontal: (RULER_WIDTH / 2.2) - (ITEM_WIDTH / 2) + 2,
+                        }}
+                        removeClippedSubviews={false}
+                        maxToRenderPerBatch={50}
+                        windowSize={10}
+                        bounces={false}
+                        snapToInterval={ITEM_WIDTH}
+                        snapToAlignment="center"
+                    />
+                    {/* Fixed center indicator line */}
                     <View
-                        style={[styles.sliderTouchArea, { width: sliderWidth + 20 }]}
-                        onStartShouldSetResponder={() => true}
-                        onMoveShouldSetResponder={() => true}
-                        onResponderGrant={handleSliderTouch}
-                        onResponderMove={handleSliderTouch}
-                        onResponderStart={handleSliderTouch}
-                        onResponderEnd={() => { }}
-                        hitSlop={{ top: 20, bottom: 20, left: 10, right: 10 }}
+                        style={[
+                            styles.centerMarker,
+                            {
+                                backgroundColor: isLong ? '#34C759' : '#FF3B30',
+                                position: 'absolute',
+                                left: RULER_WIDTH / 2.2,
+                                bottom: 13,
+                                width: 2,
+                                height: 70,
+                                borderRadius: 1,
+                            }
+                        ]}
+                        pointerEvents="none"
                     />
                 </View>
             </View>
@@ -479,13 +377,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 style={[
                     styles.drawer,
                     {
-                        transform: [
-                            { translateY },
-                            { translateY: dragY },
-                        ],
+                        transform: [{ translateY }],
                     },
                 ]}
-                {...panResponder.panHandlers}
             >
                 {/* Drag handle */}
                 <View style={styles.dragHandle} />
