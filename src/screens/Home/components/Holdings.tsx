@@ -50,6 +50,11 @@ interface HoldingsProps {
   spotBalance: number;
   perpBalance: number;
   balanceSectionLoading: boolean;
+  // Position closing props
+  onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
+  getClosingStatusForPosition: (marketIndex: number) => 'closing' | 'processing' | 'finalizing' | 'updating' | undefined;
+  onDismissClosingStatus: () => void;
+  onRefreshClosingStatus: () => Promise<void>;
 }
 
 export const Holdings: React.FC<HoldingsProps> = React.memo(({
@@ -77,6 +82,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   spotBalance,
   perpBalance,
   balanceSectionLoading,
+  // Position closing props
+  onClosePosition,
+  getClosingStatusForPosition,
+  onDismissClosingStatus,
+  onRefreshClosingStatus,
 }) => {
   const { t } = useTranslation();
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -120,7 +130,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
 
   // Use the centralized perps positions hook - it manages its own conditions internally
-  const { positions, isLoadingPositions, handleClosePosition, fetchUserPositions } = usePerpsPositions();
+  const { positions, isLoadingPositions, fetchUserPositions } = usePerpsPositions();
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
@@ -295,7 +305,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               position={position}
               index={index}
               isLast={index === positions.length - 1}
-              onClosePosition={handleClosePosition}
+              onClosePosition={onClosePosition}
               formatUsd={formatUsd}
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}
@@ -305,6 +315,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               positions={positions}
               fetchPositions={fetchPositionsWrapper}
               refreshPerpBalance={refreshPerpBalanceOnly}
+              closingStatus={getClosingStatusForPosition(position.marketIndex)}
+              onDismissClosingStatus={onDismissClosingStatus}
+              onRefreshClosingStatus={onRefreshClosingStatus}
             />
           ))}
         </View>
@@ -318,7 +331,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, handleClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {

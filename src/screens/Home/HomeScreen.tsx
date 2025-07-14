@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
+import { store } from '@/shared/state/store';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import QRCodeModal from '@/components/QRCodeModal';
 import COLORS from '@/assets/colors';
@@ -27,6 +28,7 @@ import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import CustomToast from '@/shared/components/CustomToast';
+import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -91,6 +93,13 @@ export default function HomeScreen() {
   const [isDriftLoading, setIsDriftLoading] = useState(true);
   const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
 
+  // Closing position state management (similar to PerpsScreen)
+  const [closingPositionInfo, setClosingPositionInfo] = useState<{
+    marketIndex: number;
+    status: 'closing' | 'processing' | 'finalizing' | 'updating';
+  } | null>(null);
+  const closingPositionPollingRef = useRef<NodeJS.Timeout | null>(null);
+
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
   const netWorthOpacity = useRef(new Animated.Value(0)).current;
@@ -104,6 +113,9 @@ export default function HomeScreen() {
 
   // Drift hook
   const { driftService, isInitializing: isDriftInitializing } = useDrift();
+
+  // Perps positions hook for closing positions
+  const { handleClosePosition: handleClosePositionHook } = usePerpsPositions();
 
   // Get portfolio data from Redux state with memoized selectors
   const portfolioState = useAppSelector((state) => state.portfolio);
@@ -613,6 +625,174 @@ export default function HomeScreen() {
     }, 2000);
   };
 
+  // Comprehensive position closing handler with state management and polling
+  const handleClosePosition = async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
+    console.log('🟡 HomeScreen handleClosePosition called with marketIndex:', marketIndex);
+
+    try {
+      // Clear any existing polling to prevent conflicts
+      if (closingPositionPollingRef.current) {
+        clearTimeout(closingPositionPollingRef.current);
+        closingPositionPollingRef.current = null;
+      }
+
+      // Set initial closing status
+      setClosingPositionInfo({
+        marketIndex,
+        status: 'closing'
+      });
+
+      // Call the actual close position function
+      console.log('🟡 Calling handleClosePositionHook with marketIndex:', marketIndex);
+      const result = await handleClosePositionHook(marketIndex);
+      console.log('🟡 handleClosePositionHook result:', result);
+
+      if (result.success) {
+        // Update status to processing
+        setClosingPositionInfo({
+          marketIndex,
+          status: 'processing'
+        });
+
+        // Start polling to check for position removal
+        let pollAttempts = 0;
+        const maxPollAttempts = 40; // 120 seconds total (40 * 3 second intervals)
+
+        const pollForPositionRemoval = async () => {
+          pollAttempts++;
+          console.log(`🔍 HomeScreen: Polling attempt ${pollAttempts} for position removal...`);
+
+          try {
+            // Update status based on polling progress (3-second intervals)
+            if (pollAttempts <= 5) {
+              setClosingPositionInfo({
+                marketIndex,
+                status: 'processing'
+              });
+            } else if (pollAttempts <= 20) {
+              setClosingPositionInfo({
+                marketIndex,
+                status: 'finalizing'
+              });
+            } else {
+              setClosingPositionInfo({
+                marketIndex,
+                status: 'updating'
+              });
+            }
+
+            // Check positions from Redux state with proper async handling
+            if (walletAddress) {
+              try {
+                // Use force refresh to ensure we get fresh data
+                console.log(`🔍 HomeScreen: Fetching fresh positions (attempt ${pollAttempts})...`);
+                const result = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+
+                // Add a small delay to ensure state has updated
+                await new Promise(resolve => setTimeout(resolve, 500));
+
+                // Get current state to check if position is removed
+                const currentState = store.getState();
+                const currentPositions = currentState.perpsPositions.positions[walletAddress] || [];
+
+                console.log(`🔍 HomeScreen: Current positions count: ${currentPositions.length}`);
+                console.log(`🔍 HomeScreen: Looking for marketIndex: ${marketIndex}`);
+                console.log(`🔍 HomeScreen: Current positions:`, currentPositions.map(p => ({ marketIndex: p.marketIndex, direction: p.direction })));
+
+                // Check if position is no longer in the list
+                const positionStillExists = currentPositions.some(
+                  (pos: any) => pos.marketIndex === marketIndex
+                );
+
+                console.log(`🔍 HomeScreen: Position still exists: ${positionStillExists}`);
+
+                if (!positionStillExists) {
+                  console.log('✅ HomeScreen: Position successfully removed from state');
+                  setClosingPositionInfo(null);
+
+                  // Clear polling timeout
+                  if (closingPositionPollingRef.current) {
+                    clearTimeout(closingPositionPollingRef.current);
+                    closingPositionPollingRef.current = null;
+                  }
+
+                  showToast('Position closed successfully', false, false, true);
+                  setTimeout(() => hideToast(), 3000);
+                  return;
+                }
+              } catch (error) {
+                console.error('❌ HomeScreen: Error fetching positions during polling:', error);
+                // Don't return on error, continue polling
+              }
+            }
+
+            // Continue polling if position still exists and we haven't exceeded max attempts
+            if (pollAttempts < maxPollAttempts) {
+              closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 3000); // 3 second intervals
+            } else {
+              console.log('⚠️ HomeScreen: Polling timeout reached, but position may still be closing');
+              setClosingPositionInfo(null);
+              showToast('Position closing status timeout - check your positions', false, false, false);
+              setTimeout(() => hideToast(), 3000);
+            }
+          } catch (error) {
+            console.error('❌ HomeScreen: Error during position removal polling:', error);
+
+            // Continue polling on error unless we've exceeded max attempts
+            if (pollAttempts < maxPollAttempts) {
+              console.log(`⚠️ HomeScreen: Retrying after error (attempt ${pollAttempts}/${maxPollAttempts})`);
+              closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 3000);
+            } else {
+              console.log('❌ HomeScreen: Max polling attempts reached with errors');
+              setClosingPositionInfo(null);
+              showToast('Error checking position status - please check manually', true, false, false);
+              setTimeout(() => hideToast(), 3000);
+            }
+          }
+        };
+
+        // Start polling after a short delay
+        closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 2000);
+
+        return { success: true, message: 'Position closing initiated' };
+      } else {
+        // Handle failure
+        setClosingPositionInfo(null);
+        showToast(result.message || 'Failed to close position', true, false, false);
+        setTimeout(() => hideToast(), 3000);
+        return result;
+      }
+    } catch (error) {
+      console.error('❌ HomeScreen: Error in handleClosePosition:', error);
+      setClosingPositionInfo(null);
+      showToast(error instanceof Error ? error.message : 'Failed to close position', true, false, false);
+      setTimeout(() => hideToast(), 3000);
+      return { success: false, message: 'Failed to close position' };
+    }
+  };
+
+  // Helper function to get closing status for a specific position
+  const getClosingStatusForPosition = (marketIndex: number) => {
+    return closingPositionInfo?.marketIndex === marketIndex ? closingPositionInfo.status : undefined;
+  };
+
+  // Function to dismiss closing status manually
+  const handleDismissClosingStatus = () => {
+    if (closingPositionPollingRef.current) {
+      clearTimeout(closingPositionPollingRef.current);
+      closingPositionPollingRef.current = null;
+    }
+    setClosingPositionInfo(null);
+  };
+
+  // Function to refresh closing status (tap to refresh)
+  const handleRefreshClosingStatus = async () => {
+    if (closingPositionInfo && walletAddress) {
+      console.log('🔄 HomeScreen: Manual refresh of closing status');
+      await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+    }
+  };
+
   // Add focus effect to automatically refresh positions when returning to screen
   useFocusEffect(
     useCallback(() => {
@@ -622,6 +802,16 @@ export default function HomeScreen() {
       }
     }, [dispatch, walletAddress, activeHoldingsTab])
   );
+
+  // Cleanup effect to clear polling timeout when component unmounts
+  useEffect(() => {
+    return () => {
+      if (closingPositionPollingRef.current) {
+        clearTimeout(closingPositionPollingRef.current);
+        closingPositionPollingRef.current = null;
+      }
+    };
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
@@ -734,6 +924,11 @@ export default function HomeScreen() {
                 spotBalance={stableSpotBalance}
                 perpBalance={stablePerpBalance}
                 balanceSectionLoading={balanceSectionIsLoading}
+                // Position closing props
+                onClosePosition={handleClosePosition}
+                getClosingStatusForPosition={getClosingStatusForPosition}
+                onDismissClosingStatus={handleDismissClosingStatus}
+                onRefreshClosingStatus={handleRefreshClosingStatus}
               />
             </Animated.View>
           </ScrollView>
