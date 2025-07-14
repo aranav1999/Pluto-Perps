@@ -104,16 +104,16 @@ const PerpsScreen = () => {
 
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
-  const { 
-    perpBalance: balance, 
-    perpBalanceLoading: isLoadingBalance, 
-    hasPerpUserAccount: hasUserAccount, 
-    isProcessingDeposit, 
-    isProcessingWithdraw, 
-    walletBalances, 
-    freeCollateral, 
-    handleDeposit: handleDriftDeposit, 
-    handleWithdraw 
+  const {
+    perpBalance: balance,
+    perpBalanceLoading: isLoadingBalance,
+    hasPerpUserAccount: hasUserAccount,
+    isProcessingDeposit,
+    isProcessingWithdraw,
+    walletBalances,
+    freeCollateral,
+    handleDeposit: handleDriftDeposit,
+    handleWithdraw
   } = usePerpsBalances();
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
@@ -131,7 +131,7 @@ const PerpsScreen = () => {
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
-  const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition } = usePerpsPositions();
+  const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition: handleClosePositionHook } = usePerpsPositions();
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean = false): Promise<Position[] | undefined> => {
     try {
@@ -174,11 +174,37 @@ const PerpsScreen = () => {
     isLong: true,
   });
 
-  // State for pending order shimmer
+  // Add ref to track closing position polling state
+  const closingPositionPollingRef = useRef<{
+    interval: NodeJS.Timeout | null;
+    targetMarketIndex: number;
+    targetDirection: 'LONG' | 'SHORT';
+  }>({
+    interval: null,
+    targetMarketIndex: 0,
+    targetDirection: 'LONG',
+  });
+
+  // State for pending order card with full details
   const [pendingOrderInfo, setPendingOrderInfo] = useState<{
     marketSymbol: string;
     direction: 'LONG' | 'SHORT';
     amount: number;
+    leverage: number;
+    positionSize: number;
+    estimatedLiquidationPrice: string;
+    estimatedFees: string;
+    currentPrice: number;
+    marketIndex: number;
+    status: 'placing' | 'filling' | 'processing' | 'finalizing';
+  } | undefined>(undefined);
+
+  // State for closing position info (similar to pending orders)
+  const [closingPositionInfo, setClosingPositionInfo] = useState<{
+    marketIndex: number;
+    direction: 'LONG' | 'SHORT';
+    marketSymbol: string;
+    status: 'closing' | 'processing' | 'finalizing' | 'updating';
   } | undefined>(undefined);
 
   // Cleanup polling on unmount
@@ -186,6 +212,9 @@ const PerpsScreen = () => {
     return () => {
       if (positionPollingRef.current.interval) {
         clearInterval(positionPollingRef.current.interval);
+      }
+      if (closingPositionPollingRef.current.interval) {
+        clearInterval(closingPositionPollingRef.current.interval);
       }
     };
   }, []);
@@ -274,6 +303,172 @@ const PerpsScreen = () => {
     fetchUserPositions(); // Remove the parameter since hook doesn't expect it
   };
 
+  // Handle position closing with background polling (similar to pending orders)
+  const handleClosePosition = async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
+    console.log('🟡 PerpsScreen handleClosePosition called with marketIndex:', marketIndex);
+
+    try {
+      // Find the position to get its details
+      const targetPosition = positions.find(p => p.marketIndex === marketIndex);
+      console.log('🟡 Target position found:', targetPosition);
+
+      if (!targetPosition) {
+        console.log('🟡 Position not found for marketIndex:', marketIndex);
+        return { success: false, message: 'Position not found' };
+      }
+
+      // Set closing position info state
+      setClosingPositionInfo({
+        marketIndex,
+        direction: targetPosition.direction,
+        marketSymbol: targetPosition.market,
+        status: 'closing',
+      });
+
+      // Store target position info for polling
+      closingPositionPollingRef.current.targetMarketIndex = marketIndex;
+      closingPositionPollingRef.current.targetDirection = targetPosition.direction;
+
+      // Call the actual close position function
+      console.log('🟡 Calling handleClosePositionHook with marketIndex:', marketIndex);
+      const result = await handleClosePositionHook(marketIndex);
+      console.log('🟡 handleClosePositionHook result:', result);
+
+      if (result.success) {
+        // Start background polling for position removal (like pending orders)
+        console.log('🔄 Starting position closure polling...');
+
+        // Update status to processing
+        setClosingPositionInfo(prev => prev ? { ...prev, status: 'processing' } : undefined);
+
+        let pollCount = 0;
+        const maxPolls = 60; // Max 120 seconds (60 * 2 seconds)
+        let positionClosed = false;
+
+        // Clear any existing polling
+        if (closingPositionPollingRef.current.interval) {
+          clearInterval(closingPositionPollingRef.current.interval);
+        }
+
+        // Start new polling
+        closingPositionPollingRef.current.interval = setInterval(async () => {
+          if (positionClosed) return;
+
+          pollCount++;
+          console.log(`📊 Polling attempt ${pollCount}: Checking position closure...`);
+
+          try {
+            // Fetch positions in background (no force refresh to avoid UI reloads)
+            await fetchUserPositions();
+
+            // Give Redux state a moment to update
+            await new Promise(resolve => setTimeout(resolve, 500));
+
+            // Get fresh positions from Redux state
+            const { store } = require('@/shared/state/store');
+            const state = store.getState();
+            const walletAddress = state.auth.address;
+
+            if (walletAddress) {
+              const currentPositions = state.perpsPositions.positions[walletAddress] || [];
+
+              // Check if target position still exists
+              const positionStillExists = currentPositions.some((p: any) =>
+                p.marketIndex === closingPositionPollingRef.current.targetMarketIndex &&
+                p.direction === closingPositionPollingRef.current.targetDirection &&
+                Math.abs(p.baseAssetAmount) > 0.001
+              );
+
+              console.log(`📊 Polling attempt ${pollCount}: Position exists = ${positionStillExists}`);
+
+              if (!positionStillExists) {
+                // Position confirmed closed!
+                console.log('✅ Position closure confirmed!');
+                positionClosed = true;
+
+                // Clear interval
+                if (closingPositionPollingRef.current.interval) {
+                  clearInterval(closingPositionPollingRef.current.interval);
+                  closingPositionPollingRef.current.interval = null;
+                }
+
+                // Refresh balance
+                console.log('🔄 Refreshing perp balance after position closure');
+                try {
+                  await refreshPerpBalanceOnly();
+                } catch (error) {
+                  console.warn('Failed to refresh perp balance:', error);
+                }
+
+                // Clear closing state
+                setClosingPositionInfo(undefined);
+
+                // Show success message
+                showToast('Position closed successfully!', false, false, true);
+                setTimeout(() => hideToast(), 2000);
+
+                return;
+              }
+
+              // Update status every 6 seconds
+              if (pollCount % 3 === 0 && !positionClosed) {
+                const statuses: ('processing' | 'finalizing' | 'updating')[] = [
+                  'processing',
+                  'finalizing',
+                  'updating'
+                ];
+                const statusIndex = Math.floor((pollCount / 3 - 1) % statuses.length);
+                setClosingPositionInfo(prev => prev ? { ...prev, status: statuses[statusIndex] } : undefined);
+              }
+
+              // Safety timeout check
+              if (pollCount >= maxPolls && !positionClosed) {
+                console.warn('⚠️ Position closure polling timeout reached');
+                positionClosed = true;
+
+                if (closingPositionPollingRef.current.interval) {
+                  clearInterval(closingPositionPollingRef.current.interval);
+                  closingPositionPollingRef.current.interval = null;
+                }
+
+                // Keep status visible for manual refresh
+                setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
+
+                showToast('Position closed but confirmation pending. Please refresh.', false, false);
+                setTimeout(() => hideToast(), 4000);
+              }
+            }
+          } catch (error) {
+            console.error('❌ Error during position closure polling:', error);
+            positionClosed = true;
+
+            if (closingPositionPollingRef.current.interval) {
+              clearInterval(closingPositionPollingRef.current.interval);
+              closingPositionPollingRef.current.interval = null;
+            }
+
+            // Keep status visible for manual refresh
+            setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
+
+            showToast('Position closed but unable to confirm. Please check your positions.', true, false);
+            setTimeout(() => hideToast(), 4000);
+          }
+        }, 2000); // Poll every 2 seconds
+
+        return { success: true, message: 'Position closure initiated' };
+      } else {
+        // Clear closing state on error
+        setClosingPositionInfo(undefined);
+        return result;
+      }
+    } catch (error) {
+      console.error('❌ Error closing position:', error);
+      // Clear closing state on error
+      setClosingPositionInfo(undefined);
+      return { success: false, message: error instanceof Error ? error.message : 'Failed to close position' };
+    }
+  };
+
   const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
     // Place the order directly with explicit direction to avoid race condition
     try {
@@ -283,14 +478,28 @@ const PerpsScreen = () => {
         timestamp: new Date().toISOString()
       });
 
-      // Show initial placing toast with loading
-      showToast('Your order is getting placed...', false, true);
+      // Order placement initiated - status will be shown on the card
 
-      // Set pending order info for shimmer
+      // Set pending order info with full details
+      const orderAmount = parseFloat(amount) || 15;
+      const positionSize = orderAmount * leverage;
+      const price = currentPrice || 154.54;
+      const estimatedLiquidationPrice = leverageDrawerIsLong
+        ? (price * (1 - 1 / leverage)).toFixed(2)
+        : (price * (1 + 1 / leverage)).toFixed(2);
+      const estimatedFees = (positionSize * 0.001).toFixed(2);
+
       setPendingOrderInfo({
         marketSymbol: selectedMarket?.base_currency || 'SOL',
         direction: leverageDrawerIsLong ? 'LONG' : 'SHORT',
-        amount: parseFloat(amount) || 15,
+        amount: orderAmount,
+        leverage,
+        positionSize,
+        estimatedLiquidationPrice,
+        estimatedFees,
+        currentPrice: price,
+        marketIndex: selectedMarket?.contract_index || 0,
+        status: 'placing',
       });
 
       // Store initial state
@@ -307,19 +516,19 @@ const PerpsScreen = () => {
         // Get fresh initial positions before polling
         await fetchUserPositions();
         await new Promise(resolve => setTimeout(resolve, 500));
-        
+
         // Store current positions as initial state
         const { auth, perpsPositions } = require('@/shared/state/store').store.getState();
         const walletAddress = auth?.address;
-        
+
         if (walletAddress) {
           const currentInitialPositions = perpsPositions?.positions?.[walletAddress] || [];
           positionPollingRef.current.initialPositions = [...currentInitialPositions];
           console.log(`📊 Stored ${currentInitialPositions.length} initial positions before polling`);
         }
 
-        // Show order filling toast with loading
-        showToast('Your order is getting filled...', false, true);
+        // Update status to filling
+        setPendingOrderInfo(prev => prev ? { ...prev, status: 'filling' } : undefined);
 
         let pollCount = 0;
         const maxPolls = 30; // Max 60 seconds (30 * 2 seconds)
@@ -341,17 +550,17 @@ const PerpsScreen = () => {
 
           try {
             console.log(`📊 Polling attempt ${pollCount}: Fetching fresh positions...`);
-            
+
             // Force refresh positions
             await fetchUserPositions();
-            
+
             // Give the fetch a moment to complete
             await new Promise(resolve => setTimeout(resolve, 1000));
-            
+
             // Get fresh positions from Redux state - FIX: Use correct path
             const state = require('@/shared/state/store').store.getState();
             const walletAddr = state.auth?.address;
-            
+
             if (!walletAddr) {
               console.warn('No wallet address available');
               return;
@@ -381,7 +590,7 @@ const PerpsScreen = () => {
             // Find position for this market with matching direction AND meaningful base asset amount
             const marketPosition = currentPositions.find((p: any) => {
               if (!p) return false;
-              
+
               return (
                 p.marketIndex === targetMarketIndex &&
                 p.direction === targetDirection &&
@@ -403,7 +612,7 @@ const PerpsScreen = () => {
               });
 
               let isNewOrIncreasedPosition = false;
-              
+
               if (!initialPosition) {
                 // Completely new position
                 isNewOrIncreasedPosition = true;
@@ -441,13 +650,13 @@ const PerpsScreen = () => {
                   console.warn('Failed to refresh perp balance:', error);
                 }
 
-                // Show success message with green color
+                // Show success message with green color (brief confirmation)
                 showToast('Order placed successfully!', false, false, true);
 
-                // Hide toast after 3 seconds
+                // Hide toast after 2 seconds
                 setTimeout(() => {
                   hideToast();
-                }, 3000);
+                }, 2000);
 
                 return;
               } else {
@@ -457,15 +666,15 @@ const PerpsScreen = () => {
               console.log('No matching position found yet');
             }
 
-            // Update progress toast every 6 seconds with loading
+            // Update card status every 6 seconds
             if (pollCount % 3 === 0 && !positionFound) {
-              const messages = [
-                'Processing your order...',
-                'Order is being filled...',
-                'Finalizing your position...'
+              const statuses: ('filling' | 'processing' | 'finalizing')[] = [
+                'filling',
+                'processing',
+                'finalizing'
               ];
-              const messageIndex = Math.floor((pollCount / 3 - 1) % messages.length);
-              showToast(messages[messageIndex], false, true);
+              const statusIndex = Math.floor((pollCount / 3 - 1) % statuses.length);
+              setPendingOrderInfo(prev => prev ? { ...prev, status: statuses[statusIndex] } : undefined);
             }
 
             // Check if we've reached max polls
@@ -480,12 +689,8 @@ const PerpsScreen = () => {
               // Clear pending order info
               setPendingOrderInfo(undefined);
 
-              // Show timeout message without loading
-              showToast('Order placed but confirmation pending. Please refresh.', false, false);
-
-              setTimeout(() => {
-                hideToast();
-              }, 4000);
+              // Keep pending order visible - user can manually refresh
+              console.log('⚠️ Position polling timeout - order may still be processing');
             }
 
           } catch (error) {
@@ -499,12 +704,8 @@ const PerpsScreen = () => {
             // Clear pending order info
             setPendingOrderInfo(undefined);
 
-            // Show error without loading
-            showToast('Order placed but unable to confirm. Please check your positions.', true, false);
-
-            setTimeout(() => {
-              hideToast();
-            }, 4000);
+            // Log error but keep card visible - user can manually refresh
+            console.error('Position polling error - order may still be processing');
           }
         }, 2000); // Poll every 2 seconds
 
@@ -516,7 +717,7 @@ const PerpsScreen = () => {
         // Clear pending order info on failure
         setPendingOrderInfo(undefined);
 
-        // Show error without loading
+        // Show brief error message
         showToast(result.message || 'Failed to place order', true, false);
         setTimeout(() => {
           hideToast();
@@ -533,7 +734,7 @@ const PerpsScreen = () => {
       // Clear pending order info on error
       setPendingOrderInfo(undefined);
 
-      // Show error without loading
+      // Show brief error message
       showToast(error instanceof Error ? error.message : 'Failed to place order', true, false);
       setTimeout(() => {
         hideToast();
@@ -583,7 +784,7 @@ const PerpsScreen = () => {
         onDeposit={async (amount: string, token: TokenInfo) => {
           const numericAmount = parseFloat(amount);
           if (isNaN(numericAmount)) return false;
-          
+
           try {
             await handleDriftDeposit(numericAmount);
             return true;
@@ -628,7 +829,7 @@ const PerpsScreen = () => {
         onWithdraw={async (amount: string, token: TokenInfo) => {
           const numericAmount = parseFloat(amount);
           if (isNaN(numericAmount)) return false;
-          
+
           try {
             await handleWithdraw(numericAmount);
             return true;
@@ -744,6 +945,42 @@ const PerpsScreen = () => {
               refreshPerpBalance={refreshPerpBalanceOnly}
               isWaitingForNewPosition={!!pendingOrderInfo}
               pendingOrderInfo={pendingOrderInfo}
+              closingPositionInfo={closingPositionInfo}
+              onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
+              onRefreshClosingStatus={async () => {
+                if (closingPositionInfo) {
+                  // Manually check if position is still there
+                  await fetchUserPositions();
+                  await new Promise(resolve => setTimeout(resolve, 500));
+
+                  const { store } = require('@/shared/state/store');
+                  const state = store.getState();
+                  const walletAddress = state.auth.address;
+
+                  if (walletAddress) {
+                    const currentPositions = state.perpsPositions.positions[walletAddress] || [];
+                    const positionStillExists = currentPositions.some((p: any) =>
+                      p.marketIndex === closingPositionInfo.marketIndex &&
+                      p.direction === closingPositionInfo.direction &&
+                      Math.abs(p.baseAssetAmount) > 0.001
+                    );
+
+                    if (!positionStillExists) {
+                      // Position confirmed gone
+                      setClosingPositionInfo(undefined);
+                      showToast('Position closed successfully!', false, false, true);
+                      setTimeout(() => hideToast(), 2000);
+
+                      // Refresh balance
+                      try {
+                        await refreshPerpBalanceOnly();
+                      } catch (error) {
+                        console.warn('Failed to refresh perp balance:', error);
+                      }
+                    }
+                  }
+                }
+              }}
             />
           </ScrollView>
         </KeyboardAvoidingView>

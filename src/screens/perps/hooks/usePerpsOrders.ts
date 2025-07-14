@@ -431,6 +431,7 @@ export const usePerpsOrders = (
                 orderConfirmed = true;
                 
                 clearInterval(pollInterval);
+                setIsProcessingOrder(false); // Reset loading state on success
                 resolve({ success: true, message: 'Order placed successfully!' });
                 return;
               }
@@ -441,6 +442,7 @@ export const usePerpsOrders = (
                 orderConfirmed = true;
                 
                 clearInterval(pollInterval);
+                setIsProcessingOrder(false); // Reset loading state on timeout
                 resolve({ success: true, message: 'Order placed (confirmation pending)' });
               }
             } catch (error) {
@@ -448,12 +450,14 @@ export const usePerpsOrders = (
               orderConfirmed = true;
               
               clearInterval(pollInterval);
+              setIsProcessingOrder(false); // Reset loading state on error
               resolve({ success: true, message: 'Order placed (unable to confirm)' });
             }
           }, 2000); // Poll every 2 seconds
         });
       } else {
         console.error('❌ Order placement failed - no result returned');
+        setIsProcessingOrder(false); // Reset loading state on failure
         return { success: false, message: 'Failed to place order. Please try again.' };
       }
     } catch (error) {
@@ -472,9 +476,8 @@ export const usePerpsOrders = (
         }
       }
       
+      setIsProcessingOrder(false); // Reset loading state on error
       return { success: false, message: errorMessage };
-    } finally {
-      setIsProcessingOrder(false);
     }
   }, [
     getActiveDriftService,

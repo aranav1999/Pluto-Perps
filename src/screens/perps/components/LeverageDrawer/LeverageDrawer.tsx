@@ -441,20 +441,27 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     const handlePlaceOrder = async () => {
+        console.log('🟢 LeverageDrawer: Starting order placement with leverage:', leverage);
+        console.log('🟢 LeverageDrawer: isProcessingOrder at start:', isProcessingOrder);
+
         try {
+            console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
             const result = await onPlaceOrder(leverage);
+            console.log('🟢 LeverageDrawer: Order placement result:', result);
+            console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
-                // Don't show toast here - it's handled in parent component
-                // Close drawer after successful order
-                setTimeout(() => {
-                    onClose();
-                }, 100);
+                console.log('🟢 LeverageDrawer: Order successful, closing drawer immediately');
+                // Close drawer immediately on success - no setTimeout needed
+                onClose();
+            } else {
+                console.log('🟢 LeverageDrawer: Order failed, keeping drawer open');
+                // Keep drawer open on failure so user can retry
             }
-            // Don't show error toast here either - parent handles it
         } catch (error) {
-            console.error('Order placement error:', error);
-            // Error handling is done in parent component
+            console.error('🟢 LeverageDrawer: Order placement error:', error);
+            console.log('🟢 LeverageDrawer: isProcessingOrder after error:', isProcessingOrder);
+            // Keep drawer open on error so user can retry
         }
     };
 

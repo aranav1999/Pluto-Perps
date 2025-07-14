@@ -243,8 +243,139 @@ const styles = StyleSheet.create({
         fontWeight: '500',
         marginBottom: 6,
     },
+    pendingDetailValue: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '600',
+    },
     pendingPnlContainer: {
         alignItems: 'flex-start',
+    },
+    
+    // Confirmed position card styles - same as HomeScreen
+    perpPositionCard: {
+        flex: 1,
+        minHeight: 178,
+        marginBottom: 16,
+    },
+    buttonBlurView: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 12,
+    },
+    perpPositionGradient: {
+        flex: 1,
+        padding: 16,
+        gap: 16,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: COLORS.borderDarkColor,
+    },
+    perpPositionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    perpPositionHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    perpPositionSymbolContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    perpPositionSymbol: {
+        color: COLORS.white,
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    perpCloseButton: {
+        backgroundColor: 'rgba(56, 178, 172, 0.2)',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+    },
+    perpCloseButtonText: {
+        color: COLORS.brandPrimary,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    perpPositionGrid: {
+        gap: 12,
+    },
+    perpPositionRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: 16,
+    },
+    perpPositionDetail: {
+        flex: 1,
+    },
+    perpDetailLabel: {
+        color: COLORS.greyMid,
+        fontSize: 12,
+        fontWeight: '500',
+        marginBottom: 4,
+    },
+    perpDetailValue: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    // Token image styles for perp position cards
+    perpTokenImageContainer: {
+        width: 32,
+        height: 32,
+        marginRight: 8,
+    },
+    perpTokenImage: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+    },
+    perpTokenImagePlaceholder: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: '#1a1a2e',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.1)',
+    },
+    perpTokenImageText: {
+        color: COLORS.brandPrimary,
+        fontSize: 14,
+        fontWeight: 'bold',
+    },
+    // Token image with stripes overlay
+    perpTokenImageWrapper: {
+        position: 'relative',
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        overflow: 'hidden',
+    },
+    perpTokenImageStripes: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingHorizontal: 2,
+    },
+    perpTokenStripe: {
+        width: 1,
+        height: '80%',
+        opacity: 0.3,
     },
 });
 

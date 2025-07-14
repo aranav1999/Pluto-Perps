@@ -85,11 +85,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // Get drift service state from Redux to determine if drift is initializing
   const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
-  
+
   // Check drift service readiness from Redux state
   const driftServiceReadyRedux = useAppSelector(state => state.perpsPositions.isDriftServiceReady);
   const driftServiceReady = driftServiceReadyRedux;
-  
+
   // Debug logging for drift service state
   useEffect(() => {
     const status = unifiedDriftManager.getStatus();
@@ -103,7 +103,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       unifiedDriftManagerStatus: status
     });
   }, [isDriftInitializing, driftServiceReadyRedux, driftServiceReady, hasDriftUserAccount, activeTab]);
-  
+
   // Determine if we should show skeleton for perps tab
   const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
 
@@ -112,7 +112,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // Get markets data for positions - memoized to prevent unnecessary re-renders
   const { markets } = usePerpsData();
-  
+
   // Memoize markets to prevent unnecessary re-renders from object recreation
   const stableMarkets = useMemo(() => markets, [markets]);
 
@@ -150,16 +150,16 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       console.log('⏭️ Holdings: Skipping refresh - drift service not ready');
       return;
     }
-    
+
     console.log('🔄 Holdings: Force refreshing positions and perp balance');
-    
+
     try {
       // Refresh both positions and perp balance in parallel with force refresh
       const promises = [
         fetchUserPositions(), // No force refresh parameter needed
         refreshPerpBalanceOnly()
       ];
-      
+
       await Promise.allSettled(promises);
       console.log('✅ Holdings: Force refresh completed');
     } catch (error) {
@@ -203,7 +203,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     if (balanceSectionLoading && (!tokens || tokens.length === 0)) {
       return <HoldingsListShimmer />;
     }
-    
+
     if (tokens && tokens.length > 0) {
       return (
         <>
@@ -244,7 +244,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </>
       );
     }
-    
+
     // Empty Wallet State
     return (
       <View style={styles.emptyWalletContainer}>
@@ -285,7 +285,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     if (isLoadingPositions && (!positions || positions.length === 0)) {
       return <HoldingsListShimmer />;
     }
-    
+
     if (positions && positions.length > 0) {
       return (
         <View style={styles.tokensContainer}>
@@ -295,7 +295,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               position={position}
               index={index}
               isLast={index === positions.length - 1}
-                                  onClosePosition={handleClosePosition}
+              onClosePosition={handleClosePosition}
               formatUsd={formatUsd}
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}
@@ -310,7 +310,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </View>
       );
     }
-    
+
     return (
       <View style={styles.noPositionsContainer}>
         <Text style={styles.noPositionsText}>
@@ -450,7 +450,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
       {/* Perps Tab Content */}
       {activeTab === 'perps' && perpsTabContent}
-      
+
     </View>
   );
 });

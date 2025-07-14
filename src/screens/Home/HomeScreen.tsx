@@ -131,10 +131,10 @@ export default function HomeScreen() {
   useEffect(() => {
     // If cache was invalidated (lastUpdated is null and we're not initialized), 
     // and we have a wallet address, trigger a refresh
-    if (!portfolioState.isInitialized && 
-        !portfolioState.lastUpdated && 
-        walletAddress && 
-        !loading) {
+    if (!portfolioState.isInitialized &&
+      !portfolioState.lastUpdated &&
+      walletAddress &&
+      !loading) {
       console.log('🔄 HomeScreen: Portfolio cache invalidated, refreshing balances');
       dispatch(fetchAllPortfolioData(walletAddress));
     }
@@ -150,7 +150,7 @@ export default function HomeScreen() {
       setHasLoadedFromCache(false);
     }
   }, [portfolioState.lastUpdated, portfolioState.isInitialized]);
-  
+
 
 
   // Memoized portfolio values to prevent unnecessary re-renders
@@ -287,7 +287,7 @@ export default function HomeScreen() {
     setDriftUtilizedCollateral(0); // This would need to be calculated if needed
     setDriftUnrealizedProfit(0); // This would need to be calculated if needed
     setHasDriftUserAccount(hasPerpUserAccount);
-    
+
     // Only consider drift loading if we don't have any perp data and it's actually loading
     const isDriftActuallyLoading = perpBalanceLoading && perpBalance === 0 && !hasPerpUserAccount;
     setIsDriftLoading(isDriftActuallyLoading);
@@ -297,12 +297,12 @@ export default function HomeScreen() {
   const onRefresh = useCallback(async () => {
     if (walletAddress) {
       console.log('🔄 HomeScreen: Comprehensive manual refresh triggered (spot + perp data)');
-      
+
       // Clear cached balances to ensure fresh data is shown
       setCachedSpotBalance(0);
       setCachedPerpBalance(0);
       setHasLoadedFromCache(false);
-      
+
       // Use the comprehensive refresh that includes both spot and perp data
       await refreshAllData();
     }
@@ -329,7 +329,7 @@ export default function HomeScreen() {
   useEffect(() => {
     // Only show loading animations if we don't have any cached data
     const shouldShowLoadingAnimation = loading && !hasLoadedFromCache && displayTotalValue === 0;
-    
+
     if (shouldShowLoadingAnimation) {
       // Show dog animation, hide net worth and holdings
       Animated.parallel([
@@ -805,16 +805,16 @@ export default function HomeScreen() {
         getProfitPrefix={getProfitPrefix}
       />
 
-              {/* Custom Toast */}
-        <CustomToast
-          message={toastMessage}
-          isVisible={toastVisible}
-          isError={toastIsError}
-          isSuccess={toastIsSuccess}
-          onHide={hideToast}
-          showLoading={toastShowLoading}
-          autoHide={!toastShowLoading} // Don't auto-hide when loading
-        />
+      {/* Custom Toast */}
+      <CustomToast
+        message={toastMessage}
+        isVisible={toastVisible}
+        isError={toastIsError}
+        isSuccess={toastIsSuccess}
+        onHide={hideToast}
+        showLoading={toastShowLoading}
+        autoHide={!toastShowLoading} // Don't auto-hide when loading
+      />
     </View>
   );
 }

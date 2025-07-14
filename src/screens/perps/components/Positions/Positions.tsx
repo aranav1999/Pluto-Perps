@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Animated,
+  Image,
 } from 'react-native';
 import COLORS from '@/assets/colors';
 import { PerpPositionCard } from '@/screens/Home/components/PerpPositionCard';
@@ -12,6 +13,7 @@ import Icons from '@/assets/svgs';
 import { Shimmer } from '@/shared/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
+import OrderStatusIndicator from '../OrderStatusIndicator';
 import styles from './styles';
 
 interface Position {
@@ -47,138 +49,168 @@ interface PositionsProps {
     marketSymbol: string;
     direction: 'LONG' | 'SHORT';
     amount: number;
+    leverage: number;
+    positionSize: number;
+    estimatedLiquidationPrice: string;
+    estimatedFees: string;
+    currentPrice: number;
+    marketIndex: number;
+    status: 'placing' | 'filling' | 'processing' | 'finalizing';
   };
+  closingPositionInfo?: {
+    marketIndex: number;
+    direction: 'LONG' | 'SHORT';
+    marketSymbol: string;
+    status: 'closing' | 'processing' | 'finalizing' | 'updating';
+  };
+  onDismissClosingStatus?: () => void;
+  onRefreshClosingStatus?: () => Promise<void>;
 }
 
-// Pending Position Shimmer Component
-const PendingPositionShimmer: React.FC<{
-  marketSymbol: string;
-  direction: 'LONG' | 'SHORT';
-}> = ({ marketSymbol, direction }) => {
-  const [shimmerOpacity] = React.useState(new Animated.Value(0));
+// Get token image URL - same as PerpPositionCard
+const getTokenImageUrl = (tokenSymbol: string): string => {
+  const tokenImages: Record<string, string> = {
+    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
+    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
+    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
+    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
+    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
+    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
+    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+  };
 
-  React.useEffect(() => {
-    const shimmerAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shimmerOpacity, {
-          toValue: 0.4,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerOpacity, {
-          toValue: 0.1,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-      ])
-    );
+  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+};
 
-    shimmerAnimation.start();
+// Pending Order Card Component - Styled exactly like confirmed positions
+const PendingOrderCard: React.FC<{
+  pendingOrderInfo: {
+    marketSymbol: string;
+    direction: 'LONG' | 'SHORT';
+    amount: number;
+    leverage: number;
+    positionSize: number;
+    estimatedLiquidationPrice: string;
+    estimatedFees: string;
+    currentPrice: number;
+    marketIndex: number;
+    status: 'placing' | 'filling' | 'processing' | 'finalizing';
+  };
+}> = ({ pendingOrderInfo }) => {
+  const directionColor = pendingOrderInfo.direction === 'LONG' ? COLORS.successGreen : COLORS.errorRed;
+  const ArrowIcon = pendingOrderInfo.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
+  const isLongPosition = pendingOrderInfo.direction === 'LONG';
+  
+  // Get token image using same logic as confirmed positions
+  const tokenImageUri = getTokenImageUrl(pendingOrderInfo.marketSymbol);
 
-    return () => {
-      shimmerAnimation.stop();
-    };
-  }, []);
-
-  const directionColor = direction === 'LONG' ? COLORS.successGreen : COLORS.errorRed;
-  const ArrowIcon = direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
+  // Same gradient colors as confirmed positions
+  const gradientColors: [string, string, ...string[]] = [
+    'transparent',
+    COLORS.brandPrimaryLight,
+    COLORS.brandPrimaryMedium,
+    COLORS.brandPrimaryLight,
+    'transparent'
+  ];
 
   return (
-    <View style={[styles.pendingPositionCard]}>
-      <BlurView intensity={10} style={styles.pendingPositionBlurView} />
+    <View style={styles.perpPositionCard}>
+      <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
-        colors={[
-          'transparent',
-          COLORS.brandPrimaryLight,
-          COLORS.brandPrimaryMedium,
-          COLORS.brandPrimaryLight,
-          'transparent'
-        ]}
+        colors={gradientColors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={[styles.pendingPositionGradient, { opacity: 0.7 }]}
+        style={styles.perpPositionGradient}
       >
-        {/* Shimmer overlay */}
-        <Animated.View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: COLORS.brandPrimary,
-            opacity: shimmerOpacity,
-            borderRadius: 16,
-            zIndex: 1,
-          }}
-        />
-
-        {/* Header Row */}
-        <View style={styles.pendingPositionHeader}>
-          <View style={styles.pendingPositionHeaderLeft}>
-            <View style={styles.pendingPositionSymbolContainer}>
-              {/* Token placeholder */}
-              <View style={styles.pendingTokenImageContainer}>
-                <Shimmer width={44} height={44} borderRadius={22} />
+        {/* Header Row - Same structure as confirmed positions */}
+        <View style={styles.perpPositionHeader}>
+          <View style={styles.perpPositionHeaderLeft}>
+            <View style={styles.perpPositionSymbolContainer}>
+              {/* Token Image with stripes - Same as confirmed positions */}
+              <View style={styles.perpTokenImageContainer}>
+                {tokenImageUri ? (
+                  <View style={styles.perpTokenImageWrapper}>
+                    <Image
+                      source={{ uri: tokenImageUri }}
+                      style={styles.perpTokenImage}
+                      onError={() => {
+                        console.warn(`Failed to load image for ${pendingOrderInfo.marketSymbol}`);
+                      }}
+                    />
+                    {/* Striped overlay */}
+                    <View style={styles.perpTokenImageStripes}>
+                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
+                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
+                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.perpTokenImagePlaceholder}>
+                    <Text style={styles.perpTokenImageText}>
+                      {pendingOrderInfo.marketSymbol.charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </View>
 
-              {/* Position Text */}
-              <View style={styles.pendingPositionTextContainer}>
-                <Text style={styles.pendingPositionSymbol}>
-                  {marketSymbol} {direction}
-                </Text>
-                <Text style={styles.pendingPositionSubtext}>Processing order...</Text>
-              </View>
+              {/* Position Text - Same as confirmed positions */}
+              <Text style={styles.perpPositionSymbol}>
+                {pendingOrderInfo.marketSymbol} {pendingOrderInfo.direction}
+              </Text>
 
-              {/* Direction Arrow */}
+              {/* Direction Arrow - Same as confirmed positions */}
               <ArrowIcon width={18} height={18} color={directionColor} />
             </View>
           </View>
 
-          {/* Processing indicator */}
-          <View style={styles.pendingProcessingIndicator}>
-            <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-            <Text style={styles.pendingProcessingText}>Filling...</Text>
+          {/* Status instead of Close button */}
+          <View style={styles.perpCloseButton}>
+            <Text style={styles.perpCloseButtonText}>
+              {pendingOrderInfo.leverage === 1.1 ? '1.1x' : `${pendingOrderInfo.leverage}x`} Leverage
+            </Text>
           </View>
         </View>
 
-        {/* Shimmer Details Grid */}
-        <View style={styles.pendingPositionGrid}>
+        {/* Position Details Grid - Exact same fields as confirmed positions */}
+        <View style={styles.perpPositionGrid}>
           {/* Row 1 */}
-          <View style={styles.pendingPositionRow}>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Collateral</Text>
-              <Shimmer width={80} height={16} borderRadius={4} />
+          <View style={styles.perpPositionRow}>
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Collateral</Text>
+              <Text style={styles.perpDetailValue}>${pendingOrderInfo.amount.toFixed(2)}</Text>
             </View>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Entry Price</Text>
-              <Shimmer width={80} height={16} borderRadius={4} />
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Entry Price</Text>
+              <Text style={styles.perpDetailValue}>${pendingOrderInfo.currentPrice.toFixed(2)}</Text>
             </View>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Est. Net PnL</Text>
-              <View style={styles.pendingPnlContainer}>
-                <Shimmer width={90} height={16} borderRadius={4} style={{ marginBottom: 2 }} />
-                <Shimmer width={60} height={12} borderRadius={3} />
-              </View>
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
+              <Text style={styles.perpDetailValue}>--</Text>
             </View>
           </View>
 
           {/* Row 2 */}
-          <View style={styles.pendingPositionRow}>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Take Profit</Text>
-              <Shimmer width={60} height={16} borderRadius={4} />
+          <View style={styles.perpPositionRow}>
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Take Profit</Text>
+              <Text style={styles.perpDetailValue}>--</Text>
             </View>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Stop Loss</Text>
-              <Shimmer width={60} height={16} borderRadius={4} />
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Stop Loss</Text>
+              <Text style={styles.perpDetailValue}>--</Text>
             </View>
-            <View style={styles.pendingPositionDetail}>
-              <Text style={styles.pendingDetailLabel}>Liquidation price</Text>
-              <Shimmer width={80} height={16} borderRadius={4} />
+            <View style={styles.perpPositionDetail}>
+              <Text style={styles.perpDetailLabel}>Liquidation price</Text>
+              <Text style={styles.perpDetailValue}>${pendingOrderInfo.estimatedLiquidationPrice}</Text>
             </View>
           </View>
         </View>
+
+        {/* Status Indicator at bottom */}
+        <OrderStatusIndicator status={pendingOrderInfo.status} />
       </LinearGradient>
     </View>
   );
@@ -197,6 +229,9 @@ const Positions: React.FC<PositionsProps> = ({
   refreshPerpBalance,
   isWaitingForNewPosition = false,
   pendingOrderInfo,
+  closingPositionInfo,
+  onDismissClosingStatus,
+  onRefreshClosingStatus,
 }) => {
   // Helper functions for PerpPositionCard
   const formatUsd = (value: number): string => {
@@ -234,34 +269,42 @@ const Positions: React.FC<PositionsProps> = ({
         </View>
       ) : (
         <>
-          {/* Show pending position at the top when waiting for new position */}
+          {/* Show pending order at the top when waiting for new position */}
           {showPendingPosition && (
-            <PendingPositionShimmer
-              marketSymbol={pendingOrderInfo.marketSymbol}
-              direction={pendingOrderInfo.direction}
+            <PendingOrderCard
+              pendingOrderInfo={pendingOrderInfo}
             />
           )}
 
           {/* Existing positions */}
           {hasPositions ? (
-            positions.map((position, index) => (
-              <PerpPositionCard
-                key={`${position.marketIndex}-${index}`}
-                position={position}
-                index={index}
-                isLast={index === positions.length - 1 && !showPendingPosition}
-                onClosePosition={onClosePosition}
-                formatUsd={formatUsd}
-                getProfitColor={getProfitColor}
-                getProfitPrefix={getProfitPrefix}
-                onPricesUpdated={onPricesUpdated}
-                showToast={showToast}
-                hideToast={hideToast}
-                positions={positions}
-                fetchPositions={fetchPositions}
-                refreshPerpBalance={refreshPerpBalance}
-              />
-            ))
+            positions.map((position, index) => {
+              // Check if this position is being closed
+              const isPositionClosing = closingPositionInfo?.marketIndex === position.marketIndex && 
+                                       closingPositionInfo?.direction === position.direction;
+              
+              return (
+                <PerpPositionCard
+                  key={`${position.marketIndex}-${index}`}
+                  position={position}
+                  index={index}
+                  isLast={index === positions.length - 1 && !showPendingPosition}
+                  onClosePosition={onClosePosition}
+                  formatUsd={formatUsd}
+                  getProfitColor={getProfitColor}
+                  getProfitPrefix={getProfitPrefix}
+                  onPricesUpdated={onPricesUpdated}
+                  showToast={showToast}
+                  hideToast={hideToast}
+                  positions={positions}
+                  fetchPositions={fetchPositions}
+                  refreshPerpBalance={refreshPerpBalance}
+                  closingStatus={isPositionClosing ? closingPositionInfo?.status : undefined}
+                  onDismissClosingStatus={onDismissClosingStatus}
+                  onRefreshClosingStatus={onRefreshClosingStatus}
+                />
+              );
+            })
           ) : !showPendingPosition ? (
             <View style={styles.noPositions}>
               <Text style={styles.noPositionsText}>No open positions</Text>
