@@ -21,17 +21,24 @@ import {
   OrderTriggerCondition,
   getTriggerMarketOrderParams,
 } from '@drift-labs/sdk';
-import { getAssociatedTokenAddress, NATIVE_MINT, createAssociatedTokenAccountInstruction, createSyncNativeInstruction, createCloseAccountInstruction } from '@solana/spl-token';
+import {
+  getAssociatedTokenAddress,
+  NATIVE_MINT,
+  createAssociatedTokenAccountInstruction,
+  createSyncNativeInstruction,
+  createCloseAccountInstruction,
+} from '@solana/spl-token';
 import {
   Connection,
   Transaction,
   TransactionInstruction,
-  PublicKey, SystemProgram,
+  PublicKey,
+  SystemProgram,
 } from '@solana/web3.js';
 import axios from 'axios';
-import { DriftMarket } from '../types/drift';
-import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
-import { StandardWallet } from '@/modules/wallet-providers/types';
+import {DriftMarket} from '../types/drift';
+import {TransactionService} from '@/modules/wallet-providers/services/transaction/transactionService';
+import {StandardWallet} from '@/modules/wallet-providers/types';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -51,7 +58,7 @@ export class DriftService {
   public onPerpOperationCompleted?: (
     operationType: 'deposit' | 'withdraw',
     amount: number,
-    txSignature: string
+    txSignature: string,
   ) => void;
 
   constructor(
@@ -145,7 +152,7 @@ export class DriftService {
   }
 
   public getUser(): User {
-    const userId = this.driftClient.getUser().userAccountPublicKey
+    const userId = this.driftClient.getUser().userAccountPublicKey;
     return this.driftClient.getUser();
   }
 
@@ -219,7 +226,7 @@ export class DriftService {
     try {
       const publicKey = await this.getSwiftAccountPublicKey();
       if (!publicKey) {
-        return { publicKey: null, exists: false };
+        return {publicKey: null, exists: false};
       }
 
       const accountInfo = await this.connection.getAccountInfo(publicKey);
@@ -232,7 +239,7 @@ export class DriftService {
       };
     } catch (error) {
       console.log('Error getting Swift account info:', error);
-      return { publicKey: null, exists: false };
+      return {publicKey: null, exists: false};
     }
   }
 
@@ -303,8 +310,6 @@ export class DriftService {
     }
   }
 
-
-
   public async initializeUserAccount(): Promise<{
     userAccountTxSig: string;
     swiftAccountTxSig?: string;
@@ -369,10 +374,6 @@ export class DriftService {
       swiftAccountPublicKey,
     };
   }
-
-
-
-
 
   public async deposit(
     amount: number,
@@ -445,7 +446,7 @@ export class DriftService {
         amountBN: amountBN.toString(),
         spotMarketIndex,
         mint: spotMarket.mint.toBase58(),
-      })
+      });
 
       // Get the instructions for deposit
       const instructions = await this.driftClient.getDepositTxnIx(
@@ -516,7 +517,7 @@ export class DriftService {
           wsolAta,
           this.wallet.publicKey,
           this.wallet.publicKey,
-        )
+        ),
       );
 
       return await this.signAndSendTransaction(instructions);
@@ -740,12 +741,6 @@ export class DriftService {
     }
   }
 
-
-
-
-
-  
-
   /**
    * Convenience method to place a stop loss order directly on-chain
    * @param marketIndex - The market index to trade
@@ -791,7 +786,8 @@ export class DriftService {
       : OrderTriggerCondition.ABOVE;
 
     console.log(
-      `Placing stop loss for ${isLong ? 'LONG' : 'SHORT'
+      `Placing stop loss for ${
+        isLong ? 'LONG' : 'SHORT'
       } position at price ${stopPrice}`,
     );
 
@@ -882,7 +878,8 @@ export class DriftService {
       : OrderTriggerCondition.BELOW;
 
     console.log(
-      `Placing take profit for ${isLong ? 'LONG' : 'SHORT'
+      `Placing take profit for ${
+        isLong ? 'LONG' : 'SHORT'
       } position at price ${takeProfitPrice}`,
     );
 
@@ -961,16 +958,16 @@ export class DriftService {
       if (stopLossPrice) {
         promises.push(
           this.placeStopLoss(marketIndex, amount, stopLossPrice, orderType)
-            .then(sig => ({ type: 'stopLoss', signature: sig }))
-            .catch(error => ({ type: 'stopLoss', error })),
+            .then(sig => ({type: 'stopLoss', signature: sig}))
+            .catch(error => ({type: 'stopLoss', error})),
         );
       }
 
       if (takeProfitPrice) {
         promises.push(
           this.placeTakeProfit(marketIndex, amount, takeProfitPrice, orderType)
-            .then(sig => ({ type: 'takeProfit', signature: sig }))
-            .catch(error => ({ type: 'takeProfit', error })),
+            .then(sig => ({type: 'takeProfit', signature: sig}))
+            .catch(error => ({type: 'takeProfit', error})),
         );
       }
 
@@ -1003,10 +1000,6 @@ export class DriftService {
       throw error;
     }
   }
-
-
-
-  
 
   public async getMarketTrades(
     symbol: string,
@@ -1052,7 +1045,7 @@ export class DriftService {
    * @returns Promise with the last 20 trades data
    */
   public async getLastMarketTrades(symbol: string): Promise<any> {
-    return this.getMarketTrades(symbol, { limit: 20 });
+    return this.getMarketTrades(symbol, {limit: 20});
   }
 
   /**
@@ -1062,7 +1055,6 @@ export class DriftService {
    * @param options - Optional parameters including limit, start time, end time
    * @returns Promise with candle data
    */
-  
 
   /**
    * Get market candle data from Drift API
@@ -1136,15 +1128,8 @@ export class DriftService {
     resolution: number = 1,
     limit: number = 15,
   ): Promise<any> {
-    return this.getMarketCandles(symbol, resolution, { limit });
+    return this.getMarketCandles(symbol, resolution, {limit});
   }
-
-
-
-
-
-
-
 
   public async getUserOrdersFromApi(
     marketFilter: 'spot' | 'perp' | 'prediction' = 'perp',
@@ -1181,12 +1166,6 @@ export class DriftService {
     }
     return user.getPerpPosition(marketIndex);
   }
-
-
-
-
-
-
 
   public async getUnrealizedPerpPnl(marketIndex?: number): Promise<BN> {
     if (!this.isInitialized) {
@@ -1367,7 +1346,8 @@ export class DriftService {
       }
 
       console.log(
-        `📈 Market margin ratio: ${maintenanceMarginRatio} (${maintenanceMarginRatio * 100
+        `📈 Market margin ratio: ${maintenanceMarginRatio} (${
+          maintenanceMarginRatio * 100
         }%)`,
       );
 
@@ -1407,7 +1387,8 @@ export class DriftService {
       }
 
       console.log(
-        `🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${isLong ? 'LONG' : 'SHORT'
+        `🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${
+          isLong ? 'LONG' : 'SHORT'
         } position`,
       );
       console.log(
@@ -1433,8 +1414,6 @@ export class DriftService {
       return null;
     }
   }
-
-
 
   /**
    * Close a perpetual position by placing a market order in the opposite direction
@@ -1474,7 +1453,8 @@ export class DriftService {
       const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
 
       console.log(
-        `Closing ${isLong ? 'LONG' : 'SHORT'
+        `Closing ${
+          isLong ? 'LONG' : 'SHORT'
         } position of size ${positionSizeNumber} on market ${marketIndex}`,
       );
       console.log(
