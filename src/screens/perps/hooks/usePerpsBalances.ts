@@ -18,13 +18,6 @@ const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   return true;
 };
 
-interface AdditionalBalanceData {
-  freeCollateral: number;
-  marginRequirement: number;
-  unrealizedPnl: number;
-  unrealizedFundingPnl: number;
-}
-
 export const usePerpsBalances = () => {
   const dispatch = useAppDispatch();
   const { driftService, isInitializing } = useDrift();
@@ -35,17 +28,10 @@ export const usePerpsBalances = () => {
   const perpBalance = useAppSelector((state) => state.portfolio.perpBalance) || 0;
   const perpBalanceLoading = useAppSelector((state) => state.portfolio.perpBalanceLoading ?? true);
   const hasPerpUserAccount = useAppSelector((state) => state.portfolio.hasPerpUserAccount ?? false);
+  const freeCollateral = useAppSelector((state) => state.portfolio.freeCollateral) || 0;
   const portfolioState = useAppSelector((state) => state.portfolio);
   const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
   const hasDriftUserAccount = useAppSelector(selectHasDriftUserAccount);
-  
-  // Local state for additional balance data
-  const [additionalBalanceData, setAdditionalBalanceData] = useState<AdditionalBalanceData>({
-    freeCollateral: 0,
-    marginRequirement: 0,
-    unrealizedPnl: 0,
-    unrealizedFundingPnl: 0
-  });
   
   // State for wallet balances - simplified format
   const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ sol: 0, usdc: 0 });
@@ -77,21 +63,31 @@ export const usePerpsBalances = () => {
         const totalCollateralUsd = totalCollateralBN.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
 
-        setAdditionalBalanceData(prev => ({ ...prev, freeCollateral: freeCollateralUsd }));
-
-        // Update Redux state
-        dispatch(setPerpBalance({ balance: totalCollateralUsd, hasUserAccount: true }));
+        // Update Redux state with both balance and freeCollateral
+        dispatch(setPerpBalance({ 
+          balance: totalCollateralUsd, 
+          hasUserAccount: true,
+          freeCollateral: freeCollateralUsd 
+        }));
         
         console.log('✅ Balance refreshed:', { totalCollateralUsd, freeCollateralUsd });
       } else {
-        setAdditionalBalanceData(prev => ({ ...prev, freeCollateral: 0 }));
-        dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        // Update Redux state for no account
+        dispatch(setPerpBalance({ 
+          balance: 0, 
+          hasUserAccount: false,
+          freeCollateral: 0 
+        }));
         console.log('⚠️ No user account found');
       }
     } catch (error) {
       console.error('❌ Error refreshing drift balance:', error);
-      setAdditionalBalanceData(prev => ({ ...prev, freeCollateral: 0 }));
-      dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+      // Update Redux state to reset balance and freeCollateral on error
+      dispatch(setPerpBalance({ 
+        balance: 0, 
+        hasUserAccount: false,
+        freeCollateral: 0 
+      }));
     } finally {
       dispatch(setPerpBalanceLoading(false));
     }
@@ -99,7 +95,7 @@ export const usePerpsBalances = () => {
   
   // Initial fetch when drift service becomes ready
   useEffect(() => {
-    if (!isDriftServiceReady || !hasDriftUserAccount || !walletAddress) {
+    if (!isDriftServiceReady || !walletAddress) {
       hasInitialFetch.current = false;
       return;
     }
@@ -109,7 +105,7 @@ export const usePerpsBalances = () => {
       hasInitialFetch.current = true;
       refreshBalance();
     }
-  }, [isDriftServiceReady, hasDriftUserAccount, walletAddress, driftService, refreshBalance]);
+  }, [isDriftServiceReady, walletAddress, driftService, refreshBalance]);
   
   // Reset when wallet changes
   useEffect(() => {
@@ -149,7 +145,7 @@ export const usePerpsBalances = () => {
       console.log('Deposit successful:', txSig);
       
       Alert.alert('Success', 'Deposit successful!');
-      await refreshAfterPerpOperation();
+      await refreshAfterPerpOperation('deposit', amount, txSig);
       await refreshBalance();
     } catch (error: any) {
       console.error('Error depositing:', error);
@@ -176,7 +172,7 @@ export const usePerpsBalances = () => {
       console.log('Withdrawal successful:', txSig);
       
       Alert.alert('Success', 'Withdrawal successful!');
-      await refreshAfterPerpOperation();
+      await refreshAfterPerpOperation('withdraw', amount, txSig);
       await refreshBalance();
     } catch (error: any) {
       console.error('Error withdrawing:', error);
@@ -186,17 +182,25 @@ export const usePerpsBalances = () => {
     }
   }, [driftService, perpBalance, refreshAfterPerpOperation, refreshBalance]);
   
+  // Debug logging (can be removed later)
+  console.log('🔍 usePerpsBalances:', {
+    perpBalance,
+    freeCollateral,
+    perpBalanceLoading,
+    hasPerpUserAccount
+  });
+
   return {
     perpBalance,
     perpBalanceLoading,
     hasPerpUserAccount,
     totalPortfolioValue: portfolioState.totalPortfolioValue || 0,
     refreshBalance,
-    // Additional balance data
-    freeCollateral: additionalBalanceData.freeCollateral,
-    marginRequirement: additionalBalanceData.marginRequirement,
-    unrealizedPnl: additionalBalanceData.unrealizedPnl,
-    unrealizedFundingPnl: additionalBalanceData.unrealizedFundingPnl,
+    // Additional balance data from Redux state
+    freeCollateral: freeCollateral,
+    marginRequirement: 0, // These can be added to Redux state later if needed
+    unrealizedPnl: 0,
+    unrealizedFundingPnl: 0,
     // Processing states
     isProcessingDeposit,
     isProcessingWithdraw,

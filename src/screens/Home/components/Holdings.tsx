@@ -122,25 +122,27 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Use the centralized perps positions hook - it manages its own conditions internally
   const { positions, isLoadingPositions, handleClosePosition, fetchUserPositions } = usePerpsPositions();
 
-  // Create wrapper functions to match PerpPositionCard expected signatures
-  const handleClosePositionWrapper = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    try {
-      await handleClosePosition(marketIndex);
-      return { success: true, message: 'Position closed successfully' };
-    } catch (error) {
-      return { success: false, message: error instanceof Error ? error.message : 'Failed to close position' };
-    }
-  }, [handleClosePosition]);
-
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
-      fetchUserPositions();
-      return positions;
+      // This dispatches the thunk. We need to wait for the state to update.
+      await fetchUserPositions(); // The hook likely handles forceRefresh logic internally
+
+      // A short delay to allow Redux state to propagate
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      // Get the fresh state directly from the store
+      const { store } = require('@/shared/state/store');
+      const state = store.getState();
+      const walletAddress = state.auth.address;
+      if (walletAddress) {
+        return state.perpsPositions.positions[walletAddress] || [];
+      }
+      return [];
     } catch (error) {
-      console.error('Error fetching positions:', error);
+      console.error('Error fetching positions in wrapper:', error);
       return undefined;
     }
-  }, [fetchUserPositions, positions]);
+  }, [fetchUserPositions]);
 
   // Prevent automatic refresh if drift service is not ready
   const handleRefreshPositionsAndBalance = useCallback(async () => {
@@ -293,7 +295,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               position={position}
               index={index}
               isLast={index === positions.length - 1}
-              onClosePosition={handleClosePositionWrapper}
+                                  onClosePosition={handleClosePosition}
               formatUsd={formatUsd}
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}
@@ -316,7 +318,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, handleClosePositionWrapper, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, handleClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {

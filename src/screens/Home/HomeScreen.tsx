@@ -68,12 +68,14 @@ export default function HomeScreen() {
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
+  const [toastIsSuccess, setToastIsSuccess] = useState(false);
 
   // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
     setToastMessage(message);
     setToastIsError(isError);
     setToastShowLoading(showLoading);
+    setToastIsSuccess(isSuccess);
     setToastVisible(true);
   }, []);
 
@@ -808,6 +810,7 @@ export default function HomeScreen() {
           message={toastMessage}
           isVisible={toastVisible}
           isError={toastIsError}
+          isSuccess={toastIsSuccess}
           onHide={hideToast}
           showLoading={toastShowLoading}
           autoHide={!toastShowLoading} // Don't auto-hide when loading

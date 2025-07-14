@@ -10,6 +10,7 @@ import {
   convertDriftOrderToBirdeyeTransaction 
 } from '@/shared/state/transactionHistory';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { Action } from '@/core/profile/types';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -137,66 +138,139 @@ export default function HistoryScreen() {
     loadingMore,
   } = useTransactionHistory(walletAddress || undefined);
 
+  // Get drift service using the same robust pattern as usePerpsOrders
+  const getActiveDriftService = useCallback(() => {
+    // Always use unifiedDriftManager as the single source of truth
+    const managerService = unifiedDriftManager.getDriftService();
+    if (managerService) {
+      return managerService;
+    }
+    
+    // If manager doesn't have service, it means drift is not initialized
+    console.warn('Drift service not available from unifiedDriftManager');
+    return null;
+  }, []);
+
+  // Check drift service readiness
+  const isDriftServiceReady = unifiedDriftManager.isReady();
+
+  // Add debugging for drift service state
+  console.log('🔍 HistoryScreen render - Drift service info:', {
+    walletAddress,
+    driftServiceFromHook: !!driftService,
+    isDriftServiceReady,
+    unifiedDriftManagerStatus: unifiedDriftManager.getStatus(),
+    activeDriftService: !!getActiveDriftService()
+  });
+
   // --- Data Fetching for Perp Orders ---
   const fetchPerpOrders = useCallback(async () => {
-    if (!walletAddress || !driftService) return;
+    console.log('🔍 fetchPerpOrders called', { walletAddress, isDriftServiceReady });
+    
+    const activeDriftService = getActiveDriftService();
+    
+    if (!walletAddress || !activeDriftService || !isDriftServiceReady) {
+      console.log('❌ Missing requirements:', { 
+        walletAddress: !!walletAddress, 
+        activeDriftService: !!activeDriftService,
+        isDriftServiceReady 
+      });
+      return;
+    }
     
     setPerpLoading(true);
     setPerpError(null);
     try {
-      const user = driftService.getUser();
-      if (!user || !user.userAccountPublicKey) {
-        throw new Error('No Drift user account found or account not initialized');
-      }
-      const driftUserAccountId = user.userAccountPublicKey.toBase58();
-      const url = `https://data.api.drift.trade/user/${driftUserAccountId}/orders/perp`;
+      console.log('🔍 Using unified drift manager service...');
       
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-      });
+      // Check if user account exists on-chain first
+      console.log('🔍 Checking if drift user account exists...');
+      const userExists = await activeDriftService.hasUserAccount();
+      console.log('🔍 User account exists:', userExists);
+      
+      if (!userExists) {
+        console.log('⚠️ Drift user account does not exist on-chain');
+        setPerpError('Drift account not found. Please create a Drift account to view perp history.');
+        setPerpOrders([]);
+        return;
+      }
 
-      if (!response.ok) throw new Error(`Drift API error: ${response.status}`);
+      console.log('🔍 Fetching perp orders using getUserOrdersFromApi...');
+      
+      // Use the same method as usePerpsOrders
+      const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
+      console.log('📊 Raw orders data received:', ordersData);
 
-      const data = await response.json();
-      if (data.success && Array.isArray(data.records)) {
-        const convertedOrders = data.records.map(convertDriftOrderToBirdeyeTransaction);
+      // Parse the orders array from response (same logic as usePerpsOrders)
+      let allOrders = [];
+      if (ordersData && ordersData.success && Array.isArray(ordersData.records)) {
+        allOrders = ordersData.records;
+      } else if (ordersData && ordersData.orders) {
+        allOrders = ordersData.orders;
+      } else if (ordersData && Array.isArray(ordersData)) {
+        allOrders = ordersData;
+      } else {
+        console.log('⚠️ No orders found in response format:', typeof ordersData);
+        allOrders = [];
+      }
+
+      console.log('✅ Processing', allOrders.length, 'perp orders');
+      
+      if (allOrders.length > 0) {
+        const convertedOrders = allOrders.map(convertDriftOrderToBirdeyeTransaction);
+        console.log('✅ Converted', convertedOrders.length, 'orders');
+        console.log('📊 Sample converted order:', convertedOrders[0]);
         setPerpOrders(convertedOrders);
       } else {
+        console.log('⚠️ No perp orders found');
         setPerpOrders([]);
       }
     } catch (e: any) {
-      console.error('Error fetching Drift perp orders:', e);
+      console.error('❌ Error fetching Drift perp orders:', e);
+      console.error('❌ Error details:', {
+        message: e.message,
+        stack: e.stack,
+        name: e.name
+      });
       setPerpError(e.message || 'Failed to fetch perp orders');
       setPerpOrders([]);
     } finally {
       setPerpLoading(false);
     }
-  }, [walletAddress, driftService]);
+  }, [walletAddress, getActiveDriftService, isDriftServiceReady]);
 
   // --- Combined Data Fetching and Refreshing ---
   useEffect(() => {
     if (walletAddress) {
       console.log('HistoryScreen: Wallet address available. Fetching all data...');
+      console.log('🔍 DriftService ready:', isDriftServiceReady);
       autoFetchWallet();
-      if (driftService) {
+      if (isDriftServiceReady) {
+        console.log('🔍 Calling fetchPerpOrders from wallet address effect...');
         fetchPerpOrders();
+      } else {
+        console.log('⚠️ DriftService not yet ready in wallet address effect');
       }
     }
-  }, [walletAddress, autoFetchWallet]);
+  }, [walletAddress, autoFetchWallet, isDriftServiceReady, fetchPerpOrders]);
 
   useEffect(() => {
-    if (walletAddress && driftService) {
+    console.log('🔍 DriftService effect triggered', { 
+      walletAddress: !!walletAddress, 
+      isDriftServiceReady 
+    });
+    if (walletAddress && isDriftServiceReady) {
+      console.log('🔍 Calling fetchPerpOrders from driftService effect...');
       fetchPerpOrders();
     }
-  }, [driftService, walletAddress, fetchPerpOrders]);
+  }, [isDriftServiceReady, walletAddress, fetchPerpOrders]);
 
   const onRefresh = useCallback(async () => {
     if (!walletAddress) return;
     setRefreshing(true);
     try {
       const promises = [refreshWalletHistory()];
-      if (driftService) {
+      if (isDriftServiceReady) {
         promises.push(fetchPerpOrders() as any);
       }
       await Promise.all(promises);
@@ -205,15 +279,25 @@ export default function HistoryScreen() {
     } finally {
       setTimeout(() => setRefreshing(false), 500);
     }
-  }, [refreshWalletHistory, walletAddress, driftService, fetchPerpOrders]);
+  }, [refreshWalletHistory, walletAddress, isDriftServiceReady, fetchPerpOrders]);
 
   // --- Data Conversion ---
   const walletActions = useMemo(() => {
-    return convertBirdeyeTransactionsToActions(transactions);
+    const converted = convertBirdeyeTransactionsToActions(transactions);
+    console.log('🔄 Wallet actions converted:', { 
+      transactionsLength: transactions.length, 
+      convertedLength: converted.length 
+    });
+    return converted;
   }, [transactions]);
 
   const perpActions = useMemo(() => {
-    return perpOrders.map((order: any) => {
+    console.log('🔄 Converting perp orders to actions:', { 
+      perpOrdersLength: perpOrders.length,
+      sampleOrder: perpOrders[0]
+    });
+    
+    const actions = perpOrders.map((order: any) => {
       const action: Action & { drift_data?: any } = {
         id: order.tx_hash,
         signature: order.tx_hash,
@@ -229,12 +313,31 @@ export default function HistoryScreen() {
       };
       return action;
     });
+    
+    console.log('🔄 Perp actions converted:', { 
+      actionsLength: actions.length,
+      sampleAction: actions[0]
+    });
+    
+    return actions;
   }, [perpOrders]);
 
   // --- Final Render Logic ---
   const loading = activeTab === 'Wallet' ? loadingWallet : perpLoading;
   const error = activeTab === 'Wallet' ? walletError : perpError;
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
+
+  console.log('🔍 Render state:', {
+    activeTab,
+    loading,
+    error,
+    shouldShowSkeleton,
+    walletActionsLength: walletActions.length,
+    perpActionsLength: perpActions.length,
+    perpOrdersLength: perpOrders.length,
+    perpLoading,
+    perpError
+  });
 
   return (
     <SafeAreaView style={styles.container}>

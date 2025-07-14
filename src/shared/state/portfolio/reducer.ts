@@ -77,6 +77,7 @@ export interface PortfolioState {
   perpBalance: number;
   perpBalanceLoading: boolean;
   hasPerpUserAccount: boolean;
+  freeCollateral: number;
   
   // Token visibility
   hiddenTokens: string[];
@@ -89,8 +90,6 @@ export interface PortfolioState {
   // Meta
   lastUpdated: number | null;
   isInitialized: boolean;
-  
-
 }
 
 const initialState: PortfolioState = {
@@ -113,6 +112,7 @@ const initialState: PortfolioState = {
   perpBalance: 0,
   perpBalanceLoading: false,
   hasPerpUserAccount: false,
+  freeCollateral: 0,
   
   hiddenTokens: [],
   
@@ -453,14 +453,14 @@ const refreshPerpBalance = createAsyncThunk(
             console.log('📦 Using cached balance as fallback:', cachedBalance.balance);
             dispatch(setPerpBalance({ 
               balance: cachedBalance.balance, 
-              hasUserAccount: cachedBalance.hasUserAccount 
+              hasUserAccount: cachedBalance.hasUserAccount,
+              freeCollateral: cachedBalance.freeCollateral || 0
             }));
-            
-            // Additional balance data is now handled internally by unified drift manager
             
             return { 
               balance: cachedBalance.balance, 
               hasUserAccount: cachedBalance.hasUserAccount,
+              freeCollateral: cachedBalance.freeCollateral || 0,
               fromCache: true
             };
           }
@@ -499,7 +499,12 @@ const refreshPerpBalance = createAsyncThunk(
         const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
         const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
         
-        // Store additional balance data internally managed by unified drift manager
+        // Update Redux state with balance and freeCollateral
+        dispatch(setPerpBalance({ 
+          balance: totalCollateralUsd, 
+          hasUserAccount: true, 
+          freeCollateral: freeCollateralUsd 
+        }));
         
         console.log('✅ Perp balance fetched:', {
           totalCollateral: totalCollateralUsd,
@@ -526,9 +531,16 @@ const refreshPerpBalance = createAsyncThunk(
         // Trigger positions refresh in background - don't wait for it
         dispatch(triggerPositionsRefresh(walletAddress));
         
-        return { balance: totalCollateralUsd, hasUserAccount: true, fromCache: false };
+        return { balance: totalCollateralUsd, hasUserAccount: true, freeCollateral: freeCollateralUsd, fromCache: false };
       } else {
         console.log('ℹ️ No perp user account found');
+        
+        // Update Redux state for no account
+        dispatch(setPerpBalance({ 
+          balance: 0, 
+          hasUserAccount: false, 
+          freeCollateral: 0 
+        }));
         
         // Cache the no-account state
         try {
@@ -544,30 +556,32 @@ const refreshPerpBalance = createAsyncThunk(
           console.warn('⚠️ Failed to cache no-account state:', cacheError);
         }
         
-        return { balance: 0, hasUserAccount: false, fromCache: false };
+        return { balance: 0, hasUserAccount: false, freeCollateral: 0, fromCache: false };
       }
     } catch (error: any) {
       console.error('❌ Failed to refresh perp balance:', error);
       
       // Try to get cached balance as fallback
-      try {
-        const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
-        if (cachedBalance) {
-          console.log('📦 Using cached balance after error:', cachedBalance.balance);
-          dispatch(setPerpBalance({ 
-            balance: cachedBalance.balance, 
-            hasUserAccount: cachedBalance.hasUserAccount 
-          }));
-          
-          return { 
-            balance: cachedBalance.balance, 
-            hasUserAccount: cachedBalance.hasUserAccount,
-            fromCache: true
-          };
+              try {
+          const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+          if (cachedBalance) {
+            console.log('📦 Using cached balance after error:', cachedBalance.balance);
+            dispatch(setPerpBalance({ 
+              balance: cachedBalance.balance, 
+              hasUserAccount: cachedBalance.hasUserAccount,
+              freeCollateral: cachedBalance.freeCollateral || 0
+            }));
+            
+            return { 
+              balance: cachedBalance.balance, 
+              hasUserAccount: cachedBalance.hasUserAccount,
+              freeCollateral: cachedBalance.freeCollateral || 0,
+              fromCache: true
+            };
+          }
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to load cached balance after error:', cacheError);
         }
-      } catch (cacheError) {
-        console.warn('⚠️ Failed to load cached balance after error:', cacheError);
-      }
       
       return rejectWithValue(error.message || 'Failed to fetch perp balance');
     }
@@ -648,20 +662,27 @@ const portfolioSlice = createSlice({
       const oldTotalValue = state.totalPortfolioValue;
       state.totalPortfolioValue = spotWalletTotal + state.perpBalance;
     },
-    setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean }>) => {
+    setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean; freeCollateral?: number }>) => {
       const oldPerpBalance = state.perpBalance;
       const oldTotalValue = state.totalPortfolioValue;
+      const oldFreeCollateral = state.freeCollateral;
       
       state.perpBalance = action.payload.balance;
       state.hasPerpUserAccount = action.payload.hasUserAccount;
+      if (action.payload.freeCollateral !== undefined) {
+        state.freeCollateral = action.payload.freeCollateral;
+      }
       
       // Always update computed values when perp balance changes
       portfolioSlice.caseReducers.updateComputedValues(state);
       
-      console.log('📊 Updated total portfolio value:', {
-        newTotalValue: state.totalPortfolioValue,
-        perpBalance: state.perpBalance,
-        changeInTotal: state.totalPortfolioValue - oldTotalValue
+      console.log('📊 Redux setPerpBalance:', {
+        oldPerpBalance,
+        newPerpBalance: state.perpBalance,
+        oldFreeCollateral,
+        newFreeCollateral: state.freeCollateral,
+        hasUserAccount: state.hasPerpUserAccount,
+        actionPayload: action.payload
       });
     },
     setPerpBalanceLoading: (state, action: PayloadAction<boolean>) => {
@@ -670,6 +691,7 @@ const portfolioSlice = createSlice({
     clearPerpBalance: (state) => {
       state.perpBalance = 0;
       state.hasPerpUserAccount = false;
+      state.freeCollateral = 0;
       portfolioSlice.caseReducers.updateComputedValues(state);
     },
     

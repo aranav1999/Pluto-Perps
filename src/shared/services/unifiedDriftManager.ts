@@ -6,6 +6,7 @@ import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { setDriftServiceReady, fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { forceSetReady, updateUserAccountStatus } from '@/shared/state/driftService/reducer';
 
 interface DriftWalletAdapter {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
@@ -17,6 +18,7 @@ interface DriftWalletAdapter {
 interface DriftBalanceData {
   balance: number;
   hasUserAccount: boolean;
+  hasSwiftAccount?: boolean;
   freeCollateral: number;
   marginRequirement: number;
   unrealizedPnl: number;
@@ -108,9 +110,18 @@ class UnifiedDriftManager {
       }));
     }
 
-    // Set drift service ready state
+    // Set drift service ready state in both slices
     if (updates.loading === false) {
-      store.dispatch(setDriftServiceReady(true));
+      store.dispatch(setDriftServiceReady(true)); // perpsPositions slice
+      store.dispatch(forceSetReady(true)); // driftService slice
+      
+      // Also update user account status in driftService slice
+      if (updates.hasUserAccount !== undefined) {
+        store.dispatch(updateUserAccountStatus({ 
+          hasUserAccount: updates.hasUserAccount, 
+          hasSwiftAccount: updates.hasSwiftAccount ?? false
+        }));
+      }
     }
   }
 
@@ -178,7 +189,7 @@ class UnifiedDriftManager {
     } catch (error) {
       console.error('❌ Unified Drift initialization failed:', error);
       // Schedule error state update
-      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
       throw error;
     } finally {
       this.isInitializing = false;
@@ -291,7 +302,7 @@ class UnifiedDriftManager {
       }
       
       // Schedule error state updates
-      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
       
       throw error;
     }
@@ -332,6 +343,17 @@ class UnifiedDriftManager {
       // Check if user account exists
       const hasUserAccount = await this.driftService.hasUserAccount();
       
+      // Check if Swift account exists (for advanced trading features)
+      let hasSwiftAccount = false;
+      if (hasUserAccount) {
+        try {
+          hasSwiftAccount = await this.driftService.hasSwiftAccount();
+        } catch (error) {
+          console.warn('Failed to check Swift account status:', error);
+          hasSwiftAccount = false;
+        }
+      }
+      
       if (hasUserAccount) {
         // Load balance data
         const [
@@ -366,7 +388,8 @@ class UnifiedDriftManager {
         this.scheduleStateUpdate({ 
           loading: false,
           balance: totalCollateralUsd, 
-          hasUserAccount: true 
+          hasUserAccount: true,
+          hasSwiftAccount: hasSwiftAccount
         });
 
         // Cache the balance
@@ -396,7 +419,8 @@ class UnifiedDriftManager {
         this.scheduleStateUpdate({ 
           loading: false,
           balance: 0, 
-          hasUserAccount: false 
+          hasUserAccount: false,
+          hasSwiftAccount: false
         });
         
         // Cache no-account state
@@ -411,7 +435,7 @@ class UnifiedDriftManager {
       }
     } catch (error) {
       console.error('❌ Failed to load initial drift data:', error);
-      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
     }
   }
 
@@ -523,7 +547,9 @@ class UnifiedDriftManager {
     // Clear Redux state immediately (no debouncing needed on clear)
     store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
     store.dispatch(setPerpBalanceLoading(false));
-    store.dispatch(setDriftServiceReady(false));
+    store.dispatch(setDriftServiceReady(false)); // perpsPositions slice
+    store.dispatch(forceSetReady(false)); // driftService slice
+    store.dispatch(updateUserAccountStatus({ hasUserAccount: false, hasSwiftAccount: false }));
   }
 
   /**

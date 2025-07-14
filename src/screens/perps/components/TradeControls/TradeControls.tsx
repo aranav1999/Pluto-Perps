@@ -33,6 +33,8 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   onValueChange,
   onAmountChange,
 }) => {
+  // Debug logging (can be removed later)
+  console.log('🔍 TradeControls:', { freeCollateral, isLoadingBalance });
   const [isFocused, setIsFocused] = useState(false);
   const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
   const [buttonAnimations] = useState({

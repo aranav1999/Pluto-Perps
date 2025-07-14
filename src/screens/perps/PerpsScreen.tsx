@@ -79,19 +79,21 @@ const PerpsScreen = () => {
   const walletAddress = useAppSelector((state) => state.auth.address);
 
   // Add balance refresh hook
-  const { refreshPerpBalanceOnly } = useBalanceRefresh();
+  const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
+  const [toastIsSuccess, setToastIsSuccess] = useState(false);
 
   // Toast functions
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false) => {
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
     setToastMessage(message);
     setToastIsError(isError);
     setToastShowLoading(showLoading);
+    setToastIsSuccess(isSuccess);
     setToastVisible(true);
   }, []);
 
@@ -131,20 +133,27 @@ const PerpsScreen = () => {
 
   const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition } = usePerpsPositions();
 
-  // Create wrapper functions to match expected signatures
-  const handleClosePositionWrapper = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    try {
-      await handleClosePosition(marketIndex);
-      return { success: true, message: 'Position closed successfully' };
-    } catch (error) {
-      return { success: false, message: error instanceof Error ? error.message : 'Failed to close position' };
-    }
-  }, [handleClosePosition]);
-
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean = false): Promise<Position[] | undefined> => {
-    fetchUserPositions(); // Refresh positions
-    return positions; // Return current positions from state
-  }, [fetchUserPositions, positions]);
+    try {
+      // Trigger the refresh
+      await fetchUserPositions();
+
+      // Give Redux state a moment to update
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      // Get the latest state directly from the store
+      const { store } = require('@/shared/state/store');
+      const state = store.getState();
+      const walletAddress = state.auth.address;
+      if (walletAddress) {
+        return state.perpsPositions.positions[walletAddress] || [];
+      }
+      return [];
+    } catch (error) {
+      console.error('Error in fetchPositionsWrapper:', error);
+      return undefined;
+    }
+  }, [fetchUserPositions]);
 
   // Create a simple handleEditStopLoss function as a placeholder
   const handleEditStopLoss = useCallback((position: any) => {
@@ -180,6 +189,15 @@ const PerpsScreen = () => {
       }
     };
   }, []);
+
+  // Auto-fetch perp balance data on component mount and wallet change
+  useEffect(() => {
+    if (walletAddress) {
+      console.log('🚀 PerpsScreen: Auto-fetching perp balance data for wallet:', walletAddress);
+      // Use the comprehensive refresh that includes perp data
+      refreshAllData();
+    }
+  }, [walletAddress, refreshAllData]);
 
   // Pan responder for market modal
   const pan = useRef(new Animated.ValueXY()).current;
@@ -276,16 +294,29 @@ const PerpsScreen = () => {
       });
 
       // Store initial state
-      positionPollingRef.current.initialPositions = [...positions];
       positionPollingRef.current.marketIndex = selectedMarket?.contract_index;
       positionPollingRef.current.isLong = leverageDrawerIsLong;
 
       // Pass the direction explicitly to avoid race condition with state updates
-      const success = await handlePlaceOrder(leverage, leverageDrawerIsLong);
+      const result = await handlePlaceOrder(leverage, leverageDrawerIsLong);
 
-      if (success) {
+      if (result.success) {
         // Start polling for position confirmation
         console.log('🔄 Starting position polling...');
+
+        // Get fresh initial positions before polling
+        await fetchUserPositions();
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        // Store current positions as initial state
+        const { auth, perpsPositions } = require('@/shared/state/store').store.getState();
+        const walletAddress = auth?.address;
+        
+        if (walletAddress) {
+          const currentInitialPositions = perpsPositions?.positions?.[walletAddress] || [];
+          positionPollingRef.current.initialPositions = [...currentInitialPositions];
+          console.log(`📊 Stored ${currentInitialPositions.length} initial positions before polling`);
+        }
 
         // Show order filling toast with loading
         showToast('Your order is getting filled...', false, true);
@@ -295,7 +326,7 @@ const PerpsScreen = () => {
         let positionFound = false;
 
         // Clear any existing polling
-        if (positionPollingRef.current.interval) {
+        if (positionPollingRef.current?.interval) {
           clearInterval(positionPollingRef.current.interval);
         }
 
@@ -309,58 +340,95 @@ const PerpsScreen = () => {
           pollCount++;
 
           try {
-            // Fetch latest positions - just refresh, don't expect return value
-            fetchUserPositions();
+            console.log(`📊 Polling attempt ${pollCount}: Fetching fresh positions...`);
             
-            // Get current positions from state instead
-            const currentPositions = positions || [];
+            // Force refresh positions
+            await fetchUserPositions();
+            
+            // Give the fetch a moment to complete
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            
+            // Get fresh positions from Redux state - FIX: Use correct path
+            const state = require('@/shared/state/store').store.getState();
+            const walletAddr = state.auth?.address;
+            
+            if (!walletAddr) {
+              console.warn('No wallet address available');
+              return;
+            }
 
-            // Check the positions immediately
-            const initialCount = positionPollingRef.current.initialPositions.length;
-            const currentCount = currentPositions.length;
+            // FIX: Access positions correctly from Redux state
+            const currentPositions = state.perpsPositions?.positions?.[walletAddr] || [];
+
+            // Check the positions with safety checks
+            const initialCount = positionPollingRef.current?.initialPositions?.length || 0;
+            const currentCount = currentPositions?.length || 0;
 
             console.log(`📊 Polling attempt ${pollCount}: initial=${initialCount}, current=${currentCount}`);
-            console.log('Current positions:', currentPositions.map((p: Position) => ({
-              market: p.market,
-              direction: p.direction,
-              marketIndex: p.marketIndex,
-              baseAssetAmount: p.baseAssetAmount
+            console.log('Current positions:', currentPositions.map((p: any) => ({
+              market: p?.market || 'unknown',
+              direction: p?.direction || 'unknown',
+              marketIndex: p?.marketIndex || 'unknown',
+              baseAssetAmount: p?.baseAssetAmount || 0
             })));
 
             // Look for new position or updated position for this market
-            const targetMarketIndex = positionPollingRef.current.marketIndex;
-            const targetDirection = positionPollingRef.current.isLong ? 'LONG' : 'SHORT';
+            const targetMarketIndex = positionPollingRef.current?.marketIndex;
+            const targetDirection = positionPollingRef.current?.isLong ? 'LONG' : 'SHORT';
 
             console.log(`Looking for position: marketIndex=${targetMarketIndex}, direction=${targetDirection}`);
 
-            // Find position for this market with matching direction
-            const marketPosition = currentPositions.find((p: Position) =>
-              p.marketIndex === targetMarketIndex &&
-              p.direction === targetDirection
-            );
+            // Find position for this market with matching direction AND meaningful base asset amount
+            const marketPosition = currentPositions.find((p: any) => {
+              if (!p) return false;
+              
+              return (
+                p.marketIndex === targetMarketIndex &&
+                p.direction === targetDirection &&
+                Math.abs(p.baseAssetAmount || 0) > 0.001 // Position must have meaningful size
+              );
+            });
 
             if (marketPosition) {
-              console.log('Found market position:', marketPosition);
+              console.log('✅ Found market position:', marketPosition);
 
-              // Check if this position is new (not in initial positions)
-              const isNewPosition = !positionPollingRef.current.initialPositions.some(p =>
-                p.marketIndex === marketPosition.marketIndex &&
-                p.direction === marketPosition.direction &&
-                Math.abs(p.baseAssetAmount - marketPosition.baseAssetAmount) < 0.0001
-              );
+              // Check if this position is new (not in initial positions) or increased in size
+              const initialPositions = positionPollingRef.current?.initialPositions || [];
+              const initialPosition = initialPositions.find((p: any) => {
+                if (!p || !marketPosition) return false;
+                return (
+                  p.marketIndex === marketPosition.marketIndex &&
+                  p.direction === marketPosition.direction
+                );
+              });
 
-              console.log('Is new position?', isNewPosition);
+              let isNewOrIncreasedPosition = false;
+              
+              if (!initialPosition) {
+                // Completely new position
+                isNewOrIncreasedPosition = true;
+                console.log('✅ This is a completely new position');
+              } else {
+                // Check if position size increased significantly
+                const currentAmount = marketPosition.baseAssetAmount || 0;
+                const initialAmount = initialPosition.baseAssetAmount || 0;
+                const sizeDifference = Math.abs(currentAmount - initialAmount);
+                if (sizeDifference > 0.01) { // Allow for small rounding differences
+                  isNewOrIncreasedPosition = true;
+                  console.log(`✅ Position size increased by ${sizeDifference.toFixed(4)}`);
+                }
+              }
 
-              if (isNewPosition || currentCount > initialCount) {
+              if (isNewOrIncreasedPosition) {
                 // Position confirmed!
                 positionFound = true;
 
-                if (positionPollingRef.current.interval) {
+                if (positionPollingRef.current?.interval) {
                   clearInterval(positionPollingRef.current.interval);
                   positionPollingRef.current.interval = null;
                 }
 
-                console.log('✅ Position confirmed!');
+                console.log('🎉 Order confirmed - position detected!');
 
                 // Clear pending order info
                 setPendingOrderInfo(undefined);
@@ -373,8 +441,8 @@ const PerpsScreen = () => {
                   console.warn('Failed to refresh perp balance:', error);
                 }
 
-                // Show success message without loading
-                showToast('Order placed successfully!', false, false);
+                // Show success message with green color
+                showToast('Order placed successfully!', false, false, true);
 
                 // Hide toast after 3 seconds
                 setTimeout(() => {
@@ -382,7 +450,11 @@ const PerpsScreen = () => {
                 }, 3000);
 
                 return;
+              } else {
+                console.log('Position exists but no meaningful change detected');
               }
+            } else {
+              console.log('No matching position found yet');
             }
 
             // Update progress toast every 6 seconds with loading
@@ -398,7 +470,7 @@ const PerpsScreen = () => {
 
             // Check if we've reached max polls
             if (pollCount >= maxPolls && !positionFound) {
-              if (positionPollingRef.current.interval) {
+              if (positionPollingRef.current?.interval) {
                 clearInterval(positionPollingRef.current.interval);
                 positionPollingRef.current.interval = null;
               }
@@ -419,7 +491,7 @@ const PerpsScreen = () => {
           } catch (error) {
             console.error('Error during position polling:', error);
 
-            if (positionPollingRef.current.interval) {
+            if (positionPollingRef.current?.interval) {
               clearInterval(positionPollingRef.current.interval);
               positionPollingRef.current.interval = null;
             }
@@ -445,14 +517,14 @@ const PerpsScreen = () => {
         setPendingOrderInfo(undefined);
 
         // Show error without loading
-        showToast('Failed to place order', true, false);
+        showToast(result.message || 'Failed to place order', true, false);
         setTimeout(() => {
           hideToast();
         }, 3000);
 
         return {
           success: false,
-          message: 'Failed to place order'
+          message: result.message || 'Failed to place order'
         };
       }
     } catch (error) {
@@ -662,7 +734,7 @@ const PerpsScreen = () => {
             <Positions
               positions={positions}
               isLoadingPositions={isLoadingPositions}
-              onClosePosition={handleClosePositionWrapper}
+              onClosePosition={handleClosePosition}
               onEditStopLoss={handleEditStopLoss}
               onRefresh={handleRefreshPositions}
               onPricesUpdated={handlePricesUpdated}
@@ -690,6 +762,7 @@ const PerpsScreen = () => {
         isVisible={toastVisible}
         message={toastMessage}
         isError={toastIsError}
+        isSuccess={toastIsSuccess}
         onHide={hideToast}
         showLoading={toastShowLoading}
         autoHide={!toastShowLoading} // Don't auto-hide when loading

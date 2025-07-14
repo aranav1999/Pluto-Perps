@@ -1,5 +1,4 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { 
@@ -7,16 +6,13 @@ import {
   selectLoadingByWallet,
   selectErrorByWallet,
   selectHasUserAccountByWallet,
-  selectIsDataStaleByWallet
+  selectIsDataStaleByWallet,
+  selectIsDriftServiceReady
 } from '@/shared/state/perpsPositions/selectors';
 import { 
   fetchUserPositions,
   closePosition
 } from '@/shared/state/perpsPositions/reducer';
-import { 
-  selectIsDriftServiceReady, 
-  selectHasDriftUserAccount 
-} from '@/shared/state/driftService/selectors';
 import { Position } from '@/shared/state/perpsPositions/types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
@@ -44,7 +40,9 @@ export const usePerpsPositions = () => {
   
   // Get drift service state from Redux
   const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
-  const hasDriftUserAccountRedux = useAppSelector(selectHasDriftUserAccount);
+  const hasDriftUserAccountRedux = useAppSelector((state) => 
+    walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
+  );
   
   // Check drift service readiness directly from UnifiedDriftManager as fallback
   const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
@@ -142,52 +140,39 @@ export const usePerpsPositions = () => {
   }, [walletAddress, dispatch]);
   
   // Close position handler
-  const handleClosePosition = useCallback(async (marketIndex: number) => {
+  const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
     if (!driftService || !walletAddress) {
-      Alert.alert('Error', 'Service not ready');
-      return;
+      return { success: false, message: 'Service not ready' };
     }
 
-    Alert.alert(
-      'Close Position',
-      'Are you sure you want to close this position at market price?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Close',
-          onPress: async () => {
-            setClosingPositions(prev => ({ ...prev, [marketIndex]: true }));
-            
-            try {
-              console.log(`Closing position for market ${marketIndex}...`);
-              
-              // Dispatch the close position action with proper payload
-              const result = await dispatch(closePosition({ 
-                walletAddress, 
-                marketIndex 
-              }) as any);
-              
-              if (result.meta.requestStatus === 'fulfilled') {
-                Alert.alert('Success', 'Position closed successfully');
-                // Refresh positions after closing
-                refreshUserPositions();
-              } else {
-                throw new Error(result.payload || 'Failed to close position');
-              }
-            } catch (error) {
-              console.error('Error closing position:', error);
-              Alert.alert(
-                'Error',
-                error instanceof Error ? error.message : 'Failed to close position'
-              );
-            } finally {
-              setClosingPositions(prev => ({ ...prev, [marketIndex]: false }));
-            }
-          },
-          style: 'destructive'
-        }
-      ]
-    );
+    setClosingPositions(prev => ({ ...prev, [marketIndex]: true }));
+    
+    try {
+      console.log(`Closing position for market ${marketIndex}...`);
+      
+      // Dispatch the close position action with proper payload
+      const result = await dispatch(closePosition({ 
+        walletAddress, 
+        marketIndex 
+      }) as any);
+      
+      if (result.meta.requestStatus === 'fulfilled') {
+        console.log('Position closed successfully');
+        // Refresh positions after closing
+        refreshUserPositions();
+        return { success: true, message: 'Position closed successfully' };
+      } else {
+        const errorMessage = result.payload || 'Failed to close position';
+        console.error('Error closing position:', errorMessage);
+        return { success: false, message: errorMessage };
+      }
+    } catch (error) {
+      console.error('Error closing position:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
+      return { success: false, message: errorMessage };
+    } finally {
+      setClosingPositions(prev => ({ ...prev, [marketIndex]: false }));
+    }
   }, [driftService, walletAddress, dispatch, refreshUserPositions]);
   
   // Calculate total unrealized PnL

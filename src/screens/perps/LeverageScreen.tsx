@@ -81,11 +81,11 @@ const LeverageScreen = () => {
                 baseAssetAmount: `${baseAssetAmount} SOL`
             });
 
-            // Place the order using Swift API
+            // Place the order using Swift API with correct base asset amount
             const result = await driftService.placeSwiftMarketOrder(
                 marketIndex,
                 isLong ? PositionDirection.LONG : PositionDirection.SHORT,
-                baseAssetAmount
+                baseAssetAmount // Pass base asset amount, not collateral amount!
             );
 
             console.log('Order placed:', result);

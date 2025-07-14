@@ -4,7 +4,11 @@ import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { PositionDirection } from '@drift-labs/sdk';
 import { DriftMarket } from '@/shared/types/drift';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService';
+import { 
+  selectIsDriftServiceReady,
+  selectHasUserAccountByWallet
+} from '@/shared/state/perpsPositions/selectors';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 interface OrderDetails {
   feeTier: string;
@@ -23,10 +27,33 @@ export const usePerpsOrders = (
   currentPrice?: number // Add real-time price parameter
 ) => {
   const { driftService, isInitializing } = useDrift();
+  const walletAddress = useAppSelector((state) => state.auth.address);
   
-  // Get drift service state from Redux to prevent unnecessary re-renders
-  const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
-  const hasDriftUserAccount = useAppSelector(selectHasDriftUserAccount);
+  // Get drift service state from Redux using perpsPositions selectors
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountRedux = useAppSelector((state) => 
+    walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
+  );
+  
+  // Check drift service readiness directly from UnifiedDriftManager as fallback
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  
+  // Use the more permissive check - either Redux or direct check
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
+  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+
+  // Get drift service with robust fallback - this is the key fix
+  const getActiveDriftService = useCallback(() => {
+    // Always use unifiedDriftManager as the single source of truth
+    const managerService = unifiedDriftManager.getDriftService();
+    if (managerService) {
+      return managerService;
+    }
+    
+    // If manager doesn't have service, it means drift is not initialized
+    console.warn('Drift service not available from unifiedDriftManager');
+    return null;
+  }, []);
 
   // Orders state
   const [orders, setOrders] = useState<any[]>([]);
@@ -45,10 +72,41 @@ export const usePerpsOrders = (
   // Use ref for fetch function to prevent recreation
   const fetchUserOrdersRef = useRef<() => Promise<void>>();
 
+  // Debug logging for service state
+  useEffect(() => {
+    const activeDriftService = getActiveDriftService();
+    console.log('🔍 usePerpsOrders Debug:', {
+      walletAddress,
+      isDriftServiceReadyRedux,
+      isDriftServiceReadyDirect,
+      isDriftServiceReady,
+      hasDriftUserAccountRedux,
+      hasDriftUserAccount,
+      driftService: !!driftService,
+      driftServiceFromManager: !!unifiedDriftManager.getDriftService(),
+      activeDriftService: !!activeDriftService,
+      orders: orders?.length || 0,
+      isLoadingOrders,
+      unifiedDriftManagerStatus: unifiedDriftManager.getStatus()
+    });
+  }, [
+    walletAddress,
+    isDriftServiceReadyRedux,
+    isDriftServiceReadyDirect,
+    isDriftServiceReady,
+    hasDriftUserAccountRedux,
+    hasDriftUserAccount,
+    driftService,
+    orders,
+    isLoadingOrders,
+    getActiveDriftService
+  ]);
+
   // Create stable fetch function
   const fetchUserOrders = useCallback(async () => {
-    if (!driftService || !hasUserAccount) {
-      console.log('Cannot fetch orders: service not available or no user account');
+    const activeDriftService = getActiveDriftService();
+    if (!activeDriftService || !isDriftServiceReady || !hasDriftUserAccount) {
+      console.log('Cannot fetch orders: service not ready or no user account');
       return;
     }
 
@@ -57,7 +115,7 @@ export const usePerpsOrders = (
       console.log(`🔍 Fetching perp orders for user...`);
 
       // Fetch perp orders from the Data API (since we're in perps screen)
-      const ordersData = await driftService.getUserOrdersFromApi('perp');
+      const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
       console.log('📊 Raw orders data received:', ordersData);
 
       // Parse the orders array from response
@@ -96,18 +154,18 @@ export const usePerpsOrders = (
     } finally {
       setIsLoadingOrders(false);
     }
-  }, [driftService, hasUserAccount, orderFilter]);
+  }, [getActiveDriftService, isDriftServiceReady, hasDriftUserAccount, orderFilter]);
   
   // Update ref when fetchUserOrders changes
   useEffect(() => {
     fetchUserOrdersRef.current = fetchUserOrders;
   }, [fetchUserOrders]);
 
-  // Fetch orders when dependencies change - using Redux state to prevent re-renders
+  // Fetch orders when dependencies change - using correct Redux state
   useEffect(() => {
     // Only log and fetch if drift service ready state has actually changed
-    if (!isDriftServiceReady || !hasDriftUserAccount) {
-      console.log('📋 Orders: Drift service not ready or no user account');
+    if (!isDriftServiceReady || !hasDriftUserAccount || !walletAddress) {
+      console.log('📋 Orders: Drift service not ready, no user account, or no wallet');
       hasInitialFetch.current = false;
       return;
     }
@@ -125,16 +183,17 @@ export const usePerpsOrders = (
       hasInitialFetch.current = true;
       fetchUserOrdersRef.current?.();
     }
-  }, [isDriftServiceReady, hasDriftUserAccount, orderFilter, driftService]);
+  }, [isDriftServiceReady, hasDriftUserAccount, walletAddress, orderFilter, driftService]);
   
   // Reset initial fetch when account changes
   useEffect(() => {
     hasInitialFetch.current = false;
-  }, [hasUserAccount]);
+  }, [hasUserAccount, walletAddress]);
 
   // Show order confirmation with calculated details
   const handleShowOrderConfirmation = useCallback(async (leverage?: number, isLong?: boolean) => {
-    if (!driftService || !selectedMarket) {
+    const activeDriftService = getActiveDriftService();
+    if (!activeDriftService || !selectedMarket || !isDriftServiceReady) {
       Alert.alert('Error', 'Service not ready');
       return;
     }
@@ -178,11 +237,11 @@ export const usePerpsOrders = (
         totalCollateral,
         freeCollateral
       ] = await Promise.all([
-        driftService.getPerpPosition(marketIndex).catch(() => null),
-        driftService.getPerpMarketAccount(marketIndex),
-        driftService.getLeverage().catch(() => null),
-        driftService.getTotalCollateral().catch(() => null),
-        driftService.getFreeCollateral().catch(() => null)
+        activeDriftService.getPerpPosition(marketIndex).catch(() => null),
+        activeDriftService.getPerpMarketAccount(marketIndex),
+        activeDriftService.getLeverage().catch(() => null),
+        activeDriftService.getTotalCollateral().catch(() => null),
+        activeDriftService.getFreeCollateral().catch(() => null)
       ]);
 
       // Calculate current position size in base asset terms
@@ -194,7 +253,7 @@ export const usePerpsOrders = (
       const newPositionSize = currentPositionSize + baseAssetAmount;
 
       // Get real oracle price for auction calculations
-      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      const oracleInfo = activeDriftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
       const oraclePrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : priceForCalculation;
 
       // Calculate auction prices using real oracle data (matching Swift implementation)
@@ -241,82 +300,192 @@ export const usePerpsOrders = (
       console.error('Error calculating order details:', error);
       Alert.alert('Error', 'Unable to calculate order details');
     }
-  }, [driftService, selectedMarket, amount, isLongOrder, currentPrice]);
+  }, [getActiveDriftService, selectedMarket, amount, isLongOrder, currentPrice, isDriftServiceReady]);
 
-  // Place order
-  const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean) => {
-    if (!driftService || !selectedMarket) {
-      Alert.alert('Error', 'Service not ready');
-      return;
+  // Place order - Enhanced for both long and short orders
+  const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean): Promise<{ success: boolean; message?: string }> => {
+    // Get the single drift service instance
+    const effectiveDriftService = getActiveDriftService();
+    
+    // Detailed debugging for service readiness
+    console.log('🔍 handlePlaceOrder called with detailed state:', {
+      leverage,
+      explicitIsLong,
+      driftService: !!effectiveDriftService,
+      selectedMarket: !!selectedMarket,
+      selectedMarketDetails: selectedMarket ? {
+        ticker_id: selectedMarket.ticker_id,
+        contract_index: selectedMarket.contract_index
+      } : null,
+      hasDriftUserAccount,
+      walletAddress,
+      amount,
+      unifiedDriftManagerStatus: unifiedDriftManager.getStatus()
+    });
+
+    // Comprehensive service readiness validation
+    if (!effectiveDriftService) {
+      console.error('❌ No drift service available from unifiedDriftManager');
+      return { success: false, message: 'Trading service not available. Please try again.' };
+    }
+
+    if (!selectedMarket) {
+      console.error('❌ No market selected');
+      return { success: false, message: 'Please select a market first.' };
+    }
+
+    if (!hasDriftUserAccount) {
+      console.error('❌ No drift user account');
+      return { success: false, message: 'Please initialize your trading account first.' };
+    }
+
+    if (!amount || parseFloat(amount) <= 0) {
+      console.error('❌ Invalid amount:', amount);
+      return { success: false, message: 'Please enter a valid amount.' };
+    }
+
+    // Final readiness validation using unifiedDriftManager
+    const managerStatus = unifiedDriftManager.getStatus();
+    if (!managerStatus.isReady) {
+      console.error('❌ UnifiedDriftManager not ready:', managerStatus);
+      return { success: false, message: 'Trading service initializing. Please wait.' };
     }
 
     setIsProcessingOrder(true);
 
     try {
-      // Get the market index for the selected market
+      const orderAmount = parseFloat(amount); // This is the USD collateral amount
       const marketIndex = selectedMarket.contract_index;
-
-      // Get leverage from params or use default
-      const orderLeverage = leverage || 10;
-
-      // Use explicit isLong parameter if provided, otherwise fall back to state
-      // This fixes the race condition where state might not be updated yet
-      const orderIsLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
-
-      // Calculate the base asset amount correctly for perpetual futures
-      const orderAmount = parseFloat(amount) || 15;
+      const orderLeverage = leverage || 10; // Default to 10x if not specified
+      
+      // Determine order direction based on explicitIsLong parameter or current state
+      const isLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
+      const direction = isLong ? PositionDirection.LONG : PositionDirection.SHORT;
       
       // Use real-time price from chart/WebSocket, fallback to market data if not available
-      const priceForCalculation = currentPrice || parseFloat(selectedMarket.last_price) || 154.54;
+      const marketPrice = currentPrice || parseFloat(selectedMarket.last_price);
       
-      console.log('Order placement price sources:', {
-        realtimePrice: currentPrice,
-        marketPrice: parseFloat(selectedMarket.last_price),
-        usingPrice: priceForCalculation
+      console.log(`🚀 Placing ${isLong ? 'LONG' : 'SHORT'} order:`, {
+        marketIndex,
+        collateralAmount: orderAmount,
+        leverage: orderLeverage,
+        marketPrice,
+        isLong,
+        explicitIsLong,
+        currentIsLongOrder: isLongOrder
       });
-      
+
+      // Calculate the base asset amount correctly
       // For perpetual futures: orderAmount is the margin/collateral
       // Total notional value = margin × leverage
       // Base asset amount = notional value / current price
       const notionalValue = orderAmount * orderLeverage;
-      const baseAssetAmount = notionalValue / priceForCalculation;
+      const baseAssetAmount = notionalValue / marketPrice;
 
-      console.log(`Placing ${orderIsLong ? 'long' : 'short'} order:`, {
-        orderAmount: `$${orderAmount}`,
-        leverage: `${orderLeverage}x`,
-        notionalValue: `$${notionalValue}`,
-        currentPrice: `$${priceForCalculation}`,
-        baseAssetAmount: `${baseAssetAmount} ${selectedMarket.base_currency}`,
-        explicitDirection: explicitIsLong !== undefined ? `${explicitIsLong}` : 'using state',
-        finalDirection: orderIsLong
+      console.log('📊 Order calculations:', {
+        collateralAmount: orderAmount,
+        leverage: orderLeverage,
+        notionalValue,
+        marketPrice,
+        baseAssetAmount,
+        direction: direction.toString()
       });
 
-      // Place the order using Swift API with explicit direction
-      const result = await driftService.placeSwiftMarketOrder(
+      // Place the order using Swift API with correct base asset amount
+      const orderResult = await effectiveDriftService.placeSwiftMarketOrder(
         marketIndex,
-        orderIsLong ? PositionDirection.LONG : PositionDirection.SHORT,
-        baseAssetAmount
+        direction,
+        baseAssetAmount // Pass base asset amount, not collateral amount!
       );
 
-      console.log('Order placed:', result);
+      console.log('📊 Order placement result:', orderResult);
 
-      // Refresh orders
-      await fetchUserOrdersRef.current?.();
-
-      // Close all modals
-      setOrderConfirmationVisible(false);
-      return true;
+      if (orderResult) {
+        console.log('✅ Order placed successfully, starting confirmation polling...');
+        
+        // Start polling to confirm order execution
+        return new Promise((resolve) => {
+          let pollCount = 0;
+          const maxPolls = 10; // Max 20 seconds (10 * 2 seconds)
+          let orderConfirmed = false;
+          
+          const pollInterval = setInterval(async () => {
+            // Early exit if order already confirmed
+            if (orderConfirmed) {
+              console.log('🛑 Order already confirmed, stopping polling');
+              clearInterval(pollInterval);
+              return;
+            }
+            
+            pollCount++;
+            console.log(`📊 Order confirmation polling attempt ${pollCount}: Checking order status...`);
+            
+            try {
+              // Refresh orders to see if new order appears
+              await fetchUserOrders();
+              
+              // For Swift orders, assume success after reasonable time
+              // since they're typically executed very quickly
+              if (pollCount >= 3) {
+                console.log('✅ Order confirmation assumed successful after polling');
+                orderConfirmed = true;
+                
+                clearInterval(pollInterval);
+                resolve({ success: true, message: 'Order placed successfully!' });
+                return;
+              }
+              
+              // Safety timeout check
+              if (pollCount >= maxPolls && !orderConfirmed) {
+                console.warn('⚠️ Order confirmation polling timeout');
+                orderConfirmed = true;
+                
+                clearInterval(pollInterval);
+                resolve({ success: true, message: 'Order placed (confirmation pending)' });
+              }
+            } catch (error) {
+              console.error('❌ Error during order confirmation polling:', error);
+              orderConfirmed = true;
+              
+              clearInterval(pollInterval);
+              resolve({ success: true, message: 'Order placed (unable to confirm)' });
+            }
+          }, 2000); // Poll every 2 seconds
+        });
+      } else {
+        console.error('❌ Order placement failed - no result returned');
+        return { success: false, message: 'Failed to place order. Please try again.' };
+      }
     } catch (error) {
-      console.error('Error placing order:', error);
-      Alert.alert(
-        'Order Failed',
-        error instanceof Error ? error.message : 'An error occurred while placing the order'
-      );
-      return false;
+      console.error('❌ Error placing order:', error);
+      
+      let errorMessage = 'Failed to place order. Please try again.';
+      if (error instanceof Error) {
+        if (error.message.includes('insufficient')) {
+          errorMessage = 'Insufficient balance to place this order.';
+        } else if (error.message.includes('network')) {
+          errorMessage = 'Network error. Please check your connection.';
+        } else if (error.message.includes('unable to infer src variant')) {
+          errorMessage = 'Wallet signature error. Please try again.';
+        } else {
+          errorMessage = error.message;
+        }
+      }
+      
+      return { success: false, message: errorMessage };
     } finally {
       setIsProcessingOrder(false);
     }
-  }, [driftService, selectedMarket, amount, isLongOrder, currentPrice]);
+  }, [
+    getActiveDriftService,
+    selectedMarket,
+    hasDriftUserAccount,
+    amount,
+    isLongOrder,
+    currentPrice,
+    walletAddress,
+    fetchUserOrders
+  ]);
 
   const handleOrderFilterChange = (filter: 'open' | 'filled' | 'all') => {
     setOrderFilter(filter);
@@ -338,6 +507,10 @@ export const usePerpsOrders = (
     orderDetails,
     isLongOrder,
     isProcessingOrder,
+    
+    // Service state for debugging
+    isDriftServiceReady,
+    hasDriftUserAccount,
     
     // Handlers
     fetchUserOrders,

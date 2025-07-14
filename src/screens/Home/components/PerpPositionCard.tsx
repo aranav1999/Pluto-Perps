@@ -34,7 +34,7 @@ interface PerpPositionCardProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean) => void;
+  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
   hideToast: () => void;
   positions?: Position[];
   fetchPositions?: (forceRefresh: boolean) => Promise<Position[] | undefined>;
@@ -172,16 +172,23 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         // Clear any existing polling
         if (positionPollingRef.current.interval) {
           clearInterval(positionPollingRef.current.interval);
+          positionPollingRef.current.interval = null;
         }
         
         // Start new polling
         positionPollingRef.current.interval = setInterval(async () => {
-          // Don't continue if position already confirmed closed
+          // Early exit if position already confirmed closed
           if (positionClosed) {
+            console.log('🛑 Position already confirmed closed, stopping polling');
+            if (positionPollingRef.current.interval) {
+              clearInterval(positionPollingRef.current.interval);
+              positionPollingRef.current.interval = null;
+            }
             return;
           }
           
           pollCount++;
+          console.log(`📊 Polling attempt ${pollCount}: Checking position closure...`);
           
           try {
             // If we have fetchPositions callback, use it to check if position still exists
@@ -190,28 +197,33 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               
               // Handle case where freshPositions might be undefined
               if (!freshPositions) {
-                console.log('No positions returned from fetch');
+                console.log('❌ No positions returned from fetch, continuing polling...');
                 return;
               }
               
-              // Check if our position still exists
+              console.log(`📊 Current positions: ${JSON.stringify(freshPositions.map(p => ({ marketIndex: p.marketIndex, direction: p.direction, baseAssetAmount: p.baseAssetAmount })))}`);
+              console.log(`🔍 Looking for position: marketIndex=${position.marketIndex}, direction=${position.direction}`);
+              
+              // Check if our position still exists AND has meaningful base asset amount
               const positionStillExists = freshPositions.some(p => 
                 p.marketIndex === position.marketIndex && 
-                p.direction === position.direction
+                p.direction === position.direction &&
+                Math.abs(p.baseAssetAmount) > 0.001 // Position is meaningfully open
               );
               
               console.log(`📊 Polling attempt ${pollCount}: Position exists = ${positionStillExists}`);
               
               if (!positionStillExists) {
                 // Position confirmed closed!
+                console.log('✅ Position closure confirmed! Setting positionClosed = true');
                 positionClosed = true;
                 
+                // Clear interval immediately
                 if (positionPollingRef.current.interval) {
                   clearInterval(positionPollingRef.current.interval);
                   positionPollingRef.current.interval = null;
+                  console.log('🛑 Polling interval cleared');
                 }
-                
-                console.log('✅ Position closure confirmed!');
                 
                 // Refresh balance after position closure is confirmed
                 console.log('🔄 Refreshing perp balance after position closure');
@@ -226,18 +238,23 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 // Stop polling shimmer
                 setIsPollingForClosure(false);
                 
-                // Show success message without loading
-                showToast('Position closed successfully!', false, false);
+                // Show success message with success state
+                showToast('Position closed successfully!', false, false, true);
                 
-                // Hide toast after 3 seconds
+                // Auto-hide success toast after 3 seconds
                 setTimeout(() => {
                   hideToast();
                 }, 3000);
                 
                 return;
               }
+              
+              // Continue polling if position still exists
+              console.log(`⏳ Position still exists, continuing polling (attempt ${pollCount}/${maxPolls})`);
+              
             } else {
               // Fallback to timer-based approach if no fetch callback
+              console.log(`⏳ Using timer-based fallback (attempt ${pollCount}/3)`);
               if (pollCount >= 3) {
                 positionClosed = true;
                 
@@ -249,7 +266,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 console.log('✅ Position closure confirmed (timer-based)!');
                 
                 // Refresh balance after position closure is confirmed
-                console.log('🔄 Refreshing perp balance after position closure (timer-based)');
                 if (refreshPerpBalance) {
                   try {
                     await refreshPerpBalance();
@@ -261,10 +277,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 // Stop polling shimmer
                 setIsPollingForClosure(false);
                 
-                // Show success message without loading
-                showToast('Position closed successfully!', false, false);
+                // Show success message with success state
+                showToast('Position closed successfully!', false, false, true);
                 
-                // Hide toast after 3 seconds
+                // Auto-hide success toast after 3 seconds
                 setTimeout(() => {
                   hideToast();
                 }, 3000);
@@ -286,17 +302,20 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             
             // Safety timeout check
             if (pollCount >= maxPolls && !positionClosed) {
+              console.warn('⚠️ Position closure polling timeout reached');
+              
+              // Mark as closed to prevent further polling
+              positionClosed = true;
+              
               if (positionPollingRef.current.interval) {
                 clearInterval(positionPollingRef.current.interval);
                 positionPollingRef.current.interval = null;
               }
               
-              console.warn('⚠️ Position closure polling timeout');
-              
               // Stop polling shimmer
               setIsPollingForClosure(false);
               
-              // Show timeout message without loading
+              // Show timeout message
               showToast('Position closed but confirmation pending. Please refresh.', false, false);
               
               setTimeout(() => {
@@ -304,7 +323,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               }, 4000);
             }
           } catch (error) {
-            console.error('Error during position polling:', error);
+            console.error('❌ Error during position polling:', error);
+            
+            // Stop polling on error
+            positionClosed = true;
             
             if (positionPollingRef.current.interval) {
               clearInterval(positionPollingRef.current.interval);
@@ -314,7 +336,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             // Stop polling shimmer
             setIsPollingForClosure(false);
             
-            // Show error without loading
+            // Show error message
             showToast('Position closed but unable to confirm. Please check your positions.', true, false);
             
             setTimeout(() => {
@@ -327,19 +349,19 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         // Stop polling shimmer on error
         setIsPollingForClosure(false);
         
-        // Show error without loading
+        // Show error message
         showToast(result.message || 'Failed to close position', true, false);
         setTimeout(() => {
           hideToast();
         }, 3000);
       }
     } catch (error) {
-      console.error('Error closing position:', error);
+      console.error('❌ Error closing position:', error);
       
       // Stop polling shimmer on error
       setIsPollingForClosure(false);
       
-      // Show error without loading
+      // Show error message
       showToast(error instanceof Error ? error.message : 'Failed to close position', true, false);
       setTimeout(() => {
         hideToast();

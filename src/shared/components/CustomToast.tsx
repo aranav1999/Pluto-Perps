@@ -18,6 +18,7 @@ interface CustomToastProps {
   isVisible: boolean;
   message: string;
   isError?: boolean;
+  isSuccess?: boolean; // Add success state
   onHide?: () => void;
   showLoading?: boolean;
   autoHide?: boolean;
@@ -27,6 +28,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
   isVisible,
   message,
   isError = false,
+  isSuccess = false, // Add success prop
   onHide,
   showLoading = false,
   autoHide = true,
@@ -160,6 +162,15 @@ const CustomToast: React.FC<CustomToastProps> = ({
       );
     }
 
+    if (isSuccess) {
+      return (
+        <View style={[styles.iconContainer, styles.successIcon]}>
+          <Text style={styles.iconText}>✓</Text>
+        </View>
+      );
+    }
+
+    // Default success icon when no error and no loading
     return (
       <View style={[styles.iconContainer, styles.successIcon]}>
         <Text style={styles.iconText}>✓</Text>
@@ -177,7 +188,10 @@ const CustomToast: React.FC<CustomToastProps> = ({
     if (isError) {
       return ['#FF6B6B', '#FF5252', '#FF3B30'];
     }
-    return ['#4ECDC4', '#44A08D', '#2ECC71'];
+    if (isSuccess) {
+      return ['#00C851', '#007E33', '#00C851']; // Brighter green for success
+    }
+    return ['#4ECDC4', '#44A08D', '#2ECC71']; // Default teal/green
   };
 
   return (
