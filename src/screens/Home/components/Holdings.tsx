@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import LottieView from 'lottie-react-native';
@@ -19,6 +19,7 @@ import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 import { CashSection } from './CashSection';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -51,7 +52,7 @@ interface HoldingsProps {
   balanceSectionLoading: boolean;
 }
 
-export const Holdings: React.FC<HoldingsProps> = ({
+export const Holdings: React.FC<HoldingsProps> = React.memo(({
   activeTab,
   setActiveTab,
   tokens,
@@ -82,30 +83,78 @@ export const Holdings: React.FC<HoldingsProps> = ({
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
 
-
+  // Get drift service state from Redux to determine if drift is initializing
+  const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
+  
+  // Check drift service readiness from Redux state
+  const driftServiceReadyRedux = useAppSelector(state => state.perpsPositions.isDriftServiceReady);
+  const driftServiceReady = driftServiceReadyRedux;
+  
+  // Debug logging for drift service state
+  useEffect(() => {
+    const status = unifiedDriftManager.getStatus();
+    console.log('🔍 Holdings Debug - Drift Service Status:', {
+      isDriftInitializing,
+      driftServiceReadyRedux,
+      driftServiceReady,
+      hasDriftUserAccount,
+      activeTab,
+      showPerpsTabSkeleton: activeTab === 'perps' && (isDriftInitializing || !driftServiceReady),
+      unifiedDriftManagerStatus: status
+    });
+  }, [isDriftInitializing, driftServiceReadyRedux, driftServiceReady, hasDriftUserAccount, activeTab]);
+  
+  // Determine if we should show skeleton for perps tab
+  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
 
   // Get balance refresh functions
   const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
-  // Get markets data for positions
+  // Get markets data for positions - memoized to prevent unnecessary re-renders
   const { markets } = usePerpsData();
+  
+  // Memoize markets to prevent unnecessary re-renders from object recreation
+  const stableMarkets = useMemo(() => markets, [markets]);
 
-  // Use the centralized perps positions hook
-  const { positions, isLoadingPositions, handleClosePosition, fetchUserPositions } = usePerpsPositions(
-    markets,
-    hasDriftUserAccount
-  );
+  // Only initialize positions hook if drift service is ready and we're on perps tab
+  const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
 
-  // ✅ Enhanced refresh function that refreshes both positions and balances
-  const handleRefreshPositionsAndBalance = async () => {
-    if (!hasDriftUserAccount) return;
+  // Use the centralized perps positions hook - it manages its own conditions internally
+  const { positions, isLoadingPositions, handleClosePosition, fetchUserPositions } = usePerpsPositions();
+
+  // Create wrapper functions to match PerpPositionCard expected signatures
+  const handleClosePositionWrapper = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
+    try {
+      await handleClosePosition(marketIndex);
+      return { success: true, message: 'Position closed successfully' };
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Failed to close position' };
+    }
+  }, [handleClosePosition]);
+
+  const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
+    try {
+      fetchUserPositions();
+      return positions;
+    } catch (error) {
+      console.error('Error fetching positions:', error);
+      return undefined;
+    }
+  }, [fetchUserPositions, positions]);
+
+  // Prevent automatic refresh if drift service is not ready
+  const handleRefreshPositionsAndBalance = useCallback(async () => {
+    if (!hasDriftUserAccount || !driftServiceReady || isDriftInitializing) {
+      console.log('⏭️ Holdings: Skipping refresh - drift service not ready');
+      return;
+    }
     
     console.log('🔄 Holdings: Force refreshing positions and perp balance');
     
     try {
       // Refresh both positions and perp balance in parallel with force refresh
       const promises = [
-        fetchUserPositions(true), // Force refresh = true
+        fetchUserPositions(), // No force refresh parameter needed
         refreshPerpBalanceOnly()
       ];
       
@@ -114,8 +163,9 @@ export const Holdings: React.FC<HoldingsProps> = ({
     } catch (error) {
       console.error('❌ Holdings: Error during force refresh:', error);
     }
-  };
+  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, refreshPerpBalanceOnly]);
 
+  // Memoize the tab animation effect
   useEffect(() => {
     if (containerWidth > 0) {
       // Calculate available width inside the container (excluding padding)
@@ -130,24 +180,229 @@ export const Holdings: React.FC<HoldingsProps> = ({
         friction: 12,
       }).start();
     }
-  }, [activeTab, containerWidth]);
+  }, [activeTab, containerWidth, slideAnim]);
 
-  const animatedStyle = {
+  // Memoize the animated style calculation
+  const animatedStyle = useMemo(() => ({
     transform: [{ translateX: slideAnim }],
     width: containerWidth > 0 ? (containerWidth - CONTAINER_PADDING) / 2 : 0,
-  };
+  }), [slideAnim, containerWidth]);
+
+  // Memoize the layout handler
+  const handleLayout = useCallback((event: any) => {
+    const newWidth = event.nativeEvent.layout.width;
+    if (containerWidth !== newWidth) {
+      setContainerWidth(newWidth);
+    }
+  }, [containerWidth]);
+
+  // Memoize the holdings tab content
+  const holdingsContent = useMemo(() => {
+    if (balanceSectionLoading && (!tokens || tokens.length === 0)) {
+      return <HoldingsListShimmer />;
+    }
+    
+    if (tokens && tokens.length > 0) {
+      return (
+        <>
+          <View style={styles.tokensContainer}>
+            {visibleTokens.map((token, index) => (
+              <SwipeableTokenItem
+                key={token._stableKey || token.address || index}
+                token={token}
+                index={index}
+                isLast={index === visibleTokens.length - 1}
+                onTokenPress={onTokenPress}
+              />
+            ))}
+            {/* Show message when all tokens are hidden */}
+            {visibleTokens.length === 0 && (
+              <View style={styles.hiddenTokensMessage}>
+                <Text style={styles.hiddenTokensText}>
+                  {t('home.hiddenTokensMessage')}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Manage Tokens Button - Always show when tokens exist in portfolio */}
+          <TouchableOpacity
+            style={styles.manageTokensButton}
+            onPress={onManageTokens}
+          >
+            <View style={styles.manageTokensIcon}>
+              <View style={styles.listIcon}>
+                <View style={styles.listLine} />
+                <View style={styles.listLine} />
+                <View style={styles.listLine} />
+              </View>
+            </View>
+            <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
+          </TouchableOpacity>
+        </>
+      );
+    }
+    
+    // Empty Wallet State
+    return (
+      <View style={styles.emptyWalletContainer}>
+        {/* Subtle background glow effect */}
+        <View style={styles.emptyWalletGlowContainer} />
+
+        {/* Empty Wallet Dog Animation */}
+        <View style={styles.emptyWalletImageContainer}>
+          <LottieView
+            source={dogWakingAnimation}
+            autoPlay={true}
+            loop={true}
+            style={{ width: 120, height: 120 }}
+          />
+        </View>
+
+        <Text style={styles.emptyWalletTitle}>{t('home.emptyWallet.title')}</Text>
+        <Text style={styles.emptyWalletDescription}>
+          {t('home.emptyWallet.description')}
+        </Text>
+      </View>
+    );
+  }, [balanceSectionLoading, tokens, visibleTokens, onTokenPress, onManageTokens, t]);
+
+  // Memoize the perps positions content - only render when drift service is ready
+  const perpsPositionsContent = useMemo(() => {
+    // Show skeleton during drift initialization
+    if (showPerpsTabSkeleton) {
+      return (
+        <View style={styles.tokensContainer}>
+          <PerpsCashShimmer />
+          <HoldingsListShimmer />
+        </View>
+      );
+    }
+
+    // Show shimmer when positions are loading and no cached data
+    if (isLoadingPositions && (!positions || positions.length === 0)) {
+      return <HoldingsListShimmer />;
+    }
+    
+    if (positions && positions.length > 0) {
+      return (
+        <View style={styles.tokensContainer}>
+          {positions.map((position: any, index: number) => (
+            <PerpPositionCard
+              key={`${position.marketIndex}-${position.direction}`}
+              position={position}
+              index={index}
+              isLast={index === positions.length - 1}
+              onClosePosition={handleClosePositionWrapper}
+              formatUsd={formatUsd}
+              getProfitColor={getProfitColor}
+              getProfitPrefix={getProfitPrefix}
+              onPricesUpdated={onPricesUpdated}
+              showToast={showToast}
+              hideToast={hideToast}
+              positions={positions}
+              fetchPositions={fetchPositionsWrapper}
+              refreshPerpBalance={refreshPerpBalanceOnly}
+            />
+          ))}
+        </View>
+      );
+    }
+    
+    return (
+      <View style={styles.noPositionsContainer}>
+        <Text style={styles.noPositionsText}>
+          {isLoadingPositions ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
+        </Text>
+      </View>
+    );
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, handleClosePositionWrapper, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly]);
+
+  // Memoize the perps tab content
+  const perpsTabContent = useMemo(() => {
+    // Show skeleton during drift initialization
+    if (showPerpsTabSkeleton) {
+      return (
+        <View style={styles.perpsContent}>
+          <PerpsCashShimmer />
+          <HoldingsListShimmer />
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.perpsContent}>
+        {/* Cash Section */}
+        <CashSection
+          isDriftLoading={isDriftLoading}
+          driftAvailableCollateral={driftAvailableCollateral}
+          driftUtilizedCollateral={driftUtilizedCollateral}
+          driftUnrealizedProfit={driftUnrealizedProfit}
+          formatUsd={formatUsd}
+          getProfitColor={getProfitColor}
+          getProfitPrefix={getProfitPrefix}
+          onPress={onCashPress}
+        />
+
+        {!hasDriftUserAccount && !isDriftLoading && driftServiceReady && (
+          <View style={styles.noAccountContainer}>
+            <Text style={styles.noAccountText}>
+              No Drift account found. Create one to start trading perps.
+            </Text>
+            <TouchableOpacity
+              style={styles.createAccountButton}
+              onPress={onDriftDeposit}
+            >
+              <BlurView intensity={3} style={styles.buttonBlurView} />
+              <View style={styles.buttonShineContainer}>
+                <LinearGradient
+                  colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                  locations={[0, 0.3, 0.6, 1]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0.7, y: 0.7 }}
+                  style={styles.buttonShineGradient}
+                />
+              </View>
+              <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
+              <Text style={styles.createAccountButtonText}>
+                Create Account
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Open Positions Section */}
+        {hasDriftUserAccount && driftServiceReady && (
+          <View style={styles.positionsSection}>
+            <View style={styles.cashHeader}>
+              <Text style={styles.cashTitle}>Open Positions</Text>
+              <TouchableOpacity
+                style={styles.refreshButton}
+                onPress={handleRefreshPositionsAndBalance}
+                disabled={isLoadingPositions || !driftServiceReady}
+              >
+                <Text style={[
+                  styles.refreshButtonText,
+                  { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
+                ]}>
+                  ↻
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {perpsPositionsContent}
+          </View>
+        )}
+      </View>
+    );
+  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, hasDriftUserAccount, driftServiceReady, onDriftDeposit, handleRefreshPositionsAndBalance, isLoadingPositions, perpsPositionsContent]);
 
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
       <View
         style={styles.tabContainer}
-        onLayout={(event) => {
-          const newWidth = event.nativeEvent.layout.width;
-          if (containerWidth !== newWidth) {
-            setContainerWidth(newWidth);
-          }
-        }}
+        onLayout={handleLayout}
       >
         <BlurView intensity={10} style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
@@ -175,182 +430,27 @@ export const Holdings: React.FC<HoldingsProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Balance Section - Dynamic based on active tab */}
-      <BalanceSection
-        activeTab={activeTab}
-        spotBalance={spotBalance}
-        perpBalance={perpBalance}
-        availableCollateral={driftAvailableCollateral}
-        isLoading={balanceSectionLoading}
-        onTransferToPerps={onDriftDeposit}
-        onTransferToSpot={onTransferToSpot}
-      />
+      {/* Balance Section - Only show when not showing perps skeleton */}
+      {!showPerpsTabSkeleton && (
+        <BalanceSection
+          activeTab={activeTab}
+          spotBalance={spotBalance}
+          perpBalance={perpBalance}
+          availableCollateral={driftAvailableCollateral}
+          isLoading={balanceSectionLoading}
+          onTransferToPerps={onDriftDeposit}
+          onTransferToSpot={onTransferToSpot}
+        />
+      )}
 
       {/* Holdings Tab Content */}
-      {activeTab === 'holdings' && (
-        <>
-          {/* Show shimmer when loading and no cached data */}
-          {balanceSectionLoading && (!tokens || tokens.length === 0) ? (
-            <HoldingsListShimmer />
-          ) : tokens && tokens.length > 0 ? (
-            <>
-              <View style={styles.tokensContainer}>
-                {visibleTokens.map((token, index) => (
-                  <SwipeableTokenItem
-                    key={token._stableKey || token.address || index}
-                    token={token}
-                    index={index}
-                    isLast={index === visibleTokens.length - 1}
-                    onTokenPress={onTokenPress}
-                  />
-                ))}
-                {/* Show message when all tokens are hidden */}
-                {visibleTokens.length === 0 && (
-                  <View style={styles.hiddenTokensMessage}>
-                    <Text style={styles.hiddenTokensText}>
-                      {t('home.hiddenTokensMessage')}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Manage Tokens Button - Always show when tokens exist in portfolio */}
-              <TouchableOpacity
-                style={styles.manageTokensButton}
-                onPress={onManageTokens}
-              >
-                <View style={styles.manageTokensIcon}>
-                  <View style={styles.listIcon}>
-                    <View style={styles.listLine} />
-                    <View style={styles.listLine} />
-                    <View style={styles.listLine} />
-                  </View>
-                </View>
-                <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            /* Empty Wallet State */
-            <View style={styles.emptyWalletContainer}>
-              {/* Subtle background glow effect */}
-              <View style={styles.emptyWalletGlowContainer} />
-
-              {/* Empty Wallet Dog Animation */}
-              <View style={styles.emptyWalletImageContainer}>
-                <LottieView
-                  source={dogWakingAnimation}
-                  autoPlay={true}
-                  loop={true}
-                  style={{ width: 120, height: 120 }}
-                />
-              </View>
-
-              <Text style={styles.emptyWalletTitle}>{t('home.emptyWallet.title')}</Text>
-              <Text style={styles.emptyWalletDescription}>
-                {t('home.emptyWallet.description')}
-              </Text>
-            </View>
-          )}
-        </>
-      )}
+      {activeTab === 'holdings' && holdingsContent}
 
       {/* Perps Tab Content */}
-      {activeTab === 'perps' && (
-        <View style={styles.perpsContent}>
-          {/* Cash Section */}
-          <CashSection
-            isDriftLoading={isDriftLoading}
-            driftAvailableCollateral={driftAvailableCollateral}
-            driftUtilizedCollateral={driftUtilizedCollateral}
-            driftUnrealizedProfit={driftUnrealizedProfit}
-            formatUsd={formatUsd}
-            getProfitColor={getProfitColor}
-            getProfitPrefix={getProfitPrefix}
-            onPress={onCashPress}
-          />
-
-          {!hasDriftUserAccount && !isDriftLoading && (
-            <View style={styles.noAccountContainer}>
-              <Text style={styles.noAccountText}>
-                No Drift account found. Create one to start trading perps.
-              </Text>
-              <TouchableOpacity
-                style={styles.createAccountButton}
-                onPress={onDriftDeposit}
-              >
-                <BlurView intensity={3} style={styles.buttonBlurView} />
-                <View style={styles.buttonShineContainer}>
-                  <LinearGradient
-                    colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-                    locations={[0, 0.3, 0.6, 1]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 0.7, y: 0.7 }}
-                    style={styles.buttonShineGradient}
-                  />
-                </View>
-                <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
-                <Text style={styles.createAccountButtonText}>
-                  Create Account
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* Open Positions Section */}
-          {hasDriftUserAccount && !isDriftLoading && (
-            <View style={styles.positionsSection}>
-              <View style={styles.cashHeader}>
-                <Text style={styles.cashTitle}>Open Positions</Text>
-                <TouchableOpacity
-                  style={styles.refreshButton}
-                  onPress={handleRefreshPositionsAndBalance}
-                  disabled={isLoadingPositions}
-                >
-                  <Text style={[
-                    styles.refreshButtonText,
-                    { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                  ]}>
-                    ↻
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* ✅ Updated logic: Show shimmer only when loading AND no cached data */}
-              {isLoadingPositions && (!positions || positions.length === 0) ? (
-                <HoldingsListShimmer />
-              ) : positions && positions.length > 0 ? (
-                <View style={styles.tokensContainer}>
-                  {positions.map((position: any, index: number) => (
-                    <PerpPositionCard
-                      key={`${position.marketIndex}-${position.direction}`}
-                      position={position}
-                      index={index}
-                      isLast={index === positions.length - 1}
-                      onClosePosition={handleClosePosition}
-                      formatUsd={formatUsd}
-                      getProfitColor={getProfitColor}
-                      getProfitPrefix={getProfitPrefix}
-                      onPricesUpdated={onPricesUpdated}
-                      showToast={showToast}
-                      hideToast={hideToast}
-                      positions={positions}
-                      fetchPositions={fetchUserPositions}
-                      refreshPerpBalance={refreshPerpBalanceOnly}
-                    />
-                  ))}
-                </View>
-              ) : (
-                <View style={styles.noPositionsContainer}>
-                  <Text style={styles.noPositionsText}>
-                    {isLoadingPositions ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-        </View>
-      )}
+      {activeTab === 'perps' && perpsTabContent}
       
     </View>
   );
-}; 
+});
+
+Holdings.displayName = 'Holdings'; 

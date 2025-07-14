@@ -1,180 +1,228 @@
-import { useCallback, useEffect } from 'react';
-import { useNavigation } from '@react-navigation/native';
-import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { DriftMarket } from '@/shared/types/drift';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { Alert } from 'react-native';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
-import {
-  fetchUserPositions,
-  triggerPositionsRefresh,
-  updatePositionPrices,
-  setDriftServiceReady,
-} from '@/shared/state/perpsPositions';
-import {
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { 
   selectPositionsByWallet,
   selectLoadingByWallet,
   selectErrorByWallet,
   selectHasUserAccountByWallet,
-  selectIsDataStaleByWallet,
-} from '@/shared/state/perpsPositions';
+  selectIsDataStaleByWallet
+} from '@/shared/state/perpsPositions/selectors';
+import { 
+  fetchUserPositions,
+  closePosition
+} from '@/shared/state/perpsPositions/reducer';
+import { 
+  selectIsDriftServiceReady, 
+  selectHasDriftUserAccount 
+} from '@/shared/state/driftService/selectors';
 import { Position } from '@/shared/state/perpsPositions/types';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
-export const usePerpsPositions = (
-  markets: DriftMarket[],
-  hasUserAccount: boolean,
-  refreshOrders?: () => void
-) => {
-  const navigation = useNavigation();
+export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
-  const walletAddress = useAppSelector(state => state.auth.address);
-  const { driftService, isInitializing } = useDrift();
-  const { refreshPerpBalanceOnly } = useBalanceRefresh();
-
-  // Get data from Redux
-  const positions = useAppSelector(state => 
+  const { driftService } = useDrift();
+  const walletAddress = useAppSelector((state) => state.auth.address);
+  
+  // Get state from Redux using proper selectors with wallet address
+  const positions = useAppSelector((state) => 
     walletAddress ? selectPositionsByWallet(state, walletAddress) : []
   );
-  const isLoadingPositions = useAppSelector(state => 
+  const isLoadingPositions = useAppSelector((state) => 
     walletAddress ? selectLoadingByWallet(state, walletAddress) : false
   );
-  const error = useAppSelector(state => 
+  const positionsError = useAppSelector((state) => 
     walletAddress ? selectErrorByWallet(state, walletAddress) : null
   );
-  const hasPerpUserAccount = useAppSelector(state => 
+  const hasPerpUserAccount = useAppSelector((state) => 
     walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
   );
-  const isDataStale = useAppSelector(state => 
+  const isDataStale = useAppSelector((state) => 
     walletAddress ? selectIsDataStaleByWallet(state, walletAddress) : true
   );
-
-
-
-  // Update drift service ready state
+  
+  // Get drift service state from Redux
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountRedux = useAppSelector(selectHasDriftUserAccount);
+  
+  // Check drift service readiness directly from UnifiedDriftManager as fallback
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  
+  // Use the more permissive check - either Redux or direct check
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
+  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+  
+  // Debug logging
   useEffect(() => {
-    if (!isInitializing && driftService) {
-      dispatch(setDriftServiceReady(true));
-    } else {
-      dispatch(setDriftServiceReady(false));
+    console.log('🔍 usePerpsPositions Debug:', {
+      walletAddress,
+      isDriftServiceReadyRedux,
+      isDriftServiceReadyDirect,
+      isDriftServiceReady,
+      hasDriftUserAccountRedux,
+      hasDriftUserAccount,
+      driftService: !!driftService,
+      positions: positions?.length || 0,
+      isLoadingPositions,
+      unifiedDriftManagerStatus: unifiedDriftManager.getStatus()
+    });
+  }, [
+    walletAddress,
+    isDriftServiceReadyRedux,
+    isDriftServiceReadyDirect,
+    isDriftServiceReady,
+    hasDriftUserAccountRedux,
+    hasDriftUserAccount,
+    driftService,
+    positions,
+    isLoadingPositions
+  ]);
+  
+  // Local state for position actions
+  const [closingPositions, setClosingPositions] = useState<{ [marketIndex: number]: boolean }>({});
+  
+  // Track initial fetch
+  const hasInitialFetch = useRef(false);
+  const lastFetchTime = useRef<number>(0);
+  
+  // Create stable fetch function
+  const fetchUserPositionsStable = useCallback(() => {
+    if (!isDriftServiceReady || !hasDriftUserAccount || !walletAddress) {
+      console.log('Cannot fetch positions: service not ready, no user account, or no wallet');
+      return;
     }
-  }, [driftService, isInitializing, dispatch]);
-
-  // Fetch user positions with optional force refresh
-  const fetchUserPositionsCallback = useCallback(async (forceRefresh: boolean = false) => {
-    if (!walletAddress || !driftService || isInitializing) {
-      console.log('Cannot fetch positions: missing requirements', {
-        walletAddress: !!walletAddress,
-        driftService: !!driftService,
-        isInitializing
-      });
+    
+    // Prevent rapid successive fetches
+    const now = Date.now();
+    if (now - lastFetchTime.current < 1000) {
+      console.log('Skipping positions fetch - too soon after last fetch');
+      return;
+    }
+    
+    lastFetchTime.current = now;
+    console.log('🔄 Fetching perp positions...');
+    dispatch(fetchUserPositions({ walletAddress, forceRefresh: false }) as any);
+  }, [isDriftServiceReady, hasDriftUserAccount, walletAddress, dispatch]);
+  
+  // Initial fetch when drift service becomes ready
+  useEffect(() => {
+    if (!isDriftServiceReady || !hasDriftUserAccount || !walletAddress) {
+      hasInitialFetch.current = false;
+      return;
+    }
+    
+    if (!hasInitialFetch.current && driftService) {
+      console.log('🚀 Initial positions fetch');
+      hasInitialFetch.current = true;
+      fetchUserPositionsStable();
+    }
+  }, [isDriftServiceReady, hasDriftUserAccount, walletAddress, driftService, fetchUserPositionsStable]);
+  
+  // Refresh stale data
+  useEffect(() => {
+    if (isDataStale && hasInitialFetch.current && !isLoadingPositions) {
+      console.log('🔄 Refreshing stale positions data');
+      fetchUserPositionsStable();
+    }
+  }, [isDataStale, hasInitialFetch.current, isLoadingPositions, fetchUserPositionsStable]);
+  
+  // Reset when drift service or wallet changes
+  useEffect(() => {
+    hasInitialFetch.current = false;
+    lastFetchTime.current = 0;
+  }, [isDriftServiceReady, walletAddress]);
+  
+  // Refresh positions function with force refresh
+  const refreshUserPositions = useCallback(() => {
+    if (!walletAddress) return;
+    
+    lastFetchTime.current = 0; // Reset to allow immediate refresh
+    dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }) as any);
+  }, [walletAddress, dispatch]);
+  
+  // Close position handler
+  const handleClosePosition = useCallback(async (marketIndex: number) => {
+    if (!driftService || !walletAddress) {
+      Alert.alert('Error', 'Service not ready');
       return;
     }
 
-    console.log(`🔄 Fetching positions (forceRefresh: ${forceRefresh})`);
-
-    try {
-      // Dispatch the thunk with force refresh parameter
-      const result = await dispatch(fetchUserPositions({ 
-        walletAddress, 
-        forceRefresh 
-      })).unwrap();
-      
-      // Return the fetched positions
-      return result.positions || [];
-    } catch (error) {
-      console.error('❌ Failed to fetch positions:', error);
-      // Return empty array on error to prevent undefined
-      return [];
-    }
-  }, [dispatch, walletAddress, driftService, isInitializing]);
-
-  // ✅ NEW: Fetch positions when drift service becomes ready
-  useEffect(() => {
-    if (!isInitializing && driftService && walletAddress && hasUserAccount) {
-      // Check if we need to fetch positions
-      const shouldFetch = isDataStale || (!positions || positions.length === 0);
-      
-      if (shouldFetch && !isLoadingPositions) {
-        console.log('🚀 Drift service ready, fetching positions...');
-        fetchUserPositionsCallback();
-      }
-    }
-  }, [driftService, isInitializing, walletAddress, hasUserAccount, isDataStale, positions, isLoadingPositions, fetchUserPositionsCallback]);
-
-  // Handle closing a position
-  const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    if (!walletAddress || !driftService) {
-      return { success: false, message: 'Service not ready' };
-    }
-
-    // Ensure we're not using the read-only drift service
-    if (isInitializing) {
-      return { success: false, message: 'Drift service is still initializing' };
-    }
-
-    try {
-      console.log(`Closing position for market ${marketIndex} using active drift service`);
-
-      // Use the driftService directly to close the position
-      const result = await driftService.closePosition(marketIndex);
-      console.log('Position closed successfully:', result);
-
-      // Refresh positions and balances after closing
-      await Promise.all([
-        fetchUserPositionsCallback(),
-        refreshPerpBalanceOnly()
-      ]);
-
-      // Refresh orders if function is provided
-      if (refreshOrders) {
-        refreshOrders();
-      }
-
-      return { success: true, message: 'Position closed successfully!' };
-    } catch (error) {
-      console.error(`Error closing position for market ${marketIndex}:`, error);
-      return { 
-        success: false, 
-        message: error instanceof Error ? error.message : 'An error occurred while closing the position' 
-      };
-    }
-  }, [walletAddress, driftService, isInitializing, refreshOrders, fetchUserPositionsCallback, refreshPerpBalanceOnly]);
-
-  // Handle editing stop loss and take profit
-  const handleEditStopLoss = useCallback((position: Position) => {
-    console.log('Opening StopLossScreen for position:', position);
-    
-    (navigation as any).navigate('StopLossScreen', {
-      marketIndex: position.marketIndex,
-      currentPrice: position.currentPrice,
-      positionSize: Math.abs(position.baseAssetAmount),
-      isLong: position.direction === 'LONG',
-      symbol: `${position.market}-PERP`,
-      existingStopLoss: position.stopLossPrice, // Will be null if no stop loss order exists
-      existingTakeProfit: position.takeProfitPrice, // Will be null if no take profit order exists
-      onPricesSet: (stopLoss: number | null, takeProfit: number | null) => {
-        console.log('Prices set in StopLossScreen:', { stopLoss, takeProfit });
-        if (walletAddress) {
-          // Update the position prices in Redux
-          dispatch(updatePositionPrices({
-            walletAddress,
-            marketIndex: position.marketIndex,
-            stopLoss,
-            takeProfit,
-          }));
+    Alert.alert(
+      'Close Position',
+      'Are you sure you want to close this position at market price?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Close',
+          onPress: async () => {
+            setClosingPositions(prev => ({ ...prev, [marketIndex]: true }));
+            
+            try {
+              console.log(`Closing position for market ${marketIndex}...`);
+              
+              // Dispatch the close position action with proper payload
+              const result = await dispatch(closePosition({ 
+                walletAddress, 
+                marketIndex 
+              }) as any);
+              
+              if (result.meta.requestStatus === 'fulfilled') {
+                Alert.alert('Success', 'Position closed successfully');
+                // Refresh positions after closing
+                refreshUserPositions();
+              } else {
+                throw new Error(result.payload || 'Failed to close position');
+              }
+            } catch (error) {
+              console.error('Error closing position:', error);
+              Alert.alert(
+                'Error',
+                error instanceof Error ? error.message : 'Failed to close position'
+              );
+            } finally {
+              setClosingPositions(prev => ({ ...prev, [marketIndex]: false }));
+            }
+          },
+          style: 'destructive'
         }
-      },
-    });
-  }, [navigation, dispatch, walletAddress]);
-
-  // ✅ IMPROVED: Remove the duplicate effect that was causing multiple fetches
-  // The new effect above handles all cases more efficiently
-  // (Remove the old effect that was fetching based on hasUserAccount)
+      ]
+    );
+  }, [driftService, walletAddress, dispatch, refreshUserPositions]);
+  
+  // Calculate total unrealized PnL
+  const calculateTotalUnrealizedPnl = useCallback(() => {
+    if (!positions || positions.length === 0) return 0;
+    
+    const totalPnl = positions.reduce((total: number, position: Position) => {
+      const pnl = position.pnlValue || 0;
+      return total + pnl;
+    }, 0);
+    
+    return totalPnl;
+  }, [positions]);
+  
+  // Get position by market index
+  const getPositionByMarketIndex = useCallback((marketIndex: number) => {
+    return positions.find((p: Position) => p.marketIndex === marketIndex);
+  }, [positions]);
 
   return {
+    // Positions data
     positions,
     isLoadingPositions,
-    fetchUserPositions: fetchUserPositionsCallback,
+    positionsError,
+    hasPerpUserAccount,
+    
+    // Position actions state
+    closingPositions,
+    
+    // Calculated values
+    totalUnrealizedPnl: calculateTotalUnrealizedPnl(),
+    
+    // Actions
+    fetchUserPositions: refreshUserPositions,
     handleClosePosition,
-    handleEditStopLoss,
+    getPositionByMarketIndex,
   };
 }; 

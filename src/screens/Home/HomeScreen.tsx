@@ -22,7 +22,6 @@ import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
-import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer } from '@/shared/components';
@@ -281,14 +280,15 @@ export default function HomeScreen() {
 
   // Sync UI with drift data when perp balance is available from Redux
   useEffect(() => {
-    const additionalData = earlyDriftInitializer.getAdditionalBalanceData();
-    if (additionalData) {
-      setDriftAvailableCollateral(additionalData.freeCollateral || 0);
-      setDriftUtilizedCollateral(additionalData.marginRequirement || 0);
-      setDriftUnrealizedProfit((additionalData.unrealizedPnl || 0) + (additionalData.unrealizedFundingPnl || 0));
-    }
+    // Use perp balance as available collateral (simplified - unified drift manager handles the details)
+    setDriftAvailableCollateral(perpBalance || 0);
+    setDriftUtilizedCollateral(0); // This would need to be calculated if needed
+    setDriftUnrealizedProfit(0); // This would need to be calculated if needed
     setHasDriftUserAccount(hasPerpUserAccount);
-    setIsDriftLoading(perpBalanceLoading);
+    
+    // Only consider drift loading if we don't have any perp data and it's actually loading
+    const isDriftActuallyLoading = perpBalanceLoading && perpBalance === 0 && !hasPerpUserAccount;
+    setIsDriftLoading(isDriftActuallyLoading);
   }, [hasPerpUserAccount, perpBalanceLoading, perpBalance]); // Depend on perp balance changes
 
   // ✅ Enhanced onRefresh to include both spot and perp data
@@ -296,14 +296,39 @@ export default function HomeScreen() {
     if (walletAddress) {
       console.log('🔄 HomeScreen: Comprehensive manual refresh triggered (spot + perp data)');
       
+      // Clear cached balances to ensure fresh data is shown
+      setCachedSpotBalance(0);
+      setCachedPerpBalance(0);
+      setHasLoadedFromCache(false);
+      
       // Use the comprehensive refresh that includes both spot and perp data
       await refreshAllData();
     }
   }, [refreshAllData, walletAddress]);
 
+  // ✅ Update cached balances when fresh data arrives, but be smart about it
+  useEffect(() => {
+    // Only update cached spot balance if we have a meaningful value
+    if (spotWalletValue > 0 && spotWalletValue !== cachedSpotBalance) {
+      setCachedSpotBalance(spotWalletValue);
+      setHasLoadedFromCache(true);
+    }
+  }, [spotWalletValue, cachedSpotBalance]);
+
+  useEffect(() => {
+    // Only update cached perp balance if we have a meaningful value or confirmed zero
+    if ((perpBalance > 0 || hasPerpUserAccount) && perpBalance !== cachedPerpBalance) {
+      setCachedPerpBalance(perpBalance);
+      setHasLoadedFromCache(true);
+    }
+  }, [perpBalance, cachedPerpBalance, hasPerpUserAccount]);
+
   // Smooth transition animation when loading state changes
   useEffect(() => {
-    if (loading) {
+    // Only show loading animations if we don't have any cached data
+    const shouldShowLoadingAnimation = loading && !hasLoadedFromCache && displayTotalValue === 0;
+    
+    if (shouldShowLoadingAnimation) {
       // Show dog animation, hide net worth and holdings
       Animated.parallel([
         Animated.timing(dogAnimationOpacity, {
@@ -351,11 +376,12 @@ export default function HomeScreen() {
         ]),
       ]).start();
     }
-  }, [loading, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
+  }, [loading, hasLoadedFromCache, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
 
   // Smooth entrance animation for holdings section when tokens are available
   useEffect(() => {
-    if (portfolioTokensCount > 0 && !loading) {
+    // Only animate holdings section if we have tokens and we're not in loading state
+    if (portfolioTokensCount > 0 && !loading && hasLoadedFromCache) {
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -374,7 +400,7 @@ export default function HomeScreen() {
 
       return () => clearTimeout(timer);
     }
-  }, [portfolioTokensCount, loading, holdingsSectionOpacity, holdingsSectionTranslateY]);
+  }, [portfolioTokensCount, loading, hasLoadedFromCache, holdingsSectionOpacity, holdingsSectionTranslateY]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import axios from 'axios';
 import { DriftMarket } from '@/shared/types/drift';
@@ -48,48 +48,64 @@ const HARDCODED_TOKEN_IMAGES: Record<string, string> = {
   'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
 };
 
-// Create placeholder markets with hardcoded names and basic data
-const createPlaceholderMarkets = (): DriftMarket[] => {
-  return SUPPORTED_MARKETS.map((tickerId, index) => {
-    const baseCurrency = tickerId.replace('-PERP', '');
-    return {
-      ticker_id: tickerId,
-      base_currency: baseCurrency,
-      quote_currency: 'USD',
-      last_price: '0.00', // Placeholder price
-      quote_volume: '0', // Placeholder volume
-      product_type: 'PERP',
-      contract_index: index,
-      // Add other required fields with placeholder values
-      base_volume: '0',
-      bid: '0.00',
-      ask: '0.00',
-      high: '0.00',
-      low: '0.00',
-      open: '0.00',
-      timestamp: Date.now().toString(),
-    } as any;
-  });
-};
+// Create placeholder markets with hardcoded names and basic data - memoized to prevent recreation
+const PLACEHOLDER_MARKETS: DriftMarket[] = SUPPORTED_MARKETS.map((tickerId, index) => {
+  const baseCurrency = tickerId.replace('-PERP', '');
+  return {
+    ticker_id: tickerId,
+    base_currency: baseCurrency,
+    quote_currency: 'USD',
+    last_price: '0.00', // Placeholder price
+    quote_volume: '0', // Placeholder volume
+    product_type: 'PERP',
+    contract_index: index,
+    // Add other required fields with placeholder values
+    base_volume: '0',
+    bid: '0.00',
+    ask: '0.00',
+    high: '0.00',
+    low: '0.00',
+    open: '0.00',
+    timestamp: Date.now().toString(),
+  } as any;
+});
 
 export const usePerpsData = () => {
-  const [markets, setMarkets] = useState<DriftMarket[]>(createPlaceholderMarkets());
+  const [markets, setMarkets] = useState<DriftMarket[]>(PLACEHOLDER_MARKETS);
   const [isLoadingMarkets, setIsLoadingMarkets] = useState(false); // Start as false since we have placeholder data
   const [selectedMarket, setSelectedMarket] = useState<DriftMarket | null>(null);
-  const [tokenAddresses, setTokenAddresses] = useState<Record<string, string>>(HARDCODED_TOKEN_ADDRESSES);
-  const [tokenImages, setTokenImages] = useState<Record<string, string>>(HARDCODED_TOKEN_IMAGES);
+  const [tokenAddresses] = useState<Record<string, string>>(HARDCODED_TOKEN_ADDRESSES);
+  const [tokenImages] = useState<Record<string, string>>(HARDCODED_TOKEN_IMAGES);
+  
+  // Use ref to prevent multiple API calls
+  const hasInitializedRef = useRef(false);
+  const lastFetchTimeRef = useRef(0);
 
-  // Set initial selected market from placeholder data
-  useEffect(() => {
-    const placeholderMarkets = createPlaceholderMarkets();
-    const solPerp = placeholderMarkets.find((m) => m.ticker_id === 'SOL-PERP');
-    setSelectedMarket(solPerp || placeholderMarkets[0]);
-    console.log('PerpsScreen: Initial market set to:', solPerp?.ticker_id || placeholderMarkets[0]?.ticker_id);
+  // Memoize the initial selected market to prevent unnecessary re-renders
+  const initialSelectedMarket = useMemo(() => {
+    const solPerp = PLACEHOLDER_MARKETS.find((m) => m.ticker_id === 'SOL-PERP');
+    return solPerp || PLACEHOLDER_MARKETS[0];
   }, []);
 
-  // Fetch real market data in background
+  // Set initial selected market from placeholder data - only once
+  useEffect(() => {
+    if (!selectedMarket && !hasInitializedRef.current) {
+      setSelectedMarket(initialSelectedMarket);
+      hasInitializedRef.current = true;
+      console.log('PerpsScreen: Initial market set to:', initialSelectedMarket.ticker_id);
+    }
+  }, [selectedMarket, initialSelectedMarket]);
+
+  // Fetch real market data in background - optimized to prevent multiple calls
   useEffect(() => {
     const fetchRealMarketData = async () => {
+      // Prevent duplicate fetches within 10 seconds
+      const now = Date.now();
+      if (now - lastFetchTimeRef.current < 10000) {
+        return;
+      }
+      lastFetchTimeRef.current = now;
+
       try {
         console.log('🔄 Fetching real market data in background...');
         
@@ -111,16 +127,29 @@ export const usePerpsData = () => {
           
           if (sortedMarkets.length > 0) {
             console.log('📊 Updating markets with real price data');
-            setMarkets(sortedMarkets);
+            setMarkets(prevMarkets => {
+              // Only update if data actually changed
+              const hasChanges = sortedMarkets.some((newMarket, index) => {
+                const prevMarket = prevMarkets[index];
+                return !prevMarket || prevMarket.last_price !== newMarket.last_price;
+              });
+              
+              if (hasChanges) {
+                return sortedMarkets;
+              }
+              return prevMarkets;
+            });
             
             // Update selected market with real data if it exists
-            const currentSelectedTicker = selectedMarket?.ticker_id;
-            if (currentSelectedTicker) {
-              const updatedSelectedMarket = sortedMarkets.find(m => m.ticker_id === currentSelectedTicker);
-              if (updatedSelectedMarket) {
-                setSelectedMarket(updatedSelectedMarket);
+            setSelectedMarket(prevSelected => {
+              if (prevSelected) {
+                const updatedSelectedMarket = sortedMarkets.find(m => m.ticker_id === prevSelected.ticker_id);
+                if (updatedSelectedMarket && updatedSelectedMarket.last_price !== prevSelected.last_price) {
+                  return updatedSelectedMarket;
+                }
               }
-            }
+              return prevSelected;
+            });
           }
           return;
         }
@@ -145,16 +174,29 @@ export const usePerpsData = () => {
         
         if (sortedMarkets.length > 0) {
           console.log(`📊 Updated ${sortedMarkets.length} markets with real price data:`, sortedMarkets.map(m => `${m.ticker_id}: $${m.last_price}`));
-          setMarkets(sortedMarkets);
+          setMarkets(prevMarkets => {
+            // Only update if data actually changed
+            const hasChanges = sortedMarkets.some((newMarket, index) => {
+              const prevMarket = prevMarkets[index];
+              return !prevMarket || prevMarket.last_price !== newMarket.last_price;
+            });
+            
+            if (hasChanges) {
+              return sortedMarkets;
+            }
+            return prevMarkets;
+          });
           
           // Update selected market with real data if it exists
-          const currentSelectedTicker = selectedMarket?.ticker_id;
-          if (currentSelectedTicker) {
-            const updatedSelectedMarket = sortedMarkets.find(m => m.ticker_id === currentSelectedTicker);
-            if (updatedSelectedMarket) {
-              setSelectedMarket(updatedSelectedMarket);
+          setSelectedMarket(prevSelected => {
+            if (prevSelected) {
+              const updatedSelectedMarket = sortedMarkets.find(m => m.ticker_id === prevSelected.ticker_id);
+              if (updatedSelectedMarket && updatedSelectedMarket.last_price !== prevSelected.last_price) {
+                return updatedSelectedMarket;
+              }
             }
-          }
+            return prevSelected;
+          });
         }
       } catch (error) {
         console.error('Failed to fetch real market data:', error);
@@ -166,27 +208,29 @@ export const usePerpsData = () => {
     // Fetch real data after a short delay to allow UI to render first
     const timeoutId = setTimeout(fetchRealMarketData, 100);
     return () => clearTimeout(timeoutId);
-  }, [selectedMarket?.ticker_id]);
+  }, []); // Empty dependency array to prevent multiple calls
 
-  // No longer needed - using hardcoded token images
+  // Stable market selection handler
+  const handleSelectMarket = useMemo(() => {
+    return (market: DriftMarket, onMarketChange?: () => void) => {
+      console.log('PerpsScreen: Market selected:', market.ticker_id);
+      
+      // Reset price state before changing market to prevent stale data
+      if (onMarketChange) {
+        onMarketChange();
+      }
+      
+      setSelectedMarket(market);
+    };
+  }, []);
 
-  const handleSelectMarket = (market: DriftMarket, onMarketChange?: () => void) => {
-    console.log('PerpsScreen: Market selected:', market.ticker_id);
-    
-    // Reset price state before changing market to prevent stale data
-    if (onMarketChange) {
-      onMarketChange();
-    }
-    
-    setSelectedMarket(market);
-  };
-
-  return {
+  // Return memoized values to prevent unnecessary re-renders
+  return useMemo(() => ({
     markets,
     isLoadingMarkets,
     selectedMarket,
     tokenAddresses,
     tokenImages,
     handleSelectMarket,
-  };
+  }), [markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket]);
 }; 

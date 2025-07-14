@@ -5,7 +5,7 @@ import {
   ClosePositionPayload, 
   FetchPositionsPayload
 } from './types';
-import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
 
@@ -58,8 +58,8 @@ export const fetchUserPositions = createAsyncThunk(
       }
 
       // Get drift service
-      const driftService = earlyDriftInitializer.isDriftServiceReady() 
-        ? await earlyDriftInitializer.getDriftService() 
+      const driftService = unifiedDriftManager.isReady() 
+        ? await unifiedDriftManager.waitForDriftService() 
         : null;
 
       if (!driftService) {
@@ -311,8 +311,8 @@ export const closePosition = createAsyncThunk(
   async ({ walletAddress, marketIndex }: ClosePositionPayload, { rejectWithValue }) => {
     try {
       // Get drift service
-      const driftService = earlyDriftInitializer.isDriftServiceReady() 
-        ? await earlyDriftInitializer.getDriftService() 
+      const driftService = unifiedDriftManager.isReady() 
+        ? await unifiedDriftManager.waitForDriftService() 
         : null;
 
       if (!driftService) {
