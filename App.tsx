@@ -31,9 +31,10 @@ import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
 import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
 import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
-import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
 // Import drift monitor for development debugging
 import './src/shared/services/driftInitializationMonitor';
+import { DriftServiceProvider } from './src/modules/wallet-providers/components/DriftServiceProvider';
+import { driftBackgroundInitializer } from './src/shared/services/driftBackgroundInitializer';
 
 // Import i18n configuration
 import './src/shared/i18n';
@@ -73,6 +74,10 @@ export default function App() {
   useEffect(() => {
     const initServices = async () => {
       try {
+        // Start drift background initialization immediately
+        driftBackgroundInitializer.startBackgroundInit();
+        console.log('🚀 Drift background initialization started');
+
         // Set the store in data prefetch service
         dataPrefetchService.setStore(store);
 
@@ -84,12 +89,7 @@ export default function App() {
         await notificationService.initialize();
         console.log('🔔 Notification service ready');
 
-        // Initialize early drift service (if user is already logged in)
-        const state = store.getState();
-        if (state.auth.isLoggedIn && state.auth.address) {
-          console.log('🚀 App.tsx: Starting early Drift initialization for logged in user');
-          earlyDriftInitializer.startEarlyInitialization(state.auth.address);
-        }
+        // Drift initialization now happens in background
       } catch (error) {
         console.error('❌ Failed to initialize services:', error);
       }
@@ -101,6 +101,7 @@ export default function App() {
     return () => {
       swapDataCache.cleanup();
       notificationService.cleanup();
+      driftBackgroundInitializer.stop();
     };
   }, []);
 
@@ -201,19 +202,21 @@ export default function App() {
                 <PortfolioInitializer />
                 <SwapCacheManager />
                 <DataPrefetchProvider>
-                  <NavigationContainer ref={navigationRef}>
-                    <PostHogProvider
-                      apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                      options={{
-                        host: 'https://us.i.posthog.com',
-                      }}
-                      autocapture={{
-                        captureTouches: true,
-                        captureScreens: true,
-                      }}>
-                      <RootNavigator />
-                    </PostHogProvider>
-                  </NavigationContainer>
+                  <DriftServiceProvider showLoadingState={false}>
+                    <NavigationContainer ref={navigationRef}>
+                      <PostHogProvider
+                        apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                        options={{
+                          host: 'https://us.i.posthog.com',
+                        }}
+                        autocapture={{
+                          captureTouches: true,
+                          captureScreens: true,
+                        }}>
+                        <RootNavigator />
+                      </PostHogProvider>
+                    </NavigationContainer>
+                  </DriftServiceProvider>
                 </DataPrefetchProvider>
                 <GlobalUIElements />
                 <PrivyElements

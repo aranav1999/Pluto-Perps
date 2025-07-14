@@ -218,7 +218,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: {balance.toFixed(2)} USDC
+              Available Balance: {(balance || 0).toFixed(2)} USDC
             </Text>
 
             {/* Token Selector */}

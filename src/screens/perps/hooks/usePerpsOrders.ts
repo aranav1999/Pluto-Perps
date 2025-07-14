@@ -1,8 +1,10 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { PositionDirection } from '@drift-labs/sdk';
 import { DriftMarket } from '@/shared/types/drift';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService';
 
 interface OrderDetails {
   feeTier: string;
@@ -21,6 +23,10 @@ export const usePerpsOrders = (
   currentPrice?: number // Add real-time price parameter
 ) => {
   const { driftService, isInitializing } = useDrift();
+  
+  // Get drift service state from Redux to prevent unnecessary re-renders
+  const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccount = useAppSelector(selectHasDriftUserAccount);
 
   // Orders state
   const [orders, setOrders] = useState<any[]>([]);
@@ -32,8 +38,14 @@ export const usePerpsOrders = (
   const [isOrderConfirmationVisible, setOrderConfirmationVisible] = useState(false);
   const [orderDetails, setOrderDetails] = useState<OrderDetails | null>(null);
   const [isLongOrder, setIsLongOrder] = useState(true);
+  
+  // Use ref to track if we've fetched initial orders
+  const hasInitialFetch = useRef(false);
+  
+  // Use ref for fetch function to prevent recreation
+  const fetchUserOrdersRef = useRef<() => Promise<void>>();
 
-  // Fetch user orders
+  // Create stable fetch function
   const fetchUserOrders = useCallback(async () => {
     if (!driftService || !hasUserAccount) {
       console.log('Cannot fetch orders: service not available or no user account');
@@ -85,23 +97,40 @@ export const usePerpsOrders = (
       setIsLoadingOrders(false);
     }
   }, [driftService, hasUserAccount, orderFilter]);
-
-  // Fetch orders when dependencies change
+  
+  // Update ref when fetchUserOrders changes
   useEffect(() => {
-    console.log('📋 Orders useEffect triggered:', {
-      hasUserAccount,
-      driftServiceAvailable: !!driftService,
-      orderFilter,
-      isInitializing
-    });
+    fetchUserOrdersRef.current = fetchUserOrders;
+  }, [fetchUserOrders]);
 
-    if (hasUserAccount && driftService && !isInitializing) {
-      console.log('✅ All conditions met, fetching orders...');
-      fetchUserOrders();
-    } else {
-      console.log('❌ Conditions not met for fetching orders');
+  // Fetch orders when dependencies change - using Redux state to prevent re-renders
+  useEffect(() => {
+    // Only log and fetch if drift service ready state has actually changed
+    if (!isDriftServiceReady || !hasDriftUserAccount) {
+      console.log('📋 Orders: Drift service not ready or no user account');
+      hasInitialFetch.current = false;
+      return;
     }
-  }, [orderFilter, hasUserAccount, driftService, isInitializing, fetchUserOrders]);
+    
+    // If we've already done initial fetch and only orderFilter changed, fetch again
+    if (hasInitialFetch.current) {
+      console.log('✅ Fetching orders due to filter change:', orderFilter);
+      fetchUserOrdersRef.current?.();
+      return;
+    }
+    
+    // Initial fetch
+    if (!hasInitialFetch.current && driftService) {
+      console.log('✅ Initial orders fetch');
+      hasInitialFetch.current = true;
+      fetchUserOrdersRef.current?.();
+    }
+  }, [isDriftServiceReady, hasDriftUserAccount, orderFilter, driftService]);
+  
+  // Reset initial fetch when account changes
+  useEffect(() => {
+    hasInitialFetch.current = false;
+  }, [hasUserAccount]);
 
   // Show order confirmation with calculated details
   const handleShowOrderConfirmation = useCallback(async (leverage?: number, isLong?: boolean) => {
@@ -212,7 +241,7 @@ export const usePerpsOrders = (
       console.error('Error calculating order details:', error);
       Alert.alert('Error', 'Unable to calculate order details');
     }
-  }, [driftService, selectedMarket, amount, isLongOrder]);
+  }, [driftService, selectedMarket, amount, isLongOrder, currentPrice]);
 
   // Place order
   const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean) => {
@@ -272,7 +301,7 @@ export const usePerpsOrders = (
       console.log('Order placed:', result);
 
       // Refresh orders
-      await fetchUserOrders();
+      await fetchUserOrdersRef.current?.();
 
       // Close all modals
       setOrderConfirmationVisible(false);
@@ -287,7 +316,7 @@ export const usePerpsOrders = (
     } finally {
       setIsProcessingOrder(false);
     }
-  }, [driftService, selectedMarket, amount, isLongOrder, fetchUserOrders]);
+  }, [driftService, selectedMarket, amount, isLongOrder, currentPrice]);
 
   const handleOrderFilterChange = (filter: 'open' | 'filled' | 'all') => {
     setOrderFilter(filter);

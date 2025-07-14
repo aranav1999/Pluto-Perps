@@ -1,4 +1,4 @@
-import { earlyDriftInitializer } from '@/shared/services/earlyDriftInitializer';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 interface InitializationMetrics {
   startTime: number;
@@ -80,13 +80,13 @@ class DriftInitializationMonitor {
   logPerformanceMetrics(): void {
     if (!this.debugMode || !this.metrics) return;
 
-    const status = earlyDriftInitializer.getStatus();
+    const status = unifiedDriftManager.getStatus();
     
     console.log('📊 DriftMonitor: Performance Summary:', {
       wallet: this.metrics.walletAddress,
       duration: this.metrics.duration ? `${this.metrics.duration}ms` : 'ongoing',
       status: this.metrics.status,
-      earlyInitializerStatus: status,
+      unifiedDriftStatus: status,
       timestamp: new Date().toISOString(),
     });
 
@@ -115,12 +115,12 @@ class DriftInitializationMonitor {
       }
 
       const elapsed = Date.now() - this.metrics.startTime;
-      const status = earlyDriftInitializer.getStatus();
+      const status = unifiedDriftManager.getStatus();
 
       console.log(`⏳ DriftMonitor: ${elapsed}ms elapsed - Status:`, {
         isInitializing: status.isInitializing,
         isReady: status.isReady,
-        hasAdditionalData: status.hasAdditionalData,
+        hasRealWallet: status.hasRealWallet,
       });
 
       // Check if initialization completed
@@ -145,35 +145,35 @@ class DriftInitializationMonitor {
   }
 
   /**
-   * Check if early initialization provided speed benefit
+   * Check if initialization provided speed benefit
    */
   checkSpeedBenefit(): {
     hasEarlyInit: boolean;
     speedBenefit: string;
     recommendation: string;
   } {
-    const status = earlyDriftInitializer.getStatus();
+    const status = unifiedDriftManager.getStatus();
     
     if (status.isReady) {
       return {
         hasEarlyInit: true,
         speedBenefit: 'INSTANT - Service was already initialized!',
-        recommendation: 'Early initialization is working perfectly',
+        recommendation: 'Unified initialization is working perfectly',
       };
     }
 
     if (status.isInitializing) {
       return {
         hasEarlyInit: true,
-        speedBenefit: 'PARTIAL - Service is initializing in background',
-        recommendation: 'Early initialization started but still in progress',
+        speedBenefit: 'PARTIAL - Service is initializing',
+        recommendation: 'Initialization in progress',
       };
     }
 
     return {
       hasEarlyInit: false,
       speedBenefit: 'NONE - Had to initialize from scratch',
-      recommendation: 'Consider starting early initialization earlier in the app flow',
+      recommendation: 'Consider initializing drift earlier in the app flow',
     };
   }
 
@@ -182,7 +182,7 @@ class DriftInitializationMonitor {
    */
   generateReport(): string {
     const metrics = this.getMetrics();
-    const status = earlyDriftInitializer.getStatus();
+    const status = unifiedDriftManager.getStatus();
     const speedBenefit = this.checkSpeedBenefit();
 
     return `
@@ -193,10 +193,10 @@ Duration: ${metrics?.duration ? `${metrics.duration}ms` : 'N/A'}
 Status: ${metrics?.status || 'not_monitored'}
 Error: ${metrics?.error || 'none'}
 
-Early Initializer Status:
+Unified Drift Manager Status:
 - Is Ready: ${status.isReady}
 - Is Initializing: ${status.isInitializing}
-- Has Additional Data: ${status.hasAdditionalData}
+- Has Real Wallet: ${status.hasRealWallet}
 - Wallet Address: ${status.walletAddress || 'none'}
 
 Speed Benefit Analysis:
@@ -212,12 +212,18 @@ Timestamp: ${new Date().toISOString()}
 
 export const driftInitializationMonitor = DriftInitializationMonitor.getInstance();
 
-// Auto-start monitoring when early initialization begins
+// Auto-start monitoring when unified initialization begins
 if (__DEV__) {
-  // Monitor early initialization starts
-  const originalStartEarlyInit = earlyDriftInitializer.startEarlyInitialization.bind(earlyDriftInitializer);
-  earlyDriftInitializer.startEarlyInitialization = function(walletAddress: string) {
+  // Monitor unified initialization starts
+  const originalInitializeWithWallet = unifiedDriftManager.initializeWithWallet.bind(unifiedDriftManager);
+  (unifiedDriftManager as any).initializeWithWallet = async function(
+    walletAddress: string,
+    wallet: any,
+    signTransaction: any,
+    signAllTransactions: any,
+    signMessage: any
+  ) {
     driftInitializationMonitor.startMonitoring(walletAddress);
-    return originalStartEarlyInit(walletAddress);
+    return originalInitializeWithWallet(walletAddress, wallet, signTransaction, signAllTransactions, signMessage);
   };
 } 

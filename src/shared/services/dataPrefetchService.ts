@@ -6,6 +6,7 @@ import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenServ
 import { Connection, PublicKey } from '@solana/web3.js';
 import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import axios from 'axios';
 
 export interface PrefetchedData {
@@ -238,42 +239,34 @@ class DataPrefetchService {
     }
 
     try {
-      console.log('⚖️ Prefetching Drift balance...');
+      console.log('⚖️ Checking if drift service is ready for balance prefetch...');
       
-      // Add a delay before drift balance fetch
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Check if drift service is already initialized in Redux
+      const state = this.store.getState();
+      const isDriftReady = state.perpsPositions?.isDriftServiceReady;
+      
+      if (!isDriftReady) {
+        console.log('⏳ Drift service not ready yet, skipping balance prefetch (will be loaded when ready)');
+        return;
+      }
 
-      // If we don't have drift service, try to create one temporarily for prefetch
+      // If drift is ready, try to get the service
       let driftServiceToUse = this.driftService;
       
       if (!driftServiceToUse) {
-        console.log('🔧 Creating temporary Drift service for balance prefetch...');
-        try {
-          const connection = new Connection(HELIUS_STAKED_URL);
-          const walletAdapter = {
-            signTransaction: () => Promise.reject('Not implemented for prefetch'),
-            signAllTransactions: () => Promise.reject('Not implemented for prefetch'),
-            signMessage: () => Promise.reject('Not implemented for prefetch'),
-            publicKey: new PublicKey(walletAddress),
-          };
-
-          // Create a minimal wallet object for DriftService
-          const minimalWallet = {
-            publicKey: walletAddress,
-            getProvider: () => Promise.reject('Not implemented for prefetch'),
-          };
-
-          driftServiceToUse = new DriftService(connection, walletAdapter, minimalWallet as any);
-          await driftServiceToUse.init();
-          console.log('✅ Temporary Drift service created for prefetch');
-        } catch (error) {
-          console.warn('⚠️ Failed to create temporary Drift service for prefetch:', error);
-          return; // Skip drift balance prefetch if service creation fails
+        console.log('🔧 Getting drift service from unified manager for balance prefetch...');
+        const unifiedService = unifiedDriftManager.getDriftService();
+        if (unifiedService) {
+          driftServiceToUse = unifiedService;
+          console.log('✅ Using unified drift service for prefetch');
+        } else {
+          console.log('⏳ Drift service not available yet, skipping prefetch');
+          return;
         }
       }
 
-      // Set loading state
-      this.store.dispatch(setPerpBalanceLoading(true));
+      // Don't set loading state here - let the main initialization handle it
+      // this.store.dispatch(setPerpBalanceLoading(true));
 
       // Check if user account exists
       const userExists = await driftServiceToUse.hasUserAccount();
@@ -286,28 +279,16 @@ class DataPrefetchService {
         const balanceNumber = totalCollateral.toNumber() / 1e6;
         this.prefetchedData.driftBalance = balanceNumber;
 
-        // Update Redux state
-        this.store.dispatch(setPerpBalance({ balance: balanceNumber, hasUserAccount: true }));
+        // Don't update Redux here - let unified drift manager handle state updates
         console.log(`✅ Drift balance prefetched: $${balanceNumber.toFixed(2)}`);
       } else {
         this.prefetchedData.driftBalance = 0;
-        this.store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
         console.log('✅ No Drift account found, balance set to 0');
       }
-
-      // Set loading state to false
-      this.store.dispatch(setPerpBalanceLoading(false));
       
     } catch (error) {
       console.error('❌ Failed to prefetch Drift balance:', error);
-      
-      // Set fallback state in Redux
-      if (this.store) {
-        this.store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-        this.store.dispatch(setPerpBalanceLoading(false));
-      }
-      
-      throw error; // Re-throw to be caught by Promise.allSettled
+      // Don't update Redux state on error - let main initialization handle it
     }
   }
 

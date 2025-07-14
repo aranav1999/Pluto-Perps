@@ -1,0 +1,575 @@
+import { Connection, PublicKey, Transaction } from '@solana/web3.js';
+import { DriftService } from '@/shared/services/driftService';
+import { HELIUS_STAKED_URL } from '@env';
+import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { StandardWallet } from '@/modules/wallet-providers/types';
+import { store } from '@/shared/state/store';
+import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
+import { setDriftServiceReady, fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+
+interface DriftWalletAdapter {
+  signTransaction: (transaction: Transaction) => Promise<Transaction>;
+  signAllTransactions: (transactions: Transaction[]) => Promise<Transaction[]>;
+  signMessage: (message: Uint8Array) => Promise<string>;
+  publicKey: PublicKey;
+}
+
+interface DriftBalanceData {
+  balance: number;
+  hasUserAccount: boolean;
+  freeCollateral: number;
+  marginRequirement: number;
+  unrealizedPnl: number;
+  unrealizedFundingPnl: number;
+}
+
+/**
+ * UnifiedDriftManager - Single source of truth for drift client initialization
+ * 
+ * This manager ensures that:
+ * 1. Drift client is initialized only once
+ * 2. It's initialized with the real wallet (not mock)
+ * 3. It's initialized early when user logs in
+ * 4. The same instance is reused everywhere
+ * 5. State changes are coordinated to prevent rapid fire updates
+ */
+class UnifiedDriftManager {
+  private static instance: UnifiedDriftManager;
+  private driftService: DriftService | null = null;
+  private initializationPromise: Promise<DriftService | null> | null = null;
+  private isInitializing = false;
+  private walletAddress: string | null = null;
+  private connection: Connection | null = null;
+  private retryCount = 0;
+  private maxRetries = 3;
+  private hasRealWallet = false;
+  
+  // State coordination
+  private stateUpdateTimeout: NodeJS.Timeout | null = null;
+  private pendingStateUpdates: Partial<DriftBalanceData & { loading: boolean }> = {};
+  private lastStateUpdate = 0;
+  private readonly STATE_UPDATE_DEBOUNCE_MS = 100; // Debounce rapid state changes
+
+  static getInstance(): UnifiedDriftManager {
+    if (!UnifiedDriftManager.instance) {
+      UnifiedDriftManager.instance = new UnifiedDriftManager();
+      // Register clear callback for logout
+      // setDriftCacheClearCallback(async () => {
+      //   await driftBalanceCache.clearAllCache();
+      //   UnifiedDriftManager.instance.clear();
+      // });
+    }
+    return UnifiedDriftManager.instance;
+  }
+
+  /**
+   * Debounced state update to prevent rapid fire Redux dispatches
+   */
+  private scheduleStateUpdate(updates: Partial<DriftBalanceData & { loading: boolean }>) {
+    // Merge with pending updates
+    this.pendingStateUpdates = { ...this.pendingStateUpdates, ...updates };
+    
+    // Clear existing timeout
+    if (this.stateUpdateTimeout) {
+      clearTimeout(this.stateUpdateTimeout);
+    }
+    
+    // Schedule debounced update
+    this.stateUpdateTimeout = setTimeout(() => {
+      this.flushStateUpdates();
+    }, this.STATE_UPDATE_DEBOUNCE_MS);
+  }
+
+  /**
+   * Flush all pending state updates to Redux
+   */
+  private flushStateUpdates() {
+    if (Object.keys(this.pendingStateUpdates).length === 0) {
+      return;
+    }
+
+    const updates = { ...this.pendingStateUpdates };
+    this.pendingStateUpdates = {};
+    this.stateUpdateTimeout = null;
+    this.lastStateUpdate = Date.now();
+
+    console.log('🔄 UnifiedDriftManager: Flushing state updates:', updates);
+
+    // Apply loading state first if it exists
+    if (updates.loading !== undefined) {
+      store.dispatch(setPerpBalanceLoading(updates.loading));
+    }
+
+    // Then apply balance/account state
+    if (updates.balance !== undefined || updates.hasUserAccount !== undefined) {
+      store.dispatch(setPerpBalance({ 
+        balance: updates.balance ?? 0, 
+        hasUserAccount: updates.hasUserAccount ?? false 
+      }));
+    }
+
+    // Set drift service ready state
+    if (updates.loading === false) {
+      store.dispatch(setDriftServiceReady(true));
+    }
+  }
+
+  /**
+   * Initialize drift service with real wallet
+   * This should be called as soon as wallet is available
+   */
+  async initializeWithWallet(
+    walletAddress: string,
+    wallet: StandardWallet,
+    signTransaction: (tx: Transaction) => Promise<Transaction>,
+    signAllTransactions: (txs: Transaction[]) => Promise<Transaction[]>,
+    signMessage: (msg: Uint8Array) => Promise<string>
+  ): Promise<void> {
+    // If already initialized with the same wallet, skip
+    if (this.driftService && this.walletAddress === walletAddress && this.hasRealWallet) {
+      console.log('✅ Drift already initialized with real wallet for:', walletAddress.slice(0, 8) + '...');
+      return;
+    }
+
+    // If initializing, wait for it
+    if (this.isInitializing && this.initializationPromise) {
+      console.log('⏳ Drift initialization already in progress, waiting...');
+      await this.initializationPromise;
+      return;
+    }
+
+    // If wallet changed, clear old service
+    if (this.walletAddress && this.walletAddress !== walletAddress) {
+      console.log('🔄 Wallet changed, clearing old drift service');
+      this.clear();
+    }
+
+    console.log('🚀 Starting unified Drift initialization with real wallet for:', walletAddress.slice(0, 8) + '...');
+    
+    // Mark that we now have a real wallet
+    this.hasRealWallet = true;
+    this.walletAddress = walletAddress;
+    this.isInitializing = true;
+
+    // Start coordinated initialization
+    this.scheduleStateUpdate({ loading: true });
+
+    // Load and show cached balance immediately (without debouncing)
+    try {
+      const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+      if (cachedBalance) {
+        console.log('⚡ Showing cached drift balance immediately:', cachedBalance.balance);
+        // Apply cached data immediately without debouncing for faster UX
+        store.dispatch(setPerpBalance({ 
+          balance: cachedBalance.balance, 
+          hasUserAccount: cachedBalance.hasUserAccount 
+        }));
+      }
+    } catch (error) {
+      console.warn('⚠️ Failed to load cached balance:', error);
+    }
+
+    // Create initialization promise
+    this.initializationPromise = this.performInitialization(walletAddress, wallet, signTransaction, signAllTransactions, signMessage);
+
+    try {
+      await this.initializationPromise;
+      console.log('✅ Unified Drift initialization completed successfully');
+    } catch (error) {
+      console.error('❌ Unified Drift initialization failed:', error);
+      // Schedule error state update
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+      throw error;
+    } finally {
+      this.isInitializing = false;
+    }
+  }
+
+  private async performInitialization(
+    walletAddress: string,
+    wallet: StandardWallet,
+    signTransaction: (tx: Transaction) => Promise<Transaction>,
+    signAllTransactions: (txs: Transaction[]) => Promise<Transaction[]>,
+    signMessage: (msg: Uint8Array) => Promise<string>
+  ): Promise<DriftService | null> {
+    try {
+      // Create connection with retry logic
+      let connectionAttempts = 0;
+      const maxConnectionAttempts = 3;
+      
+      while (connectionAttempts < maxConnectionAttempts) {
+        try {
+          connectionAttempts++;
+          
+          // Create connection
+          this.connection = new Connection(HELIUS_STAKED_URL, {
+            commitment: 'confirmed',
+            wsEndpoint: undefined,
+            httpHeaders: {
+              'Referer': 'https://pluto-wallet.app'
+            }
+          });
+
+          // Test connection with shorter timeout
+          console.log(`🔄 Testing RPC connection (attempt ${connectionAttempts}/${maxConnectionAttempts})...`);
+          const slot = await Promise.race([
+            this.connection.getSlot(),
+            new Promise<number>((_, reject) => setTimeout(() => reject(new Error('RPC timeout')), 3000)) // Reduced to 3s
+          ]);
+          console.log('✅ RPC connection successful, slot:', slot);
+          break; // Connection successful, exit retry loop
+          
+        } catch (connectionError) {
+          console.warn(`⚠️ RPC connection attempt ${connectionAttempts} failed:`, connectionError);
+          
+          if (connectionAttempts === maxConnectionAttempts) {
+            throw new Error('Failed to establish RPC connection after multiple attempts');
+          }
+          
+          // Wait briefly before retry
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      }
+
+      // Create wallet adapter with real wallet functions
+      const walletAdapter: DriftWalletAdapter = {
+        signTransaction: async (transaction: Transaction) => {
+          const signedTx = await signTransaction(transaction);
+          return signedTx instanceof Transaction ? signedTx : transaction;
+        },
+        signAllTransactions: signAllTransactions,
+        signMessage: signMessage,
+        publicKey: new PublicKey(walletAddress),
+      };
+
+      // Create and initialize drift service
+      console.log('🔄 Creating DriftService with real wallet...');
+      if (!this.connection) {
+        throw new Error('Connection not established');
+      }
+      
+      this.driftService = new DriftService(this.connection, walletAdapter, wallet);
+
+      // Set up callback for perp operations
+      this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+        console.log(`🔄 Perp ${operationType} completed, triggering balance refresh`);
+        this.refreshBalances();
+      };
+
+      console.log('🔄 Initializing DriftClient (this may take a few seconds)...');
+      const success = await Promise.race([
+        this.driftService.init(),
+        new Promise<boolean>((_, reject) => 
+          setTimeout(() => reject(new Error('DriftService init timeout')), 10000) // Reduced from 20s to 10s
+        )
+      ]);
+
+      if (success) {
+        console.log('✅ DriftService initialized successfully');
+        
+        // Reset retry count on success
+        this.retryCount = 0;
+        
+        // Verify the service is actually ready before proceeding
+        await this.verifyServiceReady();
+        
+        // Load initial data with the verified service
+        await this.loadInitialData();
+        
+        return this.driftService;
+      } else {
+        throw new Error('DriftService initialization returned false');
+      }
+    } catch (error) {
+      console.error('❌ Failed to initialize drift service:', error);
+      this.retryCount++;
+      
+      // Clean up on failure
+      if (this.driftService) {
+        await this.driftService.cleanup();
+        this.driftService = null;
+      }
+      
+      // Schedule error state updates
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+      
+      throw error;
+    }
+  }
+
+  private async verifyServiceReady(): Promise<void> {
+    if (!this.driftService) {
+      throw new Error('DriftService instance is null');
+    }
+
+    // Wait a moment for the service to be fully ready
+    await new Promise(resolve => setTimeout(resolve, 100)); // Reduced from 500ms to 100ms
+    
+    // Verify the drift client is properly subscribed
+    const driftClient = this.driftService.getDriftClient();
+    if (!driftClient || !driftClient.isSubscribed) {
+      throw new Error('DriftClient is not properly subscribed');
+    }
+    
+    console.log('✅ DriftService verified as ready');
+  }
+
+  private async loadInitialData(): Promise<void> {
+    if (!this.driftService || !this.walletAddress) {
+      console.warn('❌ loadInitialData: Missing drift service or wallet address');
+      return;
+    }
+
+    try {
+      console.log('📊 Loading initial drift data...');
+      
+      // Double-check service is ready before using it
+      const driftClient = this.driftService.getDriftClient();
+      if (!driftClient || !driftClient.isSubscribed) {
+        throw new Error('DriftClient is not ready for use');
+      }
+      
+      // Check if user account exists
+      const hasUserAccount = await this.driftService.hasUserAccount();
+      
+      if (hasUserAccount) {
+        // Load balance data
+        const [
+          totalCollateral,
+          freeCollateral,
+          marginRequirement,
+          unrealizedPnl,
+          unrealizedFundingPnl
+        ] = await Promise.all([
+          this.driftService.getTotalCollateral(),
+          this.driftService.getFreeCollateral(),
+          this.driftService.getMarginRequirement(),
+          this.driftService.getUnrealizedPerpPnl(),
+          this.driftService.getUnrealizedFundingPnl()
+        ]);
+
+        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
+        const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
+        const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
+        const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
+        
+        console.log('✅ Initial drift data loaded:', {
+          totalCollateral: totalCollateralUsd,
+          freeCollateral: freeCollateralUsd,
+          marginRequirement: marginRequirementUsd,
+          unrealizedPnl: unrealizedPnlUsd,
+          unrealizedFundingPnl: unrealizedFundingPnlUsd
+        });
+
+        // Schedule coordinated state update
+        this.scheduleStateUpdate({ 
+          loading: false,
+          balance: totalCollateralUsd, 
+          hasUserAccount: true 
+        });
+
+        // Cache the balance
+        await driftBalanceCache.storeBalance(this.walletAddress, {
+          balance: totalCollateralUsd,
+          hasUserAccount: true,
+          freeCollateral: freeCollateralUsd,
+          marginRequirement: marginRequirementUsd,
+          unrealizedPnl: unrealizedPnlUsd,
+          unrealizedFundingPnl: unrealizedFundingPnlUsd
+        });
+
+        // Fetch positions after a short delay to let state settle
+        setTimeout(async () => {
+          console.log('📊 Fetching initial positions...');
+          store.dispatch(fetchUserPositions({ 
+            walletAddress: this.walletAddress!, 
+            forceRefresh: true 
+          }));
+          console.log('✅ Initial positions fetched');
+        }, 200);
+        
+      } else {
+        console.log('ℹ️ No perp user account found');
+        
+        // Schedule coordinated state update
+        this.scheduleStateUpdate({ 
+          loading: false,
+          balance: 0, 
+          hasUserAccount: false 
+        });
+        
+        // Cache no-account state
+        await driftBalanceCache.storeBalance(this.walletAddress, {
+          balance: 0,
+          hasUserAccount: false,
+          freeCollateral: 0,
+          marginRequirement: 0,
+          unrealizedPnl: 0,
+          unrealizedFundingPnl: 0
+        });
+      }
+    } catch (error) {
+      console.error('❌ Failed to load initial drift data:', error);
+      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false });
+    }
+  }
+
+  /**
+   * Get the drift service instance
+   * Returns null if not initialized or if initialized with mock wallet
+   */
+  getDriftService(): DriftService | null {
+    if (!this.hasRealWallet) {
+      console.warn('⚠️ Drift service not initialized with real wallet yet');
+      return null;
+    }
+    
+    // Verify the service is actually ready before returning it
+    if (this.driftService) {
+      const driftClient = this.driftService.getDriftClient();
+      if (!driftClient || !driftClient.isSubscribed) {
+        console.warn('⚠️ Drift service exists but DriftClient is not properly subscribed');
+        return null;
+      }
+    }
+    
+    return this.driftService;
+  }
+
+  /**
+   * Wait for drift service to be ready
+   */
+  async waitForDriftService(): Promise<DriftService | null> {
+    // If already ready with real wallet, verify it's actually ready before returning
+    if (this.driftService && this.hasRealWallet) {
+      const driftClient = this.driftService.getDriftClient();
+      if (driftClient && driftClient.isSubscribed) {
+        return this.driftService;
+      } else {
+        console.warn('⚠️ Drift service exists but DriftClient is not properly subscribed, waiting for proper initialization...');
+      }
+    }
+
+    // If initializing, wait for it
+    if (this.initializationPromise) {
+      console.log('⏳ Waiting for drift initialization to complete...');
+      try {
+        await this.initializationPromise;
+        return this.driftService;
+      } catch (error) {
+        console.warn('⚠️ Error waiting for drift initialization:', error);
+        return null;
+      }
+    }
+
+    // Not initialized and not initializing
+    console.warn('⚠️ Drift service not initialized and no initialization in progress');
+    return null;
+  }
+
+  /**
+   * Check if drift service is ready
+   */
+  isReady(): boolean {
+    if (!this.driftService || !this.hasRealWallet || this.isInitializing) {
+      return false;
+    }
+    
+    // Also verify the DriftClient is properly subscribed
+    const driftClient = this.driftService.getDriftClient();
+    return driftClient !== null && driftClient.isSubscribed;
+  }
+
+  /**
+   * Refresh balances and positions
+   */
+  async refreshBalances(): Promise<void> {
+    if (!this.driftService || !this.walletAddress || !this.hasRealWallet) return;
+    
+    console.log('🔄 Refreshing drift balances...');
+    await this.loadInitialData();
+  }
+
+  /**
+   * Clear the service (for logout)
+   */
+  clear(): void {
+    console.log('🧹 Clearing unified drift manager...');
+    
+    // Clear any pending state updates
+    if (this.stateUpdateTimeout) {
+      clearTimeout(this.stateUpdateTimeout);
+      this.stateUpdateTimeout = null;
+    }
+    this.pendingStateUpdates = {};
+    
+    if (this.driftService) {
+      this.driftService.cleanup();
+      this.driftService = null;
+    }
+    
+    if (this.walletAddress) {
+      driftBalanceCache.clearCache(this.walletAddress).catch(console.warn);
+    }
+    
+    this.initializationPromise = null;
+    this.isInitializing = false;
+    this.walletAddress = null;
+    this.connection = null;
+    this.hasRealWallet = false;
+    this.retryCount = 0;
+    
+    // Clear Redux state immediately (no debouncing needed on clear)
+    store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+    store.dispatch(setPerpBalanceLoading(false));
+    store.dispatch(setDriftServiceReady(false));
+  }
+
+  /**
+   * Initialize with wallet address (for Redux integration)
+   */
+  async initialize(walletAddress: string): Promise<boolean> {
+    console.log(`🚀 UnifiedDriftManager: Initializing for wallet ${walletAddress}...`);
+    
+    // Check if already initialized for this wallet
+    if (this.isReady() && this.walletAddress === walletAddress) {
+      console.log('✅ UnifiedDriftManager: Already initialized for this wallet');
+      return true;
+    }
+    
+    // If initialized for a different wallet, cleanup first
+    if (this.walletAddress && this.walletAddress !== walletAddress) {
+      console.log('🔄 UnifiedDriftManager: Switching wallet, cleaning up...');
+      await this.clear(); // Use clear() to handle all cleanup
+    }
+    
+    // Check if drift service is already ready
+    if (this.driftService && this.isReady()) {
+      console.log('✅ UnifiedDriftManager: Drift service is ready');
+      return true;
+    }
+    
+    // If not ready, the actual initialization will happen when wallet connects
+    // via initializeWithWallet method called from useDrift hook
+    console.log('⏳ UnifiedDriftManager: Waiting for wallet connection to complete initialization...');
+    return false;
+  }
+
+  /**
+   * Get status for debugging
+   */
+  getStatus() {
+    return {
+      isInitializing: this.isInitializing,
+      isReady: this.isReady(),
+      hasRealWallet: this.hasRealWallet,
+      walletAddress: this.walletAddress,
+      retryCount: this.retryCount,
+      hasPendingUpdates: Object.keys(this.pendingStateUpdates).length > 0,
+      lastStateUpdate: this.lastStateUpdate
+    };
+  }
+}
+
+export const unifiedDriftManager = UnifiedDriftManager.getInstance(); 
