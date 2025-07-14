@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import * as Haptics from 'expo-haptics';
 import ReanimatedAnimated, {
     useSharedValue,
     useAnimatedStyle,
@@ -59,7 +61,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     fontWeight: '500',
                     textAlign: 'center',
                 }}>
-                    {item}x
+                    {item === 1.1 ? '1.1x' : `${item}x`}
                 </Text>
             )}
 
@@ -100,7 +102,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
 
-    const leverageValues = React.useMemo(() => Array.from({ length: 100 }, (_, i) => i + 1), []);
+    // Swipe-down gesture handler
+    const dragY = useRef(new Animated.Value(0)).current;
+    const DRAG_THRESHOLD = 100; // Distance to drag before closing
+    const previousLeverage = useRef(1.1);
+
+    const leverageValues = React.useMemo(() => [1.1, ...Array.from({ length: 99 }, (_, i) => i + 2)], []);
 
     const scrollX = useSharedValue(0);
 
@@ -116,6 +123,23 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     }, [leverageValues, scrollX]);
 
+    // Reset leverage to 1.1 when drawer opens
+    useEffect(() => {
+        if (visible) {
+            setLeverage(1.1);
+            previousLeverage.current = 1.1; // Reset previous leverage tracking
+            const resetIndex = leverageValues.findIndex(v => v === 1.1);
+            if (resetIndex !== -1 && flatListRef.current) {
+                const resetOffset = resetIndex * ITEM_WIDTH;
+                scrollX.value = resetOffset;
+                // Reset the slider position to leverage 1.1
+                setTimeout(() => {
+                    flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: false });
+                }, 100);
+            }
+        }
+    }, [visible, leverageValues, scrollX]);
+
     const handleScroll = (event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
         scrollX.value = offsetX;
@@ -125,6 +149,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const centerLeverage = leverageValues[centerIndex];
         if (centerLeverage && centerLeverage !== leverage) {
             setLeverage(centerLeverage);
+
+            // Trigger subtle haptic feedback when leverage changes
+            if (centerLeverage !== previousLeverage.current) {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                previousLeverage.current = centerLeverage;
+            }
         }
     };
 
@@ -134,6 +164,75 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const newLeverage = leverageValues[clampedIndex];
         if (newLeverage && newLeverage !== leverage) {
             setLeverage(newLeverage);
+
+            // Trigger subtle haptic feedback when leverage changes on momentum end
+            if (newLeverage !== previousLeverage.current) {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                previousLeverage.current = newLeverage;
+            }
+        }
+    };
+
+    // Swipe-down gesture handlers
+    const onGestureEvent = (event: any) => {
+        const { translationY } = event.nativeEvent;
+        // Only allow downward dragging (positive values)
+        if (translationY > 0) {
+            dragY.setValue(translationY);
+        }
+    };
+
+    const onHandlerStateChange = (event: any) => {
+        if (event.nativeEvent.oldState === State.ACTIVE) {
+            const { translationY, velocityY } = event.nativeEvent;
+
+            // If dragged down enough or has sufficient velocity, close the drawer
+            if (translationY > DRAG_THRESHOLD || velocityY > 1000) {
+                handleCloseDrawer();
+            } else {
+                // Snap back to original position
+                Animated.spring(dragY, {
+                    toValue: 0,
+                    tension: 100,
+                    friction: 8,
+                    useNativeDriver: true,
+                }).start();
+            }
+        }
+    };
+
+    const handleCloseDrawer = () => {
+        // Reset drag position and close drawer
+        dragY.setValue(0);
+        onClose();
+    };
+
+    // Calculate leverage color based on value
+    const getLeverageColor = (leverageValue: number) => {
+        // Normalize leverage to 0-1 range (1.1 to 100)
+        const normalizedLeverage = Math.min(Math.max((leverageValue - 1.1) / (100 - 1.1), 0), 1);
+
+        if (normalizedLeverage <= 0.33) {
+            // White to Yellow (0-33%)
+            const progress = normalizedLeverage / 0.33;
+            const red = 255;
+            const green = 255;
+            const blue = Math.round(255 * (1 - progress));
+            return `rgb(${red}, ${green}, ${blue})`;
+        } else if (normalizedLeverage <= 0.66) {
+            // Yellow to Orange (33-66%)
+            const progress = (normalizedLeverage - 0.33) / 0.33;
+            const red = 255;
+            const green = Math.round(255 * (1 - progress * 0.35)); // Slightly reduce green
+            const blue = 0;
+            return `rgb(${red}, ${green}, ${blue})`;
+        } else {
+            // Orange to Red (66-100%)
+            const progress = (normalizedLeverage - 0.66) / 0.34;
+            const red = 255;
+            const green = Math.round(165 * (1 - progress)); // Orange green (165) to 0
+            const blue = 0;
+            return `rgb(${red}, ${green}, ${blue})`;
         }
     };
 
@@ -289,7 +388,15 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         return (
             <View style={styles.leverageSliderContainer}>
                 <Text style={styles.leverageTitle}>Leverage</Text>
-                <Text style={[styles.leverageValue, { marginBottom: 10 }]}>{leverage}x</Text>
+                <Text style={[
+                    styles.leverageValue,
+                    {
+                        marginBottom: 10,
+                        color: getLeverageColor(leverage)
+                    }
+                ]}>
+                    {leverage === 1.1 ? '1.1x' : `${leverage}x`}
+                </Text>
                 <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
                     <FlatList
                         ref={flatListRef}
@@ -373,148 +480,158 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             </TouchableWithoutFeedback>
 
             {/* Drawer */}
-            <Animated.View
-                style={[
-                    styles.drawer,
-                    {
-                        transform: [{ translateY }],
-                    },
-                ]}
+            <PanGestureHandler
+                onGestureEvent={onGestureEvent}
+                onHandlerStateChange={onHandlerStateChange}
+                activeOffsetY={10}
+                failOffsetX={[-10, 10]}
             >
-                {/* Drag handle */}
-                <View style={styles.dragHandle} />
-
-                {/* Main Content */}
-                <View style={styles.mainContent}>
-                    {/* Header */}
-                    <View style={styles.header}>
-                        <View style={styles.headerLeft}>
-                            <View style={[
-                                styles.directionBadge,
-                                { backgroundColor: isLong ? '#34C759' : '#FF3B30' }
-                            ]}>
-                                <Text style={styles.directionBadgeText}>
-                                    {isLong ? 'L' : 'S'}
-                                </Text>
-                            </View>
-                            <Text style={styles.headerTitle}>
-                                {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
-                            </Text>
-                        </View>
-                        <View style={styles.headerRight}>
-                            <Text style={styles.availableLabel}>Available</Text>
-                            <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
-                            {/* Remove temporary debug button - issue is fixed */}
-                        </View>
-                    </View>
-
-                    {/* Leverage Slider */}
-                    {renderLeverageSlider()}
-
-                    {/* Order Summary */}
-                    <View style={styles.orderSummary}>
-                        <Text style={styles.orderSummaryTitle}>Order summary</Text>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Market</Text>
-                            <Text style={styles.summaryValue}>{selectedMarketSymbol}-PERP</Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Direction</Text>
-                            <Text style={[
-                                styles.summaryValue,
-                                { color: isLong ? '#34C759' : '#FF3B30' }
-                            ]}>
-                                {isLong ? 'Long' : 'Short'}
-                            </Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Leverage</Text>
-                            <Text style={styles.summaryValue}>{leverage}x</Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Order Amount</Text>
-                            <Text style={styles.summaryValue}>${orderAmount.toFixed(2)}</Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Position Size</Text>
-                            <Text style={styles.summaryValue}>${positionSize.toFixed(2)}</Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Est. Liquidation Price</Text>
-                            <Text style={styles.summaryValue}>${estimatedLiquidationPrice}</Text>
-                        </View>
-
-                        <View style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>Est. Fees</Text>
-                            <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
-                        </View>
-
-                        {/* <View style={styles.summaryRowWithIcon}>
-                            <Text style={styles.summaryLabel}>Stop Loss</Text>
-                            <View style={styles.summaryValueWithIcon}>
-                                <Text style={styles.summaryValue}>
-                                    {stopLossPrice ? `$${stopLossPrice.toFixed(2)}` : '-'}
-                                </Text>
-                                <TouchableOpacity
-                                    style={styles.editIcon}
-                                    onPress={() => {
-                                        console.log('Stop Loss pencil icon pressed');
-                                        handleEditStopLoss();
-                                    }}
-                                >
-                                    <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-
-                        <View style={styles.summaryRowWithIconLast}>
-                            <Text style={styles.summaryLabel}>Take Profit</Text>
-                            <View style={styles.summaryValueWithIcon}>
-                                <Text style={styles.summaryValue}>
-                                    {takeProfitPrice ? `$${takeProfitPrice.toFixed(2)}` : '-'}
-                                </Text>
-                                <TouchableOpacity
-                                    style={styles.editIcon}
-                                    onPress={() => {
-                                        console.log('Take Profit pencil icon pressed');
-                                        handleEditTakeProfit();
-                                    }}
-                                >
-                                    <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
-                                </TouchableOpacity>
-                            </View>
-                        </View> */}
-                    </View>
-                </View>
-
-                {/* Spacer to push button down */}
-                <View style={styles.spacer} />
-
-                {/* Place Order Button - Fixed at bottom */}
-                <TouchableOpacity
+                <Animated.View
                     style={[
-                        styles.placeOrderButton,
-                        { backgroundColor: isLong ? '#34C759' : '#FF3B30' },
-                        isProcessingOrder && { opacity: 0.7 }
+                        styles.drawer,
+                        {
+                            transform: [
+                                { translateY },
+                                { translateY: dragY },
+                            ],
+                        },
                     ]}
-                    onPress={handlePlaceOrder}
-                    disabled={isProcessingOrder}
                 >
-                    {isProcessingOrder ? (
-                        <ActivityIndicator color={COLORS.white} />
-                    ) : (
-                        <Text style={styles.placeOrderButtonText}>
-                            Place {isLong ? 'Long' : 'Short'} Order
-                        </Text>
-                    )}
-                </TouchableOpacity>
-            </Animated.View>
+                    {/* Drag handle */}
+                    <View style={styles.dragHandle} />
+
+                    {/* Main Content */}
+                    <View style={styles.mainContent}>
+                        {/* Header */}
+                        <View style={styles.header}>
+                            <View style={styles.headerLeft}>
+                                <View style={[
+                                    styles.directionBadge,
+                                    { backgroundColor: isLong ? '#34C759' : '#FF3B30' }
+                                ]}>
+                                    <Text style={styles.directionBadgeText}>
+                                        {isLong ? 'L' : 'S'}
+                                    </Text>
+                                </View>
+                                <Text style={styles.headerTitle}>
+                                    {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
+                                </Text>
+                            </View>
+                            <View style={styles.headerRight}>
+                                <Text style={styles.availableLabel}>Available</Text>
+                                <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
+                                {/* Remove temporary debug button - issue is fixed */}
+                            </View>
+                        </View>
+
+                        {/* Leverage Slider */}
+                        {renderLeverageSlider()}
+
+                        {/* Order Summary */}
+                        <View style={styles.orderSummary}>
+                            <Text style={styles.orderSummaryTitle}>Order summary</Text>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Market</Text>
+                                <Text style={styles.summaryValue}>{selectedMarketSymbol}-PERP</Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Direction</Text>
+                                <Text style={[
+                                    styles.summaryValue,
+                                    { color: isLong ? '#34C759' : '#FF3B30' }
+                                ]}>
+                                    {isLong ? 'Long' : 'Short'}
+                                </Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Leverage</Text>
+                                <Text style={styles.summaryValue}>{leverage === 1.1 ? '1.1x' : `${leverage}x`}</Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Order Amount</Text>
+                                <Text style={styles.summaryValue}>${orderAmount.toFixed(2)}</Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Position Size</Text>
+                                <Text style={styles.summaryValue}>${positionSize.toFixed(2)}</Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Est. Liquidation Price</Text>
+                                <Text style={styles.summaryValue}>${estimatedLiquidationPrice}</Text>
+                            </View>
+
+                            <View style={styles.summaryRow}>
+                                <Text style={styles.summaryLabel}>Est. Fees</Text>
+                                <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
+                            </View>
+
+                            {/* <View style={styles.summaryRowWithIcon}>
+                                <Text style={styles.summaryLabel}>Stop Loss</Text>
+                                <View style={styles.summaryValueWithIcon}>
+                                    <Text style={styles.summaryValue}>
+                                        {stopLossPrice ? `$${stopLossPrice.toFixed(2)}` : '-'}
+                                    </Text>
+                                    <TouchableOpacity
+                                        style={styles.editIcon}
+                                        onPress={() => {
+                                            console.log('Stop Loss pencil icon pressed');
+                                            handleEditStopLoss();
+                                        }}
+                                    >
+                                        <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+
+                            <View style={styles.summaryRowWithIconLast}>
+                                <Text style={styles.summaryLabel}>Take Profit</Text>
+                                <View style={styles.summaryValueWithIcon}>
+                                    <Text style={styles.summaryValue}>
+                                        {takeProfitPrice ? `$${takeProfitPrice.toFixed(2)}` : '-'}
+                                    </Text>
+                                    <TouchableOpacity
+                                        style={styles.editIcon}
+                                        onPress={() => {
+                                            console.log('Take Profit pencil icon pressed');
+                                            handleEditTakeProfit();
+                                        }}
+                                    >
+                                        <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
+                                    </TouchableOpacity>
+                                </View>
+                            </View> */}
+                        </View>
+                    </View>
+
+                    {/* Spacer to push button down */}
+                    <View style={styles.spacer} />
+
+                    {/* Place Order Button - Fixed at bottom */}
+                    <TouchableOpacity
+                        style={[
+                            styles.placeOrderButton,
+                            { backgroundColor: isLong ? '#34C759' : '#FF3B30' },
+                            isProcessingOrder && { opacity: 0.7 }
+                        ]}
+                        onPress={handlePlaceOrder}
+                        disabled={isProcessingOrder}
+                    >
+                        {isProcessingOrder ? (
+                            <ActivityIndicator color={COLORS.white} />
+                        ) : (
+                            <Text style={styles.placeOrderButtonText}>
+                                Place {isLong ? 'Long' : 'Short'} Order
+                            </Text>
+                        )}
+                    </TouchableOpacity>
+                </Animated.View>
+            </PanGestureHandler>
         </Modal>
     );
 };
