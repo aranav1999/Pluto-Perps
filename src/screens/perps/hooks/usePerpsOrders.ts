@@ -116,7 +116,6 @@ export const usePerpsOrders = (
 
       // Fetch perp orders from the Data API (since we're in perps screen)
       const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
-      console.log('📊 Raw orders data received:', ordersData);
 
       // Parse the orders array from response
       let allOrders = [];
@@ -375,27 +374,28 @@ export const usePerpsOrders = (
         currentIsLongOrder: isLongOrder
       });
 
-      // Calculate the base asset amount correctly
+      // Calculate the notional value for perpetual futures
       // For perpetual futures: orderAmount is the margin/collateral
       // Total notional value = margin × leverage
-      // Base asset amount = notional value / current price
       const notionalValue = orderAmount * orderLeverage;
-      const baseAssetAmount = notionalValue / marketPrice;
 
       console.log('📊 Order calculations:', {
         collateralAmount: orderAmount,
         leverage: orderLeverage,
-        notionalValue,
+        notionalValueUsd: notionalValue,
         marketPrice,
-        baseAssetAmount,
         direction: direction.toString()
       });
 
-      // Place the order using Swift API with correct base asset amount
+      // Place the order using Swift API with notional value in USD
       const orderResult = await effectiveDriftService.placeSwiftMarketOrder(
         marketIndex,
         direction,
-        baseAssetAmount // Pass base asset amount, not collateral amount!
+        notionalValue, // Pass notional value in USD
+        undefined, // stopLossPrice
+        undefined, // takeProfitPrice
+        false, // isClosePosition - this is an opening order
+        undefined // baseAssetAmount - not needed for opening orders
       );
 
       console.log('📊 Order placement result:', orderResult);

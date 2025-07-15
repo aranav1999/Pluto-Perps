@@ -57,17 +57,12 @@ const LeverageScreen = () => {
         setIsProcessingOrder(true);
 
         try {
-            // Calculate the base asset amount correctly for perpetual futures
+            // Calculate the notional value for perpetual futures
             const orderAmount = parseFloat(amount) || 15;
-
-            // Get current market price (mock price for now)
-            const currentPrice = 200; // Mock price for SOL
 
             // For perpetual futures: orderAmount is the margin/collateral
             // Total notional value = margin × leverage
-            // Base asset amount = notional value / current price
             const notionalValue = orderAmount * leverage;
-            const baseAssetAmount = notionalValue / currentPrice;
 
             // Get market index - assuming SOL-PERP has index 0 for now
             // In a real app, you'd map selectedMarket to the correct market index
@@ -76,16 +71,18 @@ const LeverageScreen = () => {
             console.log(`Placing ${isLong ? 'long' : 'short'} order:`, {
                 orderAmount: `$${orderAmount}`,
                 leverage: `${leverage}x`,
-                notionalValue: `$${notionalValue}`,
-                currentPrice: `$${currentPrice}`,
-                baseAssetAmount: `${baseAssetAmount} SOL`
+                notionalValueUsd: `$${notionalValue}`,
             });
 
-            // Place the order using Swift API with correct base asset amount
+            // Place the order using Swift API with notional value in USD
             const result = await driftService.placeSwiftMarketOrder(
                 marketIndex,
                 isLong ? PositionDirection.LONG : PositionDirection.SHORT,
-                baseAssetAmount // Pass base asset amount, not collateral amount!
+                notionalValue, // Pass notional value in USD
+                undefined, // stopLossPrice
+                undefined, // takeProfitPrice
+                false, // isClosePosition - this is an opening order
+                undefined // baseAssetAmount - not needed for opening orders
             );
 
             console.log('Order placed:', result);

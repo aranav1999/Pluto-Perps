@@ -24,7 +24,7 @@ const COLORS = {
   brandBlue: '#89EAF6', // Secondary Accent - light teal
   brandPink: '#89EAF6', // Secondary Accent - light teal
   brandGreen: '#1B4A5A', // Midtone Blue (avoiding greenish)
-  errorRed: '#89EAF6', // Secondary Accent - light teal
+  errorRed: '#FF3B30', // Error Red - consistent with iOS design guidelines
 
   // Other usage
   textDark: '#061017', // Neutral Dark - primary text
