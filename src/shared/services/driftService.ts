@@ -20,6 +20,7 @@ import {
   getTriggerLimitOrderParams,
   OrderTriggerCondition,
   getTriggerMarketOrderParams,
+  MarginCategory,
 } from '@drift-labs/sdk';
 import {
   getAssociatedTokenAddress,
@@ -1473,6 +1474,56 @@ export class DriftService {
     } catch (error) {
       console.error(`Error closing position for market ${marketIndex}:`, error);
       throw error;
+    }
+  }
+
+  /**
+   * Get the maximum leverage allowed for a perpetual market
+   * @param marketIndex - The market index to get max leverage for
+   * @param marginCategory - The margin category ('Initial' or 'Maintenance')
+   * @param isLp - Whether calculating for LP position
+   * @param enterHighLeverageMode - Whether to consider high leverage mode
+   * @returns Promise with the maximum leverage as a number
+   */
+  public async getMaxLeverageForPerp(
+    marketIndex: number,
+    marginCategory: MarginCategory = 'Initial',
+    isLp: boolean = false,
+    enterHighLeverageMode: boolean = false,
+  ): Promise<number> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const user = this.getUser();
+    if (!(await user.exists())) {
+      throw new Error("User account doesn't exist.");
+    }
+
+    try {
+      const maxLeverageBN = user.getMaxLeverageForPerp(
+        marketIndex,
+        marginCategory,
+        isLp,
+        enterHighLeverageMode,
+      );
+
+      // Convert from BN precision (TEN_THOUSAND = 10000) to regular number
+      const maxLeverage = maxLeverageBN.toNumber() / 10000;
+
+      console.log(
+        `Max leverage for market ${marketIndex}: ${maxLeverage.toFixed(2)}x`,
+      );
+
+      // Return at least 1.1x leverage, and cap at reasonable maximum
+      return Math.max(1.1, Math.min(maxLeverage, 1000));
+    } catch (error) {
+      console.error(
+        `Error getting max leverage for market ${marketIndex}:`,
+        error,
+      );
+      // Return a reasonable default if there's an error
+      return 100;
     }
   }
 }

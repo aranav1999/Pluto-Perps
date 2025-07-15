@@ -39,6 +39,7 @@ interface LeverageDrawerProps {
     currentPrice?: number;
     marketIndex?: number;
     freeCollateral?: number;
+    getMaxLeverage?: (marketIndex: number) => Promise<number>;
 }
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -92,10 +93,13 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     currentPrice,
     marketIndex,
     freeCollateral = 0,
+    getMaxLeverage,
 }) => {
-    const [leverage, setLeverage] = useState(10);
+    const [leverage, setLeverage] = useState(1.1);
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
     const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(null);
+    const [maxLeverage, setMaxLeverage] = useState<number>(100);
+    const [isLoadingMaxLeverage, setIsLoadingMaxLeverage] = useState(false);
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -107,13 +111,51 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const DRAG_THRESHOLD = 100; // Distance to drag before closing
     const previousLeverage = useRef(1.1);
 
-    const leverageValues = React.useMemo(() => [1.1, ...Array.from({ length: 99 }, (_, i) => i + 2)], []);
+    const leverageValues = React.useMemo(() => {
+        // Ensure maxLeverage is at least 1.1
+        const validMaxLeverage = Math.max(1.1, maxLeverage);
+        
+        // Create array from 1.1 to validMaxLeverage
+        const values = [1.1];
+        
+        // Add integer values from 2 to floor(validMaxLeverage)
+        const maxLeverageInt = Math.floor(validMaxLeverage);
+        for (let i = 2; i <= maxLeverageInt; i++) {
+            values.push(i);
+        }
+        
+        // If maxLeverage is not an integer and greater than the last integer, add it
+        if (validMaxLeverage !== maxLeverageInt && validMaxLeverage > maxLeverageInt) {
+            values.push(Number(validMaxLeverage.toFixed(1)));
+        }
+        
+        return values;
+    }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
 
+    // Fetch max leverage when drawer opens
     useEffect(() => {
-        const initialIndex = leverageValues.findIndex(v => v === 10);
-        if (initialIndex !== -1 && flatListRef.current) {
+        if (visible && marketIndex !== undefined && getMaxLeverage && !isLoadingMaxLeverage) {
+            setIsLoadingMaxLeverage(true);
+            getMaxLeverage(marketIndex)
+                .then((fetchedMaxLeverage) => {
+                    console.log(`Fetched max leverage: ${fetchedMaxLeverage}x for market ${marketIndex}`);
+                    setMaxLeverage(fetchedMaxLeverage);
+                })
+                .catch((error) => {
+                    console.error('Error fetching max leverage:', error);
+                    setMaxLeverage(100); // Fallback to default
+                })
+                .finally(() => {
+                    setIsLoadingMaxLeverage(false);
+                });
+        }
+    }, [visible, marketIndex, getMaxLeverage, isLoadingMaxLeverage]);
+
+    useEffect(() => {
+        const initialIndex = leverageValues.findIndex(v => v === 1.1);
+        if (initialIndex !== -1 && flatListRef.current && !isLoadingMaxLeverage) {
             const initialOffset = initialIndex * ITEM_WIDTH;
             scrollX.value = initialOffset;
             // Use a longer timeout to ensure FlatList is fully mounted
@@ -121,11 +163,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 flatListRef.current?.scrollToOffset({ offset: initialOffset, animated: false });
             }, 100);
         }
-    }, [leverageValues, scrollX]);
+    }, [leverageValues, scrollX, isLoadingMaxLeverage]);
 
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
-        if (visible) {
+        if (visible && !isLoadingMaxLeverage) {
             setLeverage(1.1);
             previousLeverage.current = 1.1; // Reset previous leverage tracking
             const resetIndex = leverageValues.findIndex(v => v === 1.1);
@@ -138,7 +180,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 }, 100);
             }
         }
-    }, [visible, leverageValues, scrollX]);
+    }, [visible, leverageValues, scrollX, isLoadingMaxLeverage]);
 
     const handleScroll = (event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
@@ -146,14 +188,19 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         // Calculate which leverage value is in the center
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
-        const centerLeverage = leverageValues[centerIndex];
+        // Ensure index is within bounds
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
+        const centerLeverage = leverageValues[clampedIndex];
+        
         if (centerLeverage && centerLeverage !== leverage) {
-            setLeverage(centerLeverage);
+            // Ensure leverage doesn't exceed maxLeverage
+            const constrainedLeverage = Math.min(centerLeverage, maxLeverage);
+            setLeverage(constrainedLeverage);
 
             // Trigger subtle haptic feedback when leverage changes
-            if (centerLeverage !== previousLeverage.current) {
+            if (constrainedLeverage !== previousLeverage.current) {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = centerLeverage;
+                previousLeverage.current = constrainedLeverage;
             }
         }
     };
@@ -162,14 +209,23 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const newIndex = Math.round(event.nativeEvent.contentOffset.x / ITEM_WIDTH);
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, newIndex));
         const newLeverage = leverageValues[clampedIndex];
+        
         if (newLeverage && newLeverage !== leverage) {
-            setLeverage(newLeverage);
+            // Ensure leverage doesn't exceed maxLeverage
+            const constrainedLeverage = Math.min(newLeverage, maxLeverage);
+            setLeverage(constrainedLeverage);
 
             // Trigger subtle haptic feedback when leverage changes on momentum end
-            if (newLeverage !== previousLeverage.current) {
+            if (constrainedLeverage !== previousLeverage.current) {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = newLeverage;
+                previousLeverage.current = constrainedLeverage;
             }
+        }
+        
+        // Ensure we snap to the correct position
+        if (flatListRef.current) {
+            const correctOffset = clampedIndex * ITEM_WIDTH;
+            flatListRef.current.scrollToOffset({ offset: correctOffset, animated: true });
         }
     };
 
@@ -388,15 +444,33 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         return (
             <View style={styles.leverageSliderContainer}>
                 <Text style={styles.leverageTitle}>Leverage</Text>
-                <Text style={[
-                    styles.leverageValue,
-                    {
-                        marginBottom: 10,
-                        color: getLeverageColor(leverage)
-                    }
-                ]}>
-                    {leverage === 1.1 ? '1.1x' : `${leverage}x`}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+                    <Text style={[
+                        styles.leverageValue,
+                        {
+                            color: getLeverageColor(leverage)
+                        }
+                    ]}>
+                        {leverage === 1.1 ? '1.1x' : `${leverage}x`}
+                    </Text>
+                    {isLoadingMaxLeverage && (
+                        <ActivityIndicator 
+                            size="small" 
+                            color="rgba(255, 255, 255, 0.7)" 
+                            style={{ marginLeft: 8 }}
+                        />
+                    )}
+                </View>
+                {!isLoadingMaxLeverage && (
+                    <Text style={{
+                        fontSize: 12,
+                        color: 'rgba(255, 255, 255, 0.6)',
+                        textAlign: 'center',
+                        marginBottom: 10
+                    }}>
+                        Max: {maxLeverage.toFixed(1)}x
+                    </Text>
+                )}
                 <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
                     <FlatList
                         ref={flatListRef}
@@ -418,6 +492,13 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         bounces={false}
                         snapToInterval={ITEM_WIDTH}
                         snapToAlignment="center"
+                        scrollEnabled={!isLoadingMaxLeverage}
+                        getItemLayout={(data, index) => ({
+                            length: ITEM_WIDTH,
+                            offset: ITEM_WIDTH * index,
+                            index,
+                        })}
+                        overScrollMode="never"
                     />
                     {/* Fixed center indicator line */}
                     <View
