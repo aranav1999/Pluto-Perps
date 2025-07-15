@@ -103,7 +103,7 @@ const PendingOrderCard: React.FC<{
   const directionColor = pendingOrderInfo.direction === 'LONG' ? COLORS.successGreen : COLORS.errorRed;
   const ArrowIcon = pendingOrderInfo.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = pendingOrderInfo.direction === 'LONG';
-  
+
   // Get token image using same logic as confirmed positions
   const tokenImageUri = getTokenImageUrl(pendingOrderInfo.marketSymbol);
 
@@ -264,8 +264,75 @@ const Positions: React.FC<PositionsProps> = ({
 
       {isLoadingPositions && !hasPositions && !showPendingPosition ? (
         <View style={styles.positionsLoading}>
-          <ActivityIndicator color={COLORS.brandPrimary} />
-          <Text style={styles.positionsLoadingText}>Loading positions...</Text>
+          {/* Skeleton loading card */}
+          <View style={styles.perpPositionCard}>
+            <BlurView intensity={10} style={styles.buttonBlurView} />
+            <LinearGradient
+              colors={[
+                'transparent',
+                COLORS.brandPrimaryLight,
+                COLORS.brandPrimaryMedium,
+                COLORS.brandPrimaryLight,
+                'transparent'
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.perpPositionGradient}
+            >
+              {/* Header skeleton */}
+              <View style={styles.perpPositionHeader}>
+                <View style={styles.perpPositionHeaderLeft}>
+                  <View style={styles.perpPositionSymbolContainer}>
+                    {/* Token image skeleton */}
+                    <View style={styles.perpTokenImageContainer}>
+                      <Shimmer width={40} height={40} borderRadius={20} />
+                    </View>
+                    {/* Symbol text skeleton */}
+                    <Shimmer width={80} height={16} borderRadius={8} style={{ marginLeft: 8 }} />
+                    {/* Arrow skeleton */}
+                    <Shimmer width={18} height={18} borderRadius={9} style={{ marginLeft: 8 }} />
+                  </View>
+                </View>
+                {/* Leverage button skeleton */}
+                <Shimmer width={70} height={28} borderRadius={14} />
+              </View>
+
+              {/* Position details grid skeleton */}
+              <View style={styles.perpPositionGrid}>
+                {/* Row 1 */}
+                <View style={styles.perpPositionRow}>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={50} height={14} borderRadius={7} />
+                  </View>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={55} height={14} borderRadius={7} />
+                  </View>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={45} height={14} borderRadius={7} />
+                  </View>
+                </View>
+
+                {/* Row 2 */}
+                <View style={styles.perpPositionRow}>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={35} height={14} borderRadius={7} />
+                  </View>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={35} height={14} borderRadius={7} />
+                  </View>
+                  <View style={styles.perpPositionDetail}>
+                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                    <Shimmer width={60} height={14} borderRadius={7} />
+                  </View>
+                </View>
+              </View>
+            </LinearGradient>
+          </View>
         </View>
       ) : (
         <>
@@ -280,9 +347,9 @@ const Positions: React.FC<PositionsProps> = ({
           {hasPositions ? (
             positions.map((position, index) => {
               // Check if this position is being closed
-              const isPositionClosing = closingPositionInfo?.marketIndex === position.marketIndex && 
-                                       closingPositionInfo?.direction === position.direction;
-              
+              const isPositionClosing = closingPositionInfo?.marketIndex === position.marketIndex &&
+                closingPositionInfo?.direction === position.direction;
+
               return (
                 <PerpPositionCard
                   key={`${position.marketIndex}-${index}`}
