@@ -239,7 +239,9 @@ const Positions: React.FC<PositionsProps> = ({
   };
 
   const getProfitColor = (value: number): string => {
-    return value >= 0 ? COLORS.successGreen : COLORS.errorRed;
+    if (value > 0) return COLORS.successGreen;
+    if (value < 0) return COLORS.errorRed;
+    return COLORS.greyMid;
   };
 
   const getProfitPrefix = (value: number): string => {
@@ -352,7 +354,7 @@ const Positions: React.FC<PositionsProps> = ({
 
               return (
                 <PerpPositionCard
-                  key={`${position.marketIndex}-${index}`}
+                  key={`${position.marketIndex}-${position.direction}`}
                   position={position}
                   index={index}
                   isLast={index === positions.length - 1 && !showPendingPosition}

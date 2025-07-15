@@ -199,7 +199,6 @@ export default function HistoryScreen() {
       
       // Use the same method as usePerpsOrders
       const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
-      console.log('📊 Raw orders data received:', ordersData);
 
       // Parse the orders array from response (same logic as usePerpsOrders)
       let allOrders = [];

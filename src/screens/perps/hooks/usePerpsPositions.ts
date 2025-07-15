@@ -52,30 +52,30 @@ export const usePerpsPositions = () => {
   const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
   
   // Debug logging
-  useEffect(() => {
-    console.log('🔍 usePerpsPositions Debug:', {
-      walletAddress,
-      isDriftServiceReadyRedux,
-      isDriftServiceReadyDirect,
-      isDriftServiceReady,
-      hasDriftUserAccountRedux,
-      hasDriftUserAccount,
-      driftService: !!driftService,
-      positions: positions?.length || 0,
-      isLoadingPositions,
-      unifiedDriftManagerStatus: unifiedDriftManager.getStatus()
-    });
-  }, [
-    walletAddress,
-    isDriftServiceReadyRedux,
-    isDriftServiceReadyDirect,
-    isDriftServiceReady,
-    hasDriftUserAccountRedux,
-    hasDriftUserAccount,
-    driftService,
-    positions,
-    isLoadingPositions
-  ]);
+  // useEffect(() => {
+  //   console.log('🔍 usePerpsPositions Debug:', {
+  //     walletAddress,
+  //     isDriftServiceReadyRedux,
+  //     isDriftServiceReadyDirect,
+  //     isDriftServiceReady,
+  //     hasDriftUserAccountRedux,
+  //     hasDriftUserAccount,
+  //     driftService: !!driftService,
+  //     positions: positions?.length || 0,
+  //     isLoadingPositions,
+  //     unifiedDriftManagerStatus: unifiedDriftManager.getStatus()
+  //   });
+  // }, [
+  //   walletAddress,
+  //   isDriftServiceReadyRedux,
+  //   isDriftServiceReadyDirect,
+  //   isDriftServiceReady,
+  //   hasDriftUserAccountRedux,
+  //   hasDriftUserAccount,
+  //   driftService,
+  //   positions,
+  //   isLoadingPositions
+  // ]);
   
   // Local state for position actions
   const [closingPositions, setClosingPositions] = useState<{ [marketIndex: number]: boolean }>({});
