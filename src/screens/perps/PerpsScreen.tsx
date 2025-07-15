@@ -38,6 +38,7 @@ import { usePerpsBalances } from './hooks/usePerpsBalances';
 import { usePerpsOrders } from './hooks/usePerpsOrders';
 import { usePerpsPositions } from './hooks/usePerpsPositions';
 import { usePerpsModals } from './hooks/usePerpsModals';
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { Position } from '@/shared/state/perpsPositions/types';
 
@@ -80,6 +81,26 @@ const PerpsScreen = () => {
 
   // Add balance refresh hook
   const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
+
+  // Get drift service to access market accounts
+  const { driftService } = useDrift();
+
+  // Create wrapper function for getting max leverage
+  const getMaxLeverage = useCallback(async (marketIndex: number): Promise<number> => {
+    if (!driftService) {
+      console.warn('DriftService not available, returning default max leverage');
+      return 100; // Default fallback
+    }
+
+    try {
+      const maxLeverage = await driftService.getMaxLeverageForPerp(marketIndex);
+      console.log(`📊 PerpsScreen: Max leverage for market ${marketIndex}: ${maxLeverage}x`);
+      return maxLeverage;
+    } catch (error) {
+      console.error(`❌ PerpsScreen: Error getting max leverage for market ${marketIndex}:`, error);
+      return 100; // Default fallback on error
+    }
+  }, [driftService]);
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -228,6 +249,113 @@ const PerpsScreen = () => {
     }
   }, [walletAddress, refreshAllData]);
 
+  // DIAGNOSTIC: Check what data is available (runs always)
+  useEffect(() => {
+    console.log('🚨 DIAGNOSTIC - Always runs on every render:', {
+      hasSelectedMarket: !!selectedMarket,
+      selectedMarketId: selectedMarket?.ticker_id,
+      hasDriftService: !!driftService,
+      walletAddress: !!walletAddress
+    });
+  });
+
+  // ALERT TEST: Show minOrderSize in alert when available
+  useEffect(() => {
+    if (selectedMarket && driftService) {
+      try {
+        const marketIndex = selectedMarket.contract_index;
+        const perpMarketAccount = driftService.getPerpMarketAccount(marketIndex);
+
+        if (perpMarketAccount?.amm?.minOrderSize) {
+          const minOrderSize = perpMarketAccount.amm.minOrderSize;
+          const humanReadable = minOrderSize.toNumber() / 1e9;
+
+          // Alert.alert(
+          //   '✅ minOrderSize Found!',
+          //   `Market: ${selectedMarket.ticker_id}\nminOrderSize: ${humanReadable}\nRaw: ${minOrderSize.toString()}`,
+          //   [{ text: 'OK', onPress: () => console.log('✅ Alert dismissed') }]
+          // );
+        } else {
+        console.log(
+            '❌ minOrderSize Not Found',
+            `Market: ${selectedMarket.ticker_id}\nPerpMarketAccount: ${!!perpMarketAccount}\nAMM: ${!!perpMarketAccount?.amm}`,
+            [{ text: 'OK' }]
+          );
+        }
+      } catch (error) {
+        Alert.alert(
+          '🚨 Error',
+          `Failed to get minOrderSize: ${error}`,
+          [{ text: 'OK' }]
+        );
+      }
+    }
+  }, [selectedMarket, driftService]);
+
+  // DRY RUN: Test if minOrderSize is available in perpMarketAccount structure
+  useEffect(() => {
+    console.log('🧪 DRY RUN - Testing minOrderSize availability...');
+    console.log('🔍 Dependencies check:', {
+      hasSelectedMarket: !!selectedMarket,
+      selectedMarketId: selectedMarket?.ticker_id,
+      marketIndex: selectedMarket?.contract_index,
+      hasDriftService: !!driftService,
+      driftServiceType: typeof driftService
+    });
+
+    if (selectedMarket && driftService) {
+      try {
+        const marketIndex = selectedMarket.contract_index;
+        console.log(`🧪 DRY RUN - Getting perpMarketAccount for ${selectedMarket.ticker_id} (Index: ${marketIndex})`);
+
+        const perpMarketAccount = driftService.getPerpMarketAccount(marketIndex);
+
+        console.log(`🧪 DRY RUN - perpMarketAccount structure analysis:`, {
+          exists: !!perpMarketAccount,
+          accountType: typeof perpMarketAccount,
+          isObject: perpMarketAccount && typeof perpMarketAccount === 'object',
+          keys: perpMarketAccount ? Object.keys(perpMarketAccount).slice(0, 10) : [],
+          hasAmm: perpMarketAccount && 'amm' in perpMarketAccount,
+          ammType: perpMarketAccount?.amm ? typeof perpMarketAccount.amm : 'N/A',
+          ammKeys: perpMarketAccount?.amm ? Object.keys(perpMarketAccount.amm).slice(0, 10) : []
+        });
+
+        if (perpMarketAccount?.amm) {
+          const amm = perpMarketAccount.amm;
+          console.log(`🧪 DRY RUN - AMM structure:`, {
+            ammExists: !!amm,
+            ammType: typeof amm,
+            hasMinOrderSize: 'minOrderSize' in amm,
+            minOrderSizeType: amm.minOrderSize ? typeof amm.minOrderSize : 'undefined',
+            minOrderSizeValue: amm.minOrderSize ? amm.minOrderSize.toString() : 'N/A',
+            ammAllKeys: Object.keys(amm)
+          });
+
+          if (amm.minOrderSize) {
+            console.log(`✅ SUCCESS - minOrderSize found:`, {
+              raw: amm.minOrderSize.toString(),
+              humanReadable: amm.minOrderSize.toNumber() / 1e9,
+              type: typeof amm.minOrderSize,
+              marketSymbol: selectedMarket.base_currency
+            });
+          } else {
+            console.log(`❌ minOrderSize not found in AMM`);
+          }
+        } else {
+          console.log(`❌ AMM not found in perpMarketAccount`);
+        }
+      } catch (error) {
+        console.error(`🧪 DRY RUN ERROR:`, error);
+      }
+    } else {
+      console.log('🧪 DRY RUN - Prerequisites not met:', {
+        reason: !selectedMarket ? 'No selected market' : 'No drift service',
+        selectedMarket: !!selectedMarket,
+        driftService: !!driftService
+      });
+    }
+  }, [selectedMarket, driftService]);
+
   // Pan responder for market modal
   const pan = useRef(new Animated.ValueXY()).current;
 
@@ -274,11 +402,21 @@ const PerpsScreen = () => {
   // Navigation handlers
   const handleOpenLongOrder = () => {
     console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
+    if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
+      console.warn('❌ Cannot open leverage drawer: No market selected');
+      showToast('Please select a market first', true);
+      return;
+    }
     handleOpenLeverageDrawer(true);
   };
 
   const handleOpenShortOrder = () => {
     console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
+    if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
+      console.warn('❌ Cannot open leverage drawer: No market selected');
+      showToast('Please select a market first', true);
+      return;
+    }
     handleOpenLeverageDrawer(false);
   };
 
@@ -897,9 +1035,11 @@ const PerpsScreen = () => {
         onPlaceOrder={handlePlaceOrderFromDrawer}
         isProcessingOrder={isProcessingOrder}
         currentPrice={currentPrice || undefined}
-        marketIndex={selectedMarket?.contract_index}
+        marketIndex={selectedMarket?.contract_index ?? 0}
         freeCollateral={freeCollateral}
-      // Remove forceRefreshBalance prop - issue is fixed
+        getMaxLeverage={getMaxLeverage}
+        selectedMarket={selectedMarket}
+        driftService={driftService}
       />
 
       <View style={{ flex: 1 }}>

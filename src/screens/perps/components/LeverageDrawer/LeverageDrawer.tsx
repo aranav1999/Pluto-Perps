@@ -37,13 +37,15 @@ interface LeverageDrawerProps {
     onPlaceOrder: (leverage: number) => Promise<{ success: boolean; message?: string }>;
     isProcessingOrder: boolean;
     currentPrice?: number;
-    marketIndex?: number;
+    marketIndex: number; // Make required instead of optional
     freeCollateral?: number;
-    getMaxLeverage?: (marketIndex: number) => Promise<number>;
+    getMaxLeverage: (marketIndex: number) => Promise<number>; // Make required instead of optional
+    selectedMarket?: any; // Add selectedMarket to access minOrderSize
+    driftService?: any; // Add driftService to access perpMarketAccount
 }
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.65;
+const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.88;
 const ITEM_WIDTH = 28;
 const RULER_WIDTH = SCREEN_WIDTH;
 
@@ -94,12 +96,28 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     marketIndex,
     freeCollateral = 0,
     getMaxLeverage,
+    selectedMarket,
+    driftService,
 }) => {
+    // Debug props on every render
+    console.log(`🚀 LeverageDrawer Props Debug for ${selectedMarketSymbol}:`, {
+        visible,
+        selectedMarketSymbol,
+        marketIndex,
+        currentPrice,
+        orderAmount,
+        hasSelectedMarket: !!selectedMarket,
+        hasDriftService: !!driftService,
+        selectedMarketType: selectedMarket?.constructor?.name,
+        selectedMarketKeys: selectedMarket ? Object.keys(selectedMarket).slice(0, 5) : []
+    });
     const [leverage, setLeverage] = useState(1.1);
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
     const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(null);
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [isLoadingMaxLeverage, setIsLoadingMaxLeverage] = useState(false);
+    const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
+    const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -114,44 +132,190 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const leverageValues = React.useMemo(() => {
         // Ensure maxLeverage is at least 1.1
         const validMaxLeverage = Math.max(1.1, maxLeverage);
-        
+
         // Create array from 1.1 to validMaxLeverage
         const values = [1.1];
-        
+
         // Add integer values from 2 to floor(validMaxLeverage)
         const maxLeverageInt = Math.floor(validMaxLeverage);
         for (let i = 2; i <= maxLeverageInt; i++) {
             values.push(i);
         }
-        
+
         // If maxLeverage is not an integer and greater than the last integer, add it
         if (validMaxLeverage !== maxLeverageInt && validMaxLeverage > maxLeverageInt) {
             values.push(Number(validMaxLeverage.toFixed(1)));
         }
-        
+
+        console.log(`📊 LeverageDrawer: Generated leverage values for max ${validMaxLeverage}x:`, values);
         return values;
     }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
 
-    // Fetch max leverage when drawer opens
+    // Robust max leverage fetching with retry logic
     useEffect(() => {
-        if (visible && marketIndex !== undefined && getMaxLeverage && !isLoadingMaxLeverage) {
-            setIsLoadingMaxLeverage(true);
-            getMaxLeverage(marketIndex)
-                .then((fetchedMaxLeverage) => {
-                    console.log(`Fetched max leverage: ${fetchedMaxLeverage}x for market ${marketIndex}`);
-                    setMaxLeverage(fetchedMaxLeverage);
-                })
-                .catch((error) => {
-                    console.error('Error fetching max leverage:', error);
-                    setMaxLeverage(100); // Fallback to default
-                })
-                .finally(() => {
-                    setIsLoadingMaxLeverage(false);
-                });
+        if (!visible || marketIndex === undefined || !getMaxLeverage || isLoadingMaxLeverage) {
+            return;
         }
-    }, [visible, marketIndex, getMaxLeverage, isLoadingMaxLeverage]);
+
+        let retryCount = 0;
+        const maxRetries = 3;
+        const retryDelay = 1000; // 1 second
+
+        const fetchMaxLeverageWithRetry = async () => {
+            setIsLoadingMaxLeverage(true);
+            console.log(`📊 LeverageDrawer: Fetching max leverage for market ${marketIndex}... (attempt ${retryCount + 1}/${maxRetries + 1})`);
+
+            try {
+                const fetchedMaxLeverage = await getMaxLeverage(marketIndex);
+                if (fetchedMaxLeverage && fetchedMaxLeverage > 0) {
+                    console.log(`✅ LeverageDrawer: Successfully fetched max leverage: ${fetchedMaxLeverage}x for market ${marketIndex}`);
+                    setMaxLeverage(fetchedMaxLeverage);
+                    setIsLoadingMaxLeverage(false);
+                    return;
+                }
+                throw new Error(`Invalid max leverage value: ${fetchedMaxLeverage}`);
+            } catch (error) {
+                console.error(`❌ LeverageDrawer: Error fetching max leverage (attempt ${retryCount + 1}):`, error);
+
+                if (retryCount < maxRetries) {
+                    retryCount++;
+                    console.log(`🔄 LeverageDrawer: Retrying max leverage fetch in ${retryDelay}ms...`);
+                    setTimeout(fetchMaxLeverageWithRetry, retryDelay);
+                } else {
+                    console.warn(`❌ LeverageDrawer: Max retries reached for max leverage. Using fallback value.`);
+                    setMaxLeverage(100); // Fallback to default
+                    setIsLoadingMaxLeverage(false);
+                }
+            }
+        };
+
+        // Small delay to ensure dependencies are stable
+        const timeoutId = setTimeout(fetchMaxLeverageWithRetry, 100);
+        return () => clearTimeout(timeoutId);
+    }, [visible, marketIndex, getMaxLeverage]);
+
+    // Reset and constrain leverage when maxLeverage changes
+    useEffect(() => {
+        if (!isLoadingMaxLeverage && maxLeverage > 0) {
+            // If current leverage exceeds new max leverage, reset to 1.1
+            if (leverage > maxLeverage) {
+                console.log(`📊 LeverageDrawer: Current leverage ${leverage}x exceeds new max ${maxLeverage}x, resetting to 1.1x`);
+                setLeverage(1.1);
+                previousLeverage.current = 1.1;
+
+                // Reset slider position
+                const resetIndex = leverageValues.findIndex(v => v === 1.1);
+                if (resetIndex !== -1 && flatListRef.current) {
+                    const resetOffset = resetIndex * ITEM_WIDTH;
+                    scrollX.value = resetOffset;
+                    setTimeout(() => {
+                        flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: true });
+                    }, 100);
+                }
+            }
+        }
+    }, [maxLeverage, isLoadingMaxLeverage, leverageValues, scrollX]);
+
+    // Robust minOrderSize fetching with retry logic
+    useEffect(() => {
+        console.log(`🔍 MinOrderSize Effect Triggered:`, {
+            visible,
+            hasDriftService: !!driftService,
+            hasSelectedMarket: !!selectedMarket,
+            currentPrice,
+            marketIndex,
+            selectedMarketSymbol
+        });
+
+        if (!visible || !driftService || !selectedMarket || marketIndex === undefined) {
+            console.log(`🔍 MinOrderSize: Clearing values - missing dependencies`);
+            setMinOrderSize(null);
+            setMinOrderSizeUsd(null);
+            return;
+        }
+
+        let retryCount = 0;
+        const maxRetries = 3;
+        const retryDelay = 500; // 500ms delay between retries
+
+        const fetchMinOrderSizeWithRetry = async () => {
+            console.log(`🔍 MinOrderSize: Fetching for ${selectedMarketSymbol}... (attempt ${retryCount + 1}/${maxRetries + 1})`);
+
+            try {
+                // Wait a bit for services to be ready
+                await new Promise(resolve => setTimeout(resolve, 50));
+
+                const perpMarketAccount = driftService.getPerpMarketAccount(marketIndex);
+                console.log(`🔍 PerpMarketAccount for ${selectedMarketSymbol}:`, {
+                    exists: !!perpMarketAccount,
+                    hasAmm: !!perpMarketAccount?.amm,
+                    hasMinOrderSize: !!perpMarketAccount?.amm?.minOrderSize
+                });
+
+                // Get current price - use same logic as PerpsHeader
+                let priceToUse = currentPrice;
+                if (!priceToUse && selectedMarket?.last_price) {
+                    priceToUse = parseFloat(selectedMarket.last_price);
+                    console.log(`🔍 Using market price fallback for ${selectedMarketSymbol}: $${priceToUse}`);
+                }
+
+                console.log(`🔍 Price Resolution for ${selectedMarketSymbol}:`, {
+                    currentPriceProp: currentPrice,
+                    marketLastPrice: selectedMarket?.last_price,
+                    priceToUse,
+                    priceSource: currentPrice ? 'chart' : 'market_data'
+                });
+
+                if (!perpMarketAccount?.amm?.minOrderSize) {
+                    throw new Error(`No perpMarketAccount or minOrderSize found for market ${marketIndex}`);
+                }
+
+                if (!priceToUse || priceToUse <= 0) {
+                    throw new Error(`Invalid price: ${priceToUse} for ${selectedMarketSymbol}`);
+                }
+
+                const minOrderSizeRaw = perpMarketAccount.amm.minOrderSize;
+                const minOrderSizeInMarketUnits = minOrderSizeRaw.toNumber() / 1e9;
+                const minOrderSizeInUsd = minOrderSizeInMarketUnits * priceToUse;
+
+                if (minOrderSizeInMarketUnits <= 0 || minOrderSizeInUsd <= 0) {
+                    throw new Error(`Invalid calculated values: marketUnits=${minOrderSizeInMarketUnits}, usd=${minOrderSizeInUsd}`);
+                }
+
+                console.log(`✅ MinOrderSize: Successfully calculated for ${selectedMarketSymbol}:`, {
+                    marketIndex,
+                    raw: minOrderSizeRaw.toString(),
+                    rawAsNumber: minOrderSizeRaw.toNumber(),
+                    marketUnits: minOrderSizeInMarketUnits,
+                    priceUsed: priceToUse,
+                    calculatedUsd: minOrderSizeInUsd,
+                    priceSource: currentPrice ? 'chart' : 'market_data'
+                });
+
+                setMinOrderSize(minOrderSizeInMarketUnits);
+                setMinOrderSizeUsd(minOrderSizeInUsd);
+
+            } catch (error) {
+                console.error(`❌ MinOrderSize: Error for ${selectedMarketSymbol} (attempt ${retryCount + 1}):`, error);
+
+                if (retryCount < maxRetries) {
+                    retryCount++;
+                    console.log(`🔄 MinOrderSize: Retrying in ${retryDelay}ms...`);
+                    setTimeout(fetchMinOrderSizeWithRetry, retryDelay);
+                } else {
+                    console.warn(`❌ MinOrderSize: Max retries reached for ${selectedMarketSymbol}. Clearing values.`);
+                    setMinOrderSize(null);
+                    setMinOrderSizeUsd(null);
+                }
+            }
+        };
+
+        // Debounce rapid changes with a small delay
+        const timeoutId = setTimeout(fetchMinOrderSizeWithRetry, 100);
+        return () => clearTimeout(timeoutId);
+    }, [visible, driftService, selectedMarket, marketIndex, currentPrice, selectedMarketSymbol]);
 
     useEffect(() => {
         const initialIndex = leverageValues.findIndex(v => v === 1.1);
@@ -168,6 +332,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
         if (visible && !isLoadingMaxLeverage) {
+            console.log('📊 LeverageDrawer: Resetting leverage to 1.1x on drawer open');
             setLeverage(1.1);
             previousLeverage.current = 1.1; // Reset previous leverage tracking
             const resetIndex = leverageValues.findIndex(v => v === 1.1);
@@ -188,12 +353,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         // Calculate which leverage value is in the center
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
-        // Ensure index is within bounds
+        // Ensure index is within bounds of leverageValues array
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
         const centerLeverage = leverageValues[clampedIndex];
-        
+
         if (centerLeverage && centerLeverage !== leverage) {
-            // Ensure leverage doesn't exceed maxLeverage
+            // Additional constraint to ensure leverage doesn't exceed maxLeverage
             const constrainedLeverage = Math.min(centerLeverage, maxLeverage);
             setLeverage(constrainedLeverage);
 
@@ -206,12 +371,14 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     const handleMomentumScrollEnd = (event: any) => {
-        const newIndex = Math.round(event.nativeEvent.contentOffset.x / ITEM_WIDTH);
+        const offsetX = event.nativeEvent.contentOffset.x;
+        const newIndex = Math.round(offsetX / ITEM_WIDTH);
+        // Ensure index is within bounds of leverageValues array
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, newIndex));
         const newLeverage = leverageValues[clampedIndex];
-        
-        if (newLeverage && newLeverage !== leverage) {
-            // Ensure leverage doesn't exceed maxLeverage
+
+        if (newLeverage) {
+            // Additional constraint to ensure leverage doesn't exceed maxLeverage
             const constrainedLeverage = Math.min(newLeverage, maxLeverage);
             setLeverage(constrainedLeverage);
 
@@ -221,8 +388,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 previousLeverage.current = constrainedLeverage;
             }
         }
-        
-        // Ensure we snap to the correct position
+
+        // Ensure we snap to the correct position within bounds
         if (flatListRef.current) {
             const correctOffset = clampedIndex * ITEM_WIDTH;
             flatListRef.current.scrollToOffset({ offset: correctOffset, animated: true });
@@ -308,6 +475,39 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const estimatedLiquidationPrice = isLong
         ? (price * (1 - 1 / leverage)).toFixed(2)
         : (price * (1 + 1 / leverage)).toFixed(2);
+
+    // Minimum order size validation
+    const isOrderSizeTooSmall = minOrderSizeUsd !== null && positionSize < minOrderSizeUsd;
+
+    // Format minOrderSize for display (handle small decimals properly)
+    const formatMinOrderSize = (value: number): string => {
+        if (value >= 1) {
+            return value.toString(); // For values like 1 HYPE
+        } else if (value >= 0.001) {
+            return value.toFixed(3); // For values like 0.010 SOL
+        } else {
+            return value.toFixed(6); // For very small values like 0.000100 BTC
+        }
+    };
+
+    const minOrderSizeText = minOrderSize !== null
+        ? `Order size must be at least ${formatMinOrderSize(minOrderSize)} ${selectedMarketSymbol}`
+        : null;
+
+    // Enhanced debug validation status
+    console.log(`🔍 VALIDATION DEBUG for ${selectedMarketSymbol}:`, {
+        orderAmount: `$${orderAmount}`,
+        leverage: `${leverage}x`,
+        positionSize: `$${positionSize.toFixed(2)}`,
+        minOrderSize: minOrderSize ? `${minOrderSize} ${selectedMarketSymbol}` : 'null',
+        minOrderSizeUsd: minOrderSizeUsd ? `$${minOrderSizeUsd.toFixed(2)}` : 'null',
+        currentPrice: `$${currentPrice}`,
+        isOrderSizeTooSmall,
+        validationReady: minOrderSizeUsd !== null,
+        comparisonResult: minOrderSizeUsd !== null ? `${positionSize} < ${minOrderSizeUsd} = ${positionSize < minOrderSizeUsd}` : 'no comparison',
+        selectedMarketSymbol,
+        marketIndex
+    });
 
     // Animate drawer
     useEffect(() => {
@@ -454,9 +654,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         {leverage === 1.1 ? '1.1x' : `${leverage}x`}
                     </Text>
                     {isLoadingMaxLeverage && (
-                        <ActivityIndicator 
-                            size="small" 
-                            color="rgba(255, 255, 255, 0.7)" 
+                        <ActivityIndicator
+                            size="small"
+                            color="rgba(255, 255, 255, 0.7)"
                             style={{ marginLeft: 8 }}
                         />
                     )}
@@ -499,6 +699,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             index,
                         })}
                         overScrollMode="never"
+                        // Additional props to prevent scrolling beyond content
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
                     />
                     {/* Fixed center indicator line */}
                     <View
@@ -524,6 +727,19 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const handlePlaceOrder = async () => {
         console.log('🟢 LeverageDrawer: Starting order placement with leverage:', leverage);
         console.log('🟢 LeverageDrawer: isProcessingOrder at start:', isProcessingOrder);
+
+        // Safety check: Prevent orders below minimum size
+        if (isOrderSizeTooSmall) {
+            console.log('❌ LeverageDrawer: Order blocked - position size below minimum');
+            console.log(`❌ Position: $${positionSize.toFixed(2)}, Min Required: $${minOrderSizeUsd?.toFixed(2)}`);
+            return;
+        }
+
+        // Safety check: Prevent processing if already processing
+        if (isProcessingOrder) {
+            console.log('❌ LeverageDrawer: Order blocked - already processing');
+            return;
+        }
 
         try {
             console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
@@ -659,6 +875,19 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
                             </View>
 
+                            {/* Minimum order size validation info */}
+                            {minOrderSize !== null && (
+                                <View style={styles.summaryRow}>
+                                    <Text style={styles.summaryLabel}>Min Order Size</Text>
+                                    <Text style={[
+                                        styles.summaryValue,
+                                        { color: isOrderSizeTooSmall ? '#FF3B30' : '#34C759' }
+                                    ]}>
+                                        {formatMinOrderSize(minOrderSize)} {selectedMarketSymbol} (${minOrderSizeUsd?.toFixed(2)})
+                                    </Text>
+                                </View>
+                            )}
+
                             {/* <View style={styles.summaryRowWithIcon}>
                                 <Text style={styles.summaryLabel}>Stop Loss</Text>
                                 <View style={styles.summaryValueWithIcon}>
@@ -705,13 +934,27 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         style={[
                             styles.placeOrderButton,
                             { backgroundColor: isLong ? '#34C759' : '#FF3B30' },
-                            isProcessingOrder && { opacity: 0.7 }
+                            (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
                         ]}
-                        onPress={handlePlaceOrder}
-                        disabled={isProcessingOrder}
+                        onPress={() => {
+                            console.log(`🔴 Button Press Debug:`, {
+                                isProcessingOrder,
+                                isOrderSizeTooSmall,
+                                disabled: isProcessingOrder || isOrderSizeTooSmall,
+                                positionSize,
+                                minOrderSizeUsd,
+                                canProceed: !isProcessingOrder && !isOrderSizeTooSmall
+                            });
+                            handlePlaceOrder();
+                        }}
+                        disabled={isProcessingOrder || isOrderSizeTooSmall}
                     >
                         {isProcessingOrder ? (
                             <ActivityIndicator color={COLORS.white} />
+                        ) : isOrderSizeTooSmall && minOrderSizeText ? (
+                            <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
+                                {minOrderSizeText}
+                            </Text>
                         ) : (
                             <Text style={styles.placeOrderButtonText}>
                                 Place {isLong ? 'Long' : 'Short'} Order

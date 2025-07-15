@@ -7,6 +7,7 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
 import axios from 'axios';
 
 export interface PrefetchedData {
@@ -120,8 +121,8 @@ class DataPrefetchService {
         console.time('fetchDriftContracts');
         // Fetch markets from Drift API with retry logic
         const response = await this.retryOperation(async () => {
-          return await axios.get<{ contracts: any[] }>(
-            'https://data.api.drift.trade/contracts',
+          return await axios.get<Markets24hApiResponse>(
+            'https://mainnet-beta.api.drift.trade/markets24h',
             { 
               signal: controller.signal,
               timeout: 8000 // 8 second axios timeout
@@ -132,8 +133,10 @@ class DataPrefetchService {
         
         clearTimeout(timeoutId);
         
-        const perpMarkets = response.data.contracts
-          .filter((m) => m.product_type === 'PERP')
+        // Transform and filter PERP markets
+        const perpMarkets = response.data.data
+          .filter(m => m.marketType.perp) // Only PERP markets
+          .map(transformMarkets24hToDriftMarket) // Transform to DriftMarket format
           .sort(
             (a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume),
           )
@@ -143,7 +146,7 @@ class DataPrefetchService {
 
         // Fetch token data for all markets
         console.time('fetchAllTokenAddresses');
-        const symbols = perpMarkets.map((m) => m.base_currency);
+        const symbols = perpMarkets.map(m => m.base_currency);
         const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
         
         const addresses: Record<string, string> = {};

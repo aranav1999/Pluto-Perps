@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import axios from 'axios';
-import { DriftMarket } from '@/shared/types/drift';
+import { DriftMarket, Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
 import { searchTokens } from '@/modules/data-module/services/tokenService';
 import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
@@ -157,19 +157,22 @@ export const usePerpsData = () => {
         // Fallback to fetching data if prefetch not ready
         console.log('⚠️ Prefetched data not ready, fetching from API...');
         
-        const response = await axios.get<{ contracts: DriftMarket[] }>(
-          'https://data.api.drift.trade/contracts',
+        const response = await axios.get<Markets24hApiResponse>(
+          'https://mainnet-beta.api.drift.trade/markets24h',
         );
         
-        // Filter to only include our supported markets
-        const allPerpMarkets = response.data.contracts.filter((m) => m.product_type === 'PERP');
-        const filteredMarkets = allPerpMarkets.filter((market) => 
+        // Transform and filter to only include our supported PERP markets
+        const allPerpMarkets = response.data.data
+          .filter(m => m.marketType.perp) // Only PERP markets
+          .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+          
+        const filteredMarkets = allPerpMarkets.filter((market: DriftMarket) => 
           SUPPORTED_MARKETS.includes(market.ticker_id as any)
         );
         
         // Sort by our preferred order
         const sortedMarkets = SUPPORTED_MARKETS.map(tickerId => 
-          filteredMarkets.find(market => market.ticker_id === tickerId)
+          filteredMarkets.find((market: DriftMarket) => market.ticker_id === tickerId)
         ).filter(Boolean) as DriftMarket[];
         
         if (sortedMarkets.length > 0) {

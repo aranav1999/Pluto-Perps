@@ -113,13 +113,15 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
   const renderMarketItem = ({ item }: { item: DriftMarket }) => {
     const tokenAddress = tokenAddresses[item.base_currency] || '';
 
-    // Calculate 24h high-low range percentage (real data)
-    const high = parseFloat(item.high || '0');
-    const low = parseFloat(item.low || '0');
-    const currentPrice = parseFloat(item.last_price || '0');
-
-    // Show high-low range as percentage of current price (this is real market data)
-    const priceRange = high > 0 && low > 0 ? (((high - low) / currentPrice) * 100) : 0;
+    // Get 24h price change percentage from new endpoint
+    const priceChangePercent = parseFloat(item.price_change_percent_24h || '0');
+    const isPositive = priceChangePercent >= 0;
+    
+    // Format 24h change with proper colors
+    const formatPriceChange = (change: number) => {
+      const sign = change > 0 ? '+' : '';
+      return `${sign}${change.toFixed(2)}%`;
+    };
 
     return (
       <TouchableOpacity
@@ -143,8 +145,11 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
           <Text style={styles.itemPrice}>
             {formatPrice(item.last_price)}
           </Text>
-          <Text style={[styles.itemChange, { color: COLORS.greyMid }]}>
-            {priceRange > 0 ? `±${priceRange.toFixed(1)}%` : 'N/A'}
+          <Text style={[
+            styles.itemChange, 
+            { color: isPositive ? '#00C853' : '#FF1744' }
+          ]}>
+            {item.price_change_percent_24h ? formatPriceChange(priceChangePercent) : 'N/A'}
           </Text>
         </View>
       </TouchableOpacity>
@@ -191,7 +196,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
               <Text style={[styles.headerText, { marginRight: 40 }]}>
                 Price
               </Text>
-              <Text style={styles.headerText}>Range</Text>
+              <Text style={styles.headerText}>24h Change</Text>
             </View>
           </View>
 
