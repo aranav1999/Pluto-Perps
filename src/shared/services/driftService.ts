@@ -1899,9 +1899,9 @@ export class DriftService {
    */
   public async getMaxLeverageForPerp(
     marketIndex: number,
-    marginCategory: MarginCategory = 'Initial',
+    marginCategory: MarginCategory = 'Maintenance',
     isLp: boolean = false,
-    enterHighLeverageMode: boolean = false,
+    enterHighLeverageMode: boolean = true,
   ): Promise<number> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -1924,14 +1924,14 @@ export class DriftService {
       const maxLeverage = maxLeverageBN.toNumber() / 10000;
 
       console.log(
-        `Max leverage for market ${marketIndex}: ${maxLeverage.toFixed(2)}x`,
+        `📊 Max leverage for market ${marketIndex} (${marginCategory}, highLevMode: ${enterHighLeverageMode}): ${maxLeverage.toFixed(2)}x`,
       );
 
       // Return at least 1.1x leverage, and cap at reasonable maximum
       return Math.max(1.1, Math.min(maxLeverage, 1000));
     } catch (error) {
       console.error(
-        `Error getting max leverage for market ${marketIndex}:`,
+        `❌ Error getting max leverage for market ${marketIndex}:`,
         error,
       );
       // Return a reasonable default if there's an error

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
@@ -23,6 +23,16 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   onMarketPress,
   onPricePress,
 }) => {
+  // Store the initial 24h percentage when market changes
+  const initial24hPercentageRef = useRef<number>(0);
+
+  // Update initial 24h percentage when market changes
+  useEffect(() => {
+    if (selectedMarket?.price_change_percent_24h) {
+      initial24hPercentageRef.current = parseFloat(selectedMarket.price_change_percent_24h);
+      console.log(`📊 Stored initial 24h percentage for ${selectedMarket.ticker_id}: ${initial24hPercentageRef.current}%`);
+    }
+  }, [selectedMarket?.ticker_id, selectedMarket?.price_change_percent_24h]);
   const renderHeaderLeftComponent = () => {
     // Only show loading if we don't have a selected market
     // Don't rely on isPrefetching since we have hardcoded markets
@@ -66,15 +76,26 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
     // Use current price from chart if available, otherwise use market data
     const displayPrice = currentPrice ? currentPrice.toFixed(4) : parseFloat(selectedMarket.last_price).toFixed(3);
 
-    // Use real-time percentage change if available, otherwise show neutral
+    // Combine initial 24h percentage with real-time session change
     let changeText = '0.00%';
     let changeColor = COLORS.greyMid;
 
     if (currentPriceChange !== null) {
-      // Real-time percentage change from WebSocket
-      const isPositive = currentPriceChange >= 0;
-      changeText = `${isPositive ? '+' : ''}${currentPriceChange.toFixed(2)}%`;
-      changeColor = isPositive ? '#00C853' : '#FF1744'; // Green for positive, red for negative
+      // Combine 24h baseline with WebSocket session change
+      // currentPriceChange is the session change from WebSocket
+      // initial24hPercentageRef.current is the 24h change from API
+      const combinedPercentage = initial24hPercentageRef.current + currentPriceChange;
+      const isPositive = combinedPercentage >= 0;
+      changeText = `${isPositive ? '+' : ''}${combinedPercentage.toFixed(2)}%`;
+      changeColor = isPositive ? '#00C853' : '#FF1744';
+
+      console.log(`📊 Combined percentage: 24h(${initial24hPercentageRef.current}%) + session(${currentPriceChange}%) = ${combinedPercentage}%`);
+    } else if (selectedMarket.price_change_percent_24h) {
+      // Fall back to 24h percentage change from markets24h API when no WebSocket data
+      const percentage24h = parseFloat(selectedMarket.price_change_percent_24h);
+      const isPositive = percentage24h >= 0;
+      changeText = `${isPositive ? '+' : ''}${percentage24h.toFixed(2)}%`;
+      changeColor = isPositive ? '#00C853' : '#FF1744';
     }
 
     return (

@@ -17,7 +17,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: SCREEN_HEIGHT * 0.83,
+    height: SCREEN_HEIGHT * 0.9,
     backgroundColor: '#0D1117',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
