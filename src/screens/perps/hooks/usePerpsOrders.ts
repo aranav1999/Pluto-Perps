@@ -388,73 +388,51 @@ export const usePerpsOrders = (
       });
 
       // Place the order using Swift API with notional value in USD
-      const orderResult = await effectiveDriftService.placeSwiftMarketOrder(
-        marketIndex,
-        direction,
-        notionalValue, // Pass notional value in USD
-        undefined, // stopLossPrice
-        undefined, // takeProfitPrice
-        false, // isClosePosition - this is an opening order
-        undefined // baseAssetAmount - not needed for opening orders
-      );
+      // Add retry logic for network failures
+      let orderResult = null;
+      let retryAttempt = 0;
+      const maxRetries = 2;
+      
+      while (retryAttempt <= maxRetries) {
+        try {
+          orderResult = await effectiveDriftService.placeSwiftMarketOrder(
+            marketIndex,
+            direction,
+            notionalValue, // Pass notional value in USD
+            undefined, // stopLossPrice
+            undefined, // takeProfitPrice
+            false, // isClosePosition - this is an opening order
+            undefined // baseAssetAmount - not needed for opening orders
+          );
+          break; // Success, exit retry loop
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          
+          if (errorMessage.includes('Network connection issue') && retryAttempt < maxRetries) {
+            retryAttempt++;
+            console.log(`🔄 Network error on order attempt ${retryAttempt}, retrying in ${retryAttempt * 1000}ms...`);
+            await new Promise(resolve => setTimeout(resolve, retryAttempt * 1000));
+            continue;
+          }
+          
+          // If not a network error or we've exhausted retries, throw the error
+          throw error;
+        }
+      }
 
       console.log('📊 Order placement result:', orderResult);
 
       if (orderResult) {
-        console.log('✅ Order placed successfully, starting confirmation polling...');
+        console.log('✅ Order placed successfully via Swift API');
         
-        // Start polling to confirm order execution
-        return new Promise((resolve) => {
-          let pollCount = 0;
-          const maxPolls = 10; // Max 20 seconds (10 * 2 seconds)
-          let orderConfirmed = false;
-          
-          const pollInterval = setInterval(async () => {
-            // Early exit if order already confirmed
-            if (orderConfirmed) {
-              console.log('🛑 Order already confirmed, stopping polling');
-              clearInterval(pollInterval);
-              return;
-            }
-            
-            pollCount++;
-            console.log(`📊 Order confirmation polling attempt ${pollCount}: Checking order status...`);
-            
-            try {
-              // Refresh orders to see if new order appears
-              await fetchUserOrders();
-              
-              // For Swift orders, assume success after reasonable time
-              // since they're typically executed very quickly
-              if (pollCount >= 3) {
-                console.log('✅ Order confirmation assumed successful after polling');
-                orderConfirmed = true;
-                
-                clearInterval(pollInterval);
-                setIsProcessingOrder(false); // Reset loading state on success
-                resolve({ success: true, message: 'Order placed successfully!' });
-                return;
-              }
-              
-              // Safety timeout check
-              if (pollCount >= maxPolls && !orderConfirmed) {
-                console.warn('⚠️ Order confirmation polling timeout');
-                orderConfirmed = true;
-                
-                clearInterval(pollInterval);
-                setIsProcessingOrder(false); // Reset loading state on timeout
-                resolve({ success: true, message: 'Order placed (confirmation pending)' });
-              }
-            } catch (error) {
-              console.error('❌ Error during order confirmation polling:', error);
-              orderConfirmed = true;
-              
-              clearInterval(pollInterval);
-              setIsProcessingOrder(false); // Reset loading state on error
-              resolve({ success: true, message: 'Order placed (unable to confirm)' });
-            }
-          }, 2000); // Poll every 2 seconds
+        // Optionally refresh orders in background (non-blocking)
+        fetchUserOrders().catch(error => {
+          console.warn('Failed to refresh orders after placement:', error);
         });
+        
+        // Swift orders are processed instantly - reset loading and return success
+        setIsProcessingOrder(false);
+        return { success: true, message: 'Order placed successfully!' };
       } else {
         console.error('❌ Order placement failed - no result returned');
         setIsProcessingOrder(false); // Reset loading state on failure
@@ -467,10 +445,18 @@ export const usePerpsOrders = (
       if (error instanceof Error) {
         if (error.message.includes('insufficient')) {
           errorMessage = 'Insufficient balance to place this order.';
-        } else if (error.message.includes('network')) {
-          errorMessage = 'Network error. Please check your connection.';
+        } else if (error.message.includes('Network connection issue')) {
+          errorMessage = 'Connection issue. Please check your internet and try again.';
+        } else if (error.message.includes('network') || error.message.includes('Network request failed')) {
+          errorMessage = 'Network error. Please check your connection and retry.';
+        } else if (error.message.includes('User account does not exist')) {
+          errorMessage = 'Account not found. Please initialize your trading account first.';
         } else if (error.message.includes('unable to infer src variant')) {
           errorMessage = 'Wallet signature error. Please try again.';
+        } else if (error.message.includes('timeout')) {
+          errorMessage = 'Request timed out. Please try again.';
+        } else if (error.message.includes('DriftClient is not properly subscribed')) {
+          errorMessage = 'Connection unstable. Please wait a moment and try again.';
         } else {
           errorMessage = error.message;
         }

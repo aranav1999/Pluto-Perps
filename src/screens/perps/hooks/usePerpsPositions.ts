@@ -141,7 +141,16 @@ export const usePerpsPositions = () => {
   
   // Close position handler
   const handleClosePosition = useCallback(async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    if (!driftService || !walletAddress) {
+    if (!walletAddress) {
+      return { success: false, message: 'Wallet not connected' };
+    }
+
+    // Use the same readiness check as the reducer - check unifiedDriftManager directly
+    const driftService = unifiedDriftManager.isReady() 
+      ? await unifiedDriftManager.waitForDriftService() 
+      : null;
+
+    if (!driftService) {
       return { success: false, message: 'Service not ready' };
     }
 
@@ -173,7 +182,7 @@ export const usePerpsPositions = () => {
     } finally {
       setClosingPositions(prev => ({ ...prev, [marketIndex]: false }));
     }
-  }, [driftService, walletAddress, dispatch, refreshUserPositions]);
+  }, [walletAddress, dispatch, refreshUserPositions]);
   
   // Calculate total unrealized PnL
   const calculateTotalUnrealizedPnl = useCallback(() => {

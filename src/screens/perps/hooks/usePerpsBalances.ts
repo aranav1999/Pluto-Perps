@@ -53,8 +53,21 @@ export const usePerpsBalances = () => {
     try {
       dispatch(setPerpBalanceLoading(true));
 
-      // Check if user account exists
-      const userExists = await driftService.hasUserAccount();
+      // Check if user account exists with retry logic for network failures
+      let userExists = false;
+      try {
+        userExists = await driftService.hasUserAccountWithRetry();
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (errorMessage.includes('Network error')) {
+          console.warn('⚠️ Network error during balance refresh, will retry later:', error);
+          // Don't update state on network errors, keep existing state
+          return;
+        }
+        // For non-network errors, treat as account doesn't exist
+        console.warn('❌ Error checking user account:', error);
+        userExists = false;
+      }
 
       if (userExists) {
         const totalCollateralBN = await driftService.getTotalCollateral();

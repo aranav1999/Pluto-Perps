@@ -36,6 +36,7 @@ import Icons from '@/assets/svgs';
 import { AppHeader } from '@/core/shared-ui';
 import CustomToast from '@/shared/components/CustomToast';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { showErrorNotification } from '@/shared/state/notification/reducer';
 
@@ -219,7 +220,15 @@ export default function StopLossScreen() {
 
     try {
       setIsProcessing(true);
-      if (!driftService) throw new Error('Drift service not available');
+      
+      // Use the same readiness check as the reducer - check unifiedDriftManager directly
+      const driftService = unifiedDriftManager.isReady() 
+        ? await unifiedDriftManager.waitForDriftService() 
+        : null;
+
+      if (!driftService) {
+        throw new Error('Drift service not available');
+      }
 
       const results = await driftService.placeStopLossAndTakeProfit(
         marketIndex,

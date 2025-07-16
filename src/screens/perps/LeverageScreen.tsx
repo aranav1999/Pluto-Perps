@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icons from '@/assets/svgs';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { PositionDirection } from '@drift-labs/sdk';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 type RootStackParamList = {
     LeverageScreen: {
@@ -49,6 +50,11 @@ const LeverageScreen = () => {
     };
 
     const handlePlaceOrder = async () => {
+        // Use the same readiness check as the reducer - check unifiedDriftManager directly
+        const driftService = unifiedDriftManager.isReady() 
+            ? await unifiedDriftManager.waitForDriftService() 
+            : null;
+
         if (!driftService) {
             Alert.alert('Error', 'Service not ready');
             return;

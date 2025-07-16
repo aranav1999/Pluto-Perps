@@ -165,10 +165,50 @@ export class DriftService {
     try {
       return await this.driftClient.getUser().exists();
     } catch (error) {
-      // If user doesn't exist, getUser() throws an error instead of returning false
+      // Check if this is a network-related error vs account not existing
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const isNetworkError = errorMessage.includes('Network request failed') ||
+                           errorMessage.includes('fetch') ||
+                           errorMessage.includes('timeout') ||
+                           errorMessage.includes('connection') ||
+                           errorMessage.includes('ECONNRESET') ||
+                           errorMessage.includes('ENOTFOUND');
+      
+      if (isNetworkError) {
+        console.warn('⚠️ Network error while checking user account:', error);
+        // For network errors, throw the original error so caller can handle retry logic
+        throw new Error(`Network error while checking account: ${errorMessage}`);
+      }
+      
+      // For non-network errors, assume account doesn't exist
       console.log('User account does not exist:', error);
       return false;
     }
+  }
+
+  /**
+   * Robust user account check with retry logic for network failures
+   */
+  public async hasUserAccountWithRetry(maxRetries = 2): Promise<boolean> {
+    for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+      try {
+        return await this.hasUserAccount();
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        
+        // If it's a network error and we have retries left, wait and retry
+        if (errorMessage.includes('Network error') && attempt <= maxRetries) {
+          console.log(`🔄 Network error on attempt ${attempt}, retrying in ${attempt * 500}ms...`);
+          await new Promise(resolve => setTimeout(resolve, attempt * 500));
+          continue;
+        }
+        
+        // If we've exhausted retries or it's not a network error, throw
+        throw error;
+      }
+    }
+    
+    return false; // This should never be reached
   }
 
   public async hasSwiftAccount(): Promise<boolean> {
@@ -274,18 +314,26 @@ export class DriftService {
     },
   ): Promise<any> {
     try {
-      // Format amount - API requires integer values to avoid 500 errors
-      // Use Math.floor to get the largest integer less than the actual value
-      const formattedAmount = Math.floor(amount);
+      // Use SDK precision conversion for proper formatting
+      let formattedAmount: string;
+      if (assetType === 'base') {
+        // For base asset, use perp precision conversion
+        const perpPrecisionAmount = this.driftClient.convertToPerpPrecision(amount);
+        formattedAmount = perpPrecisionAmount.toString();
+      } else {
+        // For quote asset (USD), use quote precision conversion (6 decimals for USDC)
+        const quotePrecisionAmount = amount * 1e6; // USDC has 6 decimals
+        formattedAmount = Math.round(quotePrecisionAmount).toString();
+      }
       
-      console.log(`📊 Formatted amount for ${assetType} asset: ${amount} -> ${formattedAmount} (floored to integer)`);
+      console.log(`📊 Formatted amount for ${assetType} asset: ${amount} -> ${formattedAmount} (using SDK precision)`);
       
       // Build query parameters
       const queryParams = new URLSearchParams({
         marketIndex: marketIndex.toString(),
         marketType: 'perp',
         direction: direction,
-        amount: formattedAmount.toString(),
+        amount: formattedAmount,
         assetType: assetType,
       });
 
@@ -300,16 +348,22 @@ export class DriftService {
         queryParams.append('allowInfSlippage', options.allowInfSlippage.toString());
       }
       if (options?.slippageTolerance !== undefined) {
-        queryParams.append('slippageTolerance', options.slippageTolerance.toString());
+        // Slippage tolerance might be a percentage, convert to basis points if needed
+        const slippageBasisPoints = Math.round(options.slippageTolerance * 10000);
+        queryParams.append('slippageTolerance', slippageBasisPoints.toString());
       }
       if (options?.isOracleOrder !== undefined) {
         queryParams.append('isOracleOrder', options.isOracleOrder.toString());
       }
       if (options?.auctionStartPriceOffset !== undefined) {
-        queryParams.append('auctionStartPriceOffset', options.auctionStartPriceOffset.toString());
+        // Use price precision conversion for price offsets
+        const priceOffsetPrecision = this.driftClient.convertToPricePrecision(options.auctionStartPriceOffset);
+        queryParams.append('auctionStartPriceOffset', priceOffsetPrecision.toString());
       }
       if (options?.auctionEndPriceOffset !== undefined) {
-        queryParams.append('auctionEndPriceOffset', options.auctionEndPriceOffset.toString());
+        // Use price precision conversion for price offsets
+        const priceOffsetPrecision = this.driftClient.convertToPricePrecision(options.auctionEndPriceOffset);
+        queryParams.append('auctionEndPriceOffset', priceOffsetPrecision.toString());
       }
       if (options?.auctionStartPriceOffsetFrom) {
         queryParams.append('auctionStartPriceOffsetFrom', options.auctionStartPriceOffsetFrom);
@@ -682,12 +736,22 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure user account exists
-    const userExists = await this.hasUserAccount();
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
+    // Ensure user account exists with retry logic for network failures
+    try {
+      const userExists = await this.hasUserAccountWithRetry();
+      if (!userExists) {
+        throw new Error(
+          'User account does not exist. Please initialize account first.',
+        );
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      if (errorMessage.includes('Network error')) {
+        throw new Error(
+          'Network connection issue. Please check your connection and try again.',
+        );
+      }
+      throw error;
     }
 
     // Check if Swift account exists, if not, initialize it
@@ -764,7 +828,7 @@ export class DriftService {
           'quote', // Always use quote asset type for API
           {
             auctionDuration: 45, // Default auction duration
-            reduceOnly: isClosePosition, // Set reduceOnly for closing positions
+            reduceOnly: isClosePosition, // Only true for closing positions
           }
         );
 
@@ -777,7 +841,17 @@ export class DriftService {
 
         // 2. Build order parameters using the API response
         // Parse values from the API response and construct proper OrderParams
-        const baseAssetAmountBN = new BN(auctionParams.baseAssetAmount);
+        // For closing positions, use exact position amount instead of API amount to avoid small remainders
+        let baseAssetAmountBN: BN;
+        if (isClosePosition && baseAssetAmount) {
+          // Use exact position amount for closing to avoid leaving small remainders
+          baseAssetAmountBN = this.driftClient.convertToPerpPrecision(baseAssetAmount);
+          console.log(`📊 Using exact position amount for closing: ${baseAssetAmount} -> ${baseAssetAmountBN.toString()}`);
+        } else {
+          // Use API amount for opening positions
+          baseAssetAmountBN = new BN(auctionParams.baseAssetAmount);
+          console.log(`📊 Using API amount for opening: ${auctionParams.baseAssetAmount} -> ${baseAssetAmountBN.toString()}`);
+        }
         
         // Always convert to BN, don't use undefined - Drift SDK expects BN values
         const auctionStartPriceBN = auctionParams.auctionStartPrice !== null 
@@ -805,7 +879,7 @@ export class DriftService {
             auctionStartPrice: auctionStartPriceBN,
             auctionEndPrice: auctionEndPriceBN,
             auctionDuration: auctionParams.auctionDuration,
-            reduceOnly: auctionParams.reduceOnly || false,
+            reduceOnly: isClosePosition, // True only for closing positions
             userOrderId: auctionParams.userOrderId || 0,
           });
           
@@ -822,7 +896,7 @@ export class DriftService {
             auctionStartPrice: auctionStartPriceBN,
             auctionEndPrice: auctionEndPriceBN,
             auctionDuration: auctionParams.auctionDuration,
-            reduceOnly: auctionParams.reduceOnly || false,
+            reduceOnly: isClosePosition, // True only for closing positions
             userOrderId: auctionParams.userOrderId || 0,
           });
         }
@@ -878,7 +952,7 @@ export class DriftService {
           auctionStartPrice: isVariant(direction, 'long') ? lowPrice : highPrice,
           auctionEndPrice: isVariant(direction, 'long') ? highPrice : lowPrice,
           auctionDuration: 50, // 50 slots auction
-          reduceOnly: isClosePosition, // Set reduceOnly for closing positions
+          reduceOnly: isClosePosition, // True only for closing positions
         });
 
         console.log('📊 Using fallback auction parameters');

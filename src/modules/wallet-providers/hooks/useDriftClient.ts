@@ -98,15 +98,20 @@ export const useDrift = () => {
   }, [dispatch]);
 
   // Return stable object reference
-  const result = useMemo(() => ({
-    driftService: driftServiceInfo.isReady ? driftServiceRef.current : null,
-    isInitializing: driftServiceInfo.isInitializing,
-    hasUserAccount: driftServiceInfo.hasUserAccount,
-    hasSwiftAccount: driftServiceInfo.hasSwiftAccount,
-    error: driftServiceInfo.error,
-    createUserAccount,
-    createSwiftAccount,
-  }), [
+  const result = useMemo(() => {
+    // Always get the current service from unifiedDriftManager to avoid stale references
+    const currentDriftService = driftServiceInfo.isReady ? unifiedDriftManager.getDriftService() : null;
+    
+    return {
+      driftService: currentDriftService,
+      isInitializing: driftServiceInfo.isInitializing,
+      hasUserAccount: driftServiceInfo.hasUserAccount,
+      hasSwiftAccount: driftServiceInfo.hasSwiftAccount,
+      error: driftServiceInfo.error,
+      createUserAccount,
+      createSwiftAccount,
+    };
+  }, [
     driftServiceInfo.isReady,
     driftServiceInfo.isInitializing,
     driftServiceInfo.hasUserAccount,

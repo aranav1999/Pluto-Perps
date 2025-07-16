@@ -449,6 +449,36 @@ class UnifiedDriftManager {
       return null;
     }
     
+    // If we have a drift service instance, return it
+    // We'll be less strict about subscription status for better reliability
+    if (this.driftService) {
+      const driftClient = this.driftService.getDriftClient();
+      if (!driftClient) {
+        console.warn('⚠️ Drift service exists but DriftClient is null');
+        return null;
+      }
+      
+      // Only warn about subscription status, don't block service access
+      if (!driftClient.isSubscribed) {
+        console.warn('⚠️ DriftClient is not subscribed, but returning service anyway for operation');
+      }
+      
+      return this.driftService;
+    }
+    
+    return null;
+  }
+
+  /**
+   * Get drift service with strict validation (for critical operations)
+   * Only use this when you need to ensure the connection is fully stable
+   */
+  getDriftServiceStrict(): DriftService | null {
+    if (!this.hasRealWallet) {
+      console.warn('⚠️ Drift service not initialized with real wallet yet');
+      return null;
+    }
+    
     // Verify the service is actually ready before returning it
     if (this.driftService) {
       const driftClient = this.driftService.getDriftClient();
