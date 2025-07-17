@@ -125,6 +125,11 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
+  placeholderText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
   // Legacy styles (keeping for compatibility)
   placeOrderHeader: {
     flexDirection: 'row',

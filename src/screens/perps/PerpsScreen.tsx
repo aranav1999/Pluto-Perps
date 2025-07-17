@@ -276,7 +276,7 @@ const PerpsScreen = () => {
           //   [{ text: 'OK', onPress: () => console.log('✅ Alert dismissed') }]
           // );
         } else {
-        console.log(
+          console.log(
             '❌ minOrderSize Not Found',
             `Market: ${selectedMarket.ticker_id}\nPerpMarketAccount: ${!!perpMarketAccount}\nAMM: ${!!perpMarketAccount?.amm}`,
             [{ text: 'OK' }]
@@ -789,7 +789,11 @@ const PerpsScreen = () => {
                 }
 
                 // Show success message with green color (brief confirmation)
-                showToast('Order placed successfully!', false, false, true);
+                const direction = leverageDrawerIsLong ? 'Longed' : 'Shorted';
+                const marketSymbol = selectedMarket?.base_currency || 'Unknown';
+                const priceForToast = currentPrice || price; // Use current price or fallback
+                const successMessage = `${direction} ${marketSymbol}-PERP at ~${priceForToast.toFixed(2)}`;
+                showToast(successMessage, false, false, true);
 
                 // Hide toast after 2 seconds
                 setTimeout(() => {

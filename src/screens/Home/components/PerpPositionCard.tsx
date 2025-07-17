@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, TouchableOpacity, Image, ActivityIndicator, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
@@ -7,7 +7,6 @@ import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
-import PositionClosingIndicator from './PositionClosingIndicator';
 
 interface Position {
   marketIndex: number;
@@ -83,9 +82,64 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
 
+  // Animation for status section
+  const statusAnimationHeight = useRef(new Animated.Value(0)).current;
+  const statusAnimationOpacity = useRef(new Animated.Value(0)).current;
+
+  // Animate status section based on closingStatus
+  useEffect(() => {
+    if (closingStatus) {
+      // Expand and show status
+      Animated.parallel([
+        Animated.timing(statusAnimationHeight, {
+          toValue: 44, // Reduced height for sleeker look
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        Animated.timing(statusAnimationOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+      ]).start();
+    } else {
+      // Collapse and hide status
+      Animated.parallel([
+        Animated.timing(statusAnimationHeight, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+        Animated.timing(statusAnimationOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }),
+      ]).start();
+    }
+  }, [closingStatus, statusAnimationHeight, statusAnimationOpacity]);
+
   // Get static token image URL based on market symbol
   const tokenImageUri = getTokenImageUrl(position.market);
 
+  // Helper functions for status indicator (matching PositionClosingIndicator logic)
+  const getStatusText = () => {
+    if (!closingStatus) return '';
+    switch (closingStatus) {
+      case 'closing':
+        return 'Your position is being closed...';
+      case 'processing':
+        return 'Processing your position closure...';
+      case 'finalizing':
+        return 'Finalizing position closure...';
+      case 'updating':
+        return 'Position closed - Tap to refresh';
+      default:
+        return 'Processing...';
+    }
+  };
+
+  const isUpdating = closingStatus === 'updating';
 
 
   // Handler for editing stop loss and take profit
@@ -299,16 +353,65 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             </View>
           </View>
         </View>
-      </LinearGradient>
 
-      {/* Show closing status indicator when position is being closed */}
-      {closingStatus && (
-        <PositionClosingIndicator
-          status={closingStatus}
-          onRefresh={onRefreshClosingStatus}
-          onDismiss={onDismissClosingStatus}
-        />
-      )}
+        {/* Animated Status Section - integrated into card */}
+        <Animated.View
+          style={{
+            height: statusAnimationHeight,
+            opacity: statusAnimationOpacity,
+            overflow: 'hidden',
+          }}
+        >
+          <TouchableOpacity
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.03)',
+              borderTopWidth: 0.5,
+              borderTopColor: 'rgba(255, 255, 255, 0.08)',
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: isUpdating ? 'space-between' : 'center',
+              minHeight: 44,
+            }}
+            onPress={isUpdating ? onRefreshClosingStatus : undefined}
+            disabled={!isUpdating}
+            activeOpacity={isUpdating ? 0.7 : 1}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+              <Text style={{
+                color: COLORS.brandPrimary,
+                fontSize: 13,
+                fontWeight: '500',
+                letterSpacing: 0.2,
+              }}>
+                {getStatusText()}
+              </Text>
+            </View>
+
+            {isUpdating && (
+              <TouchableOpacity
+                onPress={onDismissClosingStatus}
+                style={{
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: 4,
+                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                }}
+              >
+                <Text style={{
+                  color: 'rgba(255, 255, 255, 0.7)',
+                  fontSize: 11,
+                  fontWeight: '500',
+                }}>
+                  Dismiss
+                </Text>
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+        </Animated.View>
+      </LinearGradient>
     </View>
   );
 }; 

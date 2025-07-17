@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   placeOrderButtonText: {
-    color: COLORS.white,
+    color: COLORS.background,
     fontSize: 16,
     fontWeight: 'bold',
   },

@@ -154,6 +154,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
               placeholder="0.00"
               placeholderTextColor={COLORS.greyMid}
               keyboardType="decimal-pad"
+              keyboardAppearance="dark"
               editable={!isLoadingBalance}
               returnKeyType="done"
               selectTextOnFocus
@@ -237,15 +238,21 @@ const TradeControls: React.FC<TradeControlsProps> = ({
       {/* Status Messages */}
       {hasInsufficientBalance && (
         <Animated.View style={styles.statusMessage}>
-          <Text style={styles.errorText}>💡 Insufficient balance</Text>
+          <Text style={styles.errorText}>Insufficient balance</Text>
         </Animated.View>
       )}
 
-      {amount && !hasInsufficientBalance && (
+      {!hasInsufficientBalance && (
         <View style={styles.statusMessage}>
-          <Text style={styles.percentageText}>
-            {Math.round(value)}% of available balance
-          </Text>
+          {amount ? (
+            <Text style={styles.percentageText}>
+              {Math.round(value)}% of available balance
+            </Text>
+          ) : (
+            <Text style={styles.placeholderText}>
+              Enter amount to trade
+            </Text>
+          )}
         </View>
       )}
     </View>

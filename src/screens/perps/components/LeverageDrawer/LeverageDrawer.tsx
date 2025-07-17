@@ -118,6 +118,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [isLoadingMaxLeverage, setIsLoadingMaxLeverage] = useState(false);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
+    const [loadingText, setLoadingText] = useState('filling orders...');
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -328,6 +329,33 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             }, 100);
         }
     }, [leverageValues, scrollX, isLoadingMaxLeverage]);
+
+    // Handle alternating loading text during order processing
+    useEffect(() => {
+        let intervalId: NodeJS.Timeout | null = null;
+
+        if (isProcessingOrder) {
+            // Reset to first text when processing starts
+            setLoadingText('filling orders...');
+
+            // Set up alternating text every 2 seconds
+            intervalId = setInterval(() => {
+                setLoadingText(prev =>
+                    prev === 'filling orders...' ? 'check your positions...' : 'filling orders...'
+                );
+            }, 2000);
+        } else {
+            // Reset text when processing stops
+            setLoadingText('filling orders...');
+        }
+
+        // Cleanup interval on unmount or when isProcessingOrder changes
+        return () => {
+            if (intervalId) {
+                clearInterval(intervalId);
+            }
+        };
+    }, [isProcessingOrder]);
 
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
@@ -950,7 +978,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         disabled={isProcessingOrder || isOrderSizeTooSmall}
                     >
                         {isProcessingOrder ? (
-                            <ActivityIndicator color={COLORS.white} />
+                            <Text style={styles.placeOrderButtonText}>
+                                {loadingText}
+                            </Text>
                         ) : isOrderSizeTooSmall && minOrderSizeText ? (
                             <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
                                 {minOrderSizeText}
