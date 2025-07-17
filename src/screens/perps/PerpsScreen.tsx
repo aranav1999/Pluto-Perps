@@ -167,7 +167,24 @@ const PerpsScreen = () => {
       const state = store.getState();
       const walletAddress = state.auth.address;
       if (walletAddress) {
-        return state.perpsPositions.positions[walletAddress] || [];
+        const positions = state.perpsPositions.positions[walletAddress] || [];
+        
+        // 🔍 LOG: Positions data in PerpsScreen fetchPositionsWrapper
+        console.log(`🔍 PerpsScreen.fetchPositionsWrapper - Positions data:`, {
+          walletAddress,
+          positionsCount: positions.length,
+          positions: positions.map((pos: any) => ({
+            marketIndex: pos.marketIndex,
+            market: pos.market,
+            direction: pos.direction,
+            pnlValue: pos.pnlValue,
+            collateral: pos.collateral,
+            baseAssetAmount: pos.baseAssetAmount
+          })),
+          dataFlow: 'Redux state → PerpsScreen → Positions component'
+        });
+        
+        return positions;
       }
       return [];
     } catch (error) {
@@ -243,21 +260,9 @@ const PerpsScreen = () => {
   // Auto-fetch perp balance data on component mount and wallet change
   useEffect(() => {
     if (walletAddress) {
-      console.log('🚀 PerpsScreen: Auto-fetching perp balance data for wallet:', walletAddress);
-      // Use the comprehensive refresh that includes perp data
       refreshAllData();
     }
   }, [walletAddress, refreshAllData]);
-
-  // DIAGNOSTIC: Check what data is available (runs always)
-  useEffect(() => {
-    console.log('🚨 DIAGNOSTIC - Always runs on every render:', {
-      hasSelectedMarket: !!selectedMarket,
-      selectedMarketId: selectedMarket?.ticker_id,
-      hasDriftService: !!driftService,
-      walletAddress: !!walletAddress
-    });
-  });
 
   // ALERT TEST: Show minOrderSize in alert when available
   useEffect(() => {

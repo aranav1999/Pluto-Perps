@@ -233,6 +233,32 @@ const Positions: React.FC<PositionsProps> = ({
   onDismissClosingStatus,
   onRefreshClosingStatus,
 }) => {
+  // 🔍 LOG: Positions data in Positions component
+  console.log(`🔍 Positions.render - Positions data for UI:`, {
+    positionsCount: positions.length,
+    isLoadingPositions,
+    isWaitingForNewPosition,
+    positions: positions.map(pos => ({
+      marketIndex: pos.marketIndex,
+      market: pos.market,
+      direction: pos.direction,
+      pnlValue: pos.pnlValue,
+      collateral: pos.collateral,
+      leverage: pos.leverage
+    })),
+    pendingOrderInfo: pendingOrderInfo ? {
+      marketIndex: pendingOrderInfo.marketIndex,
+      direction: pendingOrderInfo.direction,
+      status: pendingOrderInfo.status
+    } : null,
+    closingPositionInfo: closingPositionInfo ? {
+      marketIndex: closingPositionInfo.marketIndex,
+      direction: closingPositionInfo.direction,
+      status: closingPositionInfo.status
+    } : null,
+    dataFlow: 'Redux state → Positions component → PerpPositionCard'
+  });
+
   // Helper functions for PerpPositionCard
   const formatUsd = (value: number): string => {
     return `$${value.toFixed(2)}`;

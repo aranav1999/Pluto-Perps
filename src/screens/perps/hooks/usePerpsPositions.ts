@@ -15,6 +15,7 @@ import {
 } from '@/shared/state/perpsPositions/reducer';
 import { Position } from '@/shared/state/perpsPositions/types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import React from 'react'; // Added missing import for React
 
 export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
@@ -37,6 +38,27 @@ export const usePerpsPositions = () => {
   const isDataStale = useAppSelector((state) => 
     walletAddress ? selectIsDataStaleByWallet(state, walletAddress) : true
   );
+  
+  // 🔍 LOG: Positions data in usePerpsPositions hook
+  React.useEffect(() => {
+    console.log(`🔍 usePerpsPositions - Hook state update:`, {
+      walletAddress,
+      positionsCount: positions.length,
+      isLoadingPositions,
+      hasPerpUserAccount,
+      isDataStale,
+      positionsError,
+      positions: positions.map(pos => ({
+        marketIndex: pos.marketIndex,
+        market: pos.market,
+        direction: pos.direction,
+        pnlValue: pos.pnlValue,
+        collateral: pos.collateral,
+        baseAssetAmount: pos.baseAssetAmount
+      })),
+      dataFlow: 'Redux selectors → usePerpsPositions hook → Components'
+    });
+  }, [positions, isLoadingPositions, hasPerpUserAccount, isDataStale, walletAddress, positionsError]);
   
   // Get drift service state from Redux
   const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
