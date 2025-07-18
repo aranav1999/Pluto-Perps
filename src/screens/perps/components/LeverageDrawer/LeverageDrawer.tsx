@@ -861,7 +861,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
                         {/* Order Summary */}
                         <View style={styles.orderSummary}>
-                            <Text style={styles.orderSummaryTitle}>Order summary</Text>
+                            <View style={styles.orderSummaryHeader}>
+                                <Text style={styles.orderSummaryTitle}>Order summary</Text>
+                            </View>
 
                             <View style={styles.summaryRow}>
                                 <Text style={styles.summaryLabel}>Market</Text>

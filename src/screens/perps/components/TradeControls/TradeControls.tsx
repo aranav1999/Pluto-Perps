@@ -11,6 +11,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import CloseIcon from '@/assets/svgs/CloseIcon';
 import styles from './styles';
+import { Ionicons } from '@expo/vector-icons';
 
 interface TradeControlsProps {
   amount: string;
@@ -21,6 +22,7 @@ interface TradeControlsProps {
   hasInsufficientBalance: boolean;
   onValueChange: (val: number) => void;
   onAmountChange: (amount: string) => void;
+  onOpenCrossMarginModal: () => void;
 }
 
 const TradeControls: React.FC<TradeControlsProps> = ({
@@ -32,6 +34,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   hasInsufficientBalance,
   onValueChange,
   onAmountChange,
+  onOpenCrossMarginModal,
 }) => {
   // Debug logging (can be removed later)
   console.log('🔍 TradeControls:', { freeCollateral, isLoadingBalance });
@@ -122,7 +125,12 @@ const TradeControls: React.FC<TradeControlsProps> = ({
     <View style={styles.controlsContainer}>
       {/* Compact Header */}
       <View style={styles.compactHeader}>
-        <Text style={styles.sectionTitle}>Place Order</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={styles.sectionTitle}>Place Order</Text>
+          <TouchableOpacity onPress={onOpenCrossMarginModal} style={{ marginLeft: 8 }}>
+            <Ionicons name="information-circle-outline" size={20} color={COLORS.greyMid} />
+          </TouchableOpacity>
+        </View>
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>Available:</Text>
           <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>

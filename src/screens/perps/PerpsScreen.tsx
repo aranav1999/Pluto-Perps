@@ -8,11 +8,17 @@ import {
   Animated,
   Dimensions,
   Alert,
+  Modal,
+  Text,
+  TouchableOpacity,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import CustomToast from '@/shared/components/CustomToast';
 
 import styles from './PerpsScreen.styles';
+import COLORS from '@/assets/colors';
 
 // Import Redux hooks
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
@@ -108,6 +114,14 @@ const PerpsScreen = () => {
   const [toastIsError, setToastIsError] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
+
+  // Welcome popup state
+  const [isWelcomePopupVisible, setWelcomePopupVisible] = useState(false);
+
+  // Function to open cross margin modal
+  const openCrossMarginModal = useCallback(() => {
+    setWelcomePopupVisible(true);
+  }, []);
 
   // Toast functions
   const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
@@ -248,6 +262,13 @@ const PerpsScreen = () => {
       refreshAllData();
     }
   }, [walletAddress, refreshAllData]);
+
+  // Show welcome popup when screen is focused - removed auto-open
+  // useFocusEffect(
+  //   useCallback(() => {
+  //     setWelcomePopupVisible(true);
+  //   }, [])
+  // );
 
   // DIAGNOSTIC: Check what data is available (runs always)
   useEffect(() => {
@@ -904,6 +925,116 @@ const PerpsScreen = () => {
         onPricePress={() => setPriceModalVisible(true)}
       />
 
+      {/* Welcome Popup Modal */}
+      <Modal
+        transparent={true}
+        visible={isWelcomePopupVisible}
+        animationType="fade"
+        onRequestClose={() => setWelcomePopupVisible(false)}
+      >
+        <View style={{
+          flex: 1,
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 10, // Ensure modal is on top
+        }}>
+          <View style={{
+            backgroundColor: COLORS.lightBackground,
+            borderRadius: 20,
+            margin: 20,
+            maxWidth: 340,
+            width: '90%',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 10 },
+            shadowOpacity: 0.3,
+            shadowRadius: 20,
+            elevation: 20,
+            borderWidth: 1,
+            borderColor: COLORS.brandPrimaryBorder,
+          }}>
+            <LinearGradient
+              colors={[
+                'transparent',
+                COLORS.brandPrimaryLight,
+                COLORS.brandPrimaryMedium,
+                COLORS.brandPrimaryLight,
+                'transparent'
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                borderRadius: 20,
+                padding: 24,
+                alignItems: 'center',
+              }}
+            >
+              {/* Shield Icon */}
+              <View style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                backgroundColor: COLORS.brandPrimaryLight,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 12,
+              }}>
+                <Text style={{
+                  fontSize: 39,
+                  color: COLORS.brandPrimary,
+                }}>
+                  🛡️
+                </Text>
+              </View>
+
+              {/* Title */}
+              <Text style={{
+                fontSize: 20,
+                fontWeight: 'bold',
+                marginBottom: 8,
+                textAlign: 'center',
+                color: COLORS.white,
+              }}>
+                Protected by Cross Margin
+              </Text>
+
+              {/* Description */}
+              <Text style={{
+                fontSize: 14,
+                textAlign: 'center',
+                marginBottom: 24,
+                color: 'rgba(255, 255, 255, 0.8)',
+                lineHeight: 20,
+              }}>
+                - Your unused wallet funds may be used to support your position.{'\n'}
+                This helps reduce liquidation risk through cross margin.
+              </Text>
+
+              {/* Button */}
+              <TouchableOpacity
+                style={{
+                  backgroundColor: COLORS.brandPrimary,
+                  paddingHorizontal: 32,
+                  paddingVertical: 14,
+                  borderRadius: 12,
+                  minWidth: 120,
+                  alignItems: 'center',
+                }}
+                onPress={() => setWelcomePopupVisible(false)}
+              >
+                <Text style={{
+                  color: COLORS.white,
+                  fontSize: 16,
+                  fontWeight: '600',
+                }}>
+                  Got it!
+                </Text>
+              </TouchableOpacity>
+            </LinearGradient>
+          </View>
+        </View>
+      </Modal>
+
       <PriceInfoModal
         visible={isPriceModalVisible}
         onClose={() => setPriceModalVisible(false)}
@@ -1074,6 +1205,7 @@ const PerpsScreen = () => {
               hasInsufficientBalance={hasInsufficientBalance}
               onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
               onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
+              onOpenCrossMarginModal={openCrossMarginModal}
             />
 
             <Positions
