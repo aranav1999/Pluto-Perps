@@ -82,6 +82,34 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
 
+  // 🔍 LOG: Position data being rendered in UI
+  console.log(`🔍 PerpPositionCard.render - Position data for UI display:`, {
+    marketIndex: position.marketIndex,
+    market: position.market,
+    direction: position.direction,
+    leverage: position.leverage,
+    collateral: position.collateral,
+    entryPrice: position.entryPrice,
+    currentPrice: position.currentPrice,
+    pnlValue: position.pnlValue,
+    pnlPercentage: position.pnlPercentage,
+    takeProfitPrice: position.takeProfitPrice,
+    stopLossPrice: position.stopLossPrice,
+    liquidationPrice: position.liquidationPrice,
+    baseAssetAmount: position.baseAssetAmount,
+    notionalValue: position.notionalValue,
+    dataFlow: 'Redux state → UI component',
+    formattedValues: {
+      collateralFormatted: formatUsd(position.collateral),
+      entryPriceFormatted: formatUsd(position.entryPrice),
+      pnlValueFormatted: `${getProfitPrefix(position.pnlValue)}${formatUsd(Math.abs(position.pnlValue))}`,
+      pnlPercentageFormatted: `${position.pnlPercentage.toFixed(2)}%`,
+      liquidationPriceFormatted: formatUsd(position.liquidationPrice),
+      takeProfitFormatted: position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--',
+      stopLossFormatted: position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'
+    }
+  });
+
   // Animation for status section
   const statusAnimationHeight = useRef(new Animated.Value(0)).current;
   const statusAnimationOpacity = useRef(new Animated.Value(0)).current;

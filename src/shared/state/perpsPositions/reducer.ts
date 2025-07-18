@@ -90,6 +90,7 @@ export const fetchUserPositions = createAsyncThunk(
       // Get active perpetual positions from DriftService
       const user = driftService.getUser();
       const perpPositions = user.getActivePerpPositions();
+      console.log('🔍 Perp positions:////////////////', perpPositions);
 
       console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
 
@@ -109,6 +110,16 @@ export const fetchUserPositions = createAsyncThunk(
           const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
 
           console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
+          
+          // 🔍 LOG: Raw position data from Drift SDK
+          console.log(`🔍 PerpsPositions.fetchUserPositions - Raw position data from Drift SDK:`, {
+            marketIndex,
+            baseAssetAmountRaw: position.baseAssetAmount.toString(),
+            baseAssetAmountHuman: baseAssetAmount,
+            quoteAssetAmountRaw: position.quoteAssetAmount.toString(),
+            quoteAssetAmountHuman: quoteAssetAmount,
+            fromDriftSDK: 'getActivePerpPositions()'
+          });
 
           // CRITICAL: Filter out positions with zero or very small base asset amounts
           if (Math.abs(baseAssetAmount) < 0.0001) {
@@ -144,6 +155,24 @@ export const fetchUserPositions = createAsyncThunk(
           const collateralValue = totalCollateral.toNumber() / 1e6;
           const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
           const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
+          
+          // 🔍 LOG: Manual calculations performed in reducer
+          console.log(`🔍 PerpsPositions.fetchUserPositions - Manual calculations:`, {
+            marketIndex,
+            entryPriceCalculated: entryPrice,
+            entryPriceFormula: 'abs(quoteAssetAmount) / abs(baseAssetAmount)',
+            direction: direction,
+            directionLogic: 'baseAssetAmount > 0 ? LONG : SHORT',
+            pnlValueFromDrift: pnlValue,
+            pnlPercentageCalculated: pnlPercentage,
+            pnlPercentageFormula: '(pnlValue / abs(quoteAssetAmount)) * 100',
+            leverageCalculated: leverage,
+            leverageFormula: 'notionalValue / totalCollateral',
+            leverageNote: 'SIMPLIFIED - uses total collateral, not position-specific',
+            notionalValue: notionalValue,
+            currentPriceFromOracle: currentPrice,
+            totalCollateralUsd: collateralValue
+          });
 
           // Get actual stop loss and take profit orders for this position
           let actualStopLossPrice = null;
@@ -259,7 +288,8 @@ export const fetchUserPositions = createAsyncThunk(
             console.log(`⚠️ Could not calculate liquidation price for position ${marketIndex}`);
           }
 
-          return {
+          // 🔍 LOG: Final position object stored in Redux state
+          const finalPosition = {
             marketIndex,
             market: marketSymbol,
             direction,
@@ -271,10 +301,18 @@ export const fetchUserPositions = createAsyncThunk(
             pnlPercentage,
             takeProfitPrice: actualTakeProfitPrice,
             stopLossPrice: actualStopLossPrice,
-            liquidationPrice: liquidationPrice || 0, // Use 0 as fallback if calculation fails
+            liquidationPrice: liquidationPrice || 0,
             baseAssetAmount,
             notionalValue,
           };
+          
+          console.log(`🔍 PerpsPositions.fetchUserPositions - Final position object for Redux:`, {
+            marketIndex,
+            finalPosition,
+            dataFlow: 'Raw Drift SDK → Manual calculations → Redux state'
+          });
+          
+          return finalPosition;
         })
       );
 
@@ -469,6 +507,27 @@ const perpsPositionsSlice = createSlice({
       })
       .addCase(fetchUserPositions.fulfilled, (state, action) => {
         const { walletAddress, positions, hasUserAccount, fromCache } = action.payload;
+        
+        // 🔍 LOG: Positions data being stored in Redux state
+        console.log(`🔍 PerpsPositions.reducer.fulfilled - Storing positions in Redux:`, {
+          walletAddress,
+          positionsCount: positions.length,
+          hasUserAccount,
+          fromCache,
+          positions: positions.map(pos => ({
+            marketIndex: pos.marketIndex,
+            market: pos.market,
+            direction: pos.direction,
+            pnlValue: pos.pnlValue,
+            collateral: pos.collateral,
+            leverage: pos.leverage,
+            entryPrice: pos.entryPrice,
+            currentPrice: pos.currentPrice,
+            liquidationPrice: pos.liquidationPrice,
+            baseAssetAmount: pos.baseAssetAmount
+          })),
+          dataFlow: 'Drift SDK → Reducer calculations → Redux state storage'
+        });
         
         // ✅ Only update positions if we have new data or explicitly no positions
         state.positions[walletAddress] = positions;

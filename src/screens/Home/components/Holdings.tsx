@@ -100,20 +100,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const driftServiceReadyRedux = useAppSelector(state => state.perpsPositions.isDriftServiceReady);
   const driftServiceReady = driftServiceReadyRedux;
 
-  // Debug logging for drift service state
-  useEffect(() => {
-    const status = unifiedDriftManager.getStatus();
-    console.log('🔍 Holdings Debug - Drift Service Status:', {
-      isDriftInitializing,
-      driftServiceReadyRedux,
-      driftServiceReady,
-      hasDriftUserAccount,
-      activeTab,
-      showPerpsTabSkeleton: activeTab === 'perps' && (isDriftInitializing || !driftServiceReady),
-      unifiedDriftManagerStatus: status
-    });
-  }, [isDriftInitializing, driftServiceReadyRedux, driftServiceReady, hasDriftUserAccount, activeTab]);
-
   // Determine if we should show skeleton for perps tab
   const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
 
@@ -281,6 +267,23 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // Memoize the perps positions content - only render when drift service is ready
   const perpsPositionsContent = useMemo(() => {
+    // 🔍 LOG: Perps positions in Holdings component
+    console.log(`🔍 Holdings.perpsPositionsContent - Perps tab data:`, {
+      showPerpsTabSkeleton,
+      isLoadingPositions,
+      positionsCount: positions?.length || 0,
+      positions: positions?.map(pos => ({
+        marketIndex: pos.marketIndex,
+        market: pos.market,
+        direction: pos.direction,
+        pnlValue: pos.pnlValue,
+        collateral: pos.collateral
+      })) || [],
+      driftServiceReady,
+      isDriftInitializing,
+      dataFlow: 'Redux state → Holdings component → PerpPositionCard'
+    });
+
     // Show skeleton during drift initialization
     if (showPerpsTabSkeleton) {
       return (

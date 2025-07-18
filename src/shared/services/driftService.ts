@@ -1560,7 +1560,16 @@ export class DriftService {
       throw new Error("User account doesn't exist.");
     }
     // false to exclude funding PNL
-    return user.getUnrealizedPNL(false, marketIndex);
+    const unrealizedPnl = user.getUnrealizedPNL(false, marketIndex);
+    
+    // 🔍 LOG: Raw unrealized PnL from Drift SDK
+    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}):`, {
+      rawBN: unrealizedPnl.toString(),
+      humanReadableUSD: (unrealizedPnl.toNumber() / 1e6).toFixed(6),
+      marketIndex
+    });
+    
+    return unrealizedPnl;
   }
 
   public async getUnrealizedFundingPnl(marketIndex?: number): Promise<BN> {
@@ -1583,7 +1592,15 @@ export class DriftService {
       if (!(await user.exists())) {
         return new BN(0);
       }
-      return user.getTotalCollateral();
+      const totalCollateral = user.getTotalCollateral();
+      
+      // 🔍 LOG: Raw total collateral from Drift SDK
+      console.log(`🔍 DriftService.getTotalCollateral():`, {
+        rawBN: totalCollateral.toString(),
+        humanReadableUSD: (totalCollateral.toNumber() / 1e6).toFixed(6)
+      });
+      
+      return totalCollateral;
     } catch (error) {
       // If user doesn't exist, return 0
       console.log('User account does not exist, returning 0 balance');
@@ -1677,6 +1694,17 @@ export class DriftService {
           quoteAssetAmount: position.quoteAssetAmount.toNumber() / 1e6,
         },
       );
+      
+      // 🔍 LOG: Raw position data from Drift SDK
+      console.log(`🔍 DriftService.getLiquidationPrice(${marketIndex}) - Raw position data:`, {
+        baseAssetAmountRaw: position.baseAssetAmount.toString(),
+        baseAssetAmountHuman: baseAssetAmount,
+        quoteAssetAmountRaw: position.quoteAssetAmount.toString(), 
+        quoteAssetAmountHuman: position.quoteAssetAmount.toNumber() / 1e6,
+        direction: isLong ? 'LONG' : 'SHORT',
+        currentPriceRaw: oracleInfo.price.toString(),
+        currentPriceHuman: currentPrice
+      });
 
       // Get user's margin requirements and collateral
       const [
@@ -1780,6 +1808,19 @@ export class DriftService {
           4,
         )}, Current price: $${currentPrice.toFixed(4)}`,
       );
+
+      // 🔍 LOG: Final liquidation price calculation result
+      console.log(`🔍 DriftService.getLiquidationPrice(${marketIndex}) - Final result:`, {
+        liquidationPrice: liquidationPrice,
+        liquidationPriceFormatted: `$${liquidationPrice.toFixed(4)}`,
+        entryPrice: entryPrice,
+        currentPrice: currentPrice,
+        direction: isLong ? 'LONG' : 'SHORT',
+        collateralBuffer: totalCollateralUsd - marginReqUsd,
+        totalCollateralUsd: totalCollateralUsd,
+        marginReqUsd: marginReqUsd,
+        baseAssetAmount: baseAssetAmount
+      });
 
       // Ensure liquidation price is positive and reasonable
       if (liquidationPrice <= 0 || !isFinite(liquidationPrice)) {

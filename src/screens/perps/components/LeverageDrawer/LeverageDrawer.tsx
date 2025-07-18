@@ -99,18 +99,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     selectedMarket,
     driftService,
 }) => {
-    // Debug props on every render
-    console.log(`🚀 LeverageDrawer Props Debug for ${selectedMarketSymbol}:`, {
-        visible,
-        selectedMarketSymbol,
-        marketIndex,
-        currentPrice,
-        orderAmount,
-        hasSelectedMarket: !!selectedMarket,
-        hasDriftService: !!driftService,
-        selectedMarketType: selectedMarket?.constructor?.name,
-        selectedMarketKeys: selectedMarket ? Object.keys(selectedMarket).slice(0, 5) : []
-    });
     const [leverage, setLeverage] = useState(1.1);
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
     const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(null);
@@ -144,12 +132,15 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         // If maxLeverage is not an integer and greater than the last integer, add it
-        if (validMaxLeverage !== maxLeverageInt && validMaxLeverage > maxLeverageInt) {
-            values.push(Number(validMaxLeverage.toFixed(1)));
+        const roundedMaxLeverage = Number(validMaxLeverage.toFixed(1));
+        if (validMaxLeverage !== maxLeverageInt && validMaxLeverage > maxLeverageInt && !values.includes(roundedMaxLeverage)) {
+            values.push(roundedMaxLeverage);
         }
 
-        console.log(`📊 LeverageDrawer: Generated leverage values for max ${validMaxLeverage}x:`, values);
-        return values;
+        // Remove duplicates and sort (safety measure)
+        const uniqueValues = [...new Set(values)].sort((a, b) => a - b);
+
+        return uniqueValues;
     }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
@@ -221,15 +212,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Robust minOrderSize fetching with retry logic
     useEffect(() => {
-        console.log(`🔍 MinOrderSize Effect Triggered:`, {
-            visible,
-            hasDriftService: !!driftService,
-            hasSelectedMarket: !!selectedMarket,
-            currentPrice,
-            marketIndex,
-            selectedMarketSymbol
-        });
-
         if (!visible || !driftService || !selectedMarket || marketIndex === undefined) {
             console.log(`🔍 MinOrderSize: Clearing values - missing dependencies`);
             setMinOrderSize(null);
@@ -242,8 +224,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const retryDelay = 500; // 500ms delay between retries
 
         const fetchMinOrderSizeWithRetry = async () => {
-            console.log(`🔍 MinOrderSize: Fetching for ${selectedMarketSymbol}... (attempt ${retryCount + 1}/${maxRetries + 1})`);
-
             try {
                 // Wait a bit for services to be ready
                 await new Promise(resolve => setTimeout(resolve, 50));
@@ -314,7 +294,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         };
 
         // Debounce rapid changes with a small delay
-        const timeoutId = setTimeout(fetchMinOrderSizeWithRetry, 100);
+        const timeoutId = setTimeout(fetchMinOrderSizeWithRetry, 5000);
         return () => clearTimeout(timeoutId);
     }, [visible, driftService, selectedMarket, marketIndex, currentPrice, selectedMarketSymbol]);
 
@@ -522,21 +502,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         ? `Order size must be at least ${formatMinOrderSize(minOrderSize)} ${selectedMarketSymbol}`
         : null;
 
-    // Enhanced debug validation status
-    console.log(`🔍 VALIDATION DEBUG for ${selectedMarketSymbol}:`, {
-        orderAmount: `$${orderAmount}`,
-        leverage: `${leverage}x`,
-        positionSize: `$${positionSize.toFixed(2)}`,
-        minOrderSize: minOrderSize ? `${minOrderSize} ${selectedMarketSymbol}` : 'null',
-        minOrderSizeUsd: minOrderSizeUsd ? `$${minOrderSizeUsd.toFixed(2)}` : 'null',
-        currentPrice: `$${currentPrice}`,
-        isOrderSizeTooSmall,
-        validationReady: minOrderSizeUsd !== null,
-        comparisonResult: minOrderSizeUsd !== null ? `${positionSize} < ${minOrderSizeUsd} = ${positionSize < minOrderSizeUsd}` : 'no comparison',
-        selectedMarketSymbol,
-        marketIndex
-    });
-
     // Animate drawer
     useEffect(() => {
         if (visible) {
@@ -704,7 +669,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         ref={flatListRef}
                         data={leverageValues}
                         renderItem={({ item, index }) => <RulerTick item={item} index={index} scrollX={scrollX} selectedLeverage={leverage} />}
-                        keyExtractor={(item) => `tick-${item}`}
+                        keyExtractor={(item, index) => `tick-${item}-${index}`}
                         horizontal
                         showsHorizontalScrollIndicator={false}
                         onScroll={handleScroll}

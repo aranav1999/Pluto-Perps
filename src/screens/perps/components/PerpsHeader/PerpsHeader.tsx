@@ -88,8 +88,6 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
       const isPositive = combinedPercentage >= 0;
       changeText = `${isPositive ? '+' : ''}${combinedPercentage.toFixed(2)}%`;
       changeColor = isPositive ? '#00C853' : '#FF1744';
-
-      console.log(`📊 Combined percentage: 24h(${initial24hPercentageRef.current}%) + session(${currentPriceChange}%) = ${combinedPercentage}%`);
     } else if (selectedMarket.price_change_percent_24h) {
       // Fall back to 24h percentage change from markets24h API when no WebSocket data
       const percentage24h = parseFloat(selectedMarket.price_change_percent_24h);

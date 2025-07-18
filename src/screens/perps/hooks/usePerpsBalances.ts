@@ -195,14 +195,6 @@ export const usePerpsBalances = () => {
     }
   }, [driftService, perpBalance, refreshAfterPerpOperation, refreshBalance]);
   
-  // Debug logging (can be removed later)
-  console.log('🔍 usePerpsBalances:', {
-    perpBalance,
-    freeCollateral,
-    perpBalanceLoading,
-    hasPerpUserAccount
-  });
-
   return {
     perpBalance,
     perpBalanceLoading,
