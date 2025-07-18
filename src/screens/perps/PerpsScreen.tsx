@@ -54,6 +54,9 @@ import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatu
 // Import balance refresh hook
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
+// Import max leverage caching service
+import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
+
 const DEPOSIT_TOKENS: TokenInfo[] = [
   {
     symbol: 'SOL',
@@ -91,22 +94,22 @@ const PerpsScreen = () => {
   // Get drift service to access market accounts
   const { driftService } = useDrift();
 
-  // Create wrapper function for getting max leverage
+  // Create wrapper function for getting max leverage with caching
   const getMaxLeverage = useCallback(async (marketIndex: number): Promise<number> => {
-    if (!driftService) {
-      console.warn('DriftService not available, returning default max leverage');
+    if (!walletAddress) {
+      console.warn('Wallet address not available, returning default max leverage');
       return 100; // Default fallback
     }
 
     try {
-      const maxLeverage = await driftService.getMaxLeverageForPerp(marketIndex);
-      console.log(`📊 PerpsScreen: Max leverage for market ${marketIndex}: ${maxLeverage}x`);
+      const maxLeverage = await maxLeveragePrefetchService.getMaxLeverage(walletAddress, marketIndex);
+      console.log(`📊 PerpsScreen: Max leverage for market ${marketIndex}: ${maxLeverage}x (from cache)`);
       return maxLeverage;
     } catch (error) {
       console.error(`❌ PerpsScreen: Error getting max leverage for market ${marketIndex}:`, error);
       return 100; // Default fallback on error
     }
-  }, [driftService]);
+  }, [walletAddress]);
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -182,7 +185,7 @@ const PerpsScreen = () => {
       const walletAddress = state.auth.address;
       if (walletAddress) {
         const positions = state.perpsPositions.positions[walletAddress] || [];
-        
+
         // 🔍 LOG: Positions data in PerpsScreen fetchPositionsWrapper
         console.log(`🔍 PerpsScreen.fetchPositionsWrapper - Positions data:`, {
           walletAddress,
@@ -197,7 +200,7 @@ const PerpsScreen = () => {
           })),
           dataFlow: 'Redux state → PerpsScreen → Positions component'
         });
-        
+
         return positions;
       }
       return [];

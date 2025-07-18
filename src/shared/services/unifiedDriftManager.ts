@@ -2,6 +2,8 @@ import { Connection, PublicKey, Transaction } from '@solana/web3.js';
 import { DriftService } from '@/shared/services/driftService';
 import { HELIUS_STAKED_URL } from '@env';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
+import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
@@ -411,6 +413,28 @@ class UnifiedDriftManager {
           }));
           console.log('✅ Initial positions fetched');
         }, 200);
+
+        // Start max leverage prefetching in background for smooth UX
+        setTimeout(async () => {
+          try {
+            console.log('📊 Starting max leverage prefetching...');
+            await maxLeveragePrefetchService.startPrefetching(this.walletAddress!);
+            console.log('✅ Max leverage prefetching completed');
+          } catch (error) {
+            console.warn('⚠️ Max leverage prefetching failed (non-critical):', error);
+          }
+        }, 500); // Start after positions, so drift service is fully stable
+
+        // Start min order size prefetching in background for smooth UX
+        setTimeout(async () => {
+          try {
+            console.log('📊 Starting min order size prefetching...');
+            await minOrderSizePrefetchService.startPrefetching(this.walletAddress!);
+            console.log('✅ Min order size prefetching completed');
+          } catch (error) {
+            console.warn('⚠️ Min order size prefetching failed (non-critical):', error);
+          }
+        }, 700); // Start after max leverage prefetching
         
       } else {
         console.log('ℹ️ No perp user account found');
@@ -565,6 +589,8 @@ class UnifiedDriftManager {
     
     if (this.walletAddress) {
       driftBalanceCache.clearCache(this.walletAddress).catch(console.warn);
+      maxLeveragePrefetchService.cleanup();
+      minOrderSizePrefetchService.cleanup();
     }
     
     this.initializationPromise = null;
