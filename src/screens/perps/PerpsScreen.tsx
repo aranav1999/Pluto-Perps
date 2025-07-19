@@ -151,7 +151,13 @@ const PerpsScreen = () => {
     walletBalances,
     freeCollateral,
     handleDeposit: handleDriftDeposit,
-    handleWithdraw
+    handleWithdraw,
+    actualSolBalance,
+    actualUsdcBalance,
+    actualSendBalance,
+    solPrice,
+    usdcPrice,
+    sendPrice
   } = usePerpsBalances();
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
@@ -1074,7 +1080,7 @@ const PerpsScreen = () => {
         hasUserAccount={hasUserAccount}
         onDeposit={async (amount: string, token: TokenInfo) => {
           console.log('🎯 PerpsScreen onDeposit called with:', { amount, token: token.symbol });
-          
+
           const numericAmount = parseFloat(amount);
           if (isNaN(numericAmount)) {
             console.error('❌ Invalid amount entered:', amount);
@@ -1083,7 +1089,7 @@ const PerpsScreen = () => {
 
           console.log('✅ Amount validation passed:', numericAmount);
           console.log('🔄 Calling handleDriftDeposit...');
-          
+
           try {
             // Let the error bubble up to DepositModal for proper error parsing
             const result = await handleDriftDeposit(numericAmount);
@@ -1106,11 +1112,16 @@ const PerpsScreen = () => {
         onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
         onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
         walletBalances={{
-          SOL: { balance: walletBalances.sol.toString(), usdValue: walletBalances.sol * 163 },
-          USDC: { balance: walletBalances.usdc.toString(), usdValue: walletBalances.usdc },
-          SEND: { balance: '0', usdValue: 0 }
+          SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
+          USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
+          SEND: { balance: actualSendBalance, usdValue: 0 }
         }}
         tokenImages={tokenImages}
+        tokenPrices={{
+          SOL: solPrice,
+          USDC: usdcPrice,
+          SEND: sendPrice
+        }}
       />
 
       <TokenSelectionModal
@@ -1136,7 +1147,7 @@ const PerpsScreen = () => {
         onClose={handleCloseWithdrawModal}
         onWithdraw={async (amount: string, token: TokenInfo) => {
           console.log('🎯 PerpsScreen onWithdraw called with:', { amount, token: token.symbol });
-          
+
           const numericAmount = parseFloat(amount);
           if (isNaN(numericAmount)) {
             console.error('❌ Invalid amount entered:', amount);
@@ -1145,7 +1156,7 @@ const PerpsScreen = () => {
 
           console.log('✅ Amount validation passed:', numericAmount);
           console.log('🔄 Calling handleWithdraw...');
-          
+
           try {
             // Let the error bubble up to WithdrawModal for proper error parsing
             const result = await handleWithdraw(numericAmount);
@@ -1179,9 +1190,9 @@ const PerpsScreen = () => {
           setWithdrawTokenSelectionModalVisible(false);
         }}
         walletBalances={{
-          SOL: { balance: walletBalances.sol.toString(), usdValue: walletBalances.sol * 163 },
-          USDC: { balance: walletBalances.usdc.toString(), usdValue: walletBalances.usdc },
-          SEND: { balance: '0', usdValue: 0 }
+          SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
+          USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
+          SEND: { balance: actualSendBalance, usdValue: 0 }
         }}
         tokenImages={tokenImages}
         title="Select Token to Withdraw"

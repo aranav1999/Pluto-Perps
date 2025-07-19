@@ -24,22 +24,23 @@ interface DepositModalProps {
   onSelectToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
   walletBalances: Record<string, { balance: string; usdValue: number }>;
-  tokenImages: Record<string, string>;
+  tokenImages: Record<string, any>;
+  tokenPrices: Record<string, number>;
 }
 
 // Component for token icon with fallback colors
-const TokenIcon = ({ 
-  tokenName, 
-  size = 20, 
+const TokenIcon = ({
+  tokenName,
+  size = 20,
   style,
-  tokenImages 
-}: { 
-  tokenName: string; 
-  size?: number; 
+  tokenImages
+}: {
+  tokenName: string;
+  size?: number;
   style?: any;
-  tokenImages: Record<string, string>;
+  tokenImages: Record<string, any>;
 }) => {
-  const imageUrl = tokenImages[tokenName];
+  const imageSource = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
     'USDC': '#2775CA',
@@ -47,11 +48,16 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageUrl) {
+  if (imageSource) {
+    // Determine if it's a local image (object) or remote URL (string)
+    const source = typeof imageSource === 'string'
+      ? { uri: imageSource }
+      : imageSource;
+
     return (
       <View style={[{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }, style]}>
         <Image
-          source={{ uri: imageUrl }}
+          source={source}
           style={{ width: size, height: size }}
           resizeMode="cover"
         />
@@ -85,9 +91,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
   onOpenTokenSelection,
   walletBalances,
   tokenImages,
+  tokenPrices,
 }) => {
   const [depositAmount, setDepositAmount] = useState('');
-  
+
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -142,14 +149,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // Remove from tracking array
       timeoutRefs.current = timeoutRefs.current.filter(id => id !== timeoutId);
     }, delay);
-    
+
     timeoutRefs.current.push(timeoutId);
     return timeoutId;
   }, []);
 
   const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
     if (!isMountedRef.current) return;
-    
+
     console.log('🎯 showToast called with:', { message, isError, showLoading, isSuccess });
     setToastMessage(message);
     setToastIsError(isError);
@@ -161,7 +168,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const hideToast = useCallback(() => {
     if (!isMountedRef.current) return;
-    
+
     console.log('🎯 hideToast called');
     setToastVisible(false);
     setToastShowLoading(false);
@@ -174,7 +181,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     if (loadingTimeoutRef.current) {
       clearTimeout(loadingTimeoutRef.current);
     }
-    
+
     loadingTimeoutRef.current = setTimeout(() => {
       if (isMountedRef.current && (toastShowLoading || operationInProgressRef.current)) {
         console.log('⏰ Safety timeout: Force clearing all loading states');
@@ -187,7 +194,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const handleKeypadPress = useCallback((key: string) => {
     if (operationInProgressRef.current) return; // Prevent input during operation
-    
+
     if (key === 'backspace') {
       setDepositAmount(prev => prev.slice(0, -1));
     } else if (key === '.') {
@@ -200,6 +207,36 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const handleMinimumAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
     setDepositAmount('10');
+  };
+
+  // Calculate USD value of the current deposit amount
+  const calculateUsdValue = () => {
+    const amount = parseFloat(depositAmount) || 0;
+    const price = tokenPrices[selectedToken.symbol] || 0;
+    return amount * price;
+  };
+
+  // Check if the current amount meets the $10 minimum requirement
+  const meetsMinimumRequirement = () => {
+    const usdValue = calculateUsdValue();
+    return usdValue >= 10;
+  };
+
+  // Check if user has sufficient balance for the deposit amount
+  const hasSufficientBalance = () => {
+    const amount = parseFloat(depositAmount) || 0;
+    const balance = parseFloat(walletBalances[selectedToken.symbol]?.balance || '0');
+    return amount <= balance;
+  };
+
+  // Get the current wallet balance for selected token
+  const getCurrentBalance = () => {
+    return parseFloat(walletBalances[selectedToken.symbol]?.balance || '0');
+  };
+
+  // Format USD value for display
+  const formatUsdValue = (value: number) => {
+    return value < 0.01 ? '$0.00' : `$${value.toFixed(2)}`;
   };
 
   const navigation = useNavigation();
@@ -218,17 +255,24 @@ const DepositModal: React.FC<DepositModalProps> = ({
       return;
     }
 
-    // Check minimum amount for non-SOL tokens
-    if (selectedToken.symbol !== 'SOL' && amount < 10) {
-      console.log('❌ Validation failed: Amount below minimum');
-      showToast('Minimum amount is $10', true, false, false);
+    // Check minimum USD value requirement for all tokens
+    if (!meetsMinimumRequirement()) {
+      console.log('❌ Validation failed: Amount below $10 minimum');
+      showToast('Minimum deposit amount is $10 USD', true, false, false);
+      return;
+    }
+
+    // Check if user has sufficient balance
+    if (!hasSufficientBalance()) {
+      console.log('❌ Validation failed: Insufficient balance');
+      showToast(`Insufficient balance. You have ${getCurrentBalance().toFixed(6)} ${selectedToken.symbol}`, true, false, false);
       return;
     }
 
     console.log('✅ All validations passed, starting deposit operation');
     operationInProgressRef.current = true;
     const messages = getOperationMessages('deposit');
-    
+
     // Add timeout mechanism to prevent infinite loading
     const timeoutId = safeSetTimeout(() => {
       if (isMountedRef.current && operationInProgressRef.current) {
@@ -238,13 +282,13 @@ const DepositModal: React.FC<DepositModalProps> = ({
         showToast('Operation timed out. Please check your transaction and try again.', true, false, false);
       }
     }, 60000); // 60 second timeout
-    
+
     // Activate safety mechanism for absolute maximum timeout
     clearLoadingStatesAfterTimeout();
-    
+
     try {
       console.log('🚀 Starting deposit process...');
-      
+
       // Clear any existing toast first, then show loading
       hideToast();
       safeSetTimeout(() => {
@@ -253,23 +297,23 @@ const DepositModal: React.FC<DepositModalProps> = ({
           console.log('📱 Loading toast should be visible now');
         }
       }, 100); // Small delay to ensure state is cleared
-      
+
       console.log('🔄 Calling onDeposit function...');
       const success = await onDeposit(depositAmount, selectedToken);
       console.log('📤 onDeposit completed with success value:', success);
-      
+
       // Clear timeout since operation completed
       clearTimeout(timeoutId);
-      
+
       // Check if component is still mounted and operation is still current
       if (!isMountedRef.current || !operationInProgressRef.current) {
         console.log('⚠️ Component unmounted or operation cancelled during deposit');
         return;
       }
-      
+
       if (success === true) {
         console.log('✅ SUCCESS PATH: Showing success immediately');
-        
+
         // Show success immediately - don't wait for balance refresh
         hideToast();
         safeSetTimeout(() => {
@@ -278,7 +322,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             showToast(messages.success, false, false, true);
           }
         }, 200); // Ensure loading state is cleared before showing success
-        
+
         // Close modal immediately and navigate - no delay
         safeSetTimeout(() => {
           if (isMountedRef.current) {
@@ -308,19 +352,19 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Deposit error in modal:', error);
-      
+
       // Clear timeout since operation completed (with error)
       clearTimeout(timeoutId);
-      
+
       // Check if component is still mounted
       if (!isMountedRef.current || !operationInProgressRef.current) {
         console.log('⚠️ Component unmounted or operation cancelled during error handling');
         return;
       }
-      
+
       // Clear loading toast first, then show parsed error
       hideToast();
-      
+
       // Add delay to ensure loading state is cleared
       safeSetTimeout(() => {
         if (isMountedRef.current && operationInProgressRef.current) {
@@ -343,7 +387,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       console.log('⚠️ Cannot close modal while operation is in progress');
       return;
     }
-    
+
     setDepositAmount('');
     hideToast();
     // Clear all timeouts
@@ -380,6 +424,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 {selectedToken.symbol}
               </Text>
             </View>
+
+            {/* USD Conversion Display */}
+            <Text style={[
+              styles.balanceText,
+              { marginBottom: 8, fontSize: 18 },
+              !meetsMinimumRequirement() && depositAmount && { color: COLORS.errorRed }
+            ]}>
+              {formatUsdValue(calculateUsdValue())}
+            </Text>
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
@@ -470,23 +523,39 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 </Text>
               )}
 
-              {selectedToken.symbol !== 'SOL' && parseFloat(depositAmount) < 10 ? (
+              {!hasSufficientBalance() && depositAmount ? (
                 <TouchableOpacity
-                  style={styles.minimumButton}
-                  onPress={handleMinimumAmount}
+                  style={[styles.minimumButton, { opacity: 0.7 }]}
+                  disabled={true}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Minimum $10
+                    Insufficient Balance (Have: {getCurrentBalance().toFixed(6)} {selectedToken.symbol})
+                  </Text>
+                </TouchableOpacity>
+              ) : !meetsMinimumRequirement() && depositAmount ? (
+                <TouchableOpacity
+                  style={styles.minimumButton}
+                  onPress={() => {
+                    // Set amount that equals $10 for the selected token
+                    const price = tokenPrices[selectedToken.symbol] || 0;
+                    if (price > 0) {
+                      const amountFor10Usd = (10 / price).toFixed(6);
+                      setDepositAmount(amountFor10Usd);
+                    }
+                  }}
+                >
+                  <Text style={styles.minimumButtonText}>
+                    Minimum $10 ({formatUsdValue(calculateUsdValue())})
                   </Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
-                    (isProcessingDeposit || toastShowLoading) && { opacity: 0.7 }
+                    (isProcessingDeposit || toastShowLoading || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
                   ]}
                   onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading}
+                  disabled={isProcessingDeposit || toastShowLoading || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
                 >
                   {(isProcessingDeposit || toastShowLoading) ? (
                     <ActivityIndicator color={COLORS.white} />

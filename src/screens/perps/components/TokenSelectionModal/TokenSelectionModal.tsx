@@ -14,7 +14,7 @@ interface TokenSelectionModalProps {
   onClose: () => void;
   onSelectToken: (token: TokenInfo) => void;
   walletBalances: Record<string, { balance: string; usdValue: number }>;
-  tokenImages: Record<string, string>;
+  tokenImages: Record<string, any>;
   title?: string;
   isWithdraw?: boolean;
   availableBalance?: number;
@@ -22,18 +22,18 @@ interface TokenSelectionModalProps {
 }
 
 // Component for token icon with fallback colors
-const TokenIcon = ({ 
-  tokenName, 
-  size = 20, 
+const TokenIcon = ({
+  tokenName,
+  size = 20,
   style,
-  tokenImages 
-}: { 
-  tokenName: string; 
-  size?: number; 
+  tokenImages
+}: {
+  tokenName: string;
+  size?: number;
   style?: any;
-  tokenImages: Record<string, string>;
+  tokenImages: Record<string, any>;
 }) => {
-  const imageUrl = tokenImages[tokenName];
+  const imageSource = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
     'USDC': '#2775CA',
@@ -41,11 +41,16 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageUrl) {
+  if (imageSource) {
+    // Determine if it's a local image (object) or remote URL (string)
+    const source = typeof imageSource === 'string'
+      ? { uri: imageSource }
+      : imageSource;
+
     return (
       <View style={[{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }, style]}>
         <Image
-          source={{ uri: imageUrl }}
+          source={source}
           style={{ width: size, height: size }}
           resizeMode="cover"
         />
@@ -53,7 +58,7 @@ const TokenIcon = ({
     );
   }
 
-  // Fallback to colored circle
+    // Fallback to colored circle
   return (
     <View
       style={[
@@ -120,7 +125,7 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
           <View style={styles.tokenList}>
             {tokenOptions.map((token) => {
               const balance = getBalanceDisplay(token);
-              
+
               return (
                 <TouchableOpacity
                   key={token.address}

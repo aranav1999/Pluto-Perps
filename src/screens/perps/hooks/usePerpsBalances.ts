@@ -60,7 +60,25 @@ export const usePerpsBalances = () => {
     return null;
   }, []);
   
-  // State for wallet balances - simplified format
+  // Get actual wallet balances from portfolio Redux state
+  const actualSolBalance = useAppSelector((state) => state.portfolio.solBalance) || 0;
+  const birdeyeTokens = useAppSelector((state) => state.portfolio.birdeyeData.tokens) || [];
+  const solPrice = useAppSelector((state) => state.portfolio.solPrice) || 0;
+  
+  // Calculate actual token balances and prices
+  const usdcToken = birdeyeTokens.find(token => 
+    token.symbol === 'USDC' || token.address === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  );
+  const actualUsdcBalance = usdcToken?.balance || '0';
+  const usdcPrice = usdcToken?.priceInUSD || 1; // USDC should be ~$1
+  
+  const sendToken = birdeyeTokens.find(token => 
+    token.symbol === 'SEND' || token.address === 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa'
+  );
+  const actualSendBalance = sendToken?.balance || '0';
+  const sendPrice = sendToken?.priceInUSD || 0;
+  
+  // State for wallet balances - using actual data
   const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ sol: 0, usdc: 0 });
   
   // State for processing
@@ -153,10 +171,13 @@ export const usePerpsBalances = () => {
     hasInitialFetch.current = false;
   }, [walletAddress]);
   
-  // Simplified wallet balances (placeholder)
+  // Update wallet balances with actual portfolio data
   useEffect(() => {
-    setWalletBalances({ sol: 0.05, usdc: 100 }); // Placeholder values
-  }, []);
+    setWalletBalances({ 
+      sol: actualSolBalance, 
+      usdc: parseFloat(actualUsdcBalance) || 0 
+    });
+  }, [actualSolBalance, actualUsdcBalance]);
   
   // Handle deposit
   const handleDeposit = useCallback(async (amount: number): Promise<boolean> => {
@@ -180,19 +201,71 @@ export const usePerpsBalances = () => {
     console.log('🔄 Setting isProcessingDeposit to true');
     setIsProcessingDeposit(true);
     
+    // Track if we created an account in this session to avoid double init
+    let accountCreatedInThisSession = false;
+    
     try {
       if (!checkCanCreateDriftUserAccount(effectiveDriftService)) {
         throw new Error('Drift service not available');
       }
 
-      if (!hasPerpUserAccount) {
-        console.log('🔧 No drift user account, creating one...');
-        const initResult = await effectiveDriftService.initializeUserAccount();
-        if (initResult?.userAccountTxSig) {
-          console.log('✅ User account created:', initResult.userAccountTxSig);
+      // Check account status before attempting to create
+      let userHasAccount = hasPerpUserAccount;
+      
+      if (!userHasAccount) {
+        try {
+          // Double-check account existence to avoid "already exists" errors
+          const accountExists = await effectiveDriftService.hasUserAccount();
+          if (accountExists) {
+            console.log('🔍 Account already exists (detected via service check)');
+            userHasAccount = true;
+            // Update Redux state immediately
+            dispatch(setPerpBalance({ 
+              balance: perpBalance, 
+              hasUserAccount: true,
+              freeCollateral: freeCollateral 
+            }));
+          }
+        } catch (checkError) {
+          console.warn('⚠️ Error checking account existence, proceeding with creation:', checkError);
         }
-        if (initResult?.swiftAccountPublicKey) {
-          console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
+      }
+
+      if (!userHasAccount) {
+        console.log('🔧 No drift user account found, creating one...');
+        try {
+          const initResult = await effectiveDriftService.initializeUserAccount();
+          if (initResult?.userAccountTxSig) {
+            console.log('✅ User account created successfully:', initResult.userAccountTxSig);
+            accountCreatedInThisSession = true;
+            
+            // Immediately update Redux state to reflect account creation
+            dispatch(setPerpBalance({ 
+              balance: 0, // Will be updated after deposit
+              hasUserAccount: true,
+              freeCollateral: 0 
+            }));
+            
+            console.log('🔄 Updated Redux state - user now has account');
+          }
+          if (initResult?.swiftAccountPublicKey) {
+            console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
+          }
+        } catch (initError) {
+          // Handle case where account was created between our check and initialization
+          const errorMessage = initError instanceof Error ? initError.message : String(initError);
+          if (errorMessage.includes('already in use') || errorMessage.includes('already exists')) {
+            console.log('🔍 Account already exists (detected during creation), continuing with deposit...');
+            // Update Redux state to reflect existing account
+            dispatch(setPerpBalance({ 
+              balance: perpBalance, 
+              hasUserAccount: true,
+              freeCollateral: freeCollateral 
+            }));
+          } else {
+            // Re-throw other initialization errors
+            throw initError;
+          }
         }
       }
 
@@ -215,7 +288,8 @@ export const usePerpsBalances = () => {
       console.log('🔍 Error details:', {
         errorType: typeof error,
         errorConstructor: error?.constructor?.name,
-        errorMessage: error instanceof Error ? error.message : String(error)
+        errorMessage: error instanceof Error ? error.message : String(error),
+        accountCreatedInThisSession
       });
       
       // Re-throw the original error to preserve simulation details for parsing
@@ -224,7 +298,7 @@ export const usePerpsBalances = () => {
       console.log('🔄 Setting isProcessingDeposit to false');
       setIsProcessingDeposit(false);
     }
-  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation]);
+  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral]);
   
   // Handle withdraw
   const handleWithdraw = useCallback(async (amount: number): Promise<boolean> => {
@@ -301,6 +375,14 @@ export const usePerpsBalances = () => {
     handleDeposit,
     handleWithdraw,
     // Wallet balances
-    walletBalances
+    walletBalances,
+    // Individual token balances for easy access
+    actualSolBalance,
+    actualUsdcBalance,
+    actualSendBalance,
+    // Token prices for USD conversion
+    solPrice,
+    usdcPrice,
+    sendPrice
   };
 }; 

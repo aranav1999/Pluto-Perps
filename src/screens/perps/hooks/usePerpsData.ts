@@ -5,6 +5,7 @@ import { DriftMarket, Markets24hApiResponse, transformMarkets24hToDriftMarket } 
 import { searchTokens } from '@/modules/data-module/services/tokenService';
 import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { DEFAULT_IMAGES } from '@/shared/config/constants';
 
 // Hardcoded configuration for the 10 specific markets we want to support
 const SUPPORTED_MARKETS = [
@@ -35,7 +36,7 @@ const HARDCODED_TOKEN_ADDRESSES: Record<string, string> = {
 };
 
 // Hardcoded token images for our supported markets
-const HARDCODED_TOKEN_IMAGES: Record<string, string> = {
+const HARDCODED_TOKEN_IMAGES: Record<string, any> = {
   'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
   'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
   'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
@@ -45,7 +46,9 @@ const HARDCODED_TOKEN_IMAGES: Record<string, string> = {
   'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
   'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
   '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-  'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+  'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png',
+  'SEND': DEFAULT_IMAGES.SENDlogo, // Use image from constants
+  'USDC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png'
 };
 
 // Create placeholder markets with hardcoded names and basic data - memoized to prevent recreation
