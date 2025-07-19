@@ -294,15 +294,15 @@ const PerpsScreen = () => {
   //   }, [])
   // );
 
-  // DIAGNOSTIC: Check what data is available (runs always)
+  // DIAGNOSTIC: Check what data is available (runs only when dependencies change)
   useEffect(() => {
-    console.log('🚨 DIAGNOSTIC - Always runs on every render:', {
+    console.log('🔍 DIAGNOSTIC - Component state changed:', {
       hasSelectedMarket: !!selectedMarket,
       selectedMarketId: selectedMarket?.ticker_id,
       hasDriftService: !!driftService,
       walletAddress: !!walletAddress
     });
-  });
+  }, [selectedMarket?.ticker_id, !!driftService, !!walletAddress]);
 
   // ALERT TEST: Show minOrderSize in alert when available
   useEffect(() => {

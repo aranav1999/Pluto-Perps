@@ -247,6 +247,7 @@ export const usePerpsBalances = () => {
             }));
             
             console.log('🔄 Updated Redux state - user now has account');
+            console.log('✅ Account creation completed with robust verification');
           }
           if (initResult?.swiftAccountPublicKey) {
             console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());

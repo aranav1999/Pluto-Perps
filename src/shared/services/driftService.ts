@@ -75,6 +75,7 @@ export class DriftService {
       connection: this.connection,
       wallet: this.wallet,
       env: 'mainnet-beta',
+      subAccountIds: [1],
     });
   }
 
@@ -184,6 +185,78 @@ export class DriftService {
       console.log('User account does not exist:', error);
       return false;
     }
+  }
+
+  /**
+   * Force refresh DriftClient accounts and wait for cache to be updated
+   */
+  public async refreshAccounts(): Promise<void> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+    
+    console.log('🔄 Refreshing DriftClient accounts...');
+    await this.driftClient.fetchAccounts();
+    console.log('✅ DriftClient accounts refreshed');
+  }
+
+  /**
+   * Robust account verification with cache refresh and retry logic
+   * This ensures the DriftClient cache is properly synchronized after account creation
+   */
+  public async verifyAccountExistsWithRefresh(maxRetries: number = 5, delayMs: number = 500): Promise<boolean> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    console.log('🔍 Verifying account exists with cache refresh...');
+    
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        // Refresh accounts cache on each attempt
+        await this.refreshAccounts();
+        
+        // Check if account exists
+        const exists = await this.driftClient.getUser().exists();
+        if (exists) {
+          console.log(`✅ Account verified on attempt ${attempt}`);
+          return true;
+        }
+        
+        console.log(`❌ Account not found on attempt ${attempt}/${maxRetries}`);
+        
+        // Wait before next attempt (except on last attempt)
+        if (attempt < maxRetries) {
+          console.log(`⏳ Waiting ${delayMs}ms before next verification attempt...`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      } catch (error) {
+        console.warn(`⚠️ Account verification attempt ${attempt} failed:`, error);
+        
+        // If this is the last attempt, check if it's a network error
+        if (attempt === maxRetries) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          const isNetworkError = errorMessage.includes('Network request failed') ||
+                               errorMessage.includes('fetch') ||
+                               errorMessage.includes('timeout') ||
+                               errorMessage.includes('connection') ||
+                               errorMessage.includes('ECONNRESET') ||
+                               errorMessage.includes('ENOTFOUND');
+          
+          if (isNetworkError) {
+            throw new Error(`Network error during account verification: ${errorMessage}`);
+          }
+        }
+        
+        // Wait before retry (except on last attempt)
+        if (attempt < maxRetries) {
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      }
+    }
+    
+    console.log('❌ Account verification failed after all attempts');
+    return false;
   }
 
   /**
@@ -484,8 +557,14 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Get the instructions for initializing user account
-    const [instructions] = await this.driftClient.getInitializeUserAccountIxs();
+    // Ensure we're using sub account ID 1 for initialization
+    if (this.driftClient.activeSubAccountId !== 1) {
+      console.log('🔄 Switching to sub account ID 1 for user initialization...');
+      this.driftClient.switchActiveUser(1, this.wallet.publicKey);
+    }
+
+    // Get the instructions for initializing user account with sub account ID 1
+    const [instructions] = await this.driftClient.getInitializeUserAccountIxs(1);
 
     // Use TransactionService to sign and send
     const userAccountTxSig = await this.signAndSendTransaction(instructions);
@@ -493,10 +572,15 @@ export class DriftService {
     // Wait for transaction confirmation and refresh user data
     await this.connection.confirmTransaction(userAccountTxSig, 'confirmed');
 
-    // Refresh the user account data in DriftClient
-    await this.driftClient.fetchAccounts();
+    // Robustly verify the account is properly recognized by DriftClient
+    console.log('🔄 Verifying user account is properly synchronized...');
+    const accountVerified = await this.verifyAccountExistsWithRefresh(5, 500);
+    
+    if (!accountVerified) {
+      throw new Error('User account was created but could not be verified. Please try the operation again.');
+    }
 
-    console.log('User account initialized successfully');
+    console.log('✅ User account initialized and verified successfully');
 
     // Initialize Swift account for placing long/short trade orders
     let swiftAccountTxSig: string | undefined;
@@ -549,13 +633,15 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure user account exists before depositing
-    const userExists = await this.hasUserAccount();
+    // Ensure user account exists before depositing with robust verification
+    console.log('🔍 Verifying user account exists before deposit...');
+    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
     if (!userExists) {
       throw new Error(
         'User account does not exist. Please initialize account first.',
       );
     }
+    console.log('✅ User account verified for deposit');
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
@@ -736,23 +822,15 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure user account exists with retry logic for network failures
-    try {
-      const userExists = await this.hasUserAccountWithRetry();
-      if (!userExists) {
-        throw new Error(
-          'User account does not exist. Please initialize account first.',
-        );
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      if (errorMessage.includes('Network error')) {
-        throw new Error(
-          'Network connection issue. Please check your connection and try again.',
-        );
-      }
-      throw error;
+    // Ensure user account exists with robust verification
+    console.log('🔍 Verifying user account exists before Swift market order...');
+    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
+    if (!userExists) {
+      throw new Error(
+        'User account does not exist. Please initialize account first.',
+      );
     }
+    console.log('✅ User account verified for Swift market order');
 
     // Check if Swift account exists, if not, initialize it
     const swiftAccountExists = await this.hasSwiftAccount();
@@ -1146,13 +1224,15 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure user account exists
-    const userExists = await this.hasUserAccount();
+    // Ensure user account exists with robust verification
+    console.log('🔍 Verifying user account exists before stop loss order...');
+    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
     if (!userExists) {
       throw new Error(
         'User account does not exist. Please initialize account first.',
       );
     }
+    console.log('✅ User account verified for stop loss order');
 
     // Get current position to determine the correct direction for stop loss
     const position = await this.getPerpPosition(marketIndex);
@@ -1238,13 +1318,15 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure user account exists
-    const userExists = await this.hasUserAccount();
+    // Ensure user account exists with robust verification
+    console.log('🔍 Verifying user account exists before take profit order...');
+    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
     if (!userExists) {
       throw new Error(
         'User account does not exist. Please initialize account first.',
       );
     }
+    console.log('✅ User account verified for take profit order');
 
     // Get current position to determine the correct direction for take profit
     const position = await this.getPerpPosition(marketIndex);

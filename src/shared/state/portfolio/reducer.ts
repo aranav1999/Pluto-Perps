@@ -380,11 +380,28 @@ const refreshAllBalancesAfterPerpOperation = createAsyncThunk(
     // Clear any cached data to force fresh fetch
     // This ensures we get actual on-chain balances, not cached values
     
-    // Fetch fresh portfolio data (spot balances) AND perp balance in parallel
-    const refreshPromises = [
-      dispatch(fetchAllPortfolioData(walletAddress)),
-      dispatch(refreshPerpBalance(walletAddress))
+    // Always fetch fresh portfolio data (spot balances)
+    const refreshPromises: Promise<any>[] = [
+      dispatch(fetchAllPortfolioData(walletAddress))
     ];
+    
+    // Only refresh perp balance if user has a Drift account
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (driftService) {
+        const hasUserAccount = await driftService.hasUserAccount();
+        if (hasUserAccount) {
+          console.log('✅ User has Drift account, refreshing perp balance');
+          refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
+        } else {
+          console.log('⏭️ Skipping perp balance refresh - no Drift user account');
+        }
+      } else {
+        console.log('⏭️ Skipping perp balance refresh - Drift service not available');
+      }
+    } catch (error) {
+      console.warn('⚠️ Error checking Drift account, skipping perp balance refresh:', error);
+    }
     
     await Promise.allSettled(refreshPromises);
     
@@ -405,11 +422,28 @@ const refreshAllDataComprehensive = createAsyncThunk(
     // Clear portfolio cache
     // dispatch(invalidatePortfolioCache()); // This action is removed, so we just log
     
-    // Fetch fresh data in parallel: spot + perp
-    const refreshPromises = [
-      dispatch(fetchAllPortfolioData(walletAddress)),
-      dispatch(refreshPerpBalance(walletAddress))
+    // Always fetch fresh portfolio data (spot balances)
+    const refreshPromises: Promise<any>[] = [
+      dispatch(fetchAllPortfolioData(walletAddress))
     ];
+    
+    // Only refresh perp balance if user has a Drift account
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (driftService) {
+        const hasUserAccount = await driftService.hasUserAccount();
+        if (hasUserAccount) {
+          console.log('✅ User has Drift account, refreshing perp balance');
+          refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
+        } else {
+          console.log('⏭️ Skipping perp balance refresh - no Drift user account');
+        }
+      } else {
+        console.log('⏭️ Skipping perp balance refresh - Drift service not available');
+      }
+    } catch (error) {
+      console.warn('⚠️ Error checking Drift account, skipping perp balance refresh:', error);
+    }
     
     // Signal positions refresh
     dispatch(triggerPositionsRefresh(walletAddress));
@@ -562,7 +596,7 @@ const refreshPerpBalance = createAsyncThunk(
       console.error('❌ Failed to refresh perp balance:', error);
       
       // Try to get cached balance as fallback
-              try {
+      try {
           const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
           if (cachedBalance) {
             console.log('📦 Using cached balance after error:', cachedBalance.balance);
@@ -820,6 +854,20 @@ const portfolioSlice = createSlice({
       })
       .addCase(refreshAllBalancesAfterPerpOperation.rejected, (state, action) => {
         console.warn('⚠️ Full balance refresh failed after perp operation:', action.error.message);
+      })
+
+    // Handle comprehensive data refresh
+    builder
+      .addCase(refreshAllDataComprehensive.pending, (state) => {
+        console.log('🔄 Starting comprehensive data refresh');
+      })
+      .addCase(refreshAllDataComprehensive.fulfilled, (state, action) => {
+        console.log('✅ Comprehensive data refresh completed');
+        // Ensure computed values are updated with fresh data
+        portfolioSlice.caseReducers.updateComputedValues(state);
+      })
+      .addCase(refreshAllDataComprehensive.rejected, (state, action) => {
+        console.warn('⚠️ Comprehensive data refresh failed:', action.error.message);
       });
   },
 });
