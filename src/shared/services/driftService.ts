@@ -75,7 +75,7 @@ export class DriftService {
       connection: this.connection,
       wallet: this.wallet,
       env: 'mainnet-beta',
-      subAccountIds: [1],
+      subAccountIds: [0],
     });
   }
 
