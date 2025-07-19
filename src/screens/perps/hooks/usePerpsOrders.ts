@@ -40,7 +40,8 @@ export const usePerpsOrders = (
   
   // Use the more permissive check - either Redux or direct check
   const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
-  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+  // Only use Redux state for user account check - having drift service doesn't mean user has account
+  const hasDriftUserAccount = hasDriftUserAccountRedux;
 
   // Get drift service with robust fallback - this is the key fix
   const getActiveDriftService = useCallback(() => {
@@ -148,7 +149,7 @@ export const usePerpsOrders = (
       if (error instanceof Error) {
         console.error('Error message:', error.message);
       }
-      Alert.alert('Error', 'Failed to fetch orders. Please try again.');
+      console.warn('Failed to fetch orders - will retry automatically');
       setOrders([]);
     } finally {
       setIsLoadingOrders(false);
@@ -193,7 +194,7 @@ export const usePerpsOrders = (
   const handleShowOrderConfirmation = useCallback(async (leverage?: number, isLong?: boolean) => {
     const activeDriftService = getActiveDriftService();
     if (!activeDriftService || !selectedMarket || !isDriftServiceReady) {
-      Alert.alert('Error', 'Service not ready');
+      console.warn('Service not ready for order confirmation');
       return;
     }
 
@@ -201,7 +202,7 @@ export const usePerpsOrders = (
     const orderLeverage = leverage || 10; // Default to 10x if no leverage provided
 
     if (orderAmount <= 0) {
-      Alert.alert('Error', 'Order size must be greater than 0');
+      console.warn('Order size must be greater than 0');
       return;
     }
 
@@ -297,7 +298,7 @@ export const usePerpsOrders = (
       setOrderConfirmationVisible(true);
     } catch (error) {
       console.error('Error calculating order details:', error);
-      Alert.alert('Error', 'Unable to calculate order details');
+      console.warn('Unable to calculate order details');
     }
   }, [getActiveDriftService, selectedMarket, amount, isLongOrder, currentPrice, isDriftServiceReady]);
 

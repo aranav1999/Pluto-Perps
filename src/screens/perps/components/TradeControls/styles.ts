@@ -120,6 +120,26 @@ const styles = StyleSheet.create({
     color: '#FF3B30',
     fontSize: TYPOGRAPHY.size.sm,
   },
+  errorMessageContainer: {
+    // Simple container for error text (same as previous Animated.View)
+  },
+  // Deposit Button Styles
+  depositButton: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  depositButtonGradient: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  depositButtonText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
   percentageText: {
     color: COLORS.brandPrimary,
     fontSize: TYPOGRAPHY.size.xs,

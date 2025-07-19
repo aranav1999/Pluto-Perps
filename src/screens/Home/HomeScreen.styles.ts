@@ -920,6 +920,24 @@ export const styles = StyleSheet.create({
   createAccountButtonText: {
     display: 'none', // Hide text to match circular icon-only design
   },
+  // Minimal deposit button styles
+  minimalDepositButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(58, 193, 225, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(58, 193, 225, 0.3)',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  minimalDepositButtonText: {
+    color: COLORS.brandPrimary,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.medium,
+  },
   // Blur view style for backdrop blur
   buttonBlurView: {
     position: 'absolute',

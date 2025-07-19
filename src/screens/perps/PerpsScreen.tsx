@@ -1073,15 +1073,32 @@ const PerpsScreen = () => {
         onClose={handleCloseDepositModal}
         hasUserAccount={hasUserAccount}
         onDeposit={async (amount: string, token: TokenInfo) => {
+          console.log('🎯 PerpsScreen onDeposit called with:', { amount, token: token.symbol });
+          
           const numericAmount = parseFloat(amount);
-          if (isNaN(numericAmount)) return false;
+          if (isNaN(numericAmount)) {
+            console.error('❌ Invalid amount entered:', amount);
+            throw new Error('Invalid amount entered.');
+          }
 
+          console.log('✅ Amount validation passed:', numericAmount);
+          console.log('🔄 Calling handleDriftDeposit...');
+          
           try {
-            await handleDriftDeposit(numericAmount);
+            // Let the error bubble up to DepositModal for proper error parsing
+            const result = await handleDriftDeposit(numericAmount);
+            console.log('📤 handleDriftDeposit completed with result:', result);
+            console.log('🎉 PerpsScreen onDeposit returning true');
             return true;
           } catch (error) {
-            console.error('Deposit error:', error);
-            return false;
+            console.error('❌ PerpsScreen onDeposit caught error:', error);
+            console.log('🔍 Error details in PerpsScreen:', {
+              errorType: typeof error,
+              errorConstructor: error?.constructor?.name,
+              errorMessage: error instanceof Error ? error.message : String(error)
+            });
+            // Re-throw to let DepositModal handle it
+            throw error;
           }
         }}
         isProcessingDeposit={isProcessingDeposit}
@@ -1118,15 +1135,32 @@ const PerpsScreen = () => {
         visible={isWithdrawModalVisible}
         onClose={handleCloseWithdrawModal}
         onWithdraw={async (amount: string, token: TokenInfo) => {
+          console.log('🎯 PerpsScreen onWithdraw called with:', { amount, token: token.symbol });
+          
           const numericAmount = parseFloat(amount);
-          if (isNaN(numericAmount)) return false;
+          if (isNaN(numericAmount)) {
+            console.error('❌ Invalid amount entered:', amount);
+            throw new Error('Invalid amount entered.');
+          }
 
+          console.log('✅ Amount validation passed:', numericAmount);
+          console.log('🔄 Calling handleWithdraw...');
+          
           try {
-            await handleWithdraw(numericAmount);
+            // Let the error bubble up to WithdrawModal for proper error parsing
+            const result = await handleWithdraw(numericAmount);
+            console.log('📤 handleWithdraw completed with result:', result);
+            console.log('🎉 PerpsScreen onWithdraw returning true');
             return true;
           } catch (error) {
-            console.error('Withdraw error:', error);
-            return false;
+            console.error('❌ PerpsScreen onWithdraw caught error:', error);
+            console.log('🔍 Error details in PerpsScreen:', {
+              errorType: typeof error,
+              errorConstructor: error?.constructor?.name,
+              errorMessage: error instanceof Error ? error.message : String(error)
+            });
+            // Re-throw to let WithdrawModal handle it
+            throw error;
           }
         }}
         isProcessingWithdraw={isProcessingWithdraw}
@@ -1221,9 +1255,11 @@ const PerpsScreen = () => {
               freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
               isLoadingBalance={isLoadingBalance}
               hasInsufficientBalance={hasInsufficientBalance}
+              hasUserAccount={hasUserAccount} // Pass drift user account status
               onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
               onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
               onOpenCrossMarginModal={openCrossMarginModal}
+              onDeposit={handleDeposit} // Pass deposit handler
             />
 
             <Positions

@@ -365,26 +365,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         {!hasDriftUserAccount && !isDriftLoading && driftServiceReady && (
           <View style={styles.noAccountContainer}>
             <Text style={styles.noAccountText}>
-              No Drift account found. Create one to start trading perps.
+              Start trading perps
             </Text>
             <TouchableOpacity
-              style={styles.createAccountButton}
+              style={styles.minimalDepositButton}
               onPress={onDriftDeposit}
+              activeOpacity={0.7}
             >
-              <BlurView intensity={3} style={styles.buttonBlurView} />
-              <View style={styles.buttonShineContainer}>
-                <LinearGradient
-                  colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-                  locations={[0, 0.3, 0.6, 1]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0.7, y: 0.7 }}
-                  style={styles.buttonShineGradient}
-                />
-              </View>
-              <Icons.AddFundsIcon width={20} height={20} color={COLORS.brandPrimary} />
-              <Text style={styles.createAccountButtonText}>
-                Create Account
-              </Text>
+              <Icons.AddFundsIcon width={16} height={16} color={COLORS.brandPrimary} />
+              <Text style={styles.minimalDepositButtonText}>Create Account</Text>
             </TouchableOpacity>
           </View>
         )}

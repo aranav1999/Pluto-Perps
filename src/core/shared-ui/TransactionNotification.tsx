@@ -41,9 +41,15 @@ const TransactionNotification = () => {
   const scaleAnim = useRef(new Animated.Value(0.9)).current;
   // Animation for pulse effect
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  
+  // Track if component is currently hiding to prevent ghost clicks
+  const isHidingRef = useRef(false);
 
   useEffect(() => {
     if (visible) {
+      // Reset hiding state when becoming visible
+      isHidingRef.current = false;
+      
       // Show the notification with spring-like animation
       Animated.parallel([
         Animated.spring(slideAnim, {
@@ -97,10 +103,16 @@ const TransactionNotification = () => {
       slideAnim.setValue(100);
       opacityAnim.setValue(0);
       scaleAnim.setValue(0.9);
+      isHidingRef.current = false; // Reset hiding state when not visible
     }
   }, [visible]);
 
   const hideNotification = () => {
+    isHidingRef.current = true;
+    
+    // Dispatch clearNotification immediately to prevent ghost clicks
+    dispatch(clearNotification());
+    
     Animated.parallel([
       Animated.spring(slideAnim, {
         toValue: 100,
@@ -123,7 +135,8 @@ const TransactionNotification = () => {
         stiffness: 150,
       }),
     ]).start(() => {
-      dispatch(clearNotification());
+      // Reset hiding state after animation completes
+      isHidingRef.current = false;
     });
   };
 
@@ -165,8 +178,8 @@ const TransactionNotification = () => {
           },
         ]}
         onPress={handleNotificationPress}
-        disabled={!(type === 'success' && signature)}
-        activeOpacity={type === 'success' && signature ? 0.7 : 1}>
+        disabled={!(type === 'success' && signature) || isHidingRef.current}
+        activeOpacity={type === 'success' && signature && !isHidingRef.current ? 0.7 : 1}>
         <Animated.View
           style={[
             styles.iconContainer,

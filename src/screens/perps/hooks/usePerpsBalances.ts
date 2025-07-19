@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Alert } from 'react-native';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
@@ -7,8 +6,12 @@ import {
   selectIsDriftServiceReady,
   selectHasDriftUserAccount
 } from '@/shared/state/driftService';
+import { 
+  selectHasUserAccountByWallet
+} from '@/shared/state/perpsPositions';
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   if (!driftService) {
@@ -30,8 +33,32 @@ export const usePerpsBalances = () => {
   const hasPerpUserAccount = useAppSelector((state) => state.portfolio.hasPerpUserAccount ?? false);
   const freeCollateral = useAppSelector((state) => state.portfolio.freeCollateral) || 0;
   const portfolioState = useAppSelector((state) => state.portfolio);
-  const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
-  const hasDriftUserAccount = useAppSelector(selectHasDriftUserAccount);
+  
+  // Get drift service state from Redux using perpsPositions selectors
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountRedux = useAppSelector((state) => 
+    walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
+  );
+  
+  // Check drift service readiness directly from UnifiedDriftManager as fallback
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  
+  // Use the more permissive check - either Redux or direct check
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
+  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+
+  // Get drift service with robust fallback - this is the key fix
+  const getActiveDriftService = useCallback(() => {
+    // Always use unifiedDriftManager as the single source of truth
+    const managerService = unifiedDriftManager.getDriftService();
+    if (managerService) {
+      return managerService;
+    }
+    
+    // If manager doesn't have service, it means drift is not initialized
+    console.warn('Drift service not available from unifiedDriftManager');
+    return null;
+  }, []);
   
   // State for wallet balances - simplified format
   const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ sol: 0, usdc: 0 });
@@ -45,7 +72,8 @@ export const usePerpsBalances = () => {
   
   // Refresh balance function
   const refreshBalance = useCallback(async () => {
-    if (!driftService || isInitializing || !isDriftServiceReady) {
+    const activeDriftService = getActiveDriftService();
+    if (!activeDriftService || !isDriftServiceReady) {
       console.log('⏭️ Skipping balance refresh - service not ready');
       return;
     }
@@ -56,7 +84,7 @@ export const usePerpsBalances = () => {
       // Check if user account exists with retry logic for network failures
       let userExists = false;
       try {
-        userExists = await driftService.hasUserAccountWithRetry();
+        userExists = await activeDriftService.hasUserAccountWithRetry();
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         if (errorMessage.includes('Network error')) {
@@ -70,8 +98,8 @@ export const usePerpsBalances = () => {
       }
 
       if (userExists) {
-        const totalCollateralBN = await driftService.getTotalCollateral();
-        const freeCollateralBN = await driftService.getFreeCollateral();
+        const totalCollateralBN = await activeDriftService.getTotalCollateral();
+        const freeCollateralBN = await activeDriftService.getFreeCollateral();
         
         const totalCollateralUsd = totalCollateralBN.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
@@ -104,7 +132,7 @@ export const usePerpsBalances = () => {
     } finally {
       dispatch(setPerpBalanceLoading(false));
     }
-  }, [driftService, isInitializing, isDriftServiceReady, dispatch]);
+  }, [getActiveDriftService, isDriftServiceReady, dispatch]);
   
   // Initial fetch when drift service becomes ready
   useEffect(() => {
@@ -113,12 +141,12 @@ export const usePerpsBalances = () => {
       return;
     }
     
-    if (!hasInitialFetch.current && driftService) {
+    if (!hasInitialFetch.current) {
       console.log('🚀 Initial perp balance fetch');
       hasInitialFetch.current = true;
       refreshBalance();
     }
-  }, [isDriftServiceReady, walletAddress, driftService, refreshBalance]);
+  }, [isDriftServiceReady, walletAddress, refreshBalance]);
   
   // Reset when wallet changes
   useEffect(() => {
@@ -131,69 +159,129 @@ export const usePerpsBalances = () => {
   }, []);
   
   // Handle deposit
-  const handleDeposit = useCallback(async (amount: number) => {
-    if (!driftService || amount <= 0) return;
+  const handleDeposit = useCallback(async (amount: number): Promise<boolean> => {
+    console.log('🚀 handleDeposit called with amount:', amount);
+    
+    // Get the single drift service instance
+    const effectiveDriftService = getActiveDriftService();
+    
+    if (!effectiveDriftService || amount <= 0) {
+      console.error('❌ No drift service available or invalid amount');
+      throw new Error('Trading service not available. Please try again.');
+    }
 
+    // Final readiness validation using unifiedDriftManager
+    const managerStatus = unifiedDriftManager.getStatus();
+    if (!managerStatus.isReady) {
+      console.error('❌ UnifiedDriftManager not ready:', managerStatus);
+      throw new Error('Trading service initializing. Please wait.');
+    }
+
+    console.log('🔄 Setting isProcessingDeposit to true');
     setIsProcessingDeposit(true);
     
     try {
-      if (!checkCanCreateDriftUserAccount(driftService)) {
-        Alert.alert('Error', 'Drift service not available');
-        return;
+      if (!checkCanCreateDriftUserAccount(effectiveDriftService)) {
+        throw new Error('Drift service not available');
       }
 
       if (!hasPerpUserAccount) {
-        console.log('No drift user account, creating one...');
-        const initResult = await driftService.initializeUserAccount();
+        console.log('🔧 No drift user account, creating one...');
+        const initResult = await effectiveDriftService.initializeUserAccount();
         if (initResult?.userAccountTxSig) {
-          console.log('User account created:', initResult.userAccountTxSig);
+          console.log('✅ User account created:', initResult.userAccountTxSig);
         }
         if (initResult?.swiftAccountPublicKey) {
-          console.log('Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
+          console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
         }
       }
 
+      console.log('💰 Initiating deposit transaction...');
       // Deposit USDC (spotMarketIndex 0 for USDC)
-      const txSig = await driftService.deposit(amount, 0, false);
-      console.log('Deposit successful:', txSig);
+      const txSig = await effectiveDriftService.deposit(amount, 0, false);
+      console.log('✅ Deposit transaction successful:', txSig);
       
-      Alert.alert('Success', 'Deposit successful!');
-      await refreshAfterPerpOperation('deposit', amount, txSig);
-      await refreshBalance();
-    } catch (error: any) {
-      console.error('Error depositing:', error);
-      Alert.alert('Error', error.message || 'Failed to deposit');
+      // Start balance refresh in background - don't wait for it
+      console.log('🔄 Starting background balance refresh...');
+      refreshAfterPerpOperation('deposit', amount, txSig).catch(error => {
+        console.warn('⚠️ Background balance refresh failed:', error);
+        // Don't throw - this shouldn't affect the UI success state
+      });
+      
+      console.log('🎉 handleDeposit completing successfully - returning true');
+      return true; // Return success immediately after transaction
+    } catch (error) {
+      console.error('❌ Error in handleDeposit:', error);
+      console.log('🔍 Error details:', {
+        errorType: typeof error,
+        errorConstructor: error?.constructor?.name,
+        errorMessage: error instanceof Error ? error.message : String(error)
+      });
+      
+      // Re-throw the original error to preserve simulation details for parsing
+      throw error;
     } finally {
+      console.log('🔄 Setting isProcessingDeposit to false');
       setIsProcessingDeposit(false);
     }
-  }, [driftService, hasPerpUserAccount, refreshAfterPerpOperation, refreshBalance]);
+  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation]);
   
   // Handle withdraw
-  const handleWithdraw = useCallback(async (amount: number) => {
-    if (!driftService || amount <= 0) return;
-
-    if (amount > perpBalance) {
-      Alert.alert('Error', 'Insufficient balance');
-      return;
+  const handleWithdraw = useCallback(async (amount: number): Promise<boolean> => {
+    console.log('🚀 handleWithdraw called with amount:', amount);
+    
+    // Get the single drift service instance
+    const effectiveDriftService = getActiveDriftService();
+    
+    if (!effectiveDriftService || amount <= 0) {
+      console.error('❌ No drift service available or invalid amount');
+      throw new Error('Trading service not available. Please try again.');
     }
 
+    if (amount > perpBalance) {
+      throw new Error('Insufficient balance');
+    }
+
+    // Final readiness validation using unifiedDriftManager
+    const managerStatus = unifiedDriftManager.getStatus();
+    if (!managerStatus.isReady) {
+      console.error('❌ UnifiedDriftManager not ready:', managerStatus);
+      throw new Error('Trading service initializing. Please wait.');
+    }
+
+    console.log('🔄 Setting isProcessingWithdraw to true');
     setIsProcessingWithdraw(true);
     
     try {
+      console.log('💸 Initiating withdrawal transaction...');
       // Withdraw USDC (spotMarketIndex 0 for USDC)
-      const txSig = await driftService.withdraw(amount, 0, false);
-      console.log('Withdrawal successful:', txSig);
+      const txSig = await effectiveDriftService.withdraw(amount, 0, false);
+      console.log('✅ Withdrawal transaction successful:', txSig);
       
-      Alert.alert('Success', 'Withdrawal successful!');
-      await refreshAfterPerpOperation('withdraw', amount, txSig);
-      await refreshBalance();
-    } catch (error: any) {
-      console.error('Error withdrawing:', error);
-      Alert.alert('Error', error.message || 'Failed to withdraw');
+      // Start balance refresh in background - don't wait for it
+      console.log('🔄 Starting background balance refresh...');
+      refreshAfterPerpOperation('withdraw', amount, txSig).catch(error => {
+        console.warn('⚠️ Background balance refresh failed:', error);
+        // Don't throw - this shouldn't affect the UI success state
+      });
+      
+      console.log('🎉 handleWithdraw completing successfully - returning true');
+      return true; // Return success immediately after transaction
+    } catch (error) {
+      console.error('❌ Error in handleWithdraw:', error);
+      console.log('🔍 Error details:', {
+        errorType: typeof error,
+        errorConstructor: error?.constructor?.name,
+        errorMessage: error instanceof Error ? error.message : String(error)
+      });
+      
+      // Re-throw the original error to preserve simulation details for parsing
+      throw error;
     } finally {
+      console.log('🔄 Setting isProcessingWithdraw to false');
       setIsProcessingWithdraw(false);
     }
-  }, [driftService, perpBalance, refreshAfterPerpOperation, refreshBalance]);
+  }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation]);
   
   return {
     perpBalance,

@@ -20,9 +20,11 @@ interface TradeControlsProps {
   freeCollateral: number; // Add freeCollateral prop
   isLoadingBalance: boolean;
   hasInsufficientBalance: boolean;
+  hasUserAccount: boolean; // Add to check if user has drift account
   onValueChange: (val: number) => void;
   onAmountChange: (amount: string) => void;
   onOpenCrossMarginModal: () => void;
+  onDeposit: () => void; // Add deposit handler
 }
 
 const TradeControls: React.FC<TradeControlsProps> = ({
@@ -32,9 +34,11 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   freeCollateral, // Add freeCollateral prop
   isLoadingBalance,
   hasInsufficientBalance,
+  hasUserAccount, // Add hasUserAccount prop
   onValueChange,
   onAmountChange,
   onOpenCrossMarginModal,
+  onDeposit, // Add onDeposit prop
 }) => {
   // Debug logging (can be removed later)
   console.log('🔍 TradeControls:', { freeCollateral, isLoadingBalance });
@@ -245,9 +249,31 @@ const TradeControls: React.FC<TradeControlsProps> = ({
 
       {/* Status Messages */}
       {hasInsufficientBalance && (
-        <Animated.View style={styles.statusMessage}>
-          <Text style={styles.errorText}>Insufficient balance</Text>
-        </Animated.View>
+        <View style={styles.statusMessage}>
+          {/* Show deposit button when no account or no balance */}
+          {(!hasUserAccount || freeCollateral <= 0) ? (
+            <TouchableOpacity
+              style={styles.depositButton}
+              onPress={onDeposit}
+              activeOpacity={0.8}
+            >
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={styles.depositButtonGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <Text style={styles.depositButtonText}>
+                  {!hasUserAccount ? '+ Create Account & Deposit' : '+ Deposit Funds'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          ) : (
+            <Animated.View style={styles.errorMessageContainer}>
+              <Text style={styles.errorText}>Insufficient balance</Text>
+            </Animated.View>
+          )}
+        </View>
       )}
 
       {!hasInsufficientBalance && (

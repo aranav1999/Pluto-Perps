@@ -3,6 +3,9 @@ import { Alert } from 'react-native';
 // Global flag to track if we've shown warnings already
 let hasShownEnvWarning: Record<string, boolean> = {};
 
+// Flag to control whether to show disruptive alerts during onboarding
+const SHOW_ENV_ALERTS = false; // Set to false for smooth new user experience
+
 /**
  * Validates if required environment variables are present
  * In dev mode, missing variables will show a warning but continue
@@ -21,14 +24,16 @@ export function validateEnv(key: string, value: string | undefined, featureName:
       if (!hasShownEnvWarning[key]) {
         console.warn(`[ENV Warning] Missing ${key} environment variable for ${featureName}`);
         
-        // Schedule an alert for next tick to avoid UI blockage
-        setTimeout(() => {
-          Alert.alert(
-            "Missing Environment Variable",
-            `The ${featureName} feature requires ${key} to be set in your environment. This feature won't work correctly without it.`,
-            [{ text: "OK", style: "default" }]
-          );
-        }, 0);
+        // Schedule an alert for next tick to avoid UI blockage (only if enabled)
+        if (SHOW_ENV_ALERTS) {
+          setTimeout(() => {
+            Alert.alert(
+              "Missing Environment Variable",
+              `The ${featureName} feature requires ${key} to be set in your environment. This feature won't work correctly without it.`,
+              [{ text: "OK", style: "default" }]
+            );
+          }, 0);
+        }
         
         // Mark that we've shown this warning
         hasShownEnvWarning[key] = true;
@@ -65,14 +70,16 @@ export function getEnvWithFallback<T>(
     if (!hasShownEnvWarning[key]) {
       console.warn(`[ENV Warning] Missing ${key} environment variable for ${featureName}, using mock value`);
       
-      // Schedule an alert for next tick to avoid UI blockage  
-      setTimeout(() => {
-        Alert.alert(
-          "Missing Environment Variable",
-          `The ${featureName} feature requires ${key} to be set in your environment. A mock value will be used in dev mode.`,
-          [{ text: "OK", style: "default" }]
-        );
-      }, 0);
+      // Schedule an alert for next tick to avoid UI blockage (only if enabled)
+      if (SHOW_ENV_ALERTS) {
+        setTimeout(() => {
+          Alert.alert(
+            "Missing Environment Variable",
+            `The ${featureName} feature requires ${key} to be set in your environment. A mock value will be used in dev mode.`,
+            [{ text: "OK", style: "default" }]
+          );
+        }, 0);
+      }
       
       // Mark that we've shown this warning
       hasShownEnvWarning[key] = true;

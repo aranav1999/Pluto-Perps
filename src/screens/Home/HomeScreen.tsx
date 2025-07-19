@@ -234,6 +234,13 @@ export default function HomeScreen() {
     }
   }, []);
 
+  // ✅ Set hasLoadedFromCache to true once we've completed initial data loading (even with zero balance)
+  React.useEffect(() => {
+    if (!loading && isInitialized && !hasLoadedFromCache) {
+      setHasLoadedFromCache(true);
+    }
+  }, [loading, isInitialized, hasLoadedFromCache]);
+
   // ✅ Stable values for BalanceSection - always show cached data
   const stableSpotBalance = cachedSpotBalance > 0 ? cachedSpotBalance : spotWalletValue;
   const stablePerpBalance = cachedPerpBalance !== undefined ? cachedPerpBalance : perpBalance || 0;
@@ -392,10 +399,10 @@ export default function HomeScreen() {
     }
   }, [loading, hasLoadedFromCache, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
 
-  // Smooth entrance animation for holdings section when tokens are available
+  // Smooth entrance animation for holdings section - always show for both empty and populated wallets
   useEffect(() => {
-    // Only animate holdings section if we have tokens and we're not in loading state
-    if (portfolioTokensCount > 0 && !loading && hasLoadedFromCache) {
+    // Show holdings section when not loading and we have loaded from cache or have data
+    if (!loading && (hasLoadedFromCache || portfolioTokensCount >= 0)) {
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -464,7 +471,7 @@ export default function HomeScreen() {
   // Handle deposit - directly open Privy's funding UI
   const handleDeposit = useCallback(async () => {
     if (!walletAddress) {
-      Alert.alert('Error', 'No wallet address available');
+      console.warn('No wallet address available for funding');
       return;
     }
 
@@ -479,12 +486,9 @@ export default function HomeScreen() {
       console.log('Funding flow completed');
     } catch (error: any) {
       console.error('Funding error:', error);
-      // Don't show alert for user cancellation
+      // Log error instead of showing disruptive alert
       if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
-        Alert.alert(
-          'Funding Error',
-          error.message || 'Failed to open funding flow. Please try again.',
-        );
+        console.warn('Funding failed:', error.message || 'Failed to open funding flow');
       }
     }
   }, [walletAddress, fundWallet]);
@@ -573,11 +577,7 @@ export default function HomeScreen() {
       );
     } catch (error) {
       console.error('Navigation error:', error);
-      Alert.alert(
-        'Navigate to Perps',
-        'Please tap the Perps tab (♾️) at the bottom to access the deposit screen.',
-        [{ text: 'OK' }]
-      );
+      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the deposit screen');
     }
   };
 
@@ -600,11 +600,7 @@ export default function HomeScreen() {
       );
     } catch (error) {
       console.error('Navigation error:', error);
-      Alert.alert(
-        'Navigate to Perps',
-        'Please tap the Perps tab (♾️) at the bottom to access the withdraw screen.',
-        [{ text: 'OK' }]
-      );
+      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the withdraw screen');
     }
   };
 

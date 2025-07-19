@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,8 @@ import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
+import CustomToast from '@/shared/components/CustomToast';
+import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -80,6 +82,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   onWithdraw,
   isProcessingWithdraw,
   selectedWithdrawToken,
+  onSelectWithdrawToken,
   onOpenTokenSelection,
   balance,
   tokenImages,
@@ -87,6 +90,103 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [tokenPrice, setTokenPrice] = useState<number | null>(null);
   const [isLoadingPrice, setIsLoadingPrice] = useState(false);
+
+  // Toast state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+  const [toastIsSuccess, setToastIsSuccess] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
+
+  // Ref to track if component is mounted and operation is in progress
+  const isMountedRef = useRef(true);
+  const operationInProgressRef = useRef(false);
+  const timeoutRefs = useRef<NodeJS.Timeout[]>([]);
+  const loadingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Cleanup timeouts when component unmounts or modal closes
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      // Clear all pending timeouts
+      timeoutRefs.current.forEach(clearTimeout);
+      timeoutRefs.current = [];
+      if (loadingTimeoutRef.current) {
+        clearTimeout(loadingTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Reset state when modal visibility changes
+  useEffect(() => {
+    if (!visible) {
+      // Clear timeouts and reset state when modal closes
+      timeoutRefs.current.forEach(clearTimeout);
+      timeoutRefs.current = [];
+      if (loadingTimeoutRef.current) {
+        clearTimeout(loadingTimeoutRef.current);
+      }
+      operationInProgressRef.current = false;
+      hideToast();
+      setWithdrawAmount('');
+    } else {
+      // Reset mounted ref when modal opens
+      isMountedRef.current = true;
+    }
+  }, [visible]);
+
+  // Safe setTimeout that tracks refs for cleanup
+  const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
+    const timeoutId = setTimeout(() => {
+      if (isMountedRef.current) {
+        callback();
+      }
+      // Remove from tracking array
+      timeoutRefs.current = timeoutRefs.current.filter(id => id !== timeoutId);
+    }, delay);
+    
+    timeoutRefs.current.push(timeoutId);
+    return timeoutId;
+  }, []);
+
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
+    if (!isMountedRef.current) return;
+    
+    console.log('🎯 showToast called with:', { message, isError, showLoading, isSuccess });
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastShowLoading(showLoading);
+    setToastIsSuccess(isSuccess);
+    setToastVisible(true);
+    console.log('🎯 Toast state should be updated now');
+  }, []);
+
+  const hideToast = useCallback(() => {
+    if (!isMountedRef.current) return;
+    
+    console.log('🎯 hideToast called');
+    setToastVisible(false);
+    setToastShowLoading(false);
+    setToastIsError(false);
+    setToastIsSuccess(false);
+  }, []);
+
+  // Safety mechanism to clear loading states after maximum time
+  const clearLoadingStatesAfterTimeout = useCallback(() => {
+    if (loadingTimeoutRef.current) {
+      clearTimeout(loadingTimeoutRef.current);
+    }
+    
+    loadingTimeoutRef.current = setTimeout(() => {
+      if (isMountedRef.current && (toastShowLoading || operationInProgressRef.current)) {
+        console.log('⏰ Safety timeout: Force clearing all loading states');
+        operationInProgressRef.current = false;
+        hideToast();
+        showToast('Operation completed. Please check your balance.', false, false, false);
+      }
+    }, 90000); // 90 second absolute maximum
+  }, [toastShowLoading, hideToast, showToast]);
 
   // Function to calculate USD value
   const calculateUsdValue = useCallback((amount: string, price: number | null) => {
@@ -129,6 +229,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   }, [selectedWithdrawToken]);
 
   const handleKeypadPress = useCallback((key: string) => {
+    if (operationInProgressRef.current) return; // Prevent input during operation
+    
     if (key === 'backspace') {
       setWithdrawAmount(prev => prev.slice(0, -1));
     } else if (key === '.') {
@@ -138,32 +240,158 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     }
   }, []);
 
+  const handleMaxAmount = () => {
+    if (operationInProgressRef.current) return; // Prevent changes during operation
+    setWithdrawAmount(balance.toString());
+  };
+
   const navigation = useNavigation();
 
   const handleWithdraw = async () => {
-    try {
-      const success = await onWithdraw(withdrawAmount, selectedWithdrawToken);
-      if (success) {
-        handleClose();
-        // Navigate back to wallet screen after successful withdrawal
-        navigation.dispatch(
-          CommonActions.navigate({
-            name: 'MainTabs',
-            params: {
-              screen: 'Home',
-            },
-          })
-        );
+    if (isProcessingWithdraw || toastShowLoading || operationInProgressRef.current) {
+      console.log('⚠️ Withdraw already in progress, ignoring request');
+      return; // Prevent multiple simultaneous withdrawals
+    }
+
+    // Validate amount before starting
+    const amount = parseFloat(withdrawAmount);
+    if (isNaN(amount) || amount <= 0) {
+      console.log('❌ Validation failed: Invalid amount');
+      showToast('Please enter a valid amount', true, false, false);
+      return;
+    }
+
+    // Check if amount exceeds balance
+    if (amount > balance) {
+      console.log('❌ Validation failed: Amount exceeds balance');
+      showToast('Amount exceeds available balance', true, false, false);
+      return;
+    }
+
+    console.log('✅ All validations passed, starting withdrawal operation');
+    operationInProgressRef.current = true;
+    const messages = getOperationMessages('withdraw');
+    
+    // Add timeout mechanism to prevent infinite loading
+    const timeoutId = safeSetTimeout(() => {
+      if (isMountedRef.current && operationInProgressRef.current) {
+        console.log('⏰ Withdraw operation timeout - resetting loading state');
+        operationInProgressRef.current = false;
+        hideToast();
+        showToast('Operation timed out. Please check your transaction and try again.', true, false, false);
       }
-      // If withdrawal failed, stay on current screen - error is already shown by the withdraw function
+    }, 60000); // 60 second timeout
+    
+    // Activate safety mechanism for absolute maximum timeout
+    clearLoadingStatesAfterTimeout();
+    
+    try {
+      console.log('🚀 Starting withdrawal process...');
+      
+      // Clear any existing toast first, then show loading
+      hideToast();
+      safeSetTimeout(() => {
+        if (isMountedRef.current && operationInProgressRef.current) {
+          showToast(messages.processing, false, true, false);
+          console.log('📱 Loading toast should be visible now');
+        }
+      }, 100); // Small delay to ensure state is cleared
+      
+      console.log('🔄 Calling onWithdraw function...');
+      const success = await onWithdraw(withdrawAmount, selectedWithdrawToken);
+      console.log('📤 onWithdraw completed with success value:', success);
+      
+      // Clear timeout since operation completed
+      clearTimeout(timeoutId);
+      
+      // Check if component is still mounted and operation is still current
+      if (!isMountedRef.current || !operationInProgressRef.current) {
+        console.log('⚠️ Component unmounted or operation cancelled during withdrawal');
+        return;
+      }
+      
+      if (success === true) {
+        console.log('✅ SUCCESS PATH: Showing success immediately');
+        
+        // Show success immediately - don't wait for balance refresh
+        hideToast();
+        safeSetTimeout(() => {
+          if (isMountedRef.current) {
+            console.log('🎉 Displaying success toast immediately');
+            showToast(messages.success, false, false, true);
+          }
+        }, 200); // Ensure loading state is cleared before showing success
+        
+        // Close modal immediately and navigate - no delay
+        safeSetTimeout(() => {
+          if (isMountedRef.current) {
+            console.log('🏠 Closing modal immediately and navigating home');
+            handleClose();
+            // Navigate back to wallet screen after successful withdrawal
+            navigation.dispatch(
+              CommonActions.navigate({
+                name: 'MainTabs',
+                params: {
+                  screen: 'Home',
+                },
+              })
+            );
+          }
+        }, 500); // Very brief delay just to show success toast, then close immediately
+      } else {
+        console.log('❌ FAILURE PATH: success value is not true, value:', success);
+        // Clear loading toast first, then show error
+        hideToast();
+        safeSetTimeout(() => {
+          if (isMountedRef.current && operationInProgressRef.current) {
+            console.log('🚨 Displaying failure toast');
+            showToast(messages.failed, true, false, false);
+          }
+        }, 200);
+      }
     } catch (error) {
-      console.error('Withdrawal error in modal:', error);
-      // Stay on current screen for errors
+      console.error('❌ EXCEPTION PATH: Withdrawal error in modal:', error);
+      
+      // Clear timeout since operation completed (with error)
+      clearTimeout(timeoutId);
+      
+      // Check if component is still mounted
+      if (!isMountedRef.current || !operationInProgressRef.current) {
+        console.log('⚠️ Component unmounted or operation cancelled during error handling');
+        return;
+      }
+      
+      // Clear loading toast first, then show parsed error
+      hideToast();
+      
+      // Add delay to ensure loading state is cleared
+      safeSetTimeout(() => {
+        if (isMountedRef.current && operationInProgressRef.current) {
+          const errorMessage = parseSimulationError(error, 'withdraw');
+          console.log('🎯 Parsed error message:', errorMessage);
+          console.log('📱 About to show error toast with message:', errorMessage);
+          showToast(errorMessage, true, false, false);
+          console.log('📱 Error toast should be visible now');
+        }
+      }, 200);
+    } finally {
+      console.log('🔚 Withdrawal operation finished, cleaning up');
+      operationInProgressRef.current = false;
     }
   };
 
   const handleClose = () => {
+    // Only allow closing if no operation is in progress
+    if (operationInProgressRef.current) {
+      console.log('⚠️ Cannot close modal while operation is in progress');
+      return;
+    }
+    
     setWithdrawAmount('');
+    hideToast();
+    // Clear all timeouts
+    timeoutRefs.current.forEach(clearTimeout);
+    timeoutRefs.current = [];
     onClose();
   };
 
@@ -303,12 +531,12 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
-                    isProcessingWithdraw && { opacity: 0.7 }
+                    (isProcessingWithdraw || toastShowLoading) && { opacity: 0.7 }
                   ]}
                   onPress={handleWithdraw}
-                  disabled={isProcessingWithdraw}
+                  disabled={isProcessingWithdraw || toastShowLoading}
                 >
-                  {isProcessingWithdraw ? (
+                  {(isProcessingWithdraw || toastShowLoading) ? (
                     <ActivityIndicator color={COLORS.white} />
                   ) : (
                     <Text style={styles.depositActionButtonText}>
@@ -330,6 +558,27 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               )}
             </View>
           </View>
+        </View>
+
+        {/* Custom Toast - Positioned inside Modal with high z-index */}
+        <View style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 99999,
+          pointerEvents: toastVisible ? 'auto' : 'none', // Allow interaction when toast is visible
+        }}>
+          <CustomToast
+            isVisible={toastVisible}
+            message={toastMessage}
+            isError={toastIsError}
+            isSuccess={toastIsSuccess}
+            showLoading={toastShowLoading}
+            onHide={hideToast}
+            autoHide={!toastShowLoading} // Don't auto-hide when loading
+          />
         </View>
       </View>
     </Modal>

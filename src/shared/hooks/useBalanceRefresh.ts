@@ -8,6 +8,7 @@ import {
   refreshAllDataComprehensive,
   refreshPerpBalance
 } from '@/shared/state/portfolio/reducer';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 /**
  * Hook for refreshing balances after perp operations or manual refresh
@@ -25,7 +26,7 @@ export const useBalanceRefresh = () => {
    */
   const waitForTransactionConfirmation = useCallback(async (
     txSignature: string,
-    maxAttempts: number = 30 // 30 attempts = ~60 seconds
+    maxAttempts: number = 10 // Reduced from 30 to 10 attempts = ~20 seconds max
   ): Promise<boolean> => {
     console.log(`⏳ Waiting for transaction confirmation: ${txSignature}`);
     
@@ -76,36 +77,38 @@ export const useBalanceRefresh = () => {
    * Verify that balance actually changed after operation
    * @param operationType - Type of operation
    * @param expectedAmount - Expected change amount
-   * @param currentBalance - Current balance before refresh
    * @param maxAttempts - Maximum verification attempts
    * @returns Promise that resolves when balance change is verified
    */
   const verifyBalanceChange = useCallback(async (
     operationType: 'deposit' | 'withdraw',
     expectedAmount: number,
-    currentBalance: number,
-    maxAttempts: number = 10
+    maxAttempts: number = 5 // Reduced from 10 to 5 attempts
   ): Promise<boolean> => {
     if (!walletAddress) return false;
     
     console.log(`🔍 Verifying balance change: ${operationType} ${expectedAmount}`);
     
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      // Trigger a fresh balance fetch
-      await dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
-      
-      // Wait a bit for the update to propagate through Redux
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Check if balance changed as expected
-      // Note: We can't easily access the current state here, so we'll rely on the UI to show the updated balance
-      // The verification is more for logging purposes and retry logic
-      
       console.log(`📊 Balance verification attempt ${attempt}/${maxAttempts}`);
       
-      // Wait before next attempt
+      try {
+        // Dispatch the refresh action and wait for it to complete
+        await dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+        
+        // A short delay to allow Redux state to propagate
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        // The verification is more for logging and retry, but we ensure it completes
+        console.log(`✅ Balance refresh dispatched on attempt ${attempt}`);
+        
+      } catch (error) {
+        console.error(`❌ Balance refresh failed on attempt ${attempt}:`, error);
+      }
+      
+      // Wait before next attempt (reduced from 3s to 2s)
       if (attempt < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, 2000));
       }
     }
     
@@ -117,54 +120,65 @@ export const useBalanceRefresh = () => {
    * @param operationType - The type of operation (deposit or withdraw)
    * @param amount - The amount involved in the operation
    * @param txSignature - Optional transaction signature for confirmation tracking
+   * @returns Promise that resolves when the entire refresh flow is complete
    */
   const refreshAfterPerpOperation = useCallback(async (
     operationType: 'deposit' | 'withdraw',
     amount: number,
     txSignature?: string
-  ) => {
+  ): Promise<void> => {
     if (!walletAddress) {
       console.warn('No wallet address available for balance refresh');
       return;
     }
 
-    console.log(`🔄 Starting enhanced balance refresh after perp ${operationType}: ${amount}`);
+    console.log(`🔄 Starting optimized balance refresh after perp ${operationType}: ${amount}`);
     
     // Mark the operation as completed to invalidate cache immediately
     dispatch(markPerpOperationCompleted({ operationType, amount }));
     
-    // If we have a transaction signature, wait for confirmation
+    // Start balance refresh immediately in parallel with confirmation
+    const refreshPromise = dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+    
+    // If we have a transaction signature, wait for confirmation (but with timeout)
     if (txSignature) {
-      console.log('⏳ Waiting for transaction confirmation before refresh...');
-      const confirmed = await waitForTransactionConfirmation(txSignature);
+      console.log('⏳ Waiting for transaction confirmation (max 20s)...');
       
-      if (!confirmed) {
-        console.warn('⚠️ Transaction confirmation timeout, refreshing anyway');
-      }
+      // Use Promise.race to add timeout
+      const confirmationPromise = waitForTransactionConfirmation(txSignature);
+      const timeoutPromise = new Promise<boolean>(resolve => 
+        setTimeout(() => {
+          console.warn('⏰ Transaction confirmation timeout - proceeding anyway');
+          resolve(false);
+        }, 20000) // 20 second timeout
+      );
+      
+      await Promise.race([confirmationPromise, timeoutPromise]);
     } else {
-      // If no signature, wait a reasonable amount of time
-      console.log('⏳ No transaction signature, waiting 5 seconds before refresh...');
-      await new Promise(resolve => setTimeout(resolve, 5000));
+      // If no signature, wait a minimal amount of time
+      console.log('⏳ No transaction signature, waiting 2 seconds before proceeding...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
     }
     
-    // Now refresh balances with retry logic
-    console.log('🔄 Refreshing balances after confirmation wait');
+    // Wait for the balance refresh to complete (with timeout)
     try {
-      await dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+      await Promise.race([
+        refreshPromise,
+        new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Balance refresh timeout')), 15000) // 15 second timeout
+        )
+      ]);
       
-      // Verify the balance change with retry
-      await verifyBalanceChange(operationType, amount, 0); // We don't have current balance here
-      
-      console.log('✅ Balance refresh completed successfully');
+      console.log('✅ Optimized balance refresh completed');
     } catch (error) {
       console.error('❌ Error during balance refresh:', error);
-      // Still try one more time
+      // Still try one more time as a fallback, but don't wait long
       setTimeout(() => {
-        console.log('🔄 Retry balance refresh after error');
+        console.log('🔄 Quick retry balance refresh after error');
         dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
-      }, 5000);
+      }, 2000); // Reduced from 5s to 2s
     }
-  }, [dispatch, walletAddress, waitForTransactionConfirmation, verifyBalanceChange]);
+  }, [dispatch, walletAddress, waitForTransactionConfirmation]);
 
   /**
    * Force a complete refresh of all balances AND perp data
@@ -224,6 +238,24 @@ export const useBalanceRefresh = () => {
   const refreshPerpBalanceOnly = useCallback(async () => {
     if (!walletAddress) {
       console.warn('No wallet address available for perp balance refresh');
+      return;
+    }
+
+    // Check if drift service is available and user has account before dispatching
+    const driftService = unifiedDriftManager.getDriftService();
+    if (!driftService) {
+      console.log('⏭️ Skipping perp balance refresh - drift service not available');
+      return;
+    }
+
+    try {
+      const hasUserAccount = await driftService.hasUserAccount();
+      if (!hasUserAccount) {
+        console.log('⏭️ Skipping perp balance refresh - no drift user account');
+        return;
+      }
+    } catch (error) {
+      console.log('⏭️ Skipping perp balance refresh - error checking user account:', error);
       return;
     }
 
