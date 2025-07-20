@@ -52,6 +52,9 @@ import EmptyWalletIcon from './EmptyWalletIcon';
 import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
 import CloseIcon from './CloseIcon';
+import SendIcon from './SendIcon';
+import ReceiveNewIcon from './ReceiveNewIcon';
+import DepositIcon from './DepositIcon';
 import ReferralCardBg from './referral-card-bg.svg';
 import LongArrow from './long-arrow.svg';
 import ShortArrow from './short-arrow.svg';
@@ -110,6 +113,9 @@ export default {
   Graph,
   GiftIcon,
   CloseIcon,
+  SendIcon,
+  ReceiveNewIcon,
+  DepositIcon,
   ReferralCardBg,
   LongArrow,
   ShortArrow,

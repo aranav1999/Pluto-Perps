@@ -101,6 +101,15 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
   },
   actionButton: {
+    width: 80,
+    height: 88,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+    flexDirection: 'column',
+  },
+  actionButtonIcon: {
     width: 64,
     height: 64,
     borderRadius: 32,
@@ -108,16 +117,13 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     position: 'relative',
     overflow: 'hidden',
-  },
-  actionButtonIcon: {
-    width: 32,
-    height: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 0, // Remove margin since text is hidden
+    marginBottom: 8,
   },
   actionButtonText: {
-    display: 'none', // Hide text to match circular icon-only design
+    fontSize: 12,
+    color: COLORS.white,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    textAlign: 'center',
   },
   balanceCards: {
     flexDirection: 'row',

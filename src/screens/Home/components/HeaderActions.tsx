@@ -24,41 +24,41 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
   return (
     <View style={[styles.actionButtonsRow, { marginTop: 0, marginBottom: 32 }]}>
       <TouchableOpacity style={styles.actionButton} onPress={onSend}>
-        <View style={styles.actionButtonBorder} />
-        <View style={styles.actionButtonSharpShine} />
-        <BlurView intensity={10} style={styles.buttonBlurView} />
-        <View style={styles.buttonShineContainer}>
-          <LinearGradient
-            colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-            locations={[0, 0.3, 0.6, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0.7, y: 0.7 }}
-            style={styles.buttonShineGradient}
-          />
-        </View>
         <View style={styles.actionButtonIcon}>
-          <Icons.SendIdle width={20} height={20} color={COLORS.brandPrimary} />
+          <View style={styles.actionButtonBorder} />
+          <View style={styles.actionButtonSharpShine} />
+          <BlurView intensity={10} style={styles.buttonBlurView} />
+          <View style={styles.buttonShineContainer}>
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+              locations={[0, 0.3, 0.6, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0.7, y: 0.7 }}
+              style={styles.buttonShineGradient}
+            />
+          </View>
+          <Icons.SendIcon width={22} height={22} color={COLORS.white} />
         </View>
-        <Text style={styles.actionButtonText}>{t('home.send')}</Text>
+        <Text style={styles.actionButtonText}>Send</Text>
       </TouchableOpacity>
 
       <TouchableOpacity style={styles.actionButton} onPress={onReceive}>
-        <View style={styles.actionButtonBorder} />
-        <View style={styles.actionButtonSharpShine} />
-        <BlurView intensity={10} style={styles.buttonBlurView} />
-        <View style={styles.buttonShineContainer}>
-          <LinearGradient
-            colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-            locations={[0, 0.3, 0.6, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0.7, y: 0.7 }}
-            style={styles.buttonShineGradient}
-          />
-        </View>
         <View style={styles.actionButtonIcon}>
-          <Icons.ReceiveIcon width={20} height={20} color={COLORS.greyMid} />
+          <View style={styles.actionButtonBorder} />
+          <View style={styles.actionButtonSharpShine} />
+          <BlurView intensity={10} style={styles.buttonBlurView} />
+          <View style={styles.buttonShineContainer}>
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+              locations={[0, 0.3, 0.6, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0.7, y: 0.7 }}
+              style={styles.buttonShineGradient}
+            />
+          </View>
+          <Icons.ReceiveNewIcon width={24} height={24} color={COLORS.white} />
         </View>
-        <Text style={styles.actionButtonText}>{t('home.receive')}</Text>
+        <Text style={styles.actionButtonText}>Receive</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -66,19 +66,22 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
         onPress={onDeposit}
         activeOpacity={0.8}
       >
-        <View style={styles.actionButtonBorder} />
-        <View style={styles.actionButtonSharpShine} />
-        <BlurView intensity={10} style={styles.buttonBlurView} />
-        <View style={styles.buttonShineContainer}>
-          <LinearGradient
-            colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
-            locations={[0, 0.3, 0.6, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0.7, y: 0.7 }}
-            style={styles.buttonShineGradient}
-          />
+        <View style={styles.actionButtonIcon}>
+          <View style={styles.actionButtonBorder} />
+          <View style={styles.actionButtonSharpShine} />
+          <BlurView intensity={10} style={styles.buttonBlurView} />
+          <View style={styles.buttonShineContainer}>
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+              locations={[0, 0.3, 0.6, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0.7, y: 0.7 }}
+              style={styles.buttonShineGradient}
+            />
+          </View>
+          <Icons.DepositIcon width={32} height={32} color={COLORS.white} />
         </View>
-        <Icons.SolanaDot width={20} height={20} color={COLORS.white} />
+        <Text style={styles.actionButtonText}>Deposit</Text>
       </TouchableOpacity>
     </View>
   );
