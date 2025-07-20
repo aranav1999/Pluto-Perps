@@ -15,7 +15,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import CustomToast from '@/shared/components/CustomToast';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -94,6 +94,9 @@ const PerpsScreen = () => {
   // Get drift service to access market accounts
   const { driftService } = useDrift();
 
+  // Use global toast
+  const { showToast, hideToast } = useToast();
+
   // Create wrapper function for getting max leverage with caching
   const getMaxLeverage = useCallback(async (marketIndex: number): Promise<number> => {
     if (!walletAddress) {
@@ -111,12 +114,7 @@ const PerpsScreen = () => {
     }
   }, [walletAddress]);
 
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastShowLoading, setToastShowLoading] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
+  // Toast state - removed local state, now using global context
 
   // Welcome popup state
   const [isWelcomePopupVisible, setWelcomePopupVisible] = useState(false);
@@ -126,19 +124,7 @@ const PerpsScreen = () => {
     setWelcomePopupVisible(true);
   }, []);
 
-  // Toast functions
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
-    setToastMessage(message);
-    setToastIsError(isError);
-    setToastShowLoading(showLoading);
-    setToastIsSuccess(isSuccess);
-    setToastVisible(true);
-  }, []);
-
-  const hideToast = useCallback(() => {
-    setToastVisible(false);
-    setToastShowLoading(false);
-  }, []);
+  // Toast functions - now using global context (showToast and hideToast are already available)
 
   // Use custom hooks
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
@@ -1335,16 +1321,7 @@ const PerpsScreen = () => {
         onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
       />
 
-      {/* Toast */}
-      <CustomToast
-        isVisible={toastVisible}
-        message={toastMessage}
-        isError={toastIsError}
-        isSuccess={toastIsSuccess}
-        onHide={hideToast}
-        showLoading={toastShowLoading}
-        autoHide={!toastShowLoading} // Don't auto-hide when loading
-      />
+      {/* Toast removed - now handled globally in App.tsx */}
     </View>
   );
 };

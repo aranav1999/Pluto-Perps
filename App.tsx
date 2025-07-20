@@ -20,6 +20,7 @@ import { PrivyProvider, PrivyElements } from '@privy-io/expo';
 import { PostHogProvider } from 'posthog-react-native';
 
 import TransactionNotification from './src/core/shared-ui/TransactionNotification';
+import CustomToast from './src/shared/components/CustomToast';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -42,6 +43,7 @@ import './src/shared/i18n';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
+import { ToastProvider, useToast } from './src/shared/contexts/ToastContext';
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -172,11 +174,31 @@ export default function App() {
   }, []);
 
   // Component to render notification and any other global UI elements
-  const GlobalUIElements = () => (
-    <>
-      <TransactionNotification />
-    </>
-  );
+  const GlobalUIElements = () => {
+    const {
+      toastVisible,
+      toastMessage,
+      toastIsError,
+      toastShowLoading,
+      toastIsSuccess,
+      hideToast,
+    } = useToast();
+
+    return (
+      <>
+        <TransactionNotification />
+        <CustomToast
+          isVisible={toastVisible}
+          message={toastMessage}
+          isError={toastIsError}
+          isSuccess={toastIsSuccess}
+          onHide={hideToast}
+          showLoading={toastShowLoading}
+          autoHide={!toastShowLoading}
+        />
+      </>
+    );
+  };
 
   return (
     <CustomizationProvider config={config}>
@@ -189,7 +211,8 @@ export default function App() {
         <ReduxProvider store={store}>
           <PersistGate loading={<PersistLoading />} persistor={persistor}>
             <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-              <PrivyProvider
+              <ToastProvider>
+                <PrivyProvider
                 appId={config.auth.privy.appId}
                 clientId={config.auth.privy.clientId}
                 config={{
@@ -227,7 +250,8 @@ export default function App() {
                     },
                   }}
                 />
-              </PrivyProvider>
+                </PrivyProvider>
+              </ToastProvider>
             </View>
           </PersistGate>
         </ReduxProvider>
