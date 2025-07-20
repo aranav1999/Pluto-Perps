@@ -66,7 +66,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
         useNativeDriver: false,
       }),
       Animated.timing(searchDockWidth, {
-        toValue: 300,
+        toValue: 320,
         duration: 200,
         easing: Easing.out(Easing.ease),
         useNativeDriver: false,

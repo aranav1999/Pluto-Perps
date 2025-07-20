@@ -57,16 +57,27 @@ const InfoRow = ({
   label,
   value,
   valueColor,
+  isLoading,
 }: {
   label: string;
   value: string;
   valueColor?: string;
+  isLoading?: boolean;
 }) => (
   <View style={styles.infoRow}>
-    <Text style={styles.infoLabel}>{label}</Text>
-    <Text style={[styles.infoValue, valueColor ? { color: valueColor } : {}]}>
-      {value}
-    </Text>
+    {isLoading ? (
+      <>
+        <View style={styles.skeletonLabel} />
+        <View style={styles.skeletonValue} />
+      </>
+    ) : (
+      <>
+        <Text style={styles.infoLabel}>{label}</Text>
+        <Text style={[styles.infoValue, valueColor ? { color: valueColor } : {}]}>
+          {value}
+        </Text>
+      </>
+    )}
   </View>
 );
 
@@ -281,14 +292,17 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
             <InfoRow
               label="Mark / Oracle"
               value={`${formatPrice(displayData.markPrice)} / ${formatPrice(displayData.oraclePrice)}`}
+              isLoading={isLoading && realMarketData === null}
             />
             <InfoRow
               label="Open Interest"
               value={formatUsd(displayData.openInterest)}
+              isLoading={isLoading && realMarketData === null}
             />
             <InfoRow
               label="24h Volume"
               value={formatUsd(displayData.volume24h)}
+              isLoading={isLoading && realMarketData === null}
             />
             <InfoRow
               label="Funding / Countdown"
@@ -296,12 +310,8 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
               valueColor={
                 displayData.fundingRate >= 0 ? '#34C759' : '#FF3B30'
               }
+              isLoading={isLoading && realMarketData === null}
             />
-            {isLoading && realMarketData === null && (
-              <Text style={[styles.infoLabel, { textAlign: 'center', marginTop: 8, opacity: 0.7 }]}>
-                Loading real-time data...
-              </Text>
-            )}
           </View>
         )}
       </TouchableOpacity>
