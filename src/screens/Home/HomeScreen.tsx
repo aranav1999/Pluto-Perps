@@ -713,7 +713,6 @@ export default function HomeScreen() {
                   }
 
                   showToast('Position closed successfully', false, false, true);
-                  setTimeout(() => hideToast(), 3000);
                   return;
                 }
               } catch (error) {
@@ -729,7 +728,6 @@ export default function HomeScreen() {
               console.log('⚠️ HomeScreen: Polling timeout reached, but position may still be closing');
               setClosingPositionInfo(null);
               showToast('Position closing status timeout - check your positions', false, false, false);
-              setTimeout(() => hideToast(), 3000);
             }
           } catch (error) {
             console.error('❌ HomeScreen: Error during position removal polling:', error);
@@ -742,7 +740,6 @@ export default function HomeScreen() {
               console.log('❌ HomeScreen: Max polling attempts reached with errors');
               setClosingPositionInfo(null);
               showToast('Error checking position status - please check manually', true, false, false);
-              setTimeout(() => hideToast(), 3000);
             }
           }
         };
@@ -755,14 +752,12 @@ export default function HomeScreen() {
         // Handle failure
         setClosingPositionInfo(null);
         showToast(result.message || 'Failed to close position', true, false, false);
-        setTimeout(() => hideToast(), 3000);
         return result;
       }
     } catch (error) {
       console.error('❌ HomeScreen: Error in handleClosePosition:', error);
       setClosingPositionInfo(null);
       showToast(error instanceof Error ? error.message : 'Failed to close position', true, false, false);
-      setTimeout(() => hideToast(), 3000);
       return { success: false, message: 'Failed to close position' };
     }
   };

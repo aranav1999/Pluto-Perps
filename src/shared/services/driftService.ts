@@ -21,6 +21,7 @@ import {
   OrderTriggerCondition,
   getTriggerMarketOrderParams,
   MarginCategory,
+  getUserAccountPublicKey,
 } from '@drift-labs/sdk';
 import {
   getAssociatedTokenAddress,
@@ -55,6 +56,8 @@ export class DriftService {
   private wallet: DriftWallet;
   private standardWallet: StandardWallet;
   private isInitialized = false;
+  // ✅ Add field to track detected subAccountIds
+  private detectedSubAccountIds: number[] = [];
 
   // ✅ Add callback for perp operation completion
   public onPerpOperationCompleted?: (
@@ -63,20 +66,127 @@ export class DriftService {
     txSignature: string,
   ) => void;
 
+  /**
+   * Static method to detect which subAccountIds exist for a given wallet address
+   * This checks on-chain data to find existing user accounts before initializing DriftClient
+   */
+  static async detectUserSubAccountIds(
+    connection: Connection,
+    walletPublicKey: PublicKey,
+    maxSubAccountsToCheck: number = 10
+  ): Promise<number[]> {
+    console.log('🔍 Detecting existing subAccountIds for wallet:', walletPublicKey.toBase58().slice(0, 8) + '...');
+    
+         try {
+       const existingSubAccountIds: number[] = [];
+      
+      // Check subAccountIds 0 through maxSubAccountsToCheck
+      for (let subAccountId = 0; subAccountId < maxSubAccountsToCheck; subAccountId++) {
+        try {
+          // Generate the expected user account public key for this subAccountId
+          const userAccountPublicKey = await getUserAccountPublicKey(
+            new PublicKey('dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH'), // Drift Program ID
+            walletPublicKey,
+            subAccountId
+          );
+          
+          // Check if this account exists on-chain
+          const accountInfo = await connection.getAccountInfo(userAccountPublicKey);
+          
+          if (accountInfo && accountInfo.data.length > 0) {
+            existingSubAccountIds.push(subAccountId);
+            console.log(`✅ Found existing user account at subAccountId ${subAccountId}`);
+          }
+        } catch (error) {
+          // Continue checking other subAccountIds even if one fails
+          console.log(`⏭️ No account found at subAccountId ${subAccountId}`);
+        }
+      }
+      
+      console.log(`🔍 Detection complete. Found ${existingSubAccountIds.length} existing subAccountIds:`, existingSubAccountIds);
+      
+      // If no existing accounts found, return [0] as default for new users
+      if (existingSubAccountIds.length === 0) {
+        console.log('📝 No existing accounts found, will use subAccountId 0 for new user');
+        return [0];
+      }
+      
+      return existingSubAccountIds;
+    } catch (error) {
+      console.error('❌ Error detecting subAccountIds:', error);
+      // Fallback to default [0] if detection fails
+      console.log('⚠️ Falling back to default subAccountId 0');
+      return [0];
+    }
+  }
+
   constructor(
     connection: Connection,
     wallet: DriftWallet,
     standardWallet?: StandardWallet,
+    detectedSubAccountIds?: number[]
   ) {
     this.connection = connection;
     this.wallet = wallet;
     this.standardWallet = standardWallet!; // We'll pass this from the hook
+    
+    // ✅ Use detected subAccountIds or fall back to [0] for backward compatibility
+    this.detectedSubAccountIds = detectedSubAccountIds || [0];
+    const subAccountIdsToUse = this.detectedSubAccountIds.length > 0 ? this.detectedSubAccountIds : [0];
+    
+    console.log('🔧 Initializing DriftClient with subAccountIds:', subAccountIdsToUse);
+    
     this.driftClient = new DriftClient({
       connection: this.connection,
       wallet: this.wallet,
       env: 'mainnet-beta',
-      subAccountIds: [0],
+      subAccountIds: subAccountIdsToUse,
+      // ✅ Set activeSubAccountId to the first detected subAccountId (or 0 if none detected)
+      activeSubAccountId: subAccountIdsToUse[0],
     });
+  }
+
+  // ✅ Add getter for detected subAccountIds
+  public getDetectedSubAccountIds(): number[] {
+    return [...this.detectedSubAccountIds];
+  }
+
+  // ✅ Add method to get the active subAccountId
+  public getActiveSubAccountId(): number {
+    return this.driftClient.activeSubAccountId;
+  }
+
+  // ✅ Add method to get the next available subAccountId for creating new accounts
+  public getNextAvailableSubAccountId(): number {
+    if (this.detectedSubAccountIds.length === 0) {
+      return 0; // First account
+    }
+    
+    // Find the next available subAccountId
+    const maxExisting = Math.max(...this.detectedSubAccountIds);
+    return maxExisting + 1;
+  }
+
+  // ✅ Add helper method to find the correct subAccountId to use for operations
+  public findBestSubAccountIdForOperations(): number {
+    // If we have detected subAccountIds, use the first one (most likely to be active)
+    if (this.detectedSubAccountIds.length > 0) {
+      return this.detectedSubAccountIds[0];
+    }
+    
+    // Fall back to current active subAccountId
+    return this.driftClient.activeSubAccountId;
+  }
+
+  // ✅ Add method to ensure we're using the correct subAccountId for operations
+  public async ensureCorrectActiveSubAccount(): Promise<void> {
+    const bestSubAccountId = this.findBestSubAccountIdForOperations();
+    
+    if (this.driftClient.activeSubAccountId !== bestSubAccountId) {
+      console.log(`🔄 Switching from subAccountId ${this.driftClient.activeSubAccountId} to ${bestSubAccountId}`);
+      await this.driftClient.switchActiveUser(bestSubAccountId, this.wallet.publicKey);
+      console.log(`✅ Now using subAccountId ${bestSubAccountId}`);
+    }
   }
 
   public async init(): Promise<boolean> {
@@ -89,6 +199,8 @@ export class DriftService {
       await this.driftClient.subscribe();
       this.isInitialized = true;
       console.log('DriftService initialized and subscribed.');
+      console.log('Active subAccountId:', this.driftClient.activeSubAccountId);
+      console.log('Subscribed to subAccountIds:', this.detectedSubAccountIds);
       return this.isInitialized;
     } catch (error) {
       console.error('Failed to initialize DriftService:', error);
@@ -557,14 +669,18 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // Ensure we're using sub account ID 1 for initialization
-    if (this.driftClient.activeSubAccountId !== 1) {
-      console.log('🔄 Switching to sub account ID 1 for user initialization...');
-      this.driftClient.switchActiveUser(1, this.wallet.publicKey);
+    // ✅ Use the next available subAccountId instead of forcing 1
+    const nextSubAccountId = this.getNextAvailableSubAccountId();
+    console.log(`🔄 Creating user account with subAccountId: ${nextSubAccountId}`);
+
+    // Switch to the correct subAccountId if needed
+    if (this.driftClient.activeSubAccountId !== nextSubAccountId) {
+      console.log(`🔄 Switching to subAccountId ${nextSubAccountId} for user initialization...`);
+      await this.driftClient.switchActiveUser(nextSubAccountId, this.wallet.publicKey);
     }
 
-    // Get the instructions for initializing user account with sub account ID 1
-    const [instructions] = await this.driftClient.getInitializeUserAccountIxs(1);
+    // Get the instructions for initializing user account with the correct subAccountId
+    const [instructions] = await this.driftClient.getInitializeUserAccountIxs(nextSubAccountId);
 
     // Use TransactionService to sign and send
     const userAccountTxSig = await this.signAndSendTransaction(instructions);
@@ -1196,7 +1312,55 @@ export class DriftService {
         console.error('Error placing swift market order:', error);
         if (axios.isAxiosError(error) && error.response) {
           console.error('Swift API Error Response:', error.response.data);
+          
+          // Enhanced error handling for common issues
+          const errorData = error.response.data;
+          const errorMessage = errorData?.error || errorData?.message || 'Unknown error';
+          
+          // Handle insufficient collateral error with helpful message
+          if (errorMessage.includes('InsufficientCollateral')) {
+            const positionValueUsd = notionalValueUsd;
+            const currentFreeCollateral = await this.getFreeCollateral();
+            const freeCollateralUsd = currentFreeCollateral.toNumber() / 1e6;
+            
+            throw new Error(
+              `Insufficient collateral for this trade. You need more funds to open a $${positionValueUsd.toFixed(0)} position. Available: $${freeCollateralUsd.toFixed(2)}. Try reducing your leverage or deposit more funds.`
+            );
+          }
+          
+          // Handle other common Drift errors with user-friendly messages
+          if (errorMessage.includes('MarketPaused')) {
+            throw new Error('This market is temporarily paused. Please try again later.');
+          }
+          
+          if (errorMessage.includes('InvalidMarket')) {
+            throw new Error('Invalid market selected. Please refresh and try again.');
+          }
+          
+          if (errorMessage.includes('OrderTooSmall')) {
+            throw new Error('Order size is too small. Please increase your order amount.');
+          }
+          
+          if (errorMessage.includes('MaxLeverageExceeded')) {
+            throw new Error('Leverage too high for this market. Please reduce leverage and try again.');
+          }
+          
+          // For any other Drift errors, provide a cleaner message
+          if (errorMessage.includes('Drift(')) {
+            const driftErrorMatch = errorMessage.match(/Drift\(([^)]+)\)/);
+            const driftErrorType = driftErrorMatch ? driftErrorMatch[1] : 'Unknown';
+            throw new Error(`Trading error: ${driftErrorType}. Please try adjusting your order or contact support.`);
+          }
+          
+          // Generic fallback for other API errors
+          throw new Error(errorMessage || 'Failed to place order. Please try again.');
         }
+        
+        // Handle network or other non-API errors
+        if (error instanceof Error) {
+          throw new Error(`Network error: ${error.message}`);
+        }
+        
         throw error;
       }
     } catch (error) {

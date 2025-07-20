@@ -724,6 +724,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             return;
         }
 
+        // Safety check: Validate sufficient collateral
+        if (freeCollateral && orderAmount > freeCollateral) {
+            console.log('❌ LeverageDrawer: Order blocked - insufficient collateral');
+            console.log(`❌ Order Amount: $${orderAmount.toFixed(2)}, Free Collateral: $${freeCollateral.toFixed(2)}`);
+            
+            // Throw user-friendly error message that will be caught by outer try-catch
+            const errorMessage = `Insufficient funds. You need $${orderAmount.toFixed(2)} but only have $${freeCollateral.toFixed(2)} available. Try reducing your order amount or depositing more funds.`;
+            throw new Error(errorMessage);
+        }
+
         try {
             console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
             const result = await onPlaceOrder(leverage);

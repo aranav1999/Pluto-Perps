@@ -209,7 +209,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     } catch (error) {
       console.error('❌ Error closing position:', error);
       showToast(error instanceof Error ? error.message : 'Failed to close position', true, false);
-      setTimeout(() => hideToast(), 3000);
     } finally {
       console.log('🔴 Setting closing position state to false');
       setIsClosingPosition(false);

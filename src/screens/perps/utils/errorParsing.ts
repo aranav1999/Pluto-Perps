@@ -65,6 +65,10 @@ export const parseSimulationError = (error: any, operation: 'deposit' | 'withdra
               return 'Insufficient balance for this transaction.';
             }
             
+            if (lowerError.includes('insufficientcollateral') || lowerError.includes('insufficient collateral')) {
+              return 'Insufficient collateral for this trade. Try reducing your leverage or deposit more funds.';
+            }
+            
             if (lowerError.includes('invalid market')) {
               return 'Invalid market selected. Please try again.';
             }

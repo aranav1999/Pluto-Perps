@@ -255,13 +255,21 @@ class UnifiedDriftManager {
         publicKey: new PublicKey(walletAddress),
       };
 
-      // Create and initialize drift service
-      console.log('🔄 Creating DriftService with real wallet...');
+      // Create and initialize drift service with detected subAccountIds
+      console.log('🔄 Creating DriftService with real wallet and detected subAccountIds...');
       if (!this.connection) {
         throw new Error('Connection not established');
       }
+
+      // ✅ Detect existing subAccountIds before creating DriftService
+      console.log('🔍 Detecting existing user subAccountIds...');
+      const detectedSubAccountIds = await DriftService.detectUserSubAccountIds(
+        this.connection,
+        new PublicKey(walletAddress)
+      );
+      console.log('✅ Detected subAccountIds:', detectedSubAccountIds);
       
-      this.driftService = new DriftService(this.connection, walletAdapter, wallet);
+      this.driftService = new DriftService(this.connection, walletAdapter, wallet, detectedSubAccountIds);
 
       // Set up callback for perp operations
       this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
