@@ -3,7 +3,7 @@
     "name": "Pluto Wallet",
     "slug": "pluto-wallet",
     "scheme": "plutowallet",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "icon": "./src/assets/images/PlutoLogo.png",
     "backgroundColor": "#0C101A",
