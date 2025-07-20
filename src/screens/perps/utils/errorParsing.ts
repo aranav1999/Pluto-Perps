@@ -34,6 +34,33 @@ export const parseSimulationError = (error: any, operation: 'deposit' | 'withdra
           : 'Insufficient funds in your perps account for this withdrawal.';
       }
       
+      // Look for AnchorError patterns first (more specific)
+      if (logsString.includes('AnchorError occurred') || logsString.includes('Error Code:')) {
+        console.log('🔍 Found AnchorError pattern, parsing...');
+        
+        // Look for "Error Code: InsufficientCollateral"
+        if (logsString.includes('Error Code: InsufficientCollateral') || logsString.includes('InsufficientCollateral')) {
+          console.log('💰 Found InsufficientCollateral error');
+          return operation === 'withdraw' 
+            ? 'Insufficient collateral. Your positions require this collateral as margin. Try withdrawing a smaller amount.'
+            : 'Insufficient collateral for this trade. Try reducing your leverage or deposit more funds.';
+        }
+        
+        // Look for other common AnchorError codes
+        if (logsString.includes('Error Code: InsufficientFunds') || logsString.includes('InsufficientFunds')) {
+          console.log('💰 Found InsufficientFunds error');
+          return operation === 'deposit' 
+            ? 'Insufficient funds in your wallet for this deposit.'
+            : 'Insufficient funds in your perps account for this withdrawal.';
+        }
+        
+        // Look for margin requirement errors
+        if (logsString.includes('initial_margin_requirement') || logsString.includes('margin requirement')) {
+          console.log('📊 Found margin requirement error');
+          return 'Cannot withdraw due to margin requirements. Your positions need this collateral. Try withdrawing a smaller amount.';
+        }
+      }
+      
       // Look for other specific program log errors
       const programErrorPatterns = [
         // Match quoted program log errors
@@ -66,7 +93,9 @@ export const parseSimulationError = (error: any, operation: 'deposit' | 'withdra
             }
             
             if (lowerError.includes('insufficientcollateral') || lowerError.includes('insufficient collateral')) {
-              return 'Insufficient collateral for this trade. Try reducing your leverage or deposit more funds.';
+              return operation === 'withdraw' 
+                ? 'Insufficient collateral. Your positions require this collateral as margin. Try withdrawing a smaller amount or close some positions first.'
+                : 'Insufficient collateral for this trade. Try reducing your leverage or deposit more funds.';
             }
             
             if (lowerError.includes('invalid market')) {
@@ -97,20 +126,25 @@ export const parseSimulationError = (error: any, operation: 'deposit' | 'withdra
         }
       }
       
-      // Look for custom program error codes (like 0x1 = insufficient funds)
+      // Look for custom program error codes (like 0x1773 = InsufficientCollateral)
       if (logsString.includes('failed: custom program error')) {
         const customErrorMatch = logsString.match(/failed: custom program error: (0x[0-9a-fA-F]+)/);
         if (customErrorMatch) {
           const errorCode = customErrorMatch[1];
           console.log('🎯 Found custom program error code:', errorCode);
           
-          // Map common error codes - 0x1 typically means insufficient funds
+          // Map common error codes
           switch (errorCode) {
             case '0x1':
-              console.log('💰 Error code 0x1 = insufficient funds (from your logs)');
+              console.log('💰 Error code 0x1 = insufficient funds');
               return operation === 'deposit' 
                 ? 'Insufficient funds in your wallet for this deposit.'
                 : 'Insufficient funds in your perps account for this withdrawal.';
+            case '0x1773':
+              console.log('💰 Error code 0x1773 = InsufficientCollateral');
+              return operation === 'withdraw' 
+                ? 'Insufficient collateral. Your positions require this collateral as margin. Try withdrawing a smaller amount.'
+                : 'Insufficient collateral for this trade. Try reducing your leverage or deposit more funds.';
             case '0x0':
               return 'Transaction failed due to invalid account state.';
             default:

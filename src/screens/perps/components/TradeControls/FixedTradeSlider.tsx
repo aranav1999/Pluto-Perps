@@ -7,6 +7,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import styles from './styles';
 import SVGS from '@/assets/svgs';
@@ -28,6 +29,10 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const [sliderAnimation] = useState(new Animated.Value(0));
   const [isSliding, setIsSliding] = useState(false);
   const [dragDirection, setDragDirection] = useState<'long' | 'short' | null>(null);
+  
+  // Haptic feedback tracking
+  const lastHapticDirection = useRef<'left' | 'right' | null>(null);
+  const hapticThreshold = useRef(20); // Minimum dx to trigger haptic feedback
   
   // Liquid animation refs
   const liquidAnim1 = useRef(new Animated.Value(0)).current;
@@ -147,6 +152,9 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       setIsSliding(true);
       console.log('✅ Slider ready for drag');
       
+      // Reset haptic tracking when starting a new drag
+      lastHapticDirection.current = null;
+      
       // Fade out arrows when dragging starts
       Animated.timing(arrowsOpacity, {
         toValue: 0,
@@ -172,6 +180,17 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       const borderSensitivity = sliderWidth / 3; // More sensitive than sliderWidth / 2
       const borderValue = Math.max(-1, Math.min(1, normalizedDx / borderSensitivity));
       borderColorAnim.setValue(borderValue);
+      
+      // Haptic feedback for direction changes
+      if (Math.abs(dx) > hapticThreshold.current) {
+        const currentDirection = dx > 0 ? 'right' : 'left';
+        
+        if (lastHapticDirection.current !== currentDirection) {
+          // Trigger medium intensity haptic feedback when changing direction
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          lastHapticDirection.current = currentDirection;
+        }
+      }
       
       // Update direction for triggering actions (but don't affect animations)
       if (dx > 10) {
@@ -259,6 +278,8 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       
       if (shouldTrigger && dragDirection === 'long' && dx > 0) {
         console.log('🚀 LONG ACTION TRIGGERED!');
+        // Trigger success haptic feedback
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
         onLongPress(); // Action is now instant
         // Animate slider back to center
         Animated.timing(sliderAnimation, {
@@ -268,6 +289,8 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         }).start();
       } else if (shouldTrigger && dragDirection === 'short' && dx < 0) {
         console.log('📉 SHORT ACTION TRIGGERED!');
+        // Trigger success haptic feedback
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
         onShortPress(); // Action is now instant
         // Animate slider back to center
         Animated.timing(sliderAnimation, {
@@ -287,6 +310,8 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       
       setIsSliding(false);
       setDragDirection(null);
+      // Reset haptic tracking when drag ends
+      lastHapticDirection.current = null;
     },
   });
   

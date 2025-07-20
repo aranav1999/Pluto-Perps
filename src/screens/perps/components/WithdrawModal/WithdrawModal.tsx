@@ -8,6 +8,7 @@ import {
   Image,
 } from 'react-native';
 import { useNavigation, CommonActions } from '@react-navigation/native';
+import { useDispatch } from 'react-redux';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
@@ -15,6 +16,7 @@ import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
 import CustomToast from '@/shared/components/CustomToast';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -87,6 +89,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   balance,
   tokenImages,
 }) => {
+  const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [tokenPrice, setTokenPrice] = useState<number | null>(null);
   const [isLoadingPrice, setIsLoadingPrice] = useState(false);
@@ -340,14 +343,19 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         }, 500); // Very brief delay just to show success toast, then close immediately
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
-        // Clear loading toast first, then show error
+        // Clear loading toast first, then show error notification
         hideToast();
+        
+        // Show error as transaction notification
+        console.log('📱 Showing transaction notification for general failure');
+        dispatch(showErrorNotification({ message: messages.failed }));
+        
+        // Close the modal after a brief delay
         safeSetTimeout(() => {
-          if (isMountedRef.current && operationInProgressRef.current) {
-            console.log('🚨 Displaying failure toast');
-            showToast(messages.failed, true, false, false);
+          if (isMountedRef.current) {
+            handleClose();
           }
-        }, 200);
+        }, 500);
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Withdrawal error in modal:', error);
@@ -364,16 +372,20 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // Clear loading toast first, then show parsed error
       hideToast();
       
-      // Add delay to ensure loading state is cleared
+      // Show error as transaction notification instead of modal toast
+      const errorMessage = parseSimulationError(error, 'withdraw');
+      console.log('🎯 Parsed error message:', errorMessage);
+      console.log('📱 Showing transaction notification for error:', errorMessage);
+      
+      // Dispatch the error to the app-wide transaction notification system
+      dispatch(showErrorNotification({ message: errorMessage }));
+      
+      // Close the modal after a brief delay so user can see the notification
       safeSetTimeout(() => {
-        if (isMountedRef.current && operationInProgressRef.current) {
-          const errorMessage = parseSimulationError(error, 'withdraw');
-          console.log('🎯 Parsed error message:', errorMessage);
-          console.log('📱 About to show error toast with message:', errorMessage);
-          showToast(errorMessage, true, false, false);
-          console.log('📱 Error toast should be visible now');
+        if (isMountedRef.current) {
+          handleClose();
         }
-      }, 200);
+      }, 500);
     } finally {
       console.log('🔚 Withdrawal operation finished, cleaning up');
       operationInProgressRef.current = false;
