@@ -1078,7 +1078,7 @@ const PerpsScreen = () => {
 
           try {
             // Let the error bubble up to DepositModal for proper error parsing
-            const result = await handleDriftDeposit(numericAmount);
+            const result = await handleDriftDeposit(numericAmount, token);
             console.log('📤 handleDriftDeposit completed with result:', result);
             console.log('🎉 PerpsScreen onDeposit returning true');
             return true;

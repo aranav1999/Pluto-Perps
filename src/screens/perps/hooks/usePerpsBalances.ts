@@ -12,6 +12,9 @@ import {
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { JupiterService } from '@/modules/swap/services/jupiterService';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { PublicKey } from '@solana/web3.js';
 
 const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   if (!driftService) {
@@ -25,6 +28,7 @@ export const usePerpsBalances = () => {
   const dispatch = useAppDispatch();
   const { driftService, isInitializing } = useDrift();
   const { refreshAfterPerpOperation } = useBalanceRefresh();
+  const { signTransaction } = useWallet();
   const walletAddress = useAppSelector((state) => state.auth.address);
   
   // Get state from Redux
@@ -179,9 +183,9 @@ export const usePerpsBalances = () => {
     });
   }, [actualSolBalance, actualUsdcBalance]);
   
-  // Handle deposit
-  const handleDeposit = useCallback(async (amount: number): Promise<boolean> => {
-    console.log('🚀 handleDeposit called with amount:', amount);
+  // Handle deposit with token support
+  const handleDeposit = useCallback(async (amount: number, token?: TokenInfo): Promise<boolean> => {
+    console.log('🚀 handleDeposit called with amount:', amount, 'token:', token?.symbol);
     
     // Get the single drift service instance
     const effectiveDriftService = getActiveDriftService();
@@ -271,8 +275,57 @@ export const usePerpsBalances = () => {
       }
 
       console.log('💰 Initiating deposit transaction...');
+      
+      // Check if we need to swap the token to USDC first
+      const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+      let finalAmount = amount;
+      
+      if (token && token.address !== USDC_ADDRESS) {
+        console.log('🔄 Token is not USDC, need to swap first:', token.symbol);
+        
+        if (!signTransaction || !walletAddress) {
+          throw new Error('Wallet not connected for swap operation');
+        }
+        
+        // Define USDC token info
+        const usdcToken: TokenInfo = {
+          address: USDC_ADDRESS,
+          symbol: 'USDC',
+          name: 'USDC',
+          decimals: 6,
+          logoURI: ''
+        };
+        
+        try {
+          // Perform the swap using Jupiter
+          console.log(`🔄 Swapping ${amount} ${token.symbol} to USDC...`);
+          const swapResult = await JupiterService.executeSwap(
+            token,
+            usdcToken,
+            amount.toString(),
+            new PublicKey(walletAddress),
+            signTransaction
+          );
+          
+          if (!swapResult.success || !swapResult.outputAmount) {
+            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
+            throw new Error(errorMessage);
+          }
+          
+          // Convert output amount to decimal (Jupiter returns in base units)
+          finalAmount = swapResult.outputAmount / Math.pow(10, usdcToken.decimals);
+          console.log(`✅ Swap successful! Received ${finalAmount} USDC`);
+          
+        } catch (swapError) {
+          console.error('❌ Swap failed:', swapError);
+          throw new Error(`Failed to swap ${token.symbol} to USDC: ${swapError instanceof Error ? swapError.message : String(swapError)}`);
+        }
+      } else {
+        console.log('💰 Token is USDC, proceeding with direct deposit');
+      }
+      
       // Deposit USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.deposit(amount, 0, false);
+      const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
       console.log('✅ Deposit transaction successful:', txSig);
       
       // Start balance refresh in background - don't wait for it
@@ -299,7 +352,7 @@ export const usePerpsBalances = () => {
       console.log('🔄 Setting isProcessingDeposit to false');
       setIsProcessingDeposit(false);
     }
-  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral]);
+  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral, signTransaction, walletAddress]);
   
   // Handle withdraw
   const handleWithdraw = useCallback(async (amount: number): Promise<boolean> => {
