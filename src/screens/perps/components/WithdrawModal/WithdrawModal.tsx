@@ -264,9 +264,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       return;
     }
 
-    // Check if amount exceeds balance
-    if (amount > balance) {
-      console.log('❌ Validation failed: Amount exceeds balance');
+    // Check if USD equivalent exceeds balance (consistent with UI validation)
+    const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
+    if (usdEquivalent > balance) {
+      console.log('❌ Validation failed: USD equivalent exceeds balance', { usdEquivalent, balance });
       showToast('Amount exceeds available balance', true, false, false);
       return;
     }
@@ -301,7 +302,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       }, 100); // Small delay to ensure state is cleared
       
       console.log('🔄 Calling onWithdraw function...');
-      const success = await onWithdraw(withdrawAmount, selectedWithdrawToken);
+      // Pass USD equivalent amount for proper withdrawal flow
+      const success = await onWithdraw(usdEquivalent.toString(), selectedWithdrawToken);
       console.log('📤 onWithdraw completed with success value:', success);
       
       // Clear timeout since operation completed

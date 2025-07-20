@@ -1145,7 +1145,7 @@ const PerpsScreen = () => {
 
           try {
             // Let the error bubble up to WithdrawModal for proper error parsing
-            const result = await handleWithdraw(numericAmount);
+            const result = await handleWithdraw(numericAmount, token);
             console.log('📤 handleWithdraw completed with result:', result);
             console.log('🎉 PerpsScreen onWithdraw returning true');
             return true;

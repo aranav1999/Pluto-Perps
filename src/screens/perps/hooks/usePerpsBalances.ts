@@ -354,19 +354,19 @@ export const usePerpsBalances = () => {
     }
   }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral, signTransaction, walletAddress]);
   
-  // Handle withdraw
-  const handleWithdraw = useCallback(async (amount: number): Promise<boolean> => {
-    console.log('🚀 handleWithdraw called with amount:', amount);
+  // Handle withdraw with token support
+  const handleWithdraw = useCallback(async (usdAmount: number, token?: TokenInfo): Promise<boolean> => {
+    console.log('🚀 handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
     
     // Get the single drift service instance
     const effectiveDriftService = getActiveDriftService();
     
-    if (!effectiveDriftService || amount <= 0) {
+    if (!effectiveDriftService || usdAmount <= 0) {
       console.error('❌ No drift service available or invalid amount');
       throw new Error('Trading service not available. Please try again.');
     }
 
-    if (amount > perpBalance) {
+    if (usdAmount > perpBalance) {
       throw new Error('Insufficient balance');
     }
 
@@ -383,12 +383,61 @@ export const usePerpsBalances = () => {
     try {
       console.log('💸 Initiating withdrawal transaction...');
       // Withdraw USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.withdraw(amount, 0, false);
+      const txSig = await effectiveDriftService.withdraw(usdAmount, 0, false);
       console.log('✅ Withdrawal transaction successful:', txSig);
+      
+      // Check if we need to swap USDC to target token
+      const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+      
+      if (token && token.address !== USDC_ADDRESS) {
+        console.log('🔄 Target token is not USDC, need to swap after withdrawal:', token.symbol);
+        
+        if (!signTransaction || !walletAddress) {
+          throw new Error('Wallet not connected for swap operation');
+        }
+        
+        // Define USDC token info for the swap
+        const usdcToken: TokenInfo = {
+          address: USDC_ADDRESS,
+          symbol: 'USDC',
+          name: 'USDC',
+          decimals: 6,
+          logoURI: ''
+        };
+        
+        try {
+          // Perform the swap from USDC to target token
+          console.log(`🔄 Swapping ${usdAmount} USDC to ${token.symbol}...`);
+          const swapResult = await JupiterService.executeSwap(
+            usdcToken,
+            token,
+            usdAmount.toString(),
+            new PublicKey(walletAddress),
+            signTransaction
+          );
+          
+          if (!swapResult.success || !swapResult.outputAmount) {
+            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
+            throw new Error(`Failed to swap USDC to ${token.symbol}: ${errorMessage}`);
+          }
+          
+          // Convert output amount to decimal
+          const finalTokenAmount = swapResult.outputAmount / Math.pow(10, token.decimals);
+          console.log(`✅ Swap successful! Received ${finalTokenAmount} ${token.symbol}`);
+          
+        } catch (swapError) {
+          console.error('❌ Swap failed after successful withdrawal:', swapError);
+          // Even if swap fails, the withdrawal was successful, so don't throw error
+          // The user will have USDC in their wallet
+          console.warn('⚠️ Withdrawal successful but swap failed. User will have USDC in wallet.');
+        }
+      } else {
+        console.log('💰 Target token is USDC, withdrawal complete without swap');
+      }
       
       // Start balance refresh in background - don't wait for it
       console.log('🔄 Starting background balance refresh...');
-      refreshAfterPerpOperation('withdraw', amount, txSig).catch(error => {
+      refreshAfterPerpOperation('withdraw', usdAmount, txSig).catch(error => {
         console.warn('⚠️ Background balance refresh failed:', error);
         // Don't throw - this shouldn't affect the UI success state
       });
@@ -409,7 +458,7 @@ export const usePerpsBalances = () => {
       console.log('🔄 Setting isProcessingWithdraw to false');
       setIsProcessingWithdraw(false);
     }
-  }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation]);
+  }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation, signTransaction, walletAddress]);
   
   return {
     perpBalance,
