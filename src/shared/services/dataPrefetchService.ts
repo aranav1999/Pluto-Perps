@@ -133,14 +133,32 @@ class DataPrefetchService {
         
         clearTimeout(timeoutId);
         
+        // Supported markets list that should always be included
+        const SUPPORTED_MARKETS = [
+          'BTC-PERP', 'SOL-PERP', 'ETH-PERP', 'SUI-PERP', 'WIF-PERP',
+          'TAO-PERP', 'XRP-PERP', 'BNB-PERP', '1MBONK-PERP', 'HYPE-PERP'
+        ];
+
         // Transform and filter PERP markets
-        const perpMarkets = response.data.data
+        const allPerpMarkets = response.data.data
           .filter(m => m.marketType.perp) // Only PERP markets
-          .map(transformMarkets24hToDriftMarket) // Transform to DriftMarket format
-          .sort(
-            (a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume),
-          )
-          .slice(0, 10);
+          .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+
+        // First, get all supported markets (regardless of volume)
+        const supportedMarkets = allPerpMarkets.filter(market => 
+          SUPPORTED_MARKETS.includes(market.ticker_id)
+        );
+
+        // Then, add top volume markets that aren't already in supported list
+        const remainingMarkets = allPerpMarkets
+          .filter(market => !SUPPORTED_MARKETS.includes(market.ticker_id))
+          .sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume));
+
+        // Combine supported markets with top remaining markets, limit to reasonable number
+        const perpMarkets = [
+          ...supportedMarkets.sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume)),
+          ...remainingMarkets.slice(0, Math.max(0, 15 - supportedMarkets.length))
+        ];
 
         this.prefetchedData.markets = perpMarkets;
 
