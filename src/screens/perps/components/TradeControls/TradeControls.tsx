@@ -38,10 +38,8 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   onValueChange,
   onAmountChange,
   onOpenCrossMarginModal,
-  onDeposit, // Add onDeposit prop
+    onDeposit, // Add onDeposit prop
 }) => {
-  // Debug logging (can be removed later)
-  console.log('🔍 TradeControls:', { freeCollateral, isLoadingBalance });
   const [isFocused, setIsFocused] = useState(false);
   const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
   const [buttonAnimations] = useState({
@@ -52,11 +50,16 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   const handleMaxPress = () => {
     animateButton('max');
     setActiveQuickAction('max');
-    // Use freeCollateral for max amount calculation instead of balance
-    const roundedAmount = parseFloat(freeCollateral.toFixed(2));
-    const maxAmount = Math.min(roundedAmount, freeCollateral).toFixed(2);
-    onAmountChange(maxAmount);
-    onValueChange(100);
+    // Use freeCollateral for max amount calculation with 0.01 USDC buffer
+    // Convert to cents to avoid floating point precision issues
+    const freeCollateralCents = Math.round(freeCollateral * 100);
+    const bufferCents = 1; // 0.01 USDC = 1 cent
+    const maxWithBufferCents = Math.max(0, freeCollateralCents - bufferCents);
+    const maxAmount = maxWithBufferCents / 100;
+    
+    onAmountChange(maxAmount.toFixed(2));
+    // DON'T call onValueChange here - it would recalculate and override our buffered amount
+    // The onAmountChange callback in usePerpsModals will handle percentage calculation
   };
 
   const handleHalfPress = () => {
@@ -106,6 +109,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
 
   const handleAmountChange = (text: string) => {
     const formattedText = formatAmount(text);
+    
     onAmountChange(formattedText);
 
     // Don't call onValueChange here - it creates a feedback loop!
@@ -117,8 +121,10 @@ const TradeControls: React.FC<TradeControlsProps> = ({
     const halfRounded = parseFloat(halfBalance.toFixed(2));
     const halfAmount = parseFloat(Math.min(halfRounded, halfBalance).toFixed(2));
 
-    const maxRounded = parseFloat(freeCollateral.toFixed(2)); // Use freeCollateral instead of balance
-    const maxAmount = parseFloat(Math.min(maxRounded, freeCollateral).toFixed(2));
+    const freeCollateralCents = Math.round(freeCollateral * 100);
+    const bufferCents = 1; // 0.01 USDC = 1 cent
+    const maxWithBufferCents = Math.max(0, freeCollateralCents - bufferCents);
+    const maxAmount = parseFloat((maxWithBufferCents / 100).toFixed(2));
 
     if (numericAmount !== halfAmount && numericAmount !== maxAmount) {
       setActiveQuickAction(null);

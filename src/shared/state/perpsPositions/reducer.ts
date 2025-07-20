@@ -8,6 +8,14 @@ import {
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
+import { 
+  calculateEntryPrice,
+  convertToNumber,
+  QUOTE_PRECISION,
+  PRICE_PRECISION,
+  TEN_THOUSAND,
+  BN
+} from '@drift-labs/sdk';
 
 const initialState: PerpsPositionsState = {
   positions: {},
@@ -90,7 +98,6 @@ export const fetchUserPositions = createAsyncThunk(
       // Get active perpetual positions from DriftService
       const user = driftService.getUser();
       const perpPositions = user.getActivePerpPositions();
-      console.log('🔍 Perp positions:////////////////', perpPositions);
 
       console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
 
@@ -105,9 +112,9 @@ export const fetchUserPositions = createAsyncThunk(
             return null;
           }
 
-          // Calculate position details
-          const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
-          const quoteAssetAmount = position.quoteAssetAmount.toNumber() / 1e6;
+          // Calculate position details using Drift SDK precision
+          const baseAssetAmount = convertToNumber(position.baseAssetAmount, new BN(1e9));
+          const quoteAssetAmount = convertToNumber(position.quoteAssetAmount, QUOTE_PRECISION);
 
           console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
           
@@ -133,45 +140,54 @@ export const fetchUserPositions = createAsyncThunk(
             return null;
           }
 
-          // Get current price for PnL calculations
+          // Get oracle price data for accurate calculations
           const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-          const currentPrice = oracleInfo?.price ? oracleInfo.price.toNumber() / 1e6 : 0;
-
-          if (currentPrice === 0) {
-            console.log(`⚠️ No valid price for market ${marketIndex}`);
+          if (!oracleInfo?.price) {
+            console.log(`⚠️ No valid oracle price for market ${marketIndex}`);
             return null;
           }
 
-          const entryPrice = Math.abs(quoteAssetAmount) / Math.abs(baseAssetAmount);
+          const currentPrice = convertToNumber(oracleInfo.price, PRICE_PRECISION);
           const direction = baseAssetAmount > 0 ? 'LONG' : 'SHORT';
 
-          // Calculate unrealized PnL
-          const unrealizedPnl = await driftService.getUnrealizedPerpPnl(marketIndex);
-          const pnlValue = unrealizedPnl.toNumber() / 1e6;
-          const pnlPercentage = (pnlValue / Math.abs(quoteAssetAmount)) * 100;
+          // Use Drift SDK methods for accurate calculations
+          const entryPriceBN = calculateEntryPrice(position);
+          const entryPrice = convertToNumber(entryPriceBN, PRICE_PRECISION);
 
-          // Calculate leverage (simplified)
-          const totalCollateral = await driftService.getTotalCollateral();
-          const collateralValue = totalCollateral.toNumber() / 1e6;
-          const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
-          const leverage = collateralValue > 0 ? notionalValue / collateralValue : 1;
+          // Get accurate unrealized PnL from Drift SDK
+          const unrealizedPnlBN = user.getUnrealizedPNL(false, marketIndex); // false = exclude funding
+          const pnlValue = convertToNumber(unrealizedPnlBN, QUOTE_PRECISION);
+
+          // Get accurate position value and leverage from Drift SDK
+          const positionValueBN = user.getPerpPositionValue(marketIndex, oracleInfo);
+          const notionalValue = convertToNumber(positionValueBN, QUOTE_PRECISION);
           
-          // 🔍 LOG: Manual calculations performed in reducer
-          console.log(`🔍 PerpsPositions.fetchUserPositions - Manual calculations:`, {
+          const leverageBN = user.getLeverage();
+          const leverage = leverageBN.toNumber() / TEN_THOUSAND.toNumber();
+
+          // Calculate PnL percentage based on used collateral (notional / leverage)
+          const usedCollateral = Math.abs(notionalValue) / leverage;
+          const pnlPercentage = usedCollateral > 0 ? (pnlValue / usedCollateral) * 100 : 0;
+          
+          // 🔍 LOG: Drift SDK calculations performed in reducer
+          console.log(`🔍 PerpsPositions.fetchUserPositions - Drift SDK calculations:`, {
             marketIndex,
-            entryPriceCalculated: entryPrice,
-            entryPriceFormula: 'abs(quoteAssetAmount) / abs(baseAssetAmount)',
+            entryPriceFromSDK: entryPrice,
+            entryPriceMethod: 'calculateEntryPrice(position)',
             direction: direction,
             directionLogic: 'baseAssetAmount > 0 ? LONG : SHORT',
-            pnlValueFromDrift: pnlValue,
+            pnlValueFromSDK: pnlValue,
+            pnlMethod: 'user.getUnrealizedPNL(false, marketIndex)',
             pnlPercentageCalculated: pnlPercentage,
-            pnlPercentageFormula: '(pnlValue / abs(quoteAssetAmount)) * 100',
-            leverageCalculated: leverage,
-            leverageFormula: 'notionalValue / totalCollateral',
-            leverageNote: 'SIMPLIFIED - uses total collateral, not position-specific',
-            notionalValue: notionalValue,
+            pnlPercentageFormula: '(pnlValue / usedCollateral) * 100',
+            usedCollateral: usedCollateral,
+            usedCollateralFormula: 'notionalValue / leverage',
+            leverageFromSDK: leverage,
+            leverageMethod: 'user.getLeverage() / TEN_THOUSAND',
+            notionalValueFromSDK: notionalValue,
+            notionalMethod: 'user.getPerpPositionValue(marketIndex, oracleInfo)',
             currentPriceFromOracle: currentPrice,
-            totalCollateralUsd: collateralValue
+            usingSDKMethods: true
           });
 
           // Get actual stop loss and take profit orders for this position

@@ -22,6 +22,7 @@ import {
   getTriggerMarketOrderParams,
   MarginCategory,
   getUserAccountPublicKey,
+  OrderParamsBitFlag,
 } from '@drift-labs/sdk';
 import {
   getAssociatedTokenAddress,
@@ -187,6 +188,48 @@ export class DriftService {
       await this.driftClient.switchActiveUser(bestSubAccountId, this.wallet.publicKey);
       console.log(`✅ Now using subAccountId ${bestSubAccountId}`);
     }
+  }
+
+  // ✅ Add method to ensure high leverage mode is enabled on the user account
+  public async ensureHighLeverageModeEnabled(): Promise<void> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    try {
+      const user = this.getUser();
+      const userExists = await user.exists();
+      
+      if (!userExists) {
+        console.log('⚠️ User account does not exist, cannot enable high leverage mode');
+        return;
+      }
+
+      const isHighLevMode = user.isHighLeverageMode();
+      
+      if (!isHighLevMode) {
+        console.log('🚀 Enabling high leverage mode for user account...');
+        await this.driftClient.enableUserHighLeverageMode(this.driftClient.activeSubAccountId);
+        console.log('✅ High leverage mode enabled successfully');
+      } else {
+        console.log('✅ High leverage mode already enabled');
+      }
+    } catch (error) {
+      console.warn('⚠️ Could not enable high leverage mode:', error);
+      // Don't throw error, just log warning - orders can still be placed without high leverage mode
+    }
+  }
+
+  // ✅ Helper method to apply high leverage mode bit flag to order parameters
+  private applyHighLeverageModeBitFlag(orderParams: Partial<OrderParams>): Partial<OrderParams> {
+    // Always enable high leverage mode by setting the appropriate bit flag
+    const highLeverageBitFlag = OrderParamsBitFlag.UpdateHighLeverageMode;
+    const existingBitFlags = orderParams.bitFlags || 0;
+    
+    return {
+      ...orderParams,
+      bitFlags: existingBitFlags | highLeverageBitFlag
+    };
   }
 
   public async init(): Promise<boolean> {
@@ -948,6 +991,9 @@ export class DriftService {
     }
     console.log('✅ User account verified for Swift market order');
 
+    // ✅ Ensure high leverage mode is enabled for maximum leverage
+    await this.ensureHighLeverageModeEnabled();
+
     // Check if Swift account exists, if not, initialize it
     const swiftAccountExists = await this.hasSwiftAccount();
     if (!swiftAccountExists) {
@@ -1095,6 +1141,9 @@ export class DriftService {
           });
         }
 
+        // ✅ Apply high leverage mode bit flag to enable maximum leverage
+        orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
+
         // Validate the constructed order parameters
         console.log('📊 Validating order parameters:', {
           hasOrderType: !!orderParams.orderType,
@@ -1148,6 +1197,9 @@ export class DriftService {
           auctionDuration: 50, // 50 slots auction
           reduceOnly: isClosePosition, // True only for closing positions
         });
+
+        // ✅ Apply high leverage mode bit flag to fallback order parameters
+        orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
 
         console.log('📊 Using fallback auction parameters');
       }
@@ -1421,6 +1473,9 @@ export class DriftService {
     );
 
     try {
+      // ✅ Ensure high leverage mode is enabled for maximum leverage
+      await this.ensureHighLeverageModeEnabled();
+
       // Create trigger order parameters
       let orderParams: OrderParams;
 
@@ -1450,6 +1505,9 @@ export class DriftService {
           reduceOnly: true,
         }) as OrderParams;
       }
+
+      // ✅ Apply high leverage mode bit flag to enable maximum leverage
+      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
 
       // Place the order directly on-chain
       const txSig = await this.driftClient.placePerpOrder(orderParams);
@@ -1515,6 +1573,9 @@ export class DriftService {
     );
 
     try {
+      // ✅ Ensure high leverage mode is enabled for maximum leverage
+      await this.ensureHighLeverageModeEnabled();
+
       // Create trigger order parameters
       let orderParams: OrderParams;
 
@@ -1546,6 +1607,9 @@ export class DriftService {
           reduceOnly: true,
         }) as OrderParams;
       }
+
+      // ✅ Apply high leverage mode bit flag to enable maximum leverage
+      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
 
       // Place the order directly on-chain
       const txSig = await this.driftClient.placePerpOrder(orderParams);

@@ -140,28 +140,63 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [fetchUserPositions]);
 
+  // State for auto-refresh
+  const [isAutoRefreshing, setIsAutoRefreshing] = useState(false);
+
   // Prevent automatic refresh if drift service is not ready
-  const handleRefreshPositionsAndBalance = useCallback(async () => {
+  const handleRefreshPositionsAndBalance = useCallback(async (isAutoRefresh = false) => {
     if (!hasDriftUserAccount || !driftServiceReady || isDriftInitializing) {
       console.log('⏭️ Holdings: Skipping refresh - drift service not ready');
       return;
     }
 
-    console.log('🔄 Holdings: Force refreshing positions and perp balance');
+    if (isAutoRefresh) {
+      setIsAutoRefreshing(true);
+    }
+
+    console.log(`🔄 Holdings: ${isAutoRefresh ? 'Auto-' : 'Force '}refreshing positions and perp balance`);
 
     try {
-      // Refresh both positions and perp balance in parallel with force refresh
-      const promises = [
-        fetchUserPositions(), // No force refresh parameter needed
-        refreshPerpBalanceOnly()
-      ];
-
-      await Promise.allSettled(promises);
-      console.log('✅ Holdings: Force refresh completed');
+      if (isAutoRefresh) {
+        // For auto-refresh, only refresh positions, not balances
+        await fetchUserPositions();
+      } else {
+        // For manual refresh, refresh both positions and perp balance
+        const promises = [
+          fetchUserPositions(),
+          refreshPerpBalanceOnly()
+        ];
+        await Promise.allSettled(promises);
+      }
+      console.log(`✅ Holdings: ${isAutoRefresh ? 'Auto-' : 'Force '}refresh completed`);
     } catch (error) {
-      console.error('❌ Holdings: Error during force refresh:', error);
+      console.error(`❌ Holdings: Error during ${isAutoRefresh ? 'auto-' : 'force '}refresh:`, error);
+    } finally {
+      if (isAutoRefresh) {
+        setIsAutoRefreshing(false);
+      }
     }
   }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, refreshPerpBalanceOnly]);
+
+  // Auto-refresh positions every 5 seconds when on perps tab and there are active positions
+  useEffect(() => {
+    if (
+      activeTab !== 'perps' || 
+      !hasDriftUserAccount || 
+      !driftServiceReady || 
+      isDriftInitializing ||
+      !positions ||
+      positions.length === 0
+    ) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      handleRefreshPositionsAndBalance(true);
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [activeTab, hasDriftUserAccount, driftServiceReady, isDriftInitializing, positions, handleRefreshPositionsAndBalance]);
 
   // Memoize the tab animation effect
   useEffect(() => {
@@ -294,8 +329,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
-    // Show shimmer when positions are loading and no cached data
-    if (isLoadingPositions && (!positions || positions.length === 0)) {
+    // Show shimmer when positions are loading and no cached data (but not during auto-refresh)
+    if (isLoadingPositions && (!positions || positions.length === 0) && !isAutoRefreshing) {
       return <HoldingsListShimmer />;
     }
 
@@ -321,6 +356,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               closingStatus={getClosingStatusForPosition(position.marketIndex)}
               onDismissClosingStatus={onDismissClosingStatus}
               onRefreshClosingStatus={onRefreshClosingStatus}
+              isAutoRefreshing={isAutoRefreshing}
             />
           ))}
         </View>
@@ -334,7 +370,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isAutoRefreshing]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -385,7 +421,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               <Text style={styles.cashTitle}>Open Positions</Text>
               <TouchableOpacity
                 style={styles.refreshButton}
-                onPress={handleRefreshPositionsAndBalance}
+                onPress={() => handleRefreshPositionsAndBalance(false)}
                 disabled={isLoadingPositions || !driftServiceReady}
               >
                 <Text style={[
