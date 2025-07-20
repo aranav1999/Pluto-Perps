@@ -42,6 +42,7 @@ interface PerpPositionCardProps {
   closingStatus?: 'closing' | 'processing' | 'finalizing' | 'updating';
   onDismissClosingStatus?: () => void;
   onRefreshClosingStatus?: () => Promise<void>;
+  isAutoRefreshing?: boolean;
 }
 
 // Simple token image mapping - no API calls needed
@@ -78,9 +79,24 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   closingStatus,
   onDismissClosingStatus,
   onRefreshClosingStatus,
+  isAutoRefreshing = false,
 }) => {
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
+
+  // Component for shimmer on auto-refresh
+  const ShimmerValue: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 60 }) => {
+    if (isAutoRefreshing) {
+      return (
+        <Shimmer
+          width={width}
+          height={16}
+          style={{ borderRadius: 4 }}
+        />
+      );
+    }
+    return <>{children}</>;
+  };
 
   // 🔍 LOG: Position data being rendered in UI
   console.log(`🔍 PerpPositionCard.render - Position data for UI display:`, {
@@ -311,33 +327,41 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           <View style={styles.perpPositionRow}>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Collateral</Text>
-              <Text style={styles.perpDetailValue}>{formatUsd(position.collateral)}</Text>
+              <ShimmerValue width={70}>
+                <Text style={styles.perpDetailValue}>{formatUsd(position.collateral)}</Text>
+              </ShimmerValue>
             </View>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Entry Price</Text>
-              <Text style={styles.perpDetailValue}>{formatUsd(position.entryPrice)}</Text>
+              <ShimmerValue width={70}>
+                <Text style={styles.perpDetailValue}>{formatUsd(position.entryPrice)}</Text>
+              </ShimmerValue>
             </View>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
               <View style={styles.perpPnlContainer}>
-                <Text
-                  style={[
-                    styles.perpDetailValue,
-                    { color: getProfitColor(position.pnlValue) }
-                  ]}
-                  numberOfLines={1}
-                >
-                  {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
-                </Text>
-                <Text
-                  style={[
-                    styles.perpPnlPercentage,
-                    { color: getProfitColor(position.pnlValue) }
-                  ]}
-                  numberOfLines={1}
-                >
-                  ({position.pnlPercentage.toFixed(2)}%)
-                </Text>
+                <ShimmerValue width={80}>
+                  <Text
+                    style={[
+                      styles.perpDetailValue,
+                      { color: getProfitColor(position.pnlValue) }
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
+                  </Text>
+                </ShimmerValue>
+                <ShimmerValue width={60}>
+                  <Text
+                    style={[
+                      styles.perpPnlPercentage,
+                      { color: getProfitColor(position.pnlValue) }
+                    ]}
+                    numberOfLines={1}
+                  >
+                    ({position.pnlPercentage.toFixed(2)}%)
+                  </Text>
+                </ShimmerValue>
               </View>
             </View>
           </View>
@@ -347,9 +371,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Take Profit</Text>
               <View style={styles.perpEditableValue}>
-                <Text style={styles.perpDetailValue}>
-                  {position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--'}
-                </Text>
+                <ShimmerValue width={60}>
+                  <Text style={styles.perpDetailValue}>
+                    {position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--'}
+                  </Text>
+                </ShimmerValue>
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
@@ -362,9 +388,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Stop Loss</Text>
               <View style={styles.perpEditableValue}>
-                <Text style={styles.perpDetailValue}>
-                  {position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'}
-                </Text>
+                <ShimmerValue width={60}>
+                  <Text style={styles.perpDetailValue}>
+                    {position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'}
+                  </Text>
+                </ShimmerValue>
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
@@ -376,7 +404,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             </View>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Liquidation price</Text>
-              <Text style={styles.perpDetailValue}>{formatUsd(position.liquidationPrice)}</Text>
+              <ShimmerValue width={70}>
+                <Text style={styles.perpDetailValue}>{formatUsd(position.liquidationPrice)}</Text>
+              </ShimmerValue>
             </View>
           </View>
         </View>
