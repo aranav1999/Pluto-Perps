@@ -519,7 +519,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             <View style={styles.actionContainer}>
               {!hasUserAccount && (
                 <Text style={styles.feeNotice}>
-                  A $5 refundable deposit will be charged for perps account.
+                 ~0.035 SOL reclaimable deposit needed for account creation
                 </Text>
               )}
 

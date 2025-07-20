@@ -82,45 +82,15 @@ export const useDrawerHandlers = (
     onClose();
   }, [onClose]);
 
-  const handleGetHelp = useCallback(() => {
-    const emailUrl = 'mailto:build@sendai.fun?subject=Pluto%20Wallet%20Support&body=Hi%2C%20I%20need%20help%20with...';
+  const handleFAQ = useCallback(() => {
+    const faqUrl = 'https://docs.google.com/document/d/1LDBek1feSqv2ymCRkpSX48gLRcM2tfiZ-Z8junLWvfI/edit?tab=t.fre5yjx012o0';
+    Linking.openURL(faqUrl);
+    onClose();
+  }, [onClose]);
 
-    Linking.canOpenURL(emailUrl).then(supported => {
-      if (supported) {
-        Linking.openURL(emailUrl);
-      } else {
-        Alert.alert(
-          'Email Not Available',
-          'Please email us at build@sendai.fun for support.',
-          [
-            {
-              text: 'Copy Email',
-              onPress: () => {
-                Clipboard.setString('build@sendai.fun');
-                Alert.alert('Copied', 'Email address copied to clipboard');
-              }
-            },
-            { text: 'OK' }
-          ]
-        );
-      }
-    }).catch(() => {
-      Alert.alert(
-        'Email Not Available',
-        'Please email us at build@sendai.fun for support.',
-        [
-          {
-            text: 'Copy Email',
-            onPress: () => {
-              Clipboard.setString('build@sendai.fun');
-              Alert.alert('Copied', 'Email address copied to clipboard');
-            }
-          },
-          { text: 'OK' }
-        ]
-      );
-    });
-
+  const handleSupport = useCallback(() => {
+    const supportUrl = 'https://t.me/plutobysend';
+    Linking.openURL(supportUrl);
     onClose();
   }, [onClose]);
 
@@ -345,7 +315,8 @@ export const useDrawerHandlers = (
     handleTermsOfUse,
     handleSocialLink,
     handleReview,
-    handleGetHelp,
+    handleFAQ,
+    handleSupport,
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,

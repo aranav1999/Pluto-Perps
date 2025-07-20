@@ -65,7 +65,8 @@ export interface MenuItemsProps {
 
 export interface SocialLinksProps {
   onReview: () => void;
-  onGetHelp: () => void;
+  onFAQ: () => void;
+  onSupport: () => void;
   onSocialLink: (url: string) => void;
 }
 

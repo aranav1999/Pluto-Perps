@@ -149,7 +149,9 @@ export const styles = StyleSheet.create({
     bottomActions: {
         flexDirection: 'row',
         justifyContent: 'space-between',
+        alignItems: 'stretch',
         paddingVertical: isSmallScreen ? 12 : 20,
+        gap: isSmallScreen ? 6 : 8,
     },
     bottomButton: {
         flexDirection: 'row',
@@ -194,15 +196,17 @@ export const styles = StyleSheet.create({
     },
     reviewButton: {
         backgroundColor: COLORS.brandPrimary,
-        paddingHorizontal: isSmallScreen ? 12 : 16,
-        paddingVertical: isSmallScreen ? 10 : 12,
+        paddingHorizontal: isSmallScreen ? 6 : 8,
+        paddingVertical: isSmallScreen ? 8 : 10,
         borderRadius: 12,
-        flex: 0.45,
+        flex: 1.4,
         elevation: 2,
         shadowColor: COLORS.brandPrimary,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.3,
         shadowRadius: 4,
+        minHeight: isSmallScreen ? 36 : 40,
+        maxHeight: isSmallScreen ? 36 : 40,
     },
     helpButton: {
         backgroundColor: 'rgba(255, 255, 255, 0.1)',
@@ -225,7 +229,7 @@ export const styles = StyleSheet.create({
         gap: isSmallScreen ? 6 : 8,
     },
     reviewButtonText: {
-        fontSize: isSmallScreen ? 13 : 14,
+        fontSize: isSmallScreen ? 11 : 12,
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
@@ -235,6 +239,37 @@ export const styles = StyleSheet.create({
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
+    },
+    // Small FAQ and Support buttons
+    smallButtonsContainer: {
+        flexDirection: 'row',
+        gap: isSmallScreen ? 6 : 8,
+        flex: 1,
+    },
+    smallButton: {
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        paddingHorizontal: isSmallScreen ? 4 : 6,
+        paddingVertical: isSmallScreen ? 8 : 10,
+        borderRadius: 12,
+        flex: 0.8,
+        borderWidth: 1,
+        borderColor: COLORS.brandPrimary,
+        elevation: 1,
+        shadowColor: COLORS.brandPrimary,
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.2,
+        shadowRadius: 3,
+        justifyContent: 'center',
+        alignItems: 'center',
+        minHeight: isSmallScreen ? 36 : 40,
+        maxHeight: isSmallScreen ? 36 : 40,
+    },
+    smallButtonText: {
+        fontSize: isSmallScreen ? 11 : 12,
+        fontWeight: '600',
+        color: COLORS.white,
+        fontFamily: TYPOGRAPHY.fontFamily,
+        textAlign: 'center',
     },
     // Export Wallet Bottom Sheet Styles
     exportBackdrop: {

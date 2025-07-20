@@ -89,7 +89,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     handleTermsOfUse,
     handleSocialLink,
     handleReview,
-    handleGetHelp,
+    handleFAQ,
+    handleSupport,
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,
@@ -312,7 +313,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
           {/* Bottom Section */}
           <SocialLinks
             onReview={handleReview}
-            onGetHelp={handleGetHelp}
+            onFAQ={handleFAQ}
+            onSupport={handleSupport}
             onSocialLink={handleSocialLink}
           />
         </Animated.View>

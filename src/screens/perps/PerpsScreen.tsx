@@ -67,7 +67,7 @@ const DEPOSIT_TOKENS: TokenInfo[] = [
   },
   {
     symbol: 'USDC',
-    name: 'USD Coin',
+    name: 'USDC',
     address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
     decimals: 6,
     logoURI: '',
@@ -1114,7 +1114,7 @@ const PerpsScreen = () => {
         walletBalances={{
           SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
           USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
-          SEND: { balance: actualSendBalance, usdValue: 0 }
+          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
         }}
         tokenImages={tokenImages}
         tokenPrices={{
@@ -1134,10 +1134,10 @@ const PerpsScreen = () => {
         walletBalances={{
           SOL: { balance: walletBalances.sol.toString(), usdValue: walletBalances.sol * 163 },
           USDC: { balance: walletBalances.usdc.toString(), usdValue: walletBalances.usdc },
-          SEND: { balance: '0', usdValue: 0 }
+          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
         }}
         tokenImages={tokenImages}
-        title="Select Payment Method"
+        title="Choose Preferred Token"
         isWithdraw={false}
         tokenOptions={DEPOSIT_TOKENS}
       />
@@ -1192,7 +1192,7 @@ const PerpsScreen = () => {
         walletBalances={{
           SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
           USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
-          SEND: { balance: actualSendBalance, usdValue: 0 }
+          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
         }}
         tokenImages={tokenImages}
         title="Select Token to Withdraw"

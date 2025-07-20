@@ -8,7 +8,8 @@ import { SocialLinksProps } from '../types';
 
 const SocialLinks: React.FC<SocialLinksProps> = ({
   onReview,
-  onGetHelp,
+  onFAQ,
+  onSupport,
   onSocialLink,
 }) => {
   const { t } = useTranslation();
@@ -32,20 +33,21 @@ const SocialLinks: React.FC<SocialLinksProps> = ({
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.bottomButton, styles.helpButton]}
-          onPress={onGetHelp}
+          style={styles.smallButton}
+          onPress={onFAQ}
           activeOpacity={0.7}>
-          <View style={styles.buttonContent}>
-            {/* <Icons.ChatIcon
-              width={20}
-              height={20}
-              color={COLORS.brandPrimary}
-            /> */}
-            <Text
-              style={[styles.bottomButtonText, styles.helpButtonText]}>
-              {t('sideDrawer.getHelp')}
-            </Text>
-          </View>
+          <Text style={styles.smallButtonText}>
+            FAQ
+          </Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity
+          style={styles.smallButton}
+          onPress={onSupport}
+          activeOpacity={0.7}>
+          <Text style={styles.smallButtonText}>
+            Support
+          </Text>
         </TouchableOpacity>
       </View>
 
