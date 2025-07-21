@@ -4,19 +4,17 @@ import {
   Text, 
   TextInput, 
   TouchableOpacity, 
-  ActivityIndicator, 
-  Alert, 
   Animated, 
   KeyboardAvoidingView, 
   Platform,
   SafeAreaView
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { SERVER_URL } from '@env';
-import COLORS from '@/assets/colors';
 import styles from './InviteCodeScreen.styles';
 import AnimatedBackground from '../login-screen/AnimatedBackground';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,7 +27,6 @@ const InviteCodeScreen = () => {
   
   // State management
   const [inviteCode, setInviteCode] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isInputFocused, setIsInputFocused] = useState(false);
@@ -39,6 +36,8 @@ const InviteCodeScreen = () => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
   const successAnim = useRef(new Animated.Value(0)).current;
+  const inputGlowAnim = useRef(new Animated.Value(0)).current;
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
 
   // Refs
   const inputRef = useRef<TextInput>(null);
@@ -67,12 +66,41 @@ const InviteCodeScreen = () => {
     return () => clearTimeout(timer);
   }, []);
 
-  // Clear error when user types
+  // Clear error when user starts typing after an error
+  const [lastInviteCode, setLastInviteCode] = useState('');
   useEffect(() => {
-    if (errorMessage && inviteCode.length > 0) {
+    if (errorMessage && inviteCode !== lastInviteCode) {
       setErrorMessage('');
     }
-  }, [inviteCode, errorMessage]);
+    setLastInviteCode(inviteCode);
+  }, [inviteCode]);
+
+  // Shimmer animation for button
+  const startShimmerAnimation = () => {
+    const animateShimmer = () => {
+      Animated.sequence([
+        Animated.timing(shimmerAnim, { 
+          toValue: 1, 
+          duration: 1000, 
+          useNativeDriver: true 
+        }),
+        Animated.timing(shimmerAnim, { 
+          toValue: 0, 
+          duration: 1000, 
+          useNativeDriver: true 
+        }),
+      ]).start(() => {
+        if (isValidating) {
+          animateShimmer(); // Loop while validating
+        }
+      });
+    };
+    animateShimmer();
+  };
+
+  const stopShimmerAnimation = () => {
+    shimmerAnim.setValue(0);
+  };
 
   // Format invite code input (uppercase, max 8 chars)
   const handleInviteCodeChange = (text: string) => {
@@ -105,6 +133,7 @@ const InviteCodeScreen = () => {
 
     setIsValidating(true);
     setErrorMessage('');
+    startShimmerAnimation();
 
     try {
       console.log('[InviteCodeScreen] Validating invite code:', inviteCode);
@@ -146,12 +175,12 @@ const InviteCodeScreen = () => {
         let errorMsg = data.error || 'Invalid invite code. Please try again.';
         
         // Customize error messages for better UX
-        if (errorMsg.includes('already been used')) {
-          errorMsg = 'This invite code has already been used. Please get a new code.';
+        if (errorMsg.includes('already used') || errorMsg.includes('already been used')) {
+          errorMsg = 'This invite code has already been used by another user.';
         } else if (errorMsg.includes('already used an invite code')) {
           errorMsg = 'Your wallet has already used an invite code. Each wallet can only use one invite code.';
-        } else if (errorMsg.includes('Invalid invite code')) {
-          errorMsg = 'Invalid invite code. Please check and try again.';
+        } else if (errorMsg.includes('Invalid invite code') || errorMsg.includes('invalid') || errorMsg.toLowerCase().includes('not found')) {
+          errorMsg = 'Invalid invite code. Please check your code and try again.';
         }
         
         setErrorMessage(errorMsg);
@@ -175,6 +204,7 @@ const InviteCodeScreen = () => {
       setErrorMessage(errorMsg);
     } finally {
       setIsValidating(false);
+      stopShimmerAnimation();
     }
   };
 
@@ -219,37 +249,74 @@ const InviteCodeScreen = () => {
                 {/* Input Container */}
                 <View style={styles.inputContainer}>
                   <Text style={styles.inputLabel}>Invite Code</Text>
-                  <TextInput
-                    ref={inputRef}
+                  <Animated.View
                     style={[
-                      styles.textInput,
-                      isInputFocused && styles.textInputFocused,
-                      errorMessage && styles.textInputError,
+                      { 
+                        shadowColor: '#3AC1E1',
+                        shadowOpacity: inputGlowAnim,
+                        shadowRadius: inputGlowAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, 24],
+                        }),
+                        shadowOffset: {
+                          width: 0,
+                          height: inputGlowAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 8],
+                          }),
+                        },
+                      }
                     ]}
-                    value={inviteCode}
-                    onChangeText={handleInviteCodeChange}
-                    placeholder="ABCD1234"
-                    placeholderTextColor={COLORS.greyDark}
-                    maxLength={8}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    autoComplete="off"
-                    returnKeyType="done"
-                    onSubmitEditing={handleSubmit}
-                    onFocus={() => setIsInputFocused(true)}
-                    onBlur={() => setIsInputFocused(false)}
-                    editable={!isValidating && !isSuccess}
-                  />
+                  >
+                    <TextInput
+                      ref={inputRef}
+                      style={[
+                        styles.textInput,
+                        isInputFocused && styles.textInputFocused,
+                        errorMessage && styles.textInputError,
+                      ]}
+                      value={inviteCode}
+                      onChangeText={handleInviteCodeChange}
+                      placeholder="XXXXXXXX"
+                      placeholderTextColor="rgba(255, 255, 255, 0.3)"
+                      maxLength={8}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      autoComplete="off"
+                      returnKeyType="done"
+                      onSubmitEditing={handleSubmit}
+                      onFocus={() => {
+                        setIsInputFocused(true);
+                        Animated.timing(inputGlowAnim, {
+                          toValue: 1,
+                          duration: 200,
+                          useNativeDriver: false,
+                        }).start();
+                      }}
+                      onBlur={() => {
+                        setIsInputFocused(false);
+                        Animated.timing(inputGlowAnim, {
+                          toValue: 0,
+                          duration: 200,
+                          useNativeDriver: false,
+                        }).start();
+                      }}
+                      editable={!isValidating && !isSuccess}
+                    />
+                  </Animated.View>
                   
                   {/* Error Message Container */}
-                  <View style={styles.errorContainer}>
+                  <View style={[
+                    styles.errorContainer,
+                    errorMessage && styles.errorContainerVisible
+                  ]}>
                     {errorMessage ? (
                       <Text style={styles.errorText}>{errorMessage}</Text>
                     ) : null}
                   </View>
                 </View>
 
-                {/* Submit Button */}
+                {/* Submit Button with Gradient */}
                 <TouchableOpacity
                   style={[
                     styles.submitButton,
@@ -259,18 +326,45 @@ const InviteCodeScreen = () => {
                   disabled={!isSubmitEnabled}
                   activeOpacity={0.8}
                 >
-                  {isValidating ? (
-                    <ActivityIndicator color={COLORS.white} size="small" />
-                  ) : (
-                    <Text 
+                  <LinearGradient
+                    colors={
+                      isSubmitEnabled 
+                        ? ['#3AC1E1', '#2B9BBF', '#1F7A9D'] // Professional blue gradient
+                        : ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.03)'] // Subtle disabled state
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      borderRadius: 16,
+                    }}
+                  />
+                  {/* Shimmer overlay when validating */}
+                  {isValidating && (
+                    <Animated.View
                       style={[
-                        styles.submitButtonText,
-                        !isSubmitEnabled && styles.submitButtonTextDisabled,
+                        styles.shimmerOverlay,
+                        {
+                          opacity: shimmerAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.3, 0.8],
+                          }),
+                        }
                       ]}
-                    >
-                      Verify Code
-                    </Text>
+                    />
                   )}
+                  <Text 
+                    style={[
+                      styles.submitButtonText,
+                      !isSubmitEnabled && styles.submitButtonTextDisabled,
+                    ]}
+                  >
+                    {isValidating ? 'Verifying...' : 'Verify Code'}
+                  </Text>
                 </TouchableOpacity>
               </>
             ) : (
@@ -292,10 +386,21 @@ const InviteCodeScreen = () => {
                 ]}
               >
                 <View style={styles.successIcon}>
+                  <LinearGradient
+                    colors={['rgba(76, 217, 100, 0.2)', 'rgba(76, 217, 100, 0.05)']}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      borderRadius: 48,
+                    }}
+                  />
                   <Ionicons 
                     name="checkmark" 
-                    size={40} 
-                    color={COLORS.white} 
+                    size={48} 
+                    color="#4CD964" 
                   />
                 </View>
                 <Text style={styles.successText}>
@@ -309,26 +414,7 @@ const InviteCodeScreen = () => {
           </Animated.View>
         </KeyboardAvoidingView>
 
-        {/* Help Text */}
-        {!isSuccess && (
-          <View style={styles.helpContainer}>
-            <Text style={styles.helpText}>
-              Don't have an invite code?{' '}
-              <Text style={styles.helpLink}>Contact our team</Text>
-            </Text>
-          </View>
-        )}
       </SafeAreaView>
-
-      {/* Loading Overlay */}
-      {isLoading && (
-        <View style={styles.loadingOverlay}>
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator color={COLORS.brandPrimary} size="large" />
-            <Text style={styles.loadingText}>Processing...</Text>
-          </View>
-        </View>
-      )}
     </View>
   );
 };

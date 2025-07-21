@@ -316,7 +316,7 @@ export async function generateInviteCodes(req: Request, res: Response) {
 }
 
 /**
- * Check if a wallet has used an invite code (for client-side validation)
+ * Check if a wallet has used an invite code OR exists in users table (for client-side validation)
  * GET /api/invite/check-usage?walletAddress=xxx
  */
 export async function checkInviteCodeUsage(req: Request, res: Response) {
@@ -338,7 +338,7 @@ export async function checkInviteCodeUsage(req: Request, res: Response) {
       });
     }
 
-    console.log(`[InviteCodeController] Checking invite code usage for wallet: ${walletAddress.substring(0, 8)}...`);
+    console.log(`[InviteCodeController] Checking invite code usage and user existence for wallet: ${walletAddress.substring(0, 8)}...`);
 
     // Check if this wallet has used any invite code
     const { data: existingUsage, error: usageError } = await supabase
@@ -358,19 +358,45 @@ export async function checkInviteCodeUsage(req: Request, res: Response) {
 
     const hasUsedCode = existingUsage && existingUsage.length > 0;
 
+    // Check if user exists in users table (wallet address is stored in id field)
+    const { data: existingUser, error: userError } = await supabase
+      .from('users')
+      .select('id, created_at')
+      .eq('id', walletAddress)
+      .limit(1);
+
+    if (userError) {
+      console.error('Error checking user existence:', userError);
+      return res.status(500).json({
+        success: false,
+        error: 'Database error occurred while checking user existence.'
+      });
+    }
+
+    const userExists = existingUser && existingUser.length > 0;
+
+    // User should be allowed if they either used an invite code OR exist in users table
+    const shouldAllowAccess = hasUsedCode || userExists;
+
     // Add debug logging
     console.log(`[InviteCodeController] Query result for ${walletAddress.substring(0, 8)}:`, {
       existingUsage,
       hasUsedCode,
-      resultLength: existingUsage?.length || 0
+      userExists,
+      shouldAllowAccess,
+      inviteResultLength: existingUsage?.length || 0,
+      userResultLength: existingUser?.length || 0
     });
 
     res.status(200).json({
       success: true,
       data: {
-        hasUsedInviteCode: hasUsedCode,
+        hasUsedInviteCode: shouldAllowAccess,
         inviteCode: hasUsedCode ? existingUsage[0].code : null,
-        usedAt: hasUsedCode ? existingUsage[0].used_at : null
+        usedAt: hasUsedCode ? existingUsage[0].used_at : null,
+        userExists: userExists,
+        userCreatedAt: userExists ? existingUser[0].created_at : null,
+        accessReason: hasUsedCode ? 'invite_code' : (userExists ? 'existing_user' : 'none')
       }
     });
 
