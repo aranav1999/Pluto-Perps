@@ -42,6 +42,7 @@ import axios from 'axios';
 import {DriftMarket} from '../types/drift';
 import {TransactionService} from '@/modules/wallet-providers/services/transaction/transactionService';
 import {StandardWallet} from '@/modules/wallet-providers/types';
+import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -144,6 +145,8 @@ export class DriftService {
       subAccountIds: subAccountIdsToUse,
       // ✅ Set activeSubAccountId to the first detected subAccountId (or 0 if none detected)
       activeSubAccountId: subAccountIdsToUse[0],
+      perpMarketIndexes: SUPPORTED_PERP_MARKET_INDICES, // Use correct market indices: [0, 1, 2, 4, 8, 9, 13, 23, 26, 59]
+      spotMarketIndexes: SUPPORTED_PERP_MARKET_INDICES,
     });
   }
 

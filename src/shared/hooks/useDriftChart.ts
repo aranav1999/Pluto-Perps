@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { DriftService } from '../services/driftService';
 import { driftWebSocketService } from '../services/driftWebSocketService';
 import { DriftChartDataProcessor } from '../utils/driftChartDataProcessor';
+import { getMarketIndexBySymbol } from '@/shared/config/markets';
 
 interface UseDriftChartProps {
   symbol: string;
@@ -57,15 +58,14 @@ export const useDriftChart = ({
     
     try {
       if (marketType === 'perp') {
-        // For perp markets, we need to find the market index
-        // This is a simplified version - in reality, you'd need to map symbols to market indices
-        const marketIndexMap: Record<string, number> = {
-          'SOL-PERP': 0,
-          'BTC-PERP': 1,
-          'ETH-PERP': 2,
-          // Add more mappings as needed
-        };
-        return marketIndexMap[symbol] || 0;
+        // Use centralized market mapping to get correct market index
+        const marketIndex = getMarketIndexBySymbol(symbol);
+        if (marketIndex !== undefined) {
+          return marketIndex;
+        }
+        
+        console.warn(`Market index not found for symbol: ${symbol}`);
+        return null;
       }
       return null;
     } catch (error) {

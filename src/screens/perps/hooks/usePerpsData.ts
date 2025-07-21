@@ -6,20 +6,10 @@ import { searchTokens } from '@/modules/data-module/services/tokenService';
 import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { DEFAULT_IMAGES } from '@/shared/config/constants';
+import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
 
-// Hardcoded configuration for the 10 specific markets we want to support
-const SUPPORTED_MARKETS = [
-  'BTC-PERP',
-  'SOL-PERP', 
-  'ETH-PERP',
-  'SUI-PERP',
-  'WIF-PERP',
-  'TAO-PERP',
-  'XRP-PERP',
-  'BNB-PERP',
-  '1MBONK-PERP',
-  'HYPE-PERP'
-] as const;
+// Extract just the symbols for easy reference
+const SUPPORTED_MARKETS = SUPPORTED_MARKET_INDICES.map(m => m.symbol);
 
 // Hardcoded token addresses for our supported markets
 const HARDCODED_TOKEN_ADDRESSES: Record<string, string> = {
@@ -52,16 +42,17 @@ const HARDCODED_TOKEN_IMAGES: Record<string, any> = {
 };
 
 // Create placeholder markets with hardcoded names and basic data - memoized to prevent recreation
-const PLACEHOLDER_MARKETS: DriftMarket[] = SUPPORTED_MARKETS.map((tickerId, index) => {
-  const baseCurrency = tickerId.replace('-PERP', '');
+// CRITICAL: Use actual market indices from Drift SDK, NOT array indices
+const PLACEHOLDER_MARKETS: DriftMarket[] = SUPPORTED_MARKET_INDICES.map((marketConfig) => {
+  const baseCurrency = marketConfig.baseAssetSymbol;
   return {
-    ticker_id: tickerId,
+    ticker_id: marketConfig.symbol,
     base_currency: baseCurrency,
     quote_currency: 'USD',
     last_price: '0.00', // Placeholder price
     quote_volume: '0', // Placeholder volume
     product_type: 'PERP',
-    contract_index: index,
+    contract_index: marketConfig.marketIndex, // ✅ FIXED: Use actual market index from Drift SDK
     // Add other required fields with placeholder values
     base_volume: '0',
     bid: '0.00',

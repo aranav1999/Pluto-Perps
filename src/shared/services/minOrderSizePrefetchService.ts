@@ -1,19 +1,7 @@
 import { minOrderSizeCache } from './minOrderSizeCache';
 import { unifiedDriftManager } from './unifiedDriftManager';
-
-// Market index mapping for supported markets (from usePerpsData.ts)
-const SUPPORTED_MARKET_INDICES = [
-  { symbol: 'BTC-PERP', marketIndex: 1 },
-  { symbol: 'SOL-PERP', marketIndex: 0 },
-  { symbol: 'ETH-PERP', marketIndex: 2 },
-  { symbol: 'SUI-PERP', marketIndex: 3 },
-  { symbol: 'WIF-PERP', marketIndex: 4 },
-  { symbol: 'TAO-PERP', marketIndex: 5 },
-  { symbol: 'XRP-PERP', marketIndex: 6 },
-  { symbol: 'BNB-PERP', marketIndex: 7 },
-  { symbol: '1MBONK-PERP', marketIndex: 8 },
-  { symbol: 'HYPE-PERP', marketIndex: 9 },
-] as const;
+import { dataPrefetchService } from './dataPrefetchService';
+import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
 
 class MinOrderSizePrefetchService {
   private static instance: MinOrderSizePrefetchService;
@@ -84,7 +72,6 @@ class MinOrderSizePrefetchService {
       let marketsData: Array<{ symbol: string; marketIndex: number; price: number }> = [];
       try {
         // Try to get market prices from data prefetch service
-        const { dataPrefetchService } = await import('./dataPrefetchService');
         const prefetchedData = dataPrefetchService.getPrefetchedData();
         
         if (prefetchedData.isReady && prefetchedData.markets) {

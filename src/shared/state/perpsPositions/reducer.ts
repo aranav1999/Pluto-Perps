@@ -8,6 +8,7 @@ import {
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
+import { getBaseSymbolByMarketIndex } from '@/shared/config/markets';
 import { 
   calculateEntryPrice,
   convertToNumber,
@@ -430,31 +431,35 @@ const getMarketSymbol = (marketIndex: number, driftService: any): string => {
     console.warn(`Failed to get market symbol for index ${marketIndex}:`, error);
   }
   
-  // Fallback to hardcoded map if needed
-  const marketMap: Record<number, string> = {
-    0: 'SOL',
-    1: 'BTC', 
-    2: 'ETH',
+  // Try centralized market mapping first
+  const centralizedSymbol = getBaseSymbolByMarketIndex(marketIndex);
+  if (centralizedSymbol) {
+    console.log(`📋 Using centralized symbol for market index ${marketIndex}: ${centralizedSymbol}`);
+    return centralizedSymbol;
+  }
+
+  // Fallback to legacy hardcoded map for unsupported markets
+  const legacyMarketMap: Record<number, string> = {
     3: 'APT',
-    4: 'DOGE',
-    5: 'AVAX',
-    6: 'MATIC',
+    5: 'AVAX', // Note: was POL in SDK
+    6: 'MATIC', 
     7: 'OP',
-    8: 'ARB',
-    9: 'NEAR',
     10: 'JTO',
-    11: 'WIF',
+    11: 'RENDER',
     12: 'JUP',
-    13: 'PYTH',
-    14: 'TIA',
-    15: 'BONK',
-    16: 'W',
-    17: 'TNSR',
-    18: 'DRIFT',
+    14: 'HNT',
+    15: 'INJ',
+    16: 'LINK',
+    17: 'RLB',
+    18: 'PYTH',
+    19: 'TIA',
+    20: 'JTO',
+    21: 'WEN',
+    22: 'TNSR',
   };
   
-  console.log(`📋 Using fallback symbol for market index ${marketIndex}: ${marketMap[marketIndex] || 'UNKNOWN'}`);
-  return marketMap[marketIndex] || 'UNKNOWN';
+  console.log(`📋 Using legacy fallback symbol for market index ${marketIndex}: ${legacyMarketMap[marketIndex] || 'UNKNOWN'}`);
+  return legacyMarketMap[marketIndex] || 'UNKNOWN';
 };
 
 const perpsPositionsSlice = createSlice({

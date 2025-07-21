@@ -1,3 +1,5 @@
+import { getSymbolByMarketIndex } from '@/shared/config/markets';
+
 export interface DriftOrderbookData {
   bids: Array<[number, number]>; // [price, size]
   asks: Array<[number, number]>; // [price, size]
@@ -199,16 +201,11 @@ export class DriftWebSocketService {
       if (channelParts.length >= 3) {
         const [channelType, marketType, marketIndex] = channelParts;
         
-        // Map market index to market name
-        const marketMap: { [key: string]: string } = {
-          '0': 'SOL-PERP',
-          '1': 'BTC-PERP',
-          '2': 'ETH-PERP',
-          '3': 'APT-PERP',
-          // Add more mappings as needed
-        };
+        // Map market index to market name using centralized mapping
+        const marketIndexNum = parseInt(marketIndex);
+        const symbol = getSymbolByMarketIndex(marketIndexNum);
         
-        const marketName = marketMap[marketIndex] || `${marketType.toUpperCase()}-${marketIndex}`;
+        const marketName = symbol || `${marketType.toUpperCase()}-${marketIndex}`;
         
         return {
           channel: channelType,

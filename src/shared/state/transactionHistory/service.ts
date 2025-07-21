@@ -1,5 +1,6 @@
 import { TransactionHistoryResponse } from './types';
 import { HELIUS_API_KEY, HELIUS_STAKED_API_KEY, BIRDEYE_API_KEY } from '@env';
+import { getBaseSymbolByMarketIndex } from '@/shared/config/markets';
 const BIRDEYE_BASE_URL = 'https://public-api.birdeye.so';
 
 // List of tokens to filter out (user says they never did USDT transactions)
@@ -480,30 +481,34 @@ export const convertDriftOrderToBirdeyeTransaction = (driftOrder: any): any => {
     oracleOffset
   } = driftOrder;
 
-  // Determine the token symbol based on market index (simplified mapping)
+  // Determine the token symbol based on market index using centralized mapping
   const getMarketSymbol = (marketIndex: number): string => {
-    const marketMap: Record<number, string> = {
-      0: 'SOL',
-      1: 'BTC',
-      2: 'ETH',
+    // Use centralized market mapping for supported markets
+    const baseSymbol = getBaseSymbolByMarketIndex(marketIndex);
+    if (baseSymbol) {
+      return baseSymbol;
+    }
+
+    // Fallback for unsupported markets (legacy mapping for backwards compatibility)
+    const legacyMarketMap: Record<number, string> = {
       3: 'APT',
-      4: 'DOGE',
-      5: 'AVAX',
+      5: 'AVAX', // Note: was POL in SDK but keeping legacy for transaction history
       6: 'MATIC',
       7: 'OP',
-      8: 'ARB',
-      9: 'NEAR',
       10: 'JTO',
-      11: 'WIF',
+      11: 'RENDER',
       12: 'JUP',
-      13: 'PYTH',
-      14: 'TIA',
-      15: 'BONK',
-      16: 'W',
-      17: 'TNSR',
-      18: 'DRIFT'
+      14: 'HNT',
+      15: 'INJ',
+      16: 'LINK',
+      17: 'RLB',
+      18: 'PYTH',
+      19: 'TIA',
+      20: 'JTO',
+      21: 'WEN',
+      22: 'TNSR'
     };
-    return marketMap[marketIndex] || 'UNKNOWN';
+    return legacyMarketMap[marketIndex] || 'UNKNOWN';
   };
 
   const marketSymbol = getMarketSymbol(marketIndex);
