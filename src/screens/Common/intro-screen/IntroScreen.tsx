@@ -7,14 +7,14 @@ import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
+import { SERVER_URL } from '@env';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 
 export default function IntroScreen() {
   const navigation = useAppNavigation();
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'LoginOptions' | null>(null);
+  const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' | null>(null);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
 
@@ -78,7 +78,7 @@ export default function IntroScreen() {
 
   useEffect(() => {
     const checkAuthStatus = async () => {
-      setIsCheckingAuth(true);
+      console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
 
       // Determine authentication status first
       let isAuthenticated = isLoggedIn && !!walletAddress;
@@ -94,22 +94,66 @@ export default function IntroScreen() {
           isAuthenticated = false;
         }
       }
+
+      let finalDestination: 'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' = 'LoginOptions';
+
+      if (isAuthenticated && walletAddress) {
+        // Check invite code status for authenticated users
+        try {
+          console.log('[IntroScreen] Checking invite code status for authenticated user...');
+          const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
+          const response = await fetch(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          });
+          
+          const data = await response.json();
+          console.log('[IntroScreen] Invite code check response:', data);
+          
+          if (data.success && data.data.hasUsedInviteCode) {
+            console.log('[IntroScreen] User has used invite code, going to MainTabs');
+            finalDestination = 'MainTabs';
+          } else {
+            console.log('[IntroScreen] User needs invite code, going to InviteCodeScreen');
+            finalDestination = 'InviteCodeScreen';
+          }
+        } catch (error) {
+          console.error('[IntroScreen] Error checking invite code:', error);
+          // If error, default to invite screen to be safe
+          finalDestination = 'InviteCodeScreen';
+        }
+      }
       
-      setDestinationScreen(isAuthenticated ? 'MainTabs' : 'LoginOptions');
+      setDestinationScreen(finalDestination);
       
       // Allow intro fade animation to complete
       await new Promise(resolve => setTimeout(resolve, 800));
 
-      // Now, start the screen transition
-      if (isAuthenticated) {
-        console.log('User is authenticated, transitioning to MainTabs.');
+      // Now, start the smooth screen transition
+      if (finalDestination === 'MainTabs') {
+        console.log('[IntroScreen] Transitioning to MainTabs');
         startTransitionToMainTabs();
+      } else if (finalDestination === 'InviteCodeScreen') {
+        console.log('[IntroScreen] Transitioning to InviteCodeScreen');
+        // Use smooth transition to InviteCodeScreen
+        Animated.timing(animatedValue, {
+          toValue: 0.5,
+          duration: 500,
+          useNativeDriver: false,
+        }).start(() => {
+          setTimeout(() => {
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'InviteCodeScreen' }],
+            });
+          }, 100);
+        });
       } else {
-        console.log('User not authenticated, navigating to LoginOptions.');
+        console.log('[IntroScreen] Transitioning to LoginOptions');
         startTransitionToLogin();
       }
-      
-      setIsCheckingAuth(false);
     };
 
     checkAuthStatus();
@@ -131,7 +175,7 @@ export default function IntroScreen() {
     outputRange: [
       0,
       0,
-      destinationScreen === 'LoginOptions' ? 1 : 0, // Full opacity for LoginScreen
+      destinationScreen === 'LoginOptions' || destinationScreen === 'InviteCodeScreen' ? 1 : 0, // Full opacity for LoginScreen/InviteScreen
       destinationScreen === 'MainTabs' ? 1 : 1 // Full opacity for MainTabs
     ],
     extrapolate: 'clamp',

@@ -21,7 +21,7 @@ import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
-import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, WebViewScreen, QrScannerScreen, ReferralScreen, LeverageScreen } from '@/screens';
+import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeScreen, WebViewScreen, QrScannerScreen, ReferralScreen, LeverageScreen } from '@/screens';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 import { StopLossScreen } from '@/screens/perps';
@@ -29,6 +29,7 @@ import { StopLossScreen } from '@/screens/perps';
 export type RootStackParamList = {
   IntroScreen: undefined;
   LoginOptions: undefined;
+  InviteCodeScreen: undefined;
   MainTabs: undefined;
   CoinDetailPage: undefined;
   Blink: undefined;
@@ -227,6 +228,14 @@ export default function RootNavigator() {
               gestureEnabled: false, // Disable swipe back gesture
             }}
           />
+          <Stack.Screen
+            name="InviteCodeScreen"
+            component={InviteCodeScreen}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
           <Stack.Screen name="Pumpfun" component={PumpfunScreen} />
           <Stack.Screen name="LaunchedTokens" component={LaunchedTokensScreen} />
           <Stack.Screen name="TokenMill" component={TokenMillScreen} />
@@ -269,6 +278,14 @@ export default function RootNavigator() {
           <Stack.Screen
             name="LoginOptions"
             component={LoginScreen}
+            options={{
+              ...customTransition,
+              gestureEnabled: false, // Disable swipe back gesture
+            }}
+          />
+          <Stack.Screen
+            name="InviteCodeScreen"
+            component={InviteCodeScreen}
             options={{
               ...customTransition,
               gestureEnabled: false, // Disable swipe back gesture

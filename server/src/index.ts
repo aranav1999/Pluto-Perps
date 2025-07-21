@@ -23,6 +23,7 @@ import referralRoutes from './routes/referralRoutes';
 import socialShareRoutes from './routes/socialShareRoutes';
 import notificationRoutes from './routes/notificationRoutes';
 import walletCustomizationRoutes from './routes/walletCustomizationRoutes';
+import inviteCodeRoutes from './routes/inviteCodeRoutes';
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -57,6 +58,7 @@ app.use('/api/referrals', referralRoutes);
 app.use('/api/social-share', socialShareRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/wallet', walletCustomizationRoutes);
+app.use('/api/invite', inviteCodeRoutes);
 // General catch-all route should be last
 
 // Add profile routes that map to user controller functions

@@ -1,0 +1,24 @@
+import express, { RequestHandler } from 'express';
+import * as InviteCodeController from '../controllers/inviteCodeController';
+
+const router = express.Router();
+
+// Validate an invite code and mark it as used
+// POST /api/invite/validate
+// Body: { code: string, walletAddress: string }
+router.post('/validate', InviteCodeController.validateInviteCode as unknown as RequestHandler);
+
+// Get invite code statistics (for admin/monitoring)
+// GET /api/invite/stats
+router.get('/stats', InviteCodeController.getInviteCodeStats as unknown as RequestHandler);
+
+// Check if a wallet has already used an invite code
+// GET /api/invite/check-usage?walletAddress=xxx
+router.get('/check-usage', InviteCodeController.checkInviteCodeUsage as unknown as RequestHandler);
+
+// Generate new invite codes (admin endpoint)
+// POST /api/invite/generate
+// Body: { count?: number } (defaults to 100, max 1000)
+router.post('/generate', InviteCodeController.generateInviteCodes as unknown as RequestHandler);
+
+export default router;

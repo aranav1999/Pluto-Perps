@@ -27,8 +27,10 @@ export default function LoginScreen() {
   const navigation = useAppNavigation();
   const dispatch = useDispatch();
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
+  const walletAddress = useSelector((state: RootState) => state.auth.address);
   const { auth: authConfig } = useCustomization();
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [isFreshLogin, setIsFreshLogin] = useState(false);
   const analytics = useAnalytics();
 
   // Animation values
@@ -110,35 +112,15 @@ export default function LoginScreen() {
     loadAppInfo();
   }, []);
 
-  // Immediately check if we're already logged in before any animations
-  // or component mounting logic happens
-  if (isLoggedIn) {
-    console.log('[LoginScreen] User is already logged in, navigating to MainTabs immediately');
-    // Use setTimeout to ensure this happens after initial render
-    setTimeout(() => {
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'MainTabs' }],
-      });
-    }, 0);
-  }
+  // Note: Navigation logic moved to useEffect to avoid race conditions
 
-  useEffect(() => {
-    // If already logged in, navigate to MainTabs immediately
-    if (isLoggedIn) {
-      console.log('[LoginScreen] User already logged in, navigating to MainTabs');
-      // Use navigation.reset to avoid having LoginScreen in the navigation stack
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'MainTabs' }],
-      });
-    }
-  }, [isLoggedIn, navigation]);
+  // Note: Invite code check moved to handleWalletConnected for fresh logins only
 
   const handleWalletConnected = async (info: { provider: string; address: string }) => {
     console.log('[LoginScreen] Wallet connected:', info);
     console.log('[LoginScreen] Setting isAuthenticating to TRUE');
     setIsAuthenticating(true);
+    setIsFreshLogin(true); // Mark this as a fresh login
 
     // Track wallet connection event
     analytics.trackWalletConnected({
@@ -227,6 +209,9 @@ export default function LoginScreen() {
           address: info.address,
         }),
       );
+
+      // Navigation will be handled by IntroScreen (restoring original flow)
+      console.log('[LoginScreen] Login successful - IntroScreen will handle navigation');
 
       // Start data prefetching for the logged-in user with delay
       setTimeout(() => {

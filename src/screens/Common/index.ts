@@ -1,6 +1,7 @@
 // Common Screens
 export * from './login-screen';
 export * from './intro-screen';
+export * from './invite-code-screen';
 export { default as DeleteAccountConfirmationScreen } from './DeleteAccountConfirmationScreen';
 export { default as WebViewScreen } from './WebViewScreen';
 export { default as BrowserScreen } from './BrowserScreen';
