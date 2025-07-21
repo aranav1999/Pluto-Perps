@@ -338,7 +338,7 @@ export async function checkInviteCodeUsage(req: Request, res: Response) {
       });
     }
 
-    console.log(`[InviteCodeController] Checking invite code usage and user existence for wallet: ${walletAddress.substring(0, 8)}...`);
+    console.log(`[InviteCodeController] Checking invite code usage and old_users table existence for wallet: ${walletAddress.substring(0, 8)}...`);
 
     // Check if this wallet has used any invite code
     const { data: existingUsage, error: usageError } = await supabase
@@ -358,9 +358,9 @@ export async function checkInviteCodeUsage(req: Request, res: Response) {
 
     const hasUsedCode = existingUsage && existingUsage.length > 0;
 
-    // Check if user exists in users table (wallet address is stored in id field)
+    // Check if user exists in old_users table (wallet address is stored in id field)
     const { data: existingUser, error: userError } = await supabase
-      .from('users')
+      .from('old_users')
       .select('id, created_at')
       .eq('id', walletAddress)
       .limit(1);
@@ -375,7 +375,7 @@ export async function checkInviteCodeUsage(req: Request, res: Response) {
 
     const userExists = existingUser && existingUser.length > 0;
 
-    // User should be allowed if they either used an invite code OR exist in users table
+    // User should be allowed if they either used an invite code OR exist in old_users table
     const shouldAllowAccess = hasUsedCode || userExists;
 
     // Add debug logging
