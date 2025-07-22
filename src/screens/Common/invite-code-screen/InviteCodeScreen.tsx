@@ -333,9 +333,9 @@ const InviteCodeScreen = () => {
                 {/* Header */}
                 <View style={styles.headerContainer}>
                   <Text style={styles.titleText}>Enter Invite Code</Text>
-                  <Text style={styles.subtitleText}>
+                  {/* <Text style={styles.subtitleText}>
                     You need a valid invite code to access the app
-                  </Text>
+                  </Text> */}
                 </View>
 
                 {/* Input Container */}
@@ -633,7 +633,7 @@ const InviteCodeScreen = () => {
                     </View>
                     <Text style={styles.drawerSuccessTitle}>You're on the list!</Text>
                     <Text style={styles.drawerSuccessText}>
-                      We'll notify you when Pluto Mobile is available.
+                    We'll notify you when Pluto is ready for you 🐶
                     </Text>
                   </View>
                 )}
