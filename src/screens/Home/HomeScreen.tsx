@@ -25,7 +25,7 @@ import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
-import { NetWorthShimmer } from '@/shared/components';
+import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
@@ -71,6 +71,14 @@ export default function HomeScreen() {
   const [toastIsError, setToastIsError] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
+
+  // Drift service initialization completion state
+  const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
+  const [wasPerpLoading, setWasPerpLoading] = useState(false);
+  const [hasShownCompletion, setHasShownCompletion] = useState(false);
+  
+  // Track if this is initial app startup (first time loading) vs subsequent refreshes
+  const [isInitialAppLoad, setIsInitialAppLoad] = useState(true);
 
   // Toast functions to pass down to components
   const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
@@ -152,16 +160,7 @@ export default function HomeScreen() {
     }
   }, [portfolioState.isInitialized, portfolioState.lastUpdated, walletAddress, loading, dispatch]);
 
-  // ✅ Clear cached balances when fresh data comes in to ensure UI shows correct values
-  useEffect(() => {
-    if (portfolioState.lastUpdated && portfolioState.isInitialized) {
-      console.log('🔄 HomeScreen: Fresh portfolio data received, clearing cached balances');
-      // Reset cached values to force using fresh Redux data
-      setCachedSpotBalance(0);
-      setCachedPerpBalance(0);
-      setHasLoadedFromCache(false);
-    }
-  }, [portfolioState.lastUpdated, portfolioState.isInitialized]);
+  // Note: Removed cached balance clearing effect - using Redux state directly
 
 
 
@@ -214,45 +213,55 @@ export default function HomeScreen() {
     return solValue + tokenValue;
   }, [solValue, birdeyeData.tokens]);
 
-  // ✅ Stable balance states that prioritize cached data
-  const [cachedSpotBalance, setCachedSpotBalance] = useState<number>(0);
-  const [cachedPerpBalance, setCachedPerpBalance] = useState<number>(0);
-  const [hasLoadedFromCache, setHasLoadedFromCache] = useState<boolean>(false);
+  // Note: Removed cached balance states - now using Redux as single source of truth
 
-  // ✅ Initialize cached values on mount if data is already available
+  // Note: Removed cached balance initialization effects - using Redux state directly
+
+  // Track initial perps loading completion for smooth animation transition
   React.useEffect(() => {
-    if (spotWalletValue > 0 && cachedSpotBalance === 0) {
-      setCachedSpotBalance(spotWalletValue);
-      setHasLoadedFromCache(true);
+    if (perpBalanceLoading && isInitialAppLoad && spotWalletValue > 0) {
+      setWasPerpLoading(true);
+      setPerpLoadingCompleted(false);
+      setHasShownCompletion(false);
+    } else if (wasPerpLoading && !perpBalanceLoading && hasPerpUserAccount && !hasShownCompletion && isInitialAppLoad) {
+      // Initial perps loading just completed successfully - only show once
+      setPerpLoadingCompleted(true);
+      setHasShownCompletion(true);
+      // Mark that initial app load is complete
+      setIsInitialAppLoad(false);
+      // Don't reset automatically - let the animation component handle it
     }
-  }, []);
+  }, [perpBalanceLoading, isInitialAppLoad, hasPerpUserAccount, spotWalletValue, wasPerpLoading, hasShownCompletion]);
 
+  // Mark initial app load as complete when any meaningful data loading finishes
   React.useEffect(() => {
-    if (perpBalance !== undefined && perpBalance > 0 && cachedPerpBalance === 0) {
-      setCachedPerpBalance(perpBalance);
-      setHasLoadedFromCache(true);
+    if (isInitialAppLoad && isInitialized && !loading) {
+      // Give some time for perps loading to potentially start, then mark as complete
+      const timer = setTimeout(() => {
+        if (!perpBalanceLoading) {
+          console.log('📱 Initial app load completed (no active perps loading)');
+          setIsInitialAppLoad(false);
+        }
+      }, 2000); // Wait 2 seconds for perps loading to potentially start
+      
+      return () => clearTimeout(timer);
     }
-  }, []);
+  }, [isInitialAppLoad, isInitialized, loading, perpBalanceLoading]);
 
-  // ✅ Set hasLoadedFromCache to true once we've completed initial data loading (even with zero balance)
-  React.useEffect(() => {
-    if (!loading && isInitialized && !hasLoadedFromCache) {
-      setHasLoadedFromCache(true);
-    }
-  }, [loading, isInitialized, hasLoadedFromCache]);
+  // ✅ Use Redux values directly as single source of truth with safeguards
+  const stableSpotBalance = typeof spotWalletValue === 'number' ? spotWalletValue : 0;
+  const stablePerpBalance = typeof perpBalance === 'number' ? perpBalance : 0;
 
-  // ✅ Stable values for BalanceSection - always show cached data
-  const stableSpotBalance = cachedSpotBalance > 0 ? cachedSpotBalance : spotWalletValue;
-  const stablePerpBalance = cachedPerpBalance !== undefined ? cachedPerpBalance : perpBalance || 0;
-
-  // ✅ Smart loading state - only show loading if we don't have any cached data
-  const balanceSectionIsLoading = !hasLoadedFromCache && (loading || perpBalanceLoading) && stableSpotBalance === 0 && stablePerpBalance === 0;
+  // ✅ Smart loading state - show loading during initial data fetch or when values are genuinely loading
+  // Only show loading if we're initialized but still fetching data and have no meaningful balance data
+  const balanceSectionIsLoading = (loading || perpBalanceLoading) && isInitialized && stableSpotBalance === 0 && stablePerpBalance === 0;
 
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;
 
-  // ✅ Smart loading for net worth - only show shimmer if no cached data exists
-  const showNetWorthShimmer = loading && displayTotalValue === 0 && !hasLoadedFromCache;
+  // ✅ Smart loading for net worth - show shimmer during initial load when no data exists
+  // Add safeguard to ensure we have meaningful total value before hiding shimmer
+  const showNetWorthShimmer = loading && (displayTotalValue === 0 || displayTotalValue === null || displayTotalValue === undefined) && isInitialized;
 
   // Animation value for 3D transform effect
   const screenAnimation = useRef(new Animated.Value(0)).current;
@@ -317,37 +326,18 @@ export default function HomeScreen() {
     if (walletAddress) {
       console.log('🔄 HomeScreen: Comprehensive manual refresh triggered (spot + perp data)');
 
-      // Clear cached balances to ensure fresh data is shown
-      setCachedSpotBalance(0);
-      setCachedPerpBalance(0);
-      setHasLoadedFromCache(false);
-
       // Use the comprehensive refresh that includes both spot and perp data
       await refreshAllData();
     }
   }, [refreshAllData, walletAddress]);
 
-  // ✅ Update cached balances when fresh data arrives, but be smart about it
-  useEffect(() => {
-    // Only update cached spot balance if we have a meaningful value
-    if (spotWalletValue > 0 && spotWalletValue !== cachedSpotBalance) {
-      setCachedSpotBalance(spotWalletValue);
-      setHasLoadedFromCache(true);
-    }
-  }, [spotWalletValue, cachedSpotBalance]);
-
-  useEffect(() => {
-    // Only update cached perp balance if we have a meaningful value or confirmed zero
-    if ((perpBalance > 0 || hasPerpUserAccount) && perpBalance !== cachedPerpBalance) {
-      setCachedPerpBalance(perpBalance);
-      setHasLoadedFromCache(true);
-    }
-  }, [perpBalance, cachedPerpBalance, hasPerpUserAccount]);
+  // Note: Removed cached balance update effects - using Redux state directly
 
   // Smooth transition animation when loading state changes
   useEffect(() => {
-    // Only show loading animations if we don't have any cached data
-    const shouldShowLoadingAnimation = loading && !hasLoadedFromCache && displayTotalValue === 0;
+    // Show loading animations during initial data load when no portfolio data exists
+    // Add safeguards for edge cases during app startup
+    const shouldShowLoadingAnimation = loading && isInitialized && (displayTotalValue === 0 || displayTotalValue === null || displayTotalValue === undefined);
 
     if (shouldShowLoadingAnimation) {
       // Show dog animation, hide net worth and holdings
@@ -397,12 +387,12 @@ export default function HomeScreen() {
         ]),
       ]).start();
     }
-  }, [loading, hasLoadedFromCache, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
+  }, [loading, isInitialized, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
 
   // Smooth entrance animation for holdings section - always show for both empty and populated wallets
   useEffect(() => {
-    // Show holdings section when not loading and we have loaded from cache or have data
-    if (!loading && (hasLoadedFromCache || portfolioTokensCount >= 0)) {
+    // Show holdings section when not loading and we have initialized data
+    if (!loading && isInitialized && portfolioTokensCount >= 0) {
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -421,7 +411,7 @@ export default function HomeScreen() {
 
       return () => clearTimeout(timer);
     }
-  }, [portfolioTokensCount, loading, hasLoadedFromCache, holdingsSectionOpacity, holdingsSectionTranslateY]);
+  }, [portfolioTokensCount, loading, isInitialized, holdingsSectionOpacity, holdingsSectionTranslateY]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
@@ -872,14 +862,31 @@ export default function HomeScreen() {
                   </>
                 )}
               </View>
+
+              {/* Fixed height container for loading indicator to prevent layout shifts */}
+              <View style={{ height: 20, justifyContent: 'center', alignItems: 'center', marginTop: 12 }}>
+                <BalanceLoadingIndicator
+                  show={(perpBalanceLoading && isInitialAppLoad && !showNetWorthShimmer && (spotWalletValue > 0 || stableSpotBalance > 0)) || perpLoadingCompleted}
+                  message={"setting up your perps account"}
+                  isComplete={perpLoadingCompleted}
+                  onComplete={() => {
+                    console.log('Initial perps account setup animation completed!');
+                    // Reset the completion state immediately since animation is truly done
+                    setPerpLoadingCompleted(false);
+                    setWasPerpLoading(false);
+                  }}
+                />
+              </View>
             </View>
 
             {/* Send, Receive, and Deposit Buttons */}
-            <HeaderActions
-              onSend={handleSendPress}
-              onReceive={handleReceivePress}
-              onDeposit={handleDeposit}
-            />
+            <View style={{ marginTop: 8 }}>
+              <HeaderActions
+                onSend={handleSendPress}
+                onReceive={handleReceivePress}
+                onDeposit={handleDeposit}
+              />
+            </View>
 
             {/* Holdings Section with Tabs */}
             <Animated.View
