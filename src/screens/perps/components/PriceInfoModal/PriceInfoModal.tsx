@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, Modal, TouchableOpacity } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { DriftMarket } from '@/shared/types/drift';
+import { Shimmer } from '@/shared/components';
 import axios from 'axios';
 import styles from './styles';
+import COLORS from '@/assets/colors';
 
 interface PriceInfoModalProps {
   visible: boolean;
@@ -63,23 +67,136 @@ const InfoRow = ({
   value: string;
   valueColor?: string;
   isLoading?: boolean;
-}) => (
-  <View style={styles.infoRow}>
-    {isLoading ? (
-      <>
-        <View style={styles.skeletonLabel} />
-        <View style={styles.skeletonValue} />
-      </>
-    ) : (
-      <>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={[styles.infoValue, valueColor ? { color: valueColor } : {}]}>
-          {value}
-        </Text>
-      </>
-    )}
-  </View>
-);
+}) => {
+  const shouldHighlight = valueColor === COLORS.successGreen || valueColor === COLORS.errorRed;
+  
+  // Determine shimmer sizes based on label type
+  const getShimmerSizes = (label: string) => {
+    switch (label) {
+      case 'Mark / Oracle':
+        return { labelWidth: 75, valueWidth: 90 };
+      case 'Open Interest':
+        return { labelWidth: 80, valueWidth: 70 };
+      case '24h Volume':
+        return { labelWidth: 70, valueWidth: 75 };
+      case 'Funding / Countdown':
+        return { labelWidth: 100, valueWidth: 85 };
+      default:
+        return { labelWidth: 70, valueWidth: 80 };
+    }
+  };
+
+  const { labelWidth, valueWidth } = getShimmerSizes(label);
+  
+  return (
+    <View style={[
+      styles.infoRow,
+      shouldHighlight && styles.infoRowHighlight
+    ]}>
+      {isLoading ? (
+        <>
+          <Shimmer
+            width={labelWidth}
+            height={12}
+            style={{ borderRadius: 6, marginBottom: 6 }}
+          />
+          <Shimmer
+            width={valueWidth}
+            height={16}
+            style={{ borderRadius: 8 }}
+          />
+        </>
+      ) : (
+        <>
+          <Text style={styles.infoLabel}>{label}</Text>
+          <Text 
+            style={[
+              styles.infoValue, 
+              valueColor ? { color: valueColor } : {},
+              shouldHighlight && { fontWeight: '700' } // Make profit/loss values bolder
+            ]}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+          >
+            {value}
+          </Text>
+        </>
+      )}
+    </View>
+  );
+};
+
+const FundingCountdownRow = ({
+  fundingRate,
+  countdown,
+  isLoading,
+}: {
+  fundingRate: number;
+  countdown: string;
+  isLoading: boolean;
+}) => {
+  const shouldHighlight = fundingRate !== 0;
+  const fundingColor = fundingRate >= 0 ? COLORS.successGreen : COLORS.errorRed;
+  
+  return (
+    <View style={[
+      styles.infoRow,
+      shouldHighlight && styles.infoRowHighlight
+    ]}>
+      {isLoading ? (
+        <>
+          <Shimmer
+            width={100}
+            height={12}
+            style={{ borderRadius: 6, marginBottom: 6 }}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+            <Shimmer
+              width={50}
+              height={16}
+              style={{ borderRadius: 8 }}
+            />
+            <Shimmer
+              width={35}
+              height={10}
+              style={{ borderRadius: 5 }}
+            />
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={styles.infoLabel}>Funding / Countdown</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' }}>
+            <Text 
+              style={[
+                styles.infoValue, 
+                { color: fundingColor },
+                { fontWeight: '700' }
+              ]}
+              numberOfLines={1}
+            >
+              {fundingRate.toFixed(4)}%
+            </Text>
+            <Text 
+              style={[
+                styles.infoValue,
+                { 
+                  fontSize: 10, // Smaller font for countdown
+                  marginLeft: 4,
+                  color: COLORS.accessoryDarkColor,
+                  fontWeight: '500'
+                }
+              ]}
+              numberOfLines={1}
+            >
+              {countdown}
+            </Text>
+          </View>
+        </>
+      )}
+    </View>
+  );
+};
 
 const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
   visible,
@@ -275,6 +392,7 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
     volume24h: parseFloat(selectedMarket?.quote_volume || '0'),
   };
 
+
   return (
     <Modal
       animationType="fade"
@@ -289,29 +407,49 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
       >
         {selectedMarket && (
           <View style={styles.modalContent}>
-            <InfoRow
-              label="Mark / Oracle"
-              value={`${formatPrice(displayData.markPrice)} / ${formatPrice(displayData.oraclePrice)}`}
-              isLoading={isLoading && realMarketData === null}
-            />
-            <InfoRow
-              label="Open Interest"
-              value={formatUsd(displayData.openInterest)}
-              isLoading={isLoading && realMarketData === null}
-            />
-            <InfoRow
-              label="24h Volume"
-              value={formatUsd(displayData.volume24h)}
-              isLoading={isLoading && realMarketData === null}
-            />
-            <InfoRow
-              label="Funding / Countdown"
-              value={`${(displayData.fundingRate).toFixed(4)}% ${countdown}`}
-              valueColor={
-                displayData.fundingRate >= 0 ? '#34C759' : '#FF3B30'
-              }
-              isLoading={isLoading && realMarketData === null}
-            />
+            {/* Border effect like HeaderActions */}
+            <View style={styles.modalBorder} />
+            
+            {/* Sharp shine effect like HeaderActions */}
+            <View style={styles.modalSharpShine} />
+            
+            {/* Glassy blur effect - exactly like HeaderActions */}
+            <BlurView intensity={10} style={styles.modalBlurView} />
+            
+            {/* Shine container like HeaderActions */}
+            <View style={styles.modalShineContainer}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                locations={[0, 0.3, 0.6, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0.7, y: 0.7 }}
+                style={styles.modalShineGradient}
+              />
+            </View>
+
+            {/* Content */}
+            <View style={styles.modalContentInner}>
+                <InfoRow
+                  label="Mark / Oracle"
+                  value={`${formatPrice(displayData.markPrice)} / ${formatPrice(displayData.oraclePrice)}`}
+                  isLoading={isLoading && realMarketData === null}
+                />
+                <InfoRow
+                  label="Open Interest"
+                  value={formatUsd(displayData.openInterest)}
+                  isLoading={isLoading && realMarketData === null}
+                />
+                <InfoRow
+                  label="24h Volume"
+                  value={formatUsd(displayData.volume24h)}
+                  isLoading={isLoading && realMarketData === null}
+                />
+                <FundingCountdownRow
+                  fundingRate={displayData.fundingRate}
+                  countdown={countdown}
+                  isLoading={isLoading && realMarketData === null}
+                />
+              </View>
           </View>
         )}
       </TouchableOpacity>

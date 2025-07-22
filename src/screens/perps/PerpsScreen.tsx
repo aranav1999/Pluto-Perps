@@ -922,7 +922,15 @@ const PerpsScreen = () => {
 
   const amountValue = parseFloat(amount) || 0;
   const tolerance = 0.01;
-  const hasInsufficientBalance = !hasUserAccount || freeCollateral <= 0 || amountValue > (freeCollateral + tolerance);
+  
+  // Enhanced insufficient balance logic - don't show error during loading or if no amount entered
+  const hasInsufficientBalance = !isLoadingBalance && // Don't show error while loading
+    amountValue > 0 && // Only check if user entered an amount
+    (
+      !hasUserAccount || 
+      freeCollateral <= 0 || 
+      amountValue > (freeCollateral + tolerance)
+    );
 
   return (
     <View style={styles.container}>

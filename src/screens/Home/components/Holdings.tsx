@@ -154,29 +154,20 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       setIsAutoRefreshing(true);
     }
 
-    console.log(`🔄 Holdings: ${isAutoRefresh ? 'Auto-' : 'Force '}refreshing positions and perp balance`);
+    console.log(`🔄 Holdings: ${isAutoRefresh ? 'Auto-' : 'Manual '}refreshing positions only`);
 
     try {
-      if (isAutoRefresh) {
-        // For auto-refresh, only refresh positions, not balances
-        await fetchUserPositions();
-      } else {
-        // For manual refresh, refresh both positions and perp balance
-        const promises = [
-          fetchUserPositions(),
-          refreshPerpBalanceOnly()
-        ];
-        await Promise.allSettled(promises);
-      }
-      console.log(`✅ Holdings: ${isAutoRefresh ? 'Auto-' : 'Force '}refresh completed`);
+      // Only refresh positions, not balances (for both auto and manual refresh)
+      await fetchUserPositions();
+      console.log(`✅ Holdings: ${isAutoRefresh ? 'Auto-' : 'Manual '}refresh completed`);
     } catch (error) {
-      console.error(`❌ Holdings: Error during ${isAutoRefresh ? 'auto-' : 'force '}refresh:`, error);
+      console.error(`❌ Holdings: Error during ${isAutoRefresh ? 'auto-' : 'manual '}refresh:`, error);
     } finally {
       if (isAutoRefresh) {
         setIsAutoRefreshing(false);
       }
     }
-  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, refreshPerpBalanceOnly]);
+  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions]);
 
   // Auto-refresh positions every 5 seconds when on perps tab and there are active positions
   useEffect(() => {
@@ -417,23 +408,26 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         {/* Open Positions Section */}
         {hasDriftUserAccount && driftServiceReady && (
           <View style={styles.positionsSection}>
-            <View style={styles.cashHeader}>
-              <Text style={styles.cashTitle}>Open Positions</Text>
-              <TouchableOpacity
-                style={styles.refreshButton}
-                onPress={() => handleRefreshPositionsAndBalance(false)}
-                disabled={isLoadingPositions || !driftServiceReady}
-              >
-                <Text style={[
-                  styles.refreshButtonText,
-                  { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
-                ]}>
-                  ↻
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <View style={styles.positionsCard}>
+              <BlurView intensity={10} style={styles.positionsCardBlurView} />
+              <View style={styles.cashHeader}>
+                <Text style={styles.cashTitle}>Open Positions</Text>
+                <TouchableOpacity
+                  style={styles.refreshButton}
+                  onPress={() => handleRefreshPositionsAndBalance(false)}
+                  disabled={isLoadingPositions || !driftServiceReady}
+                >
+                  <Text style={[
+                    styles.refreshButtonText,
+                    { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
+                  ]}>
+                    ↻
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-            {perpsPositionsContent}
+              {perpsPositionsContent}
+            </View>
           </View>
         )}
       </View>

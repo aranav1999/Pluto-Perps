@@ -1241,7 +1241,32 @@ export const styles = StyleSheet.create({
     padding: 2,
   },
   positionsSection: {
+    marginTop: 16, // Add top margin as requested
+    marginBottom: 8,
+    paddingHorizontal: 0,
+  },
+  positionsCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+    shadowColor: 'rgba(0, 0, 0, 0.4)',
+    shadowOffset: {width: 0, height: 8},
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 12,
     gap: 16,
+  },
+  positionsCardBlurView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 16,
   },
   noPositionsContainer: {
     alignItems: 'center',

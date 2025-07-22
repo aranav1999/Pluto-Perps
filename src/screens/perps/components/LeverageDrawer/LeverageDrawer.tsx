@@ -123,7 +123,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     },
                     animatedTextStyle,
                 ]}>
-                    {item === 1.1 ? '1.1x' : `${item}x`}
+                    {item === 1.1 ? '1.1' : `${item}`}
                 </ReanimatedAnimated.Text>
             )}
 
@@ -636,7 +636,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         return (
             <View style={styles.leverageSliderContainer}>
                 <Text style={styles.leverageTitle}>Leverage</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 10, position: 'relative' }}>
                     <Text style={[
                         styles.leverageValue,
                         {
@@ -645,15 +645,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     ]}>
                         {leverage === 1.1 ? '1.1x' : `${leverage}x`}
                     </Text>
+                    {/* <Text style={{
+                        fontSize: 16,
+                        color: 'rgba(255, 255, 255, 0.6)',
+                        position: 'absolute',
+                        right: 90,
+                        lineHeight: 20,
+                    }}>
+                        / {maxLeverage.toFixed(1)}x
+                    </Text> */}
                 </View>
-                <Text style={{
-                    fontSize: 12,
-                    color: 'rgba(255, 255, 255, 0.6)',
-                    textAlign: 'center',
-                    marginBottom: 10
-                }}>
-                    Max: {maxLeverage.toFixed(1)}x
-                </Text>
                 <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
                     <FlatList
                         ref={flatListRef}
@@ -667,7 +668,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         scrollEventThrottle={16}
                         decelerationRate="normal"
                         contentContainerStyle={{
-                            paddingHorizontal: (RULER_WIDTH / 2) - (ITEM_WIDTH / 2),
+                            paddingHorizontal: (RULER_WIDTH / 2) - ITEM_WIDTH,
                         }}
                         removeClippedSubviews={false}
                         maxToRenderPerBatch={50}
@@ -693,7 +694,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             {
                                 backgroundColor: isLong ? '#34C759' : '#FF3B30',
                                 position: 'absolute',
-                                left: (RULER_WIDTH / 2) - 1, // Perfectly center the 2px wide marker
+                                left: (RULER_WIDTH / 2) - (ITEM_WIDTH / 2) - 1, // Perfectly align with ruler tick to the left
                                 bottom: 13,
                                 width: 2,
                                 height: 70,

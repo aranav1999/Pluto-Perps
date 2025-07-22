@@ -7,7 +7,8 @@ import {
   Animated, 
   KeyboardAvoidingView, 
   Platform,
-  SafeAreaView
+  SafeAreaView,
+  Modal
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -31,6 +32,14 @@ const InviteCodeScreen = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  
+  // Waitlist drawer state
+  const [isDrawerVisible, setIsDrawerVisible] = useState(false);
+  const [email, setEmail] = useState('');
+  const [telegram, setTelegram] = useState('');
+  const [isSubmittingWaitlist, setIsSubmittingWaitlist] = useState(false);
+  const [waitlistError, setWaitlistError] = useState('');
+  const [waitlistSuccess, setWaitlistSuccess] = useState(false);
 
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -38,6 +47,7 @@ const InviteCodeScreen = () => {
   const successAnim = useRef(new Animated.Value(0)).current;
   const inputGlowAnim = useRef(new Animated.Value(0)).current;
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const drawerSlideAnim = useRef(new Animated.Value(0)).current;
 
   // Refs
   const inputRef = useRef<TextInput>(null);
@@ -211,6 +221,88 @@ const InviteCodeScreen = () => {
   // Check if submit button should be enabled
   const isSubmitEnabled = inviteCode.length === 8 && !isValidating && !isSuccess;
 
+  // Drawer functions
+  const openDrawer = () => {
+    setIsDrawerVisible(true);
+    Animated.timing(drawerSlideAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const closeDrawer = () => {
+    Animated.timing(drawerSlideAnim, {
+      toValue: 0,
+      duration: 300,
+      useNativeDriver: true,
+    }).start(() => {
+      setIsDrawerVisible(false);
+      setWaitlistError('');
+      setWaitlistSuccess(false);
+    });
+  };
+
+  // Validate email
+  const isValidEmail = (email: string): boolean => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+  };
+
+  // Handle waitlist submission
+  const handleWaitlistSubmit = async () => {
+    if (!email.trim()) {
+      setWaitlistError('Please enter your email address.');
+      return;
+    }
+
+    if (!isValidEmail(email)) {
+      setWaitlistError('Please enter a valid email address.');
+      return;
+    }
+
+    setIsSubmittingWaitlist(true);
+    setWaitlistError('');
+
+    try {
+      const payload = {
+        email: email.trim(),
+        telegram: telegram.trim() || undefined,
+        timestamp: new Date().toISOString(),
+      };
+
+      const response = await fetch('https://plutomobile.app/api/waitlist', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (response.ok) {
+        setWaitlistSuccess(true);
+        setEmail('');
+        setTelegram('');
+        
+        // Close drawer after 2 seconds
+        setTimeout(() => {
+          closeDrawer();
+        }, 2000);
+      } else {
+        const errorData = await response.json();
+        setWaitlistError(errorData.error || 'Failed to join waitlist. Please try again.');
+      }
+    } catch (error) {
+      console.error('[WaitlistSubmit] Network error:', error);
+      setWaitlistError('Connection error. Please check your internet and try again.');
+    } finally {
+      setIsSubmittingWaitlist(false);
+    }
+  };
+
+  // Check if waitlist submit button should be enabled
+  const isWaitlistSubmitEnabled = email.trim() && isValidEmail(email) && !isSubmittingWaitlist && !waitlistSuccess;
+
   return (
     <View style={styles.fullScreenContainer}>
       <StatusBar
@@ -241,9 +333,9 @@ const InviteCodeScreen = () => {
                 {/* Header */}
                 <View style={styles.headerContainer}>
                   <Text style={styles.titleText}>Enter Invite Code</Text>
-                  <Text style={styles.subtitleText}>
+                  {/* <Text style={styles.subtitleText}>
                     You need a valid invite code to access the app
-                  </Text>
+                  </Text> */}
                 </View>
 
                 {/* Input Container */}
@@ -366,6 +458,13 @@ const InviteCodeScreen = () => {
                     {isValidating ? 'Verifying...' : 'Verify Code'}
                   </Text>
                 </TouchableOpacity>
+
+                {/* Join Waitlist Text */}
+                <TouchableOpacity onPress={openDrawer}>
+                  <Text style={styles.joinWaitlistText}>
+                    Don't have invite code? Join waitlist
+                  </Text>
+                </TouchableOpacity>
               </>
             ) : (
               // Success State
@@ -413,6 +512,135 @@ const InviteCodeScreen = () => {
             )}
           </Animated.View>
         </KeyboardAvoidingView>
+
+        {/* Waitlist Drawer Modal */}
+        <Modal
+          visible={isDrawerVisible}
+          transparent={true}
+          animationType="none"
+          onRequestClose={closeDrawer}
+        >
+          <View style={styles.drawerOverlay}>
+            <TouchableOpacity 
+              style={styles.drawerBackdrop} 
+              activeOpacity={1} 
+              onPress={closeDrawer}
+            />
+            <Animated.View 
+              style={[
+                styles.drawerContainer,
+                {
+                  transform: [
+                    {
+                      translateY: drawerSlideAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [500, 0],
+                      }),
+                    },
+                  ],
+                  opacity: drawerSlideAnim,
+                }
+              ]}
+            >
+              <KeyboardAvoidingView
+                style={styles.drawerContent}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              >
+                {!waitlistSuccess ? (
+                  <>
+                    {/* Drawer Header */}
+                    <View style={styles.drawerHeader}>
+                      <TouchableOpacity 
+                        style={styles.closeButton}
+                        onPress={closeDrawer}
+                      >
+                        <Ionicons name="close" size={24} color="rgba(255, 255, 255, 0.8)" />
+                      </TouchableOpacity>
+                      <Text style={styles.drawerTitle}>Join the Waitlist</Text>
+                      <Text style={styles.drawerSubtitle}>
+                        Be the first to know when Pluto Mobile is available.
+                      </Text>
+                    </View>
+
+                    {/* Email Input */}
+                    <View style={styles.drawerInputContainer}>
+                      <Text style={styles.drawerInputLabel}>Email*</Text>
+                      <TextInput
+                        style={styles.drawerTextInput}
+                        value={email}
+                        onChangeText={setEmail}
+                        placeholder="your@email.com"
+                        placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                    </View>
+
+                    {/* Telegram Input */}
+                    <View style={styles.drawerInputContainer}>
+                      <Text style={styles.drawerInputLabel}>Telegram (Optional)</Text>
+                      <TextInput
+                        style={styles.drawerTextInput}
+                        value={telegram}
+                        onChangeText={setTelegram}
+                        placeholder="@username"
+                        placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                    </View>
+
+                    {/* Error Message */}
+                    {waitlistError ? (
+                      <Text style={styles.drawerErrorText}>{waitlistError}</Text>
+                    ) : null}
+
+                    {/* Submit Button */}
+                    <TouchableOpacity
+                      style={[
+                        styles.drawerSubmitButton,
+                        !isWaitlistSubmitEnabled && styles.drawerSubmitButtonDisabled,
+                      ]}
+                      onPress={handleWaitlistSubmit}
+                      disabled={!isWaitlistSubmitEnabled}
+                    >
+                      <LinearGradient
+                        colors={
+                          isWaitlistSubmitEnabled 
+                            ? ['#3AC1E1', '#2B9BBF', '#1F7A9D']
+                            : ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.03)']
+                        }
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.drawerButtonGradient}
+                      />
+                      <Text 
+                        style={[
+                          styles.drawerSubmitButtonText,
+                          !isWaitlistSubmitEnabled && styles.drawerSubmitButtonTextDisabled,
+                        ]}
+                      >
+                        {isSubmittingWaitlist ? 'Submitting...' : 'Submit'}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  // Success State
+                  <View style={styles.drawerSuccessContainer}>
+                    <View style={styles.drawerSuccessIcon}>
+                      <Ionicons name="checkmark" size={32} color="#4CD964" />
+                    </View>
+                    <Text style={styles.drawerSuccessTitle}>You're on the list!</Text>
+                    <Text style={styles.drawerSuccessText}>
+                    We'll notify you when Pluto is ready for you 🐶
+                    </Text>
+                  </View>
+                )}
+              </KeyboardAvoidingView>
+            </Animated.View>
+          </View>
+        </Modal>
 
       </SafeAreaView>
     </View>

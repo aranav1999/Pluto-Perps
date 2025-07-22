@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   leverageValue: {
     color: COLORS.white,
     fontSize: 48,
-    fontWeight: '300',
+    fontWeight: '500',
     textAlign: 'center',
     marginBottom: 20,
   },

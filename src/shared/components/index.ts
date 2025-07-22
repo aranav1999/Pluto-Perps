@@ -5,4 +5,5 @@ export {
   TokenItemShimmer,
   HoldingsListShimmer,
   PerpsCashShimmer,
+  BalanceLoadingIndicator,
 } from './LoadingShimmer'; 
