@@ -10,6 +10,7 @@ const TYPOGRAPHY = {
 
   // Font sizes
   size: {
+    xxs: 10,
     xs: 12,
     sm: 14,
     md: 15.32, // Specific size from provided spec
