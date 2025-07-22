@@ -38,6 +38,66 @@ const styles = StyleSheet.create({
   balanceAmountClickable: {
     color: COLORS.brandPrimary,
   },
+  // Sophisticated loading states
+  shimmerContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shimmerBalance: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  shimmerText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    opacity: 0.6,
+  },
+  shimmerContainer: {
+    width: 45,
+    height: 14,
+    borderRadius: 6,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  shimmerBase: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 6,
+  },
+  shimmerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: -30,
+    width: 30,
+    height: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    transform: [{ skewX: '-20deg' }],
+  },
+  syncingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  syncingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.brandPrimary,
+    opacity: 0.8,
+  },
+  syncingText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    opacity: 0.8,
+  },
   // Compact Input Row Styles
   inputRow: {
     flexDirection: 'row',
@@ -150,6 +210,7 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
+  // Remove old loading styles
   // Legacy styles (keeping for compatibility)
   placeOrderHeader: {
     flexDirection: 'row',
