@@ -636,7 +636,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         return (
             <View style={styles.leverageSliderContainer}>
                 <Text style={styles.leverageTitle}>Leverage</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 20, position: 'relative' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 10, position: 'relative' }}>
                     <Text style={[
                         styles.leverageValue,
                         {
