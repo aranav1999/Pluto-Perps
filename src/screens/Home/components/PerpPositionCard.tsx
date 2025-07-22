@@ -7,6 +7,7 @@ import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 interface Position {
   marketIndex: number;
@@ -83,6 +84,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 }) => {
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
+  const { showToast: showGlobalToast } = useToast();
 
   // Component for shimmer on auto-refresh
   const ShimmerValue: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 60 }) => {
@@ -224,7 +226,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       console.log('🔴 onClosePosition result:', result);
     } catch (error) {
       console.error('❌ Error closing position:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to close position', true, false);
+      showGlobalToast(error instanceof Error ? error.message : 'Failed to close position', true);
     } finally {
       console.log('🔴 Setting closing position state to false');
       setIsClosingPosition(false);
