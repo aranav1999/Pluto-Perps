@@ -123,7 +123,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     },
                     animatedTextStyle,
                 ]}>
-                    {item === 1.1 ? '1.1x' : `${item}x`}
+                    {item === 1.1 ? '1.1' : `${item}`}
                 </ReanimatedAnimated.Text>
             )}
 
@@ -645,7 +645,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     ]}>
                         {leverage === 1.1 ? '1.1x' : `${leverage}x`}
                     </Text>
-                    <Text style={{
+                    {/* <Text style={{
                         fontSize: 16,
                         color: 'rgba(255, 255, 255, 0.6)',
                         position: 'absolute',
@@ -653,7 +653,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         lineHeight: 20,
                     }}>
                         / {maxLeverage.toFixed(1)}x
-                    </Text>
+                    </Text> */}
                 </View>
                 <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
                     <FlatList
