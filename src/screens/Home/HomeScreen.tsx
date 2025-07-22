@@ -824,7 +824,7 @@ export default function HomeScreen() {
               <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
 
               {/* Container for smooth transition between shimmer and net worth value */}
-              <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 8 }}>
+              <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 0 }}>
                 {/* Shimmer - shows when truly loading with no cached data */}
                 {showNetWorthShimmer ? (
                   <NetWorthShimmer />
@@ -864,7 +864,7 @@ export default function HomeScreen() {
               </View>
 
               {/* Fixed height container for loading indicator to prevent layout shifts */}
-              <View style={{ height: 20, justifyContent: 'center', alignItems: 'center', marginTop: 12 }}>
+              <View style={{ height: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
                 <BalanceLoadingIndicator
                   show={(perpBalanceLoading && isInitialAppLoad && !showNetWorthShimmer && (spotWalletValue > 0 || stableSpotBalance > 0)) || perpLoadingCompleted}
                   message={"setting up your perps account"}
@@ -880,7 +880,7 @@ export default function HomeScreen() {
             </View>
 
             {/* Send, Receive, and Deposit Buttons */}
-            <View style={{ marginTop: 8 }}>
+            <View style={{ marginTop: -12 }}>
               <HeaderActions
                 onSend={handleSendPress}
                 onReceive={handleReceivePress}
@@ -893,7 +893,8 @@ export default function HomeScreen() {
               style={[
                 {
                   opacity: holdingsSectionOpacity,
-                  transform: [{ translateY: holdingsSectionTranslateY }]
+                  transform: [{ translateY: holdingsSectionTranslateY }],
+                  marginTop: 36
                 }
               ]}
             >

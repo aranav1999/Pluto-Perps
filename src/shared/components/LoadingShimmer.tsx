@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { View, Animated, StyleSheet, ViewStyle, Text, DimensionValue } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import MaskedView from '@react-native-masked-view/masked-view';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 
@@ -223,7 +224,7 @@ const ShimmerText: React.FC<{
   onFadeOutComplete?: () => void;
 }> = ({ text, isVisible, isComplete, shouldFadeOut, onFadeOutComplete }) => {
   const textOpacity = useRef(new Animated.Value(0)).current;
-  const shimmerOpacity = useRef(new Animated.Value(0.4)).current;
+  const shimmerTranslateX = useRef(new Animated.Value(-100)).current;
 
   useEffect(() => {
     // Handle fadeout trigger
@@ -252,22 +253,6 @@ const ShimmerText: React.FC<{
         duration: 300,
         useNativeDriver: true,
       }).start();
-
-      // Shimmer effect on text opacity
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(shimmerOpacity, {
-            toValue: 1,
-            duration: 1000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(shimmerOpacity, {
-            toValue: 0.4,
-            duration: 1000,
-            useNativeDriver: true,
-          }),
-        ])
-      ).start();
     } else {
       // Fade out text only if not in completion state
       Animated.timing(textOpacity, {
@@ -276,7 +261,25 @@ const ShimmerText: React.FC<{
         useNativeDriver: true,
       }).start();
     }
-  }, [isVisible, isComplete, shouldFadeOut, shimmerOpacity, textOpacity, onFadeOutComplete]);
+  }, [isVisible, isComplete, shouldFadeOut, textOpacity, onFadeOutComplete]);
+
+  // Separate effect for shimmer animation that doesn't depend on text changes
+  useEffect(() => {
+    if (isVisible && !isComplete && !shouldFadeOut) {
+      // Continuous shimmer animation - smooth left to right movement
+      const shimmerAnimation = Animated.loop(
+        Animated.timing(shimmerTranslateX, {
+          toValue: 100,
+          duration: 2000,
+          useNativeDriver: true,
+        }),
+        { resetBeforeIteration: true } // This ensures smooth reset
+      );
+      shimmerAnimation.start();
+
+      return () => shimmerAnimation.stop();
+    }
+  }, [isVisible, isComplete, shouldFadeOut, shimmerTranslateX]);
 
   // For completion state, show solid text with animated opacity
   if (isComplete) {
@@ -289,9 +292,40 @@ const ShimmerText: React.FC<{
 
   return (
     <Animated.View style={[styles.shimmerTextContainer, { opacity: textOpacity }]}>
-      <Animated.Text style={[styles.loadingText, { opacity: shimmerOpacity }]}>
-        {text}
-      </Animated.Text>
+      <MaskedView
+        style={styles.maskedViewContainer}
+        maskElement={
+          <Text style={[styles.loadingText, styles.maskText]}>{text}</Text>
+        }
+      >
+        {/* Base text */}
+        <Text style={[styles.loadingText, styles.baseText]}>{text}</Text>
+        
+        {/* Shimmer overlay */}
+        <Animated.View
+          style={[
+            styles.shimmerOverlayMask,
+            {
+              transform: [{ translateX: shimmerTranslateX }],
+            },
+          ]}
+        >
+          <LinearGradient
+            colors={[
+              'transparent',
+              'transparent',
+              'rgba(255, 255, 255, 0.8)',
+              'rgba(255, 255, 255, 1)',
+              'rgba(255, 255, 255, 0.8)',
+              'transparent',
+              'transparent',
+            ]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={StyleSheet.absoluteFillObject}
+          />
+        </Animated.View>
+      </MaskedView>
     </Animated.View>
   );
 };
@@ -652,7 +686,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 20,
-    marginTop: -48,
+    marginTop: -4,
   },
   loadingColumn: {
     flexDirection: 'column',
@@ -688,18 +722,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  maskedViewContainer: {
+    flexDirection: 'row',
+    height: 20,
+  },
+  maskText: {
+    backgroundColor: 'transparent',
+    color: 'black',
+  },
+  baseText: {
+    color: 'rgba(255, 255, 255, 0.7)',
+  },
+  shimmerOverlayMask: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '300%',
+  },
   completionText: {
-    color: '#22C55E',
+    color: COLORS.brandPrimary,
     fontWeight: '500',
   },
   checkIcon: {
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#22C55E',
+    backgroundColor: COLORS.brandPrimary,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#22C55E',
+    shadowColor: COLORS.brandPrimary,
     shadowOffset: {
       width: 0,
       height: 2,
@@ -727,7 +780,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    backgroundColor: COLORS.brandPrimaryLight,
     top: -4,
     left: -4,
   },
