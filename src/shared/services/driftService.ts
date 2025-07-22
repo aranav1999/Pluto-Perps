@@ -408,7 +408,7 @@ export class DriftService {
 
       if (!response.ok) {
         const errorBody = await response.text();
-        console.error("Error sending Jito bundle", {
+        console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
           status: response.status,
           statusText: response.statusText,
           body: errorBody
@@ -428,8 +428,8 @@ export class DriftService {
       onStatusUpdate?.(`✅ Jito bundle sent - ID: ${bundleId}`);
       return bundleId;
     } catch (error) {
-      console.error('Error sending Jito bundle transaction:', error);
-      onStatusUpdate?.('❌ Jito bundle failed, transaction not sent');
+      console.log('⚠️ Jito bundle transaction failed (falling back to regular transaction):', error);
+      onStatusUpdate?.('⚠️ Jito bundle failed, using fallback method');
       return '';
     }
   }
@@ -2631,7 +2631,7 @@ export class DriftService {
 
         if (!response.ok) {
           const errorBody = await response.text();
-          console.error("Error sending Jito bundle", {
+          console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
             status: response.status,
             statusText: response.statusText,
             body: errorBody
@@ -2818,7 +2818,7 @@ export class DriftService {
 
         if (!response.ok) {
           const errorBody = await response.text();
-          console.error("Error sending Jito bundle", {
+          console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
             status: response.status,
             statusText: response.statusText,
             body: errorBody
@@ -2868,7 +2868,7 @@ export class DriftService {
 
       if (!response.ok) {
         const errorBody = await response.text();
-        console.error("Error sending Jito bundle", {
+        console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
           status: response.status,
           statusText: response.statusText,
           body: errorBody
@@ -2891,7 +2891,7 @@ export class DriftService {
       return bundleId;
 
     } catch (error) {
-      console.error('❌ Jito bundle approach failed:', error);
+      console.log('⚠️ Jito bundle approach failed (falling back to separate operations):', error);
       // Don't throw here - let the caller handle fallback
       throw error;
     }

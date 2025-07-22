@@ -229,6 +229,46 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     return numericAmount * price;
   }, []);
 
+  // Function to format the withdraw amount for better UI display
+  const formatWithdrawAmount = useCallback((amount: string): string => {
+    if (!amount || amount === '0') return '0';
+    
+    const numericAmount = parseFloat(amount);
+    if (isNaN(numericAmount)) return '0';
+    
+    // For very small amounts (< 0.001), show more decimals
+    if (numericAmount < 0.001) {
+      return numericAmount.toFixed(6);
+    }
+    // For small amounts (< 1), show 4 decimals
+    else if (numericAmount < 1) {
+      return numericAmount.toFixed(4);
+    }
+    // For medium amounts (< 100), show 2 decimals
+    else if (numericAmount < 100) {
+      return numericAmount.toFixed(2);
+    }
+    // For large amounts (>= 100), show 1 decimal or no decimals
+    else if (numericAmount < 1000) {
+      return numericAmount.toFixed(1);
+    }
+    // For very large amounts, show no decimals
+    else {
+      return Math.floor(numericAmount).toLocaleString();
+    }
+  }, []);
+
+  // Function to get dynamic font size based on amount length
+  const getAmountFontSize = useCallback((amount: string): number => {
+    const formattedAmount = formatWithdrawAmount(amount);
+    const length = formattedAmount.length;
+    
+    if (length <= 6) return 72;      // Normal size for short numbers
+    else if (length <= 8) return 60; // Smaller for medium numbers  
+    else if (length <= 10) return 48; // Even smaller for longer numbers
+    else return 36;                   // Very small for very long numbers
+  }, [formatWithdrawAmount]);
+
   // Get token price from props
   const tokenPrice = tokenPrices[selectedWithdrawToken.symbol] || 0;
 
@@ -249,7 +289,46 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-    setWithdrawAmount(balance.toString());
+    
+    const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    
+    if (selectedWithdrawToken.address === USDC_ADDRESS) {
+      // For USDC, max is simply the balance since we're withdrawing USDC directly
+      setWithdrawAmount(balance.toString());
+    } else {
+      // For other tokens (like SEND/SOL), calculate max token amount that can be obtained 
+      // with available USDC balance. The flow will be:
+      // 1. User sees max token amount they can get (e.g., 58.17 SEND)
+      // 2. System calculates USD equivalent (e.g., 58.17 * SEND_price = $11.75 USDC)
+      // 3. System withdraws that USDC amount from Perps
+      // 4. System swaps USDC to SEND and sends SEND to user's wallet
+      if (tokenPrice > 0) {
+        const maxTokenAmount = balance / tokenPrice;
+        // Round down slightly to account for potential price fluctuations during withdrawal
+        const adjustedAmount = maxTokenAmount * 0.995; // 0.5% buffer for better safety
+        
+        // Format the amount appropriately based on size
+        let formattedAmount: string;
+        if (adjustedAmount < 0.001) {
+          formattedAmount = adjustedAmount.toFixed(8); // Very small amounts need more precision
+        } else if (adjustedAmount < 1) {
+          formattedAmount = adjustedAmount.toFixed(6); // Small amounts
+        } else if (adjustedAmount < 100) {
+          formattedAmount = adjustedAmount.toFixed(4); // Medium amounts
+        } else if (adjustedAmount < 1000) {
+          formattedAmount = adjustedAmount.toFixed(2); // Large amounts
+        } else {
+          formattedAmount = Math.floor(adjustedAmount).toString(); // Very large amounts, no decimals
+        }
+        
+        setWithdrawAmount(formattedAmount);
+      } else {
+        // If no price available, fallback to showing USDC amount
+        // This shouldn't happen in normal flow, but provides safety
+        console.warn('No token price available for MAX calculation, using USDC amount');
+        setWithdrawAmount(balance.toString());
+      }
+    }
   };
 
   const handlePercentageAmount = (percentage: number) => {
@@ -471,8 +550,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           {/* Amount and Token Display */}
           <View style={styles.amountSection}>
             <View style={styles.amountContainer}>
-              <Text style={styles.amountNumber}>
-                {withdrawAmount || '0'}
+              <Text style={[
+                styles.amountNumber,
+                { fontSize: getAmountFontSize(withdrawAmount) }
+              ]}>
+                {formatWithdrawAmount(withdrawAmount)}
               </Text>
               <Text style={styles.tokenSymbol}>
                 {selectedWithdrawToken.symbol}
