@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -38,14 +38,76 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   onValueChange,
   onAmountChange,
   onOpenCrossMarginModal,
-    onDeposit, // Add onDeposit prop
+  onDeposit, // Add onDeposit prop
 }) => {
+  // Progressive loading messages
+  const getLoadingMessage = () => {
+    if (!hasUserAccount) {
+      return 'Checking account';
+    }
+    return 'Syncing balance';
+  };
   const [isFocused, setIsFocused] = useState(false);
   const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
   const [buttonAnimations] = useState({
     half: new Animated.Value(1),
     max: new Animated.Value(1),
   });
+
+  // Loading animations
+  const shimmerAnimation = useRef(new Animated.Value(0)).current;
+  const pulseAnimation = useRef(new Animated.Value(1)).current;
+  const balanceEntryAnimation = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (isLoadingBalance) {
+      // Reset balance entry animation when loading starts
+      balanceEntryAnimation.setValue(0);
+      // Professional shimmer animation
+      const shimmer = Animated.loop(
+        Animated.timing(shimmerAnimation, {
+          toValue: 1,
+          duration: 1800,
+          useNativeDriver: true,
+        })
+      );
+
+      // Pulse animation for sync dot
+      const pulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnimation, {
+            toValue: 0.6,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnimation, {
+            toValue: 1,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+      shimmer.start();
+      pulse.start();
+
+      return () => {
+        shimmer.stop();
+        pulse.stop();
+      };
+    } else {
+      // Balance loaded - animate entry
+      shimmerAnimation.setValue(0);
+      pulseAnimation.setValue(1);
+      
+      Animated.spring(balanceEntryAnimation, {
+        toValue: 1,
+        tension: 80,
+        friction: 8,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [isLoadingBalance, shimmerAnimation, pulseAnimation]);
 
   const handleMaxPress = () => {
     animateButton('max');
@@ -144,12 +206,44 @@ const TradeControls: React.FC<TradeControlsProps> = ({
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>Available:</Text>
           <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
-            <Text style={[
-              styles.balanceAmount,
-              freeCollateral > 0 && styles.balanceAmountClickable // Use freeCollateral for clickable state
-            ]}>
-              ${isLoadingBalance ? '0.00' : freeCollateral.toFixed(2)} {/* Use freeCollateral instead of balance */}
-            </Text>
+            {isLoadingBalance ? (
+              <View style={styles.shimmerContainer}>
+                <View style={styles.shimmerBalance}>
+                  <Text style={styles.shimmerText}>$</Text>
+                  <View style={styles.shimmerContainer}>
+                    <View style={styles.shimmerBase} />
+                    <Animated.View style={[
+                      styles.shimmerOverlay,
+                      {
+                        transform: [{
+                          translateX: shimmerAnimation.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [-60, 60],
+                          })
+                        }],
+                      },
+                    ]} />
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <Animated.View style={{
+                opacity: balanceEntryAnimation,
+                transform: [{
+                  scale: balanceEntryAnimation.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.9, 1],
+                  })
+                }]
+              }}>
+                <Text style={[
+                  styles.balanceAmount,
+                  freeCollateral > 0 && styles.balanceAmountClickable
+                ]}>
+                  ${freeCollateral.toFixed(2)}
+                </Text>
+              </Animated.View>
+            )}
           </TouchableOpacity>
         </View>
       </View>
@@ -160,7 +254,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
           <View style={[
             styles.compactInputContainer,
             isFocused && styles.inputContainerFocused,
-            hasInsufficientBalance && styles.inputContainerError
+            hasInsufficientBalance && !isLoadingBalance && styles.inputContainerError // Don't show error during loading
           ]}>
             <Text style={styles.compactCurrencySymbol}>$</Text>
             <TextInput
@@ -254,7 +348,20 @@ const TradeControls: React.FC<TradeControlsProps> = ({
       </View>
 
       {/* Status Messages */}
-      {hasInsufficientBalance && (
+      {isLoadingBalance ? (
+        <View style={styles.statusMessage}>
+          <View style={styles.syncingContainer}>
+            <Animated.View style={[
+              styles.syncingDot,
+              {
+                opacity: pulseAnimation,
+                transform: [{ scale: pulseAnimation }],
+              },
+            ]} />
+            <Text style={styles.syncingText}>{getLoadingMessage()}</Text>
+          </View>
+        </View>
+      ) : hasInsufficientBalance ? (
         <View style={styles.statusMessage}>
           {/* Show deposit button when no account or no balance */}
           {(!hasUserAccount || freeCollateral <= 0) ? (
@@ -280,9 +387,9 @@ const TradeControls: React.FC<TradeControlsProps> = ({
             </Animated.View>
           )}
         </View>
-      )}
+      ) : null}
 
-      {!hasInsufficientBalance && (
+      {!isLoadingBalance && !hasInsufficientBalance && (
         <View style={styles.statusMessage}>
           {amount ? (
             <Text style={styles.percentageText}>
