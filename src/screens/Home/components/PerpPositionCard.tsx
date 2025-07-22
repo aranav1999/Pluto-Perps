@@ -274,12 +274,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                         console.warn(`Failed to load image for ${position.market}`);
                       }}
                     />
-                    {/* Striped overlay */}
-                    <View style={styles.perpTokenImageStripes}>
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                    </View>
                   </View>
                 ) : (
                   <View style={styles.perpTokenImagePlaceholder}>
