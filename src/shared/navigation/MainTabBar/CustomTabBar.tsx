@@ -376,7 +376,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
             <AnimatedTabIcon
               focused={focused}
-              size={size * 2.7}
+              size={size * 2.4}
               // icon={
               //   Icons.CryptoIcon as React.ComponentType<{
               //     width: number;
