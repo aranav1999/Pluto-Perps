@@ -44,4 +44,41 @@ export function getGraphData(values: number[]): number[] {
 
     // Return actual values if they're different
     return values;
+}
+
+/**
+ * Format real-time volume data with appropriate fallback
+ */
+export function formatRealtimeVolume(realtimeVolume?: number, fallbackVolume?: number): string {
+    const volume = realtimeVolume || fallbackVolume;
+    return volume ? formatNumber(volume) : 'N/A';
+}
+
+/**
+ * Format authority status for real-time display
+ */
+export function formatAuthorityStatus(authority: string | null): string {
+    return authority ? 'Active' : 'Renounced';
+}
+
+/**
+ * Get authority risk level based on status
+ */
+export function getAuthorityRiskLevel(mintAuthority: string | null, freezeAuthority: string | null): 'low' | 'medium' | 'high' {
+    if (!mintAuthority && !freezeAuthority) {
+        return 'low'; // Both authorities renounced - lowest risk
+    } else if (mintAuthority && freezeAuthority) {
+        return 'high'; // Both authorities active - highest risk
+    } else {
+        return 'medium'; // One authority active - medium risk
+    }
+}
+
+/**
+ * Check if real-time data is fresh (within last 5 minutes)
+ */
+export function isRealtimeDataFresh(lastUpdate: number | null): boolean {
+    if (!lastUpdate) return false;
+    const FIVE_MINUTES = 5 * 60 * 1000;
+    return Date.now() - lastUpdate < FIVE_MINUTES;
 } 

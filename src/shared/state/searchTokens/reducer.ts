@@ -38,6 +38,12 @@ export interface SearchTokensState {
   // Search state
   isSearchingApi: boolean; // True when searching via API
   hasSearched: boolean; // True when user has started searching
+  
+  // WebSocket state
+  webSocketStatus: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale';
+  isUsingWebSocket: boolean;
+  connectionRetryCount: number;
+  lastWebSocketUpdate: number | null;
 }
 
 const initialState: SearchTokensState = {
@@ -53,6 +59,12 @@ const initialState: SearchTokensState = {
   filteredTokens: [],
   isSearchingApi: false,
   hasSearched: false,
+  
+  // WebSocket state
+  webSocketStatus: 'disconnected',
+  isUsingWebSocket: false,
+  connectionRetryCount: 0,
+  lastWebSocketUpdate: null,
 };
 
 // Async thunk for fetching trending tokens
@@ -219,6 +231,51 @@ const searchTokensSlice = createSlice({
       state.isSearchingApi = false;
       state.hasSearched = false;
     },
+    
+    // WebSocket actions
+    setWebSocketStatus: (state, action: PayloadAction<'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale'>) => {
+      state.webSocketStatus = action.payload;
+      
+      // Update retry count
+      if (action.payload === 'reconnecting') {
+        state.connectionRetryCount += 1;
+      } else if (action.payload === 'connected') {
+        state.connectionRetryCount = 0;
+      }
+    },
+    
+    setIsUsingWebSocket: (state, action: PayloadAction<boolean>) => {
+      state.isUsingWebSocket = action.payload;
+    },
+    
+    updateTrendingTokensFromWebSocket: (state, action: PayloadAction<TrendingToken[]>) => {
+      state.trendingTokens = action.payload;
+      state.lastWebSocketUpdate = Date.now();
+      
+      // Update filtered tokens if no search query
+      if (!state.hasSearched) {
+        state.filteredTokens = action.payload;
+      } else {
+        // Re-apply local search filter with new data
+        const query = state.searchQuery.toLowerCase();
+        const filtered = action.payload.filter(token =>
+          token.name.toLowerCase().includes(query) ||
+          token.symbol.toLowerCase().includes(query)
+        );
+        
+        // Only update filtered tokens if we're not currently searching API
+        if (!state.isSearchingApi) {
+          state.filteredTokens = filtered;
+        }
+      }
+    },
+    
+    clearWebSocketState: (state) => {
+      state.webSocketStatus = 'disconnected';
+      state.isUsingWebSocket = false;
+      state.connectionRetryCount = 0;
+      state.lastWebSocketUpdate = null;
+    },
   },
   extraReducers: (builder) => {
     // Trending tokens
@@ -290,5 +347,13 @@ const searchTokensSlice = createSlice({
   },
 });
 
-export const { setSearchQuery, clearSearch, resetSearchState } = searchTokensSlice.actions;
+export const { 
+  setSearchQuery, 
+  clearSearch, 
+  resetSearchState,
+  setWebSocketStatus,
+  setIsUsingWebSocket,
+  updateTrendingTokensFromWebSocket,
+  clearWebSocketState
+} = searchTokensSlice.actions;
 export default searchTokensSlice.reducer; 
