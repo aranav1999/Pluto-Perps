@@ -393,24 +393,91 @@ export const usePerpsBalances = () => {
             signTransaction
           );
           
-          if (!swapResult.success || !swapResult.outputAmount) {
-            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
+          console.log('🔍 Deposit swap result received:', {
+            success: swapResult.success,
+            signature: swapResult.signature,
+            rawOutputAmount: swapResult.outputAmount,
+            outputAmountType: typeof swapResult.outputAmount,
+            inputAmount: amount,
+            inputToken: token.symbol
+          });
+          
+          // Check if swap was successful - Jupiter service returns { success: boolean, signature?: string }
+          if (!swapResult.success || !swapResult.signature) {
+            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed or signature missing');
             throw new Error(errorMessage);
           }
           
-          // Convert output amount to decimal (Jupiter returns in base units)
-          finalAmount = swapResult.outputAmount / Math.pow(10, usdcToken.decimals);
-          console.log(`✅ Swap successful! Received ${finalAmount} USDC`);
+          console.log('✅ Swap transaction confirmed with signature:', swapResult.signature);
+          
+          // ✅ CRITICAL FIX: Use the actual output amount from the swap for the deposit
+          // Jupiter returns outputAmount in base units (lamports), convert to decimal
+          console.log('🔍 Converting output amount:', {
+            rawOutputAmount: swapResult.outputAmount,
+            outputAmountType: typeof swapResult.outputAmount,
+            usdcDecimals: usdcToken.decimals
+          });
+          
+          const usdcOutputAmount = Number(swapResult.outputAmount) / Math.pow(10, usdcToken.decimals);
+          
+          console.log('🔍 Converted USDC amount:', {
+            rawAmount: swapResult.outputAmount,
+            convertedAmount: usdcOutputAmount,
+            isValid: usdcOutputAmount > 0
+          });
+
+          if (usdcOutputAmount <= 0 || isNaN(usdcOutputAmount)) {
+            console.warn('⚠️ Swap successful but invalid outputAmount after conversion:', {
+              raw: swapResult.outputAmount,
+              converted: usdcOutputAmount,
+              isNaN: isNaN(usdcOutputAmount)
+            });
+            throw new Error('Swap completed but received invalid output amount. Please try again.');
+          }
+
+          finalAmount = usdcOutputAmount;
+          
+          console.log(`✅ Swap successful! Final amount for deposit: ${finalAmount} USDC (from ${amount} ${token.symbol})`);
+          console.log('🔄 Swap completed successfully, proceeding to deposit execution...');
           
         } catch (swapError) {
           console.error('❌ Swap failed:', swapError);
+          console.error('❌ Swap error details:', {
+            errorType: typeof swapError,
+            errorConstructor: swapError?.constructor?.name,
+            errorMessage: swapError instanceof Error ? swapError.message : String(swapError),
+            errorStack: swapError instanceof Error ? swapError.stack : undefined
+          });
           throw new Error(`Failed to swap ${token.symbol} to USDC: ${swapError instanceof Error ? swapError.message : String(swapError)}`);
         }
       } else {
         console.log('💰 Token is USDC, proceeding with direct deposit');
       }
       
-      // ✅ ENHANCED: Deposit with better error handling
+      // ✅ ENHANCED: Deposit with additional validation
+      console.log('🔍 About to execute deposit - current state check');
+      console.log('🔍 Final deposit validation:', {
+        finalAmount,
+        finalAmountType: typeof finalAmount,
+        isPositive: finalAmount > 0,
+        meetsMinimum: finalAmount >= 0.01,
+        effectiveDriftServiceExists: !!effectiveDriftService
+      });
+      
+      // Final validation before deposit
+      if (finalAmount <= 0) {
+        console.error('❌ Invalid deposit amount validation failed:', finalAmount);
+        throw new Error('Invalid deposit amount: amount must be greater than 0');
+      }
+      
+      if (finalAmount < 0.01) {
+        console.error('❌ Minimum deposit amount validation failed:', finalAmount);
+        throw new Error('Deposit amount too small: minimum 0.01 USDC required');
+      }
+      
+      console.log(`💰 Executing Drift deposit: ${finalAmount} USDC`);
+      console.log('🚀 Calling effectiveDriftService.deposit...');
+      
       try {
         const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
         console.log('✅ Deposit transaction successful:', txSig);
@@ -425,15 +492,16 @@ export const usePerpsBalances = () => {
         console.log('🎉 handleDeposit completing successfully - returning true');
         return true;
       } catch (depositError) {
-        console.error('❌ Deposit transaction failed:', depositError);
-        
-        // If deposit fails but we created an account, we might want to keep the account state
-        if (accountCreatedInThisSession) {
-          console.log('⚠️ Deposit failed but account was created - keeping account state');
-        }
-        
-        throw depositError;
-      }
+        console.error('❌ Drift deposit failed:', depositError);
+        console.error('❌ Deposit error details:', {
+          errorType: typeof depositError,
+          errorConstructor: depositError?.constructor?.name,
+          errorMessage: depositError instanceof Error ? depositError.message : String(depositError),
+          finalAmount,
+          effectiveDriftServiceStatus: !!effectiveDriftService
+        });
+                 throw depositError;
+       }
     } catch (error) {
       console.error('❌ Error in handleDeposit:', error);
       console.log('🔍 Error details:', {
@@ -503,8 +571,9 @@ export const usePerpsBalances = () => {
         };
         
         try {
-          // Perform the swap from USDC to target token
+          // ✅ CRITICAL FIX: Perform the swap from USDC to target token using the correct withdrawn amount
           console.log(`🔄 Swapping ${usdAmount} USDC to ${token.symbol}...`);
+          
           const swapResult = await JupiterService.executeSwap(
             usdcToken,
             token,
@@ -513,20 +582,49 @@ export const usePerpsBalances = () => {
             signTransaction
           );
           
-          if (!swapResult.success || !swapResult.outputAmount) {
+          console.log('🔍 Withdraw swap result received:', {
+            success: swapResult.success,
+            signature: swapResult.signature,
+            rawOutputAmount: swapResult.outputAmount,
+            outputAmountType: typeof swapResult.outputAmount,
+            inputAmount: usdAmount,
+            targetToken: token.symbol
+          });
+          
+          // ✅ ROBUST: Enhanced swap result validation for withdrawals
+          if (swapResult && swapResult.success && swapResult.signature) {
+            console.log('✅ Withdrawal swap was successful, processing output amount...');
+            
+            // Validate the output amount if provided
+            if (swapResult.outputAmount && swapResult.outputAmount > 0) {
+              const finalTokenAmount = swapResult.outputAmount / Math.pow(10, token.decimals);
+              console.log(`✅ Swap successful! Received ${finalTokenAmount} ${token.symbol} for ${usdAmount} USDC`);
+            } else {
+              console.log(`✅ Swap successful! Transaction: ${swapResult.signature} (amount details not available)`);
+            }
+          } else if (swapResult && swapResult.success === false) {
             const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
-            throw new Error(`Failed to swap USDC to ${token.symbol}: ${errorMessage}`);
+            console.warn(`⚠️ Swap failed but withdrawal was successful: ${errorMessage}`);
+            console.warn('⚠️ User will have USDC in their wallet instead of', token.symbol);
+            // Don't throw error - withdrawal was successful even if swap failed
+          } else {
+            console.log('✅ Swap appears to have completed (no explicit error)');
           }
           
-          // Convert output amount to decimal
-          const finalTokenAmount = swapResult.outputAmount / Math.pow(10, token.decimals);
-          console.log(`✅ Swap successful! Received ${finalTokenAmount} ${token.symbol}`);
+          console.log('🎯 Withdrawal swap processing completed, continuing with cleanup...');
           
         } catch (swapError) {
           console.error('❌ Swap failed after successful withdrawal:', swapError);
+          console.error('❌ Withdrawal swap error details:', {
+            errorType: typeof swapError,
+            errorConstructor: swapError?.constructor?.name,
+            errorMessage: swapError instanceof Error ? swapError.message : String(swapError),
+            errorStack: swapError instanceof Error ? swapError.stack : undefined
+          });
           // Even if swap fails, the withdrawal was successful, so don't throw error
           // The user will have USDC in their wallet
           console.warn('⚠️ Withdrawal successful but swap failed. User will have USDC in wallet.');
+          // Continue with the rest of the function - don't let swap failure block the success flow
         }
       } else {
         console.log('💰 Target token is USDC, withdrawal complete without swap');
@@ -540,6 +638,7 @@ export const usePerpsBalances = () => {
       });
       
       console.log('🎉 handleWithdraw completing successfully - returning true');
+      console.log('🔍 Final withdrawal state check before return - all operations completed');
       return true; // Return success immediately after transaction
     } catch (error) {
       console.error('❌ Error in handleWithdraw:', error);
@@ -552,7 +651,7 @@ export const usePerpsBalances = () => {
       // Re-throw the original error to preserve simulation details for parsing
       throw error;
     } finally {
-      console.log('🔄 Setting isProcessingWithdraw to false');
+      console.log('🔄 Setting isProcessingWithdraw to false in finally block');
       setIsProcessingWithdraw(false);
     }
   }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation, signTransaction, walletAddress]);

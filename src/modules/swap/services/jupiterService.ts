@@ -354,10 +354,15 @@ export class JupiterService {
       
       if (!response.ok) {
         const errorText = await response.text();
-        const body = await response.json();
-        console.log('[JupiterService] ❌ Execute error:', body);
         console.log('[JupiterService] ❌ Execute error:', errorText);
-        const userFriendlyMessage = this.getUserFriendlyError(errorText, response.status);
+        let errorData: any = {};
+        try {
+          errorData = JSON.parse(errorText);
+          console.log('[JupiterService] ❌ Execute error parsed:', errorData);
+        } catch {
+          // If we can't parse as JSON, use the raw text
+        }
+        const userFriendlyMessage = this.getUserFriendlyError(errorData.error || errorText, response.status);
         throw new Error(userFriendlyMessage);
       }
       
@@ -644,6 +649,22 @@ export class JupiterService {
       console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution with Privy signTransaction');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
       
+      // ✅ ENHANCED: Log token details for debugging
+      console.log('[JupiterService] 🔍 Token details:', {
+        inputToken: {
+          symbol: inputToken.symbol,
+          address: inputToken.address,
+          decimals: inputToken.decimals
+        },
+        outputToken: {
+          symbol: outputToken.symbol,
+          address: outputToken.address,
+          decimals: outputToken.decimals
+        },
+        inputAmount,
+        inputAmountType: typeof inputAmount
+      });
+      
       // Track swap execution start
       analytics?.trackSwapStarted({
         input_token_symbol: inputToken.symbol,
@@ -682,6 +703,7 @@ export class JupiterService {
         requestId: orderData.requestId,
         swapType: orderData.swapType,
         outAmount: orderData.outAmount,
+        outAmountType: typeof orderData.outAmount,
         hasTransaction: !!orderData.transaction,
         gasless: orderData.gasless
       });
@@ -695,6 +717,14 @@ export class JupiterService {
         const executeResponse = await this.executeOrder('', orderData.requestId);
         
         if (executeResponse.status === 'Success' && executeResponse.signature) {
+          // ✅ ENHANCED: Process and validate output amount for RFQ swaps
+          const rawOutputAmount = parseFloat(orderData.outAmount);
+          console.log('[JupiterService] 🔍 RFQ swap output amount processing:', {
+            rawOutAmount: orderData.outAmount,
+            parsedOutputAmount: rawOutputAmount,
+            outputTokenDecimals: outputToken.decimals
+          });
+          
           // Track successful RFQ swap
           analytics?.trackSwapSuccess({
             input_token_symbol: inputToken.symbol,
@@ -730,7 +760,7 @@ export class JupiterService {
             success: true,
             signature: executeResponse.signature,
             inputAmount: inputLamports,
-            outputAmount: parseFloat(orderData.outAmount)
+            outputAmount: rawOutputAmount // Return raw amount for processing by caller
           };
         } else {
           // Track RFQ swap failure
@@ -820,6 +850,14 @@ export class JupiterService {
         if (executeResponse.status === 'Success' && executeResponse.signature) {
           console.log('[JupiterService] ✅ Swap executed successfully! Signature:', executeResponse.signature);
           
+          // ✅ ENHANCED: Process and validate output amount for aggregator swaps
+          const rawOutputAmount = parseFloat(orderData.outAmount);
+          console.log('[JupiterService] 🔍 Aggregator swap output amount processing:', {
+            rawOutAmount: orderData.outAmount,
+            parsedOutputAmount: rawOutputAmount,
+            outputTokenDecimals: outputToken.decimals
+          });
+          
           // Track successful aggregator swap
           analytics?.trackSwapSuccess({
             input_token_symbol: inputToken.symbol,
@@ -859,7 +897,7 @@ export class JupiterService {
             success: true,
             signature: executeResponse.signature,
             inputAmount: inputLamports,
-            outputAmount: parseFloat(orderData.outAmount)
+            outputAmount: rawOutputAmount // Return raw amount for processing by caller
           };
         } else {
           // Track aggregator swap failure

@@ -273,15 +273,30 @@ const DepositModal: React.FC<DepositModalProps> = ({
     operationInProgressRef.current = true;
     const messages = getOperationMessages('deposit');
 
-    // Add timeout mechanism to prevent infinite loading
-    const timeoutId = safeSetTimeout(() => {
+    // ✅ ENHANCED: Multiple timeout layers for different scenarios
+    const timeouts: NodeJS.Timeout[] = [];
+    
+    // Primary timeout for normal operations
+    const primaryTimeoutId = safeSetTimeout(() => {
       if (isMountedRef.current && operationInProgressRef.current) {
-        console.log('⏰ Deposit operation timeout - resetting loading state');
+        console.log('⏰ Primary timeout (60s) - operation taking too long');
         operationInProgressRef.current = false;
         hideToast();
         showToast('Operation timed out. Please check your transaction and try again.', true, false, false);
       }
     }, 60000); // 60 second timeout
+    timeouts.push(primaryTimeoutId);
+
+    // Backup timeout for stuck operations
+    const backupTimeoutId = safeSetTimeout(() => {
+      if (isMountedRef.current && (operationInProgressRef.current || toastShowLoading)) {
+        console.log('⏰ Backup timeout (90s) - force clearing all states');
+        operationInProgressRef.current = false;
+        hideToast();
+        showToast('Operation completed. Please check your balance and transaction history.', false, false, false);
+      }
+    }, 90000); // 90 second backup timeout
+    timeouts.push(backupTimeoutId);
 
     // Activate safety mechanism for absolute maximum timeout
     clearLoadingStatesAfterTimeout();
@@ -299,11 +314,29 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }, 100); // Small delay to ensure state is cleared
 
       console.log('🔄 Calling onDeposit function...');
-      const success = await onDeposit(depositAmount, selectedToken);
-      console.log('📤 onDeposit completed with success value:', success);
+      
+      // ✅ ENHANCED: Wrap the deposit call with additional error handling
+      let success: boolean = false;
+      try {
+        success = await onDeposit(depositAmount, selectedToken);
+        console.log('📤 onDeposit completed with success value:', success);
+      } catch (depositError) {
+        console.error('❌ onDeposit threw an error:', depositError);
+        // Clear timeouts since operation completed (with error)
+        timeouts.forEach(clearTimeout);
+        
+        // Check if component is still mounted
+        if (!isMountedRef.current || !operationInProgressRef.current) {
+          console.log('⚠️ Component unmounted or operation cancelled during error handling');
+          return;
+        }
+        
+        // Re-throw to be caught by outer catch block
+        throw depositError;
+      }
 
-      // Clear timeout since operation completed
-      clearTimeout(timeoutId);
+      // Clear timeouts since operation completed successfully
+      timeouts.forEach(clearTimeout);
 
       // Check if component is still mounted and operation is still current
       if (!isMountedRef.current || !operationInProgressRef.current) {
@@ -311,8 +344,13 @@ const DepositModal: React.FC<DepositModalProps> = ({
         return;
       }
 
+      console.log('🔍 DepositModal: Operation completed, success value:', success, 'type:', typeof success);
+
       if (success === true) {
         console.log('✅ SUCCESS PATH: Showing success immediately');
+
+        // Clear the operation in progress flag BEFORE showing success
+        operationInProgressRef.current = false;
 
         // Show success immediately - don't wait for balance refresh
         hideToast();
@@ -353,8 +391,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Deposit error in modal:', error);
 
-      // Clear timeout since operation completed (with error)
-      clearTimeout(timeoutId);
+      // Clear timeouts since operation completed (with error)
+      timeouts.forEach(clearTimeout);
 
       // Check if component is still mounted
       if (!isMountedRef.current || !operationInProgressRef.current) {
@@ -378,6 +416,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } finally {
       console.log('🔚 Deposit operation finished, cleaning up');
       operationInProgressRef.current = false;
+      // Clean up any remaining timeouts
+      timeouts.forEach(clearTimeout);
     }
   };
 

@@ -1088,8 +1088,8 @@ const PerpsScreen = () => {
             // Let the error bubble up to DepositModal for proper error parsing
             const result = await handleDriftDeposit(numericAmount, token);
             console.log('📤 handleDriftDeposit completed with result:', result);
-            console.log('🎉 PerpsScreen onDeposit returning true');
-            return true;
+            console.log('🎉 PerpsScreen onDeposit returning:', result);
+            return result; // Return the actual result, not always true
           } catch (error) {
             console.error('❌ PerpsScreen onDeposit caught error:', error);
             console.log('🔍 Error details in PerpsScreen:', {
@@ -1155,8 +1155,8 @@ const PerpsScreen = () => {
             // Let the error bubble up to WithdrawModal for proper error parsing
             const result = await handleWithdraw(numericAmount, token);
             console.log('📤 handleWithdraw completed with result:', result);
-            console.log('🎉 PerpsScreen onWithdraw returning true');
-            return true;
+            console.log('🎉 PerpsScreen onWithdraw returning:', result);
+            return result; // Return the actual result, not always true
           } catch (error) {
             console.error('❌ PerpsScreen onWithdraw caught error:', error);
             console.log('🔍 Error details in PerpsScreen:', {
@@ -1174,6 +1174,11 @@ const PerpsScreen = () => {
         onOpenTokenSelection={() => setWithdrawTokenSelectionModalVisible(true)}
         balance={balance}
         tokenImages={tokenImages}
+        tokenPrices={{
+          SOL: solPrice,
+          USDC: usdcPrice,
+          SEND: sendPrice
+        }}
       />
 
       <TokenSelectionModal
