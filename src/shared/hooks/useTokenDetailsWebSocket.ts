@@ -46,8 +46,15 @@ export const useTokenDetailsWebSocket = ({
     if (!isMountedRef.current) return;
     
     if (wsTokenData && wsTokenData.symbol) {
+      console.log(`🔄 Token data updated via WebSocket for ${wsTokenData.symbol}:`, {
+        price: wsTokenData.usdPrice,
+        volume24h: wsTokenData.stats24h ? wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume : 0,
+        address: wsTokenData.address
+      });
       setTokenData(wsTokenData);
       setLastUpdate(Date.now());
+    } else {
+      console.warn('⚠️ Received invalid token data from WebSocket:', wsTokenData);
     }
   }, []);
 
@@ -68,16 +75,23 @@ export const useTokenDetailsWebSocket = ({
    * Connect to WebSocket and subscribe to token
    */
   const connectWebSocket = useCallback(async () => {
-    if (!enabled || !tokenAddress) return;
+    if (!enabled || !tokenAddress) {
+      console.log('⏭️ Skipping WebSocket connection - not enabled or no token address');
+      return;
+    }
+    
+    console.log(`🔌 Connecting to WebSocket for token: ${tokenAddress}`);
     
     try {
+      setConnectionStatus('connecting');
+      
       // Connect to WebSocket service
       await tokenDetailsWebSocketService.connect();
       
       // Subscribe to specific token
       tokenDetailsWebSocketService.subscribeToToken(tokenAddress);
       
-      setConnectionStatus('connecting');
+      console.log(`✅ Successfully connected and subscribed to ${tokenAddress}`);
     } catch (error) {
       console.error('❌ Failed to connect to token details WebSocket:', error);
       setConnectionStatus('failed');
