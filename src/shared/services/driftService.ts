@@ -2918,7 +2918,102 @@ export class DriftService {
   }
 
   /**
+   * Cancel Take Profit and Stop Loss orders for a specific market
+   * Only cancels trigger orders that are reduce-only (TP/SL characteristic)
+   * @param marketIndex - The market index to cancel TP/SL orders for
+   * @returns Promise with the number of orders cancelled
+   */
+  private async cancelTPSLOrdersForMarket(marketIndex: number): Promise<number> {
+    try {
+      console.log(`🎯 Checking for TP/SL orders to cancel for market ${marketIndex}...`);
+      
+      // Get all open orders for this user
+      const ordersResponse = await this.getUserOrdersFromApi('perp');
+      
+      // Add detailed logging to debug the API response structure
+      console.log('🔍 Raw API response:', ordersResponse);
+      console.log('🔍 Response type:', typeof ordersResponse);
+      console.log('🔍 Is array?', Array.isArray(ordersResponse));
+      if (ordersResponse && typeof ordersResponse === 'object') {
+        console.log('🔍 Response keys:', Object.keys(ordersResponse));
+      }
+      
+      // Parse the response correctly - handle multiple possible response formats
+      let allOrders: any[] = [];
+      if (ordersResponse && ordersResponse.success && Array.isArray(ordersResponse.records)) {
+        // Format: {success: true, records: [...]}
+        allOrders = ordersResponse.records;
+        console.log('🔍 Using records format, found', allOrders.length, 'orders');
+      } else if (ordersResponse && ordersResponse.orders && Array.isArray(ordersResponse.orders)) {
+        // Format: {orders: [...]}
+        allOrders = ordersResponse.orders;
+        console.log('🔍 Using orders format, found', allOrders.length, 'orders');
+      } else if (ordersResponse && Array.isArray(ordersResponse)) {
+        // Format: [...]
+        allOrders = ordersResponse;
+        console.log('🔍 Using direct array format, found', allOrders.length, 'orders');
+      } else {
+        console.log('🔍 No orders found in response - unknown format');
+        console.log('🔍 Response structure:', JSON.stringify(ordersResponse, null, 2));
+      }
+      
+      if (!allOrders || allOrders.length === 0) {
+        console.log(`🎯 No orders found for user`);
+        return 0;
+      }
+
+      console.log(`🔍 Processing ${allOrders.length} total orders from API`);
+
+      // Filter for TP/SL orders for this specific market
+      const tpSlOrders = allOrders.filter((order: any) => {
+        const isCorrectMarket = order.marketIndex === marketIndex;
+        const isOpenOrder = order.status === 'open' || order.status === 'init' || order.status === 'pending';
+        const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
+        const isReduceOnly = order.reduceOnly === true;
+        
+        console.log(`🔍 Order ${order.orderId}: market=${order.marketIndex}, status=${order.status}, type=${order.orderType}, reduceOnly=${order.reduceOnly}`);
+        console.log(`🔍 Filter check: correctMarket=${isCorrectMarket}, openOrder=${isOpenOrder}, triggerOrder=${isTriggerOrder}, reduceOnly=${isReduceOnly}`);
+        
+        return isCorrectMarket && isOpenOrder && isTriggerOrder && isReduceOnly;
+      });
+
+      console.log(`🎯 Found ${tpSlOrders.length} TP/SL orders to cancel for market ${marketIndex}`);
+      
+      // Log details of found TP/SL orders
+      tpSlOrders.forEach((order, index) => {
+        console.log(`🎯 TP/SL Order ${index + 1}: ID=${order.orderId}, Type=${order.orderType}, Direction=${order.direction}, Price=${order.triggerPrice || order.price}`);
+      });
+
+      if (tpSlOrders.length === 0) {
+        return 0;
+      }
+
+      // Cancel each TP/SL order
+      let cancelledCount = 0;
+      for (const order of tpSlOrders) {
+        try {
+          console.log(`🎯 Cancelling TP/SL order: ${order.orderId} (${order.orderType}, ${order.direction})`);
+          await this.driftClient.cancelOrder(order.orderId);
+          cancelledCount++;
+          console.log(`✅ Successfully cancelled TP/SL order: ${order.orderId}`);
+        } catch (orderError) {
+          console.warn(`⚠️ Failed to cancel TP/SL order ${order.orderId}:`, orderError);
+          // Continue with other orders even if one fails
+        }
+      }
+
+      console.log(`🎯 Successfully cancelled ${cancelledCount}/${tpSlOrders.length} TP/SL orders for market ${marketIndex}`);
+      return cancelledCount;
+    } catch (error) {
+      console.error(`❌ Error cancelling TP/SL orders for market ${marketIndex}:`, error);
+      // Don't throw error here - we still want to close the position even if TP/SL cancellation fails
+      return 0;
+    }
+  }
+
+  /**
    * Close a perpetual position by placing a market order in the opposite direction
+   * Also cancels any associated Take Profit and Stop Loss orders
    * @param marketIndex - The market index of the position to close
    * @returns Promise with the response from Swift API or transaction signature
    */
@@ -2940,6 +3035,17 @@ export class DriftService {
           `No open position found for market index ${marketIndex}`,
         );
       }
+
+      // Step 1: Cancel any TP/SL orders for this market BEFORE closing the position
+      console.log(`🎯 Step 1: Cancelling TP/SL orders for market ${marketIndex} before closing position...`);
+      const cancelledOrdersCount = await this.cancelTPSLOrdersForMarket(marketIndex);
+      
+      if (cancelledOrdersCount > 0) {
+        console.log(`🎯 Cancelled ${cancelledOrdersCount} TP/SL orders before closing position`);
+      }
+
+      // Step 2: Close the position (existing logic)
+      console.log(`🎯 Step 2: Closing position for market ${marketIndex}...`);
 
       // Determine the opposite direction and position size
       const isLong = position.baseAssetAmount.gt(new BN(0));
@@ -2970,6 +3076,7 @@ export class DriftService {
         exactBaseAssetAmountForAPI,
         exactBaseAssetAmountRaw,
         marketIndex,
+        cancelledTPSLOrders: cancelledOrdersCount,
         precisionNote: 'Using human readable amount for auction params API'
       });
 
@@ -2999,10 +3106,10 @@ export class DriftService {
         exactBaseAssetAmountForAPI, // exact base asset amount (human readable) for API
       );
 
-      console.log(`Position close order placed successfully`);
+      console.log(`✅ Position closed successfully. Cancelled ${cancelledOrdersCount} TP/SL orders and closed position.`);
       return result;
     } catch (error) {
-      console.error(`Error closing position for market ${marketIndex}:`, error);
+      console.error(`❌ Error closing position for market ${marketIndex}:`, error);
       throw error;
     }
   }
