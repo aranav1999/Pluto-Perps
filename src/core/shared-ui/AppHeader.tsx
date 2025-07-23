@@ -276,8 +276,8 @@ const AppHeader: React.FC<AppHeaderProps> = ({
             </TouchableOpacity>
           )} */}
           {showQrScanner && (
-            <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButton}>
-              <Icons.QRScannerIcon width={28} height={28} color={COLORS.white} />
+            <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButtonBackground}>
+              <Icons.QRScannerIcon width={26} height={26} color={COLORS.white} />
             </TouchableOpacity>
           )}
         </View>
@@ -348,6 +348,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brandPrimary,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  iconButtonBackground: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)', // Glass effect with white transparency
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5, // For Android shadow
   },
   walletEmoji: {
     fontSize: 20,
