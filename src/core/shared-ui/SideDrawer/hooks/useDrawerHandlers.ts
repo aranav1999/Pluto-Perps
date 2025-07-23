@@ -5,6 +5,9 @@ import { State } from 'react-native-gesture-handler';
 import { usePrivy } from '@privy-io/expo';
 import { changeLanguage } from '@/shared/i18n';
 import { deletePrivyUser } from '../services/privyDeleteUser';
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { startAccountDeletion, endAccountDeletion } from '@/shared/state/driftService/reducer';
 
 const DRAG_THRESHOLD = 150;
 
@@ -20,11 +23,15 @@ export const useDrawerHandlers = (
   dragY: Animated.Value,
   tokenOptionsDragY: Animated.Value,
   manageWalletDragY: Animated.Value,
-  deleteWarningDragY: Animated.Value
+  deleteWarningDragY: Animated.Value,
+  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void,
+  hideToast: () => void
 ) => {
   const [isCopied, setIsCopied] = useState(false);
   const navigation = useNavigation();
   const { user } = usePrivy();
+  const { driftService } = useDrift();
+  const dispatch = useAppDispatch();
 
   const handleCopyAddress = useCallback(async () => {
     if (walletAddress) {
@@ -130,6 +137,78 @@ export const useDrawerHandlers = (
   }, []);
 
 
+
+  const handleDeletePerpsAccount = useCallback(async () => {
+    console.log('handleDeletePerpsAccount called');
+    
+    // Close the manage wallet drawer first
+    animateManageWalletDrawerClose();
+
+    if (!driftService) {
+      showToast('Drift service not available. Please try again later.', true);
+      return;
+    }
+
+    // ✅ Enhanced UX: Show confirmation with CustomToast instead of Alert
+    // For confirmation, we still need Alert since CustomToast doesn't handle user choice
+    // But we'll make it more elegant
+    Alert.alert(
+      'Delete Perps Account',
+      'This will permanently delete your Drift perpetuals trading account. All your funds will be automatically withdrawn to your wallet before deletion. This action cannot be undone.\n\nDo you want to continue?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              console.log('Attempting to delete perps account...');
+              
+              // ✅ Track deletion in Redux to prevent race conditions
+              const subAccountId = driftService.getActiveSubAccountId();
+              dispatch(startAccountDeletion({ subAccountId }));
+              
+              // ✅ Show elegant loading toast instead of blocking alert
+              showToast('Deleting perps account...', false, true);
+
+              const result = await driftService.deleteSubAccount(undefined, {
+                allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
+                forceDelete: false // Keep safety checks but allow active account deletion
+              });
+
+              // ✅ Clear deletion loading state
+              dispatch(endAccountDeletion());
+
+              // ✅ Hide loading toast and show success
+              hideToast();
+              showToast('Account deleted successfully', false, false, true);
+
+              // Close the main drawer after a brief delay to let user see success
+              setTimeout(() => {
+                onClose();
+              }, 2000);
+
+            } catch (error: any) {
+              console.error('Error deleting perps account:', error);
+              
+              // ✅ Clear deletion loading state on error
+              dispatch(endAccountDeletion());
+              
+              // ✅ Hide loading and show error toast
+              hideToast();
+              showToast(
+                error.message || 'Failed to delete perps account. Please try again.',
+                true
+              );
+            }
+          },
+        },
+      ]
+    );
+  }, [animateManageWalletDrawerClose, driftService, onClose, showToast, hideToast, dispatch]);
 
   const handleDeleteWallet = useCallback(async () => {
     console.log('handleDeleteWallet called');
@@ -320,6 +399,7 @@ export const useDrawerHandlers = (
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,
+    handleDeletePerpsAccount,
     handleDeleteWallet,
     onExportGestureEvent,
     onExportHandlerStateChange,

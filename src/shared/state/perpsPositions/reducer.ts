@@ -81,7 +81,23 @@ export const fetchUserPositions = createAsyncThunk(
         };
       }
 
-      // Check if user has account
+      // ✅ NEW: Enhanced account validation to prevent fetching from invalid subaccounts
+      try {
+        const hasValidActiveAccount = await driftService.hasValidActiveUserAccount();
+        if (!hasValidActiveAccount) {
+          console.log('No valid active subaccount for positions fetch');
+          return {
+            walletAddress,
+            positions: [],
+            hasUserAccount: false,
+            fromCache: false,
+          };
+        }
+      } catch (validationError) {
+        console.warn('⚠️ Active account validation failed, falling back to general account check:', validationError);
+      }
+
+      // Check if user has account (fallback validation)
       const hasUserAccount = await driftService.hasUserAccount();
       
       if (!hasUserAccount) {
@@ -96,11 +112,44 @@ export const fetchUserPositions = createAsyncThunk(
 
       console.log('🔍 Fetching user positions...');
 
-      // Get active perpetual positions from DriftService
-      const user = driftService.getUser();
-      const perpPositions = user.getActivePerpPositions();
-
-      console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
+      // ✅ ENHANCED: Get active perpetual positions with robust error handling
+      let perpPositions;
+      let user;
+      try {
+        user = driftService.getUser();
+        
+        // Double-check that the user actually exists before calling methods on it
+        const userExists = await user.exists();
+        if (!userExists) {
+          console.log('❌ User account does not exist at fetch time, returning empty positions');
+          return {
+            walletAddress,
+            positions: [],
+            hasUserAccount: false,
+            fromCache: false,
+          };
+        }
+        
+        perpPositions = user.getActivePerpPositions();
+        console.log(`📊 Found ${perpPositions.length} perpetual positions from DriftService`);
+      } catch (error) {
+        console.error('❌ Error fetching positions:', error);
+        
+        // Check if this is the "DriftClient has no user" error
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (errorMessage.includes('DriftClient has no user') || errorMessage.includes('user account')) {
+          console.log('❌ No user account error detected, returning empty positions');
+          return {
+            walletAddress,
+            positions: [],
+            hasUserAccount: false,
+            fromCache: false,
+          };
+        }
+        
+        // Re-throw other unexpected errors
+        throw error;
+      }
 
       // Filter and convert positions to display format
       const formattedPositions = await Promise.all(
@@ -515,6 +564,31 @@ const perpsPositionsSlice = createSlice({
       // Reset last fetched to force refresh on next fetch
       state.lastFetched[walletAddress] = 0;
     },
+    
+    // ✅ NEW: Handle account deletion state clearing
+    handleAccountDeletion: (state, action: PayloadAction<{ 
+      deletedSubAccountId: number; 
+      walletAddress: string; 
+      txSignature: string; 
+      message: string 
+    }>) => {
+      const { deletedSubAccountId, walletAddress, txSignature, message } = action.payload;
+      console.log(`🗑️ Redux PerpsPositions: Handling account deletion for subaccount ${deletedSubAccountId}:`, message);
+      
+      // Clear all positions and states for this wallet
+      delete state.positions[walletAddress];
+      delete state.loading[walletAddress];
+      delete state.error[walletAddress];
+      delete state.lastFetched[walletAddress];
+      state.hasUserAccount[walletAddress] = false;
+      
+      console.log('🗑️ Redux PerpsPositions: Account deletion state cleared', {
+        deletedSubAccountId,
+        walletAddress,
+        hasUserAccount: state.hasUserAccount[walletAddress],
+        txSignature
+      });
+    },
   },
   extraReducers: (builder) => {
     // Fetch positions
@@ -621,6 +695,7 @@ export const {
   clearAllPositions,
   updatePositionPrices,
   triggerPositionsRefresh,
+  handleAccountDeletion,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

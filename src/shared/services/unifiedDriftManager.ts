@@ -6,9 +6,9 @@ import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetc
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
-import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
-import { setDriftServiceReady, fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
-import { forceSetReady, updateUserAccountStatus } from '@/shared/state/driftService/reducer';
+import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData } from '@/shared/state/portfolio/reducer';
+import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion } from '@/shared/state/perpsPositions/reducer';
+import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
 
 interface DriftWalletAdapter {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
@@ -157,7 +157,7 @@ class UnifiedDriftManager {
       this.clear();
     }
 
-    console.log('🚀 Starting unified Drift initialization with real wallet for:', walletAddress.slice(0, 8) + '...');
+          console.log('🚀 Starting unified Drift initialization with real wallet for:', walletAddress.slice(0, 8) + '...');
     
     // Mark that we now have a real wallet
     this.hasRealWallet = true;
@@ -255,23 +255,19 @@ class UnifiedDriftManager {
         publicKey: new PublicKey(walletAddress),
       };
 
-      // Create and initialize drift service with detected subAccountIds
-      console.log('🔄 Creating DriftService with real wallet and detected subAccountIds...');
+      // Create and initialize drift service with SDK-managed subaccounts
+      console.log('🔄 Creating DriftService with real wallet and SDK-managed subaccounts...');
       if (!this.connection) {
         throw new Error('Connection not established');
       }
 
-      // ✅ Detect existing subAccountIds before creating DriftService
-      console.log('🔍 Detecting existing user subAccountIds...');
-      const detectedSubAccountIds = await DriftService.detectUserSubAccountIds(
-        this.connection,
-        new PublicKey(walletAddress)
-      );
-      console.log('✅ Detected subAccountIds:', detectedSubAccountIds);
-      
-      this.driftService = new DriftService(this.connection, walletAdapter, wallet, detectedSubAccountIds);
+      // ✅ Use simplified DriftService with SDK subaccount management
+      this.driftService = new DriftService(this.connection, walletAdapter, wallet);
 
-      // Set up callback for perp operations
+      // ✅ NEW: Set up account lifecycle event handlers
+      this.setupAccountLifecycleHandlers(walletAddress);
+
+      // Set up callback for perp operations (legacy - will be replaced by lifecycle handler)
       this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
         console.log(`🔄 Perp ${operationType} completed, triggering balance refresh`);
         this.refreshBalances();
@@ -350,8 +346,30 @@ class UnifiedDriftManager {
         throw new Error('DriftClient is not ready for use');
       }
       
-      // Check if user account exists
-      const hasUserAccount = await this.driftService.hasUserAccount();
+      // ✅ ENHANCED: Log current subaccount info
+      console.log('📊 Current subaccount state:', {
+        activeSubAccountId: this.driftService.getActiveSubAccountId(),
+        walletAddress: this.walletAddress
+      });
+      
+      // ✅ ENHANCED: Robust user account checking with specific error handling
+      let hasUserAccount = false;
+      try {
+        hasUserAccount = await this.driftService.hasUserAccount();
+        console.log(`📊 User account check result: ${hasUserAccount}`);
+      } catch (accountCheckError) {
+        const errorMessage = accountCheckError instanceof Error ? accountCheckError.message : String(accountCheckError);
+        
+        // ✅ GRACEFUL HANDLING: If this is a "DriftClient has no user" error, treat as no account
+        if (errorMessage.includes('DriftClient has no user') || errorMessage.includes('user account')) {
+          console.log('ℹ️ No user account detected (graceful handling of DriftClient error)');
+          hasUserAccount = false;
+        } else {
+          // For other types of errors, log warning but continue with no account assumption
+          console.warn('⚠️ User account check failed, assuming no account:', errorMessage);
+          hasUserAccount = false;
+        }
+      }
       
       // Check if Swift account exists (for advanced trading features)
       let hasSwiftAccount = false;
@@ -466,8 +484,40 @@ class UnifiedDriftManager {
         });
       }
     } catch (error) {
-      console.error('❌ Failed to load initial drift data:', error);
-      this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      
+      // ✅ GRACEFUL HANDLING: Don't show scary errors for common "no user account" scenarios
+      if (errorMessage.includes('DriftClient has no user') || 
+          errorMessage.includes('user account') ||
+          errorMessage.includes('No user accounts found')) {
+        console.log('ℹ️ No user account available, initializing with empty state');
+        
+        // Schedule state update for no account scenario
+        this.scheduleStateUpdate({ 
+          loading: false, 
+          balance: 0, 
+          hasUserAccount: false, 
+          hasSwiftAccount: false 
+        });
+        
+        // Cache no-account state
+        try {
+          await driftBalanceCache.storeBalance(this.walletAddress, {
+            balance: 0,
+            hasUserAccount: false,
+            freeCollateral: 0,
+            marginRequirement: 0,
+            unrealizedPnl: 0,
+            unrealizedFundingPnl: 0
+          });
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to cache no-account state:', cacheError);
+        }
+      } else {
+        // For genuine errors (network issues, etc.), show the error but don't make it scary
+        console.warn('⚠️ Could not load initial drift data:', errorMessage);
+        this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
+      }
     }
   }
 
@@ -578,6 +628,250 @@ class UnifiedDriftManager {
   }
 
   /**
+   * ✅ NEW: Set up account lifecycle event handlers for coordinated state management
+   */
+  private setupAccountLifecycleHandlers(walletAddress: string): void {
+    if (!this.driftService) return;
+
+    console.log('🔔 Setting up account lifecycle event handlers for:', walletAddress.slice(0, 8) + '...');
+
+    // Set up the account lifecycle callback
+    this.driftService.onAccountLifecycleEvent = (event) => {
+      console.log('🔔 Account lifecycle event received:', event.type, event.data);
+      this.handleAccountLifecycleEvent(event, walletAddress);
+    };
+
+    // Also set up perp operation callback for balance refresh
+    this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+      console.log(`🔔 Perp operation completed: ${operationType} ${amount}, triggering balance refresh...`);
+      this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress);
+    };
+  }
+
+  /**
+   * ✅ NEW: Handle account lifecycle events with coordinated state management
+   */
+  private async handleAccountLifecycleEvent(
+    event: {
+      type: 'account_deleted' | 'account_created' | 'account_switched';
+      data: {
+        subAccountId: number;
+        walletAddress: string;
+        previousSubAccountId?: number;
+        txSignature?: string;
+        message?: string;
+      };
+    },
+    walletAddress: string
+  ): Promise<void> {
+    const { type, data } = event;
+
+    try {
+      switch (type) {
+        case 'account_deleted':
+          await this.handleAccountDeletion(data, walletAddress);
+          break;
+        
+        case 'account_created':
+          await this.handleAccountCreation(data, walletAddress);
+          break;
+        
+        case 'account_switched':
+          await this.handleAccountSwitch(data, walletAddress);
+          break;
+        
+        default:
+          console.warn('🔔 Unknown account lifecycle event type:', type);
+      }
+    } catch (error) {
+      console.error(`🔔 Error handling account lifecycle event ${type}:`, error);
+    }
+  }
+
+  /**
+   * ✅ NEW: Comprehensive account deletion state management
+   */
+  private async handleAccountDeletion(
+    data: {
+      subAccountId: number;
+      walletAddress: string;
+      previousSubAccountId?: number;
+      txSignature?: string;
+      message?: string;
+    },
+    walletAddress: string
+  ): Promise<void> {
+    console.log('🗑️ UnifiedDriftManager: Handling account deletion with coordinated state refresh...');
+
+    // Step 1: Dispatch account deletion actions to all relevant Redux slices
+    store.dispatch(handlePortfolioAccountDeletion({
+      deletedSubAccountId: data.subAccountId,
+      walletAddress: data.walletAddress,
+      txSignature: data.txSignature || '',
+      message: data.message || `Subaccount ${data.subAccountId} deleted`
+    }));
+
+    store.dispatch(handlePositionsAccountDeletion({
+      deletedSubAccountId: data.subAccountId,
+      walletAddress: data.walletAddress,
+      txSignature: data.txSignature || '',
+      message: data.message || `Subaccount ${data.subAccountId} deleted`
+    }));
+
+    store.dispatch(handleDriftServiceAccountDeletion({
+      deletedSubAccountId: data.subAccountId,
+      walletAddress: data.walletAddress,
+      txSignature: data.txSignature || '',
+      message: data.message || `Subaccount ${data.subAccountId} deleted`
+    }));
+
+    // Step 2: Clear caches
+    try {
+      await driftBalanceCache.clearCache(walletAddress);
+      maxLeveragePrefetchService.cleanup();
+      minOrderSizePrefetchService.cleanup();
+      console.log('✅ Caches cleared after account deletion');
+    } catch (error) {
+      console.warn('⚠️ Failed to clear caches after account deletion:', error);
+    }
+
+    // Step 3: Refresh drift client accounts and check for remaining accounts
+    if (this.driftService) {
+      try {
+        console.log('🔄 Refreshing DriftClient accounts after deletion...');
+        await this.driftService.refreshAccounts();
+        
+        // Check if any user accounts still exist
+        const { hasAccount, availableSubAccounts } = await this.driftService.hasAnyUserAccount();
+        
+        if (hasAccount && availableSubAccounts.length > 0) {
+          console.log(`✅ Found ${availableSubAccounts.length} remaining subaccounts, refreshing data...`);
+          
+          // Switch to first available account if needed
+          const currentActiveSubAccount = this.driftService.getActiveSubAccountId();
+          if (!availableSubAccounts.includes(currentActiveSubAccount)) {
+            const targetSubAccount = availableSubAccounts[0];
+            console.log(`🔄 Switching to subaccount ${targetSubAccount}...`);
+            await this.driftService.switchToFirstAvailableSubAccount();
+          }
+          
+          // Refresh data for the remaining account
+          await this.loadInitialData();
+        } else {
+          console.log('ℹ️ No remaining user accounts after deletion');
+          
+          // Ensure final state is properly set
+          this.scheduleStateUpdate({
+            loading: false,
+            balance: 0,
+            hasUserAccount: false,
+            hasSwiftAccount: false
+          });
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to refresh after account deletion:', error);
+        
+        // Ensure state is properly cleared even if refresh fails
+        this.scheduleStateUpdate({
+          loading: false,
+          balance: 0,
+          hasUserAccount: false,
+          hasSwiftAccount: false
+        });
+      }
+    }
+
+    // ✅ Step 4: Force immediate portfolio refresh as final safeguard
+    console.log('🔄 UnifiedDriftManager: Forcing immediate portfolio refresh after deletion...');
+    try {
+      store.dispatch(fetchAllPortfolioData(walletAddress));
+      console.log('✅ Immediate portfolio refresh dispatched');
+    } catch (error) {
+      console.warn('⚠️ Failed to dispatch immediate portfolio refresh:', error);
+    }
+
+    console.log('✅ Account deletion handling completed');
+  }
+
+  /**
+   * ✅ NEW: Handle account creation with state refresh
+   */
+  private async handleAccountCreation(
+    data: {
+      subAccountId: number;
+      walletAddress: string;
+      txSignature?: string;
+      message?: string;
+    },
+    walletAddress: string
+  ): Promise<void> {
+    console.log('🎉 UnifiedDriftManager: Handling account creation with state refresh...');
+
+    try {
+      // Give the blockchain a moment to process the transaction
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      
+      // Refresh drift client accounts
+      if (this.driftService) {
+        await this.driftService.refreshAccounts();
+      }
+      
+      // Load fresh data for the new account
+      await this.loadInitialData();
+      
+      console.log('✅ Account creation handling completed');
+    } catch (error) {
+      console.warn('⚠️ Failed to refresh after account creation:', error);
+    }
+  }
+
+  /**
+   * ✅ NEW: Handle account switching with state refresh
+   */
+  private async handleAccountSwitch(
+    data: {
+      subAccountId: number;
+      walletAddress: string;
+      previousSubAccountId?: number;
+      txSignature?: string;
+      message?: string;
+    },
+    walletAddress: string
+  ): Promise<void> {
+    console.log('🔄 UnifiedDriftManager: Handling account switch with state refresh...');
+
+    try {
+      // Load data for the new active account
+      await this.loadInitialData();
+      
+      console.log('✅ Account switch handling completed');
+    } catch (error) {
+      console.warn('⚠️ Failed to refresh after account switch:', error);
+    }
+  }
+
+  /**
+   * ✅ NEW: Handle perp operation completion with balance refresh
+   */
+  private async handlePerpOperationCompleted(
+    operationType: 'deposit' | 'withdraw',
+    amount: number,
+    txSignature: string,
+    walletAddress: string
+  ): Promise<void> {
+    console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion, refreshing balances...`);
+
+    try {
+      // Dispatch perp balance refresh
+      store.dispatch(refreshPerpBalance(walletAddress));
+      
+      console.log(`✅ ${operationType} handling completed`);
+    } catch (error) {
+      console.warn(`⚠️ Failed to refresh after ${operationType}:`, error);
+    }
+  }
+
+  /**
    * Clear the service (for logout)
    */
   clear(): void {
@@ -644,6 +938,51 @@ class UnifiedDriftManager {
     // via initializeWithWallet method called from useDrift hook
     console.log('⏳ UnifiedDriftManager: Waiting for wallet connection to complete initialization...');
     return false;
+  }
+
+  /**
+   * ✅ NEW: Unified account deletion interface for UI components
+   * This provides a convenient way to delete accounts with proper state management
+   */
+  async deleteAccount(
+    subAccountId?: number,
+    options?: {
+      forceDelete?: boolean;
+      allowActiveSubaccountDeletion?: boolean;
+    }
+  ): Promise<{
+    success: boolean;
+    txSignature?: string;
+    deletedSubAccountId?: number;
+    message: string;
+  }> {
+    if (!this.driftService || !this.walletAddress || !this.hasRealWallet) {
+      return {
+        success: false,
+        message: 'Drift service not available for account deletion'
+      };
+    }
+
+    try {
+      console.log('🗑️ UnifiedDriftManager: Starting account deletion process...');
+      
+      const result = await this.driftService.deleteSubAccount(subAccountId, options);
+      
+      return {
+        success: true,
+        txSignature: result.txSignature,
+        deletedSubAccountId: result.deletedSubAccountId,
+        message: result.message
+      };
+    } catch (error) {
+      console.error('🗑️ UnifiedDriftManager: Account deletion failed:', error);
+      
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return {
+        success: false,
+        message: `Account deletion failed: ${errorMessage}`
+      };
+    }
   }
 
   /**

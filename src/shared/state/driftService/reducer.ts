@@ -15,6 +15,12 @@ const initialState: DriftServiceState = {
   isInitializing: false,
   hasUserAccount: false,
   hasSwiftAccount: false,
+  // ✅ Account deletion tracking
+  isDeletingAccount: false,
+  deletionInProgress: {
+    subAccountId: null,
+    startTime: null,
+  },
   error: null,
   errorCount: 0,
   lastErrorTime: null,
@@ -166,7 +172,47 @@ const driftServiceSlice = createSlice({
     forceSetReady: (state, action: PayloadAction<boolean>) => {
       state.isReady = action.payload;
       state.status = action.payload ? 'ready' : 'idle';
-    }
+    },
+    
+    // ✅ NEW: Account deletion loading management
+    startAccountDeletion: (state, action: PayloadAction<{ subAccountId: number }>) => {
+      state.isDeletingAccount = true;
+      state.deletionInProgress.subAccountId = action.payload.subAccountId;
+      state.deletionInProgress.startTime = Date.now();
+    },
+    
+    endAccountDeletion: (state) => {
+      state.isDeletingAccount = false;
+      state.deletionInProgress.subAccountId = null;
+      state.deletionInProgress.startTime = null;
+    },
+    
+    // ✅ NEW: Handle account deletion state reset
+    handleAccountDeletion: (state, action: PayloadAction<{ 
+      deletedSubAccountId: number; 
+      walletAddress: string; 
+      txSignature: string; 
+      message: string 
+    }>) => {
+      const { deletedSubAccountId, walletAddress, txSignature, message } = action.payload;
+      console.log(`🗑️ Redux DriftService: Handling account deletion for subaccount ${deletedSubAccountId}:`, message);
+      
+      // Reset user account states
+      state.hasUserAccount = false;
+      state.hasSwiftAccount = false;
+      
+      // Keep service ready but indicate no account
+      // Don't reset the entire service since the client is still functional
+      
+      console.log('🗑️ Redux DriftService: Account deletion state reset', {
+        deletedSubAccountId,
+        walletAddress,
+        hasUserAccount: state.hasUserAccount,
+        hasSwiftAccount: state.hasSwiftAccount,
+        isReady: state.isReady,
+        txSignature
+      });
+    },
   },
   extraReducers: (builder) => {
     // Initialize drift service
@@ -250,7 +296,10 @@ export const {
   updateUserAccountStatus,
   clearDriftServiceError,
   resetCircuitBreaker,
-  forceSetReady
+  forceSetReady,
+  startAccountDeletion,
+  endAccountDeletion,
+  handleAccountDeletion
 } = driftServiceSlice.actions;
 
 export default driftServiceSlice.reducer; 

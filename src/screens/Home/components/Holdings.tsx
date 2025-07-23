@@ -407,9 +407,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
         {/* Open Positions Section */}
         {hasDriftUserAccount && driftServiceReady && (
-          <View style={styles.positionsSection}>
-            <View style={styles.positionsCard}>
-              <BlurView intensity={10} style={styles.positionsCardBlurView} />
+          <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
               <View style={styles.cashHeader}>
                 <Text style={styles.cashTitle}>Open Positions</Text>
                 <TouchableOpacity
@@ -426,8 +424,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 </TouchableOpacity>
               </View>
 
-              {perpsPositionsContent}
-            </View>
+              <View style={{ marginTop: 16 }}>
+                {perpsPositionsContent}
+              </View>
           </View>
         )}
       </View>

@@ -106,18 +106,47 @@ export const usePerpsPositions = () => {
   const hasInitialFetch = useRef(false);
   const lastFetchTime = useRef<number>(0);
   
-  // Create stable fetch function
-  const fetchUserPositionsStable = useCallback(() => {
+  // ✅ PERFORMANCE: Add debouncing to prevent overlapping position fetches
+  const positionFetchDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  const POSITION_FETCH_DEBOUNCE_MS = 1500; // Wait 1.5 seconds between fetches
+  
+  // Create stable fetch function with enhanced validation
+  const fetchUserPositionsStable = useCallback(async () => {
     if (!isDriftServiceReady || !hasDriftUserAccount || !walletAddress) {
       console.log('Cannot fetch positions: service not ready, no user account, or no wallet');
       return;
     }
     
-    // Prevent rapid successive fetches
-    const now = Date.now();
-    if (now - lastFetchTime.current < 1000) {
-      console.log('Skipping positions fetch - too soon after last fetch');
+    // ✅ NEW: Additional validation using the enhanced DriftService validation
+    const activeDriftService = unifiedDriftManager.getDriftService();
+    if (!activeDriftService) {
+      console.log('Cannot fetch positions: no drift service available');
       return;
+    }
+    
+    // ✅ Quick validation to prevent fetching from invalid subaccounts
+    try {
+      const hasValidAccount = await activeDriftService.hasValidActiveUserAccount();
+      if (!hasValidAccount) {
+        console.log('Cannot fetch positions: no valid active subaccount');
+        return;
+      }
+    } catch (validationError) {
+      console.warn('Position fetch validation failed, skipping:', validationError);
+      return;
+    }
+    
+    // ✅ PERFORMANCE: Enhanced debouncing with cleanup of overlapping requests
+    const now = Date.now();
+    if (now - lastFetchTime.current < POSITION_FETCH_DEBOUNCE_MS) {
+      console.log('⏳ Positions fetch debounced - too soon after last fetch');
+      return;
+    }
+    
+    // Clear any pending debounced fetches
+    if (positionFetchDebounceRef.current) {
+      clearTimeout(positionFetchDebounceRef.current);
+      positionFetchDebounceRef.current = null;
     }
     
     lastFetchTime.current = now;
@@ -222,6 +251,15 @@ export const usePerpsPositions = () => {
   const getPositionByMarketIndex = useCallback((marketIndex: number) => {
     return positions.find((p: Position) => p.marketIndex === marketIndex);
   }, [positions]);
+
+  // ✅ PERFORMANCE: Cleanup debounce timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (positionFetchDebounceRef.current) {
+        clearTimeout(positionFetchDebounceRef.current);
+      }
+    };
+  }, []);
 
   return {
     // Positions data

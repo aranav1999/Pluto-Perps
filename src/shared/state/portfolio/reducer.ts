@@ -377,32 +377,30 @@ const refreshAllBalancesAfterPerpOperation = createAsyncThunk(
   async (walletAddress: string, { dispatch }) => {
     console.log('🔄 Refreshing all balances after perp operation for:', walletAddress);
     
-    // Clear any cached data to force fresh fetch
-    // This ensures we get actual on-chain balances, not cached values
-    
-    // Always fetch fresh portfolio data (spot balances)
+    // ✅ ALWAYS fetch fresh portfolio data (spot balances) - never skip this
+    console.log('💰 Always refreshing spot balances regardless of perp account status...');
     const refreshPromises: Promise<any>[] = [
       dispatch(fetchAllPortfolioData(walletAddress))
     ];
     
-    // Only refresh perp balance if user has a Drift account
+    // ✅ ENHANCED: More tolerant perp balance refresh strategy
     try {
       const driftService = unifiedDriftManager.getDriftService();
       if (driftService) {
-        const hasUserAccount = await driftService.hasUserAccount();
-        if (hasUserAccount) {
-          console.log('✅ User has Drift account, refreshing perp balance');
-          refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
-        } else {
-          console.log('⏭️ Skipping perp balance refresh - no Drift user account');
-        }
+        console.log('✅ Drift service available, attempting perp balance refresh...');
+        
+        // ✅ Always attempt perp balance refresh - let the enhanced logic handle account issues
+        refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
+        console.log('✅ Added perp balance refresh to promises');
       } else {
         console.log('⏭️ Skipping perp balance refresh - Drift service not available');
       }
     } catch (error) {
-      console.warn('⚠️ Error checking Drift account, skipping perp balance refresh:', error);
+      console.warn('⚠️ Error setting up perp balance refresh, but continuing with spot refresh:', error);
+      // Don't let perp issues stop spot balance refresh
     }
     
+    // ✅ Wait for all refreshes to complete (spot + perp if available)
     await Promise.allSettled(refreshPromises);
     
     // Signal that positions should also be refreshed
@@ -419,38 +417,37 @@ const refreshAllDataComprehensive = createAsyncThunk(
   async (walletAddress: string, { dispatch }) => {
     console.log('🔄 Comprehensive refresh: clearing all caches and refreshing spot + perp data');
     
-    // Clear portfolio cache
-    // dispatch(invalidatePortfolioCache()); // This action is removed, so we just log
-    
-    // Always fetch fresh portfolio data (spot balances)
+    // ✅ ALWAYS fetch fresh portfolio data (spot balances) - this is critical
+    console.log('💰 Starting comprehensive spot balance refresh...');
     const refreshPromises: Promise<any>[] = [
       dispatch(fetchAllPortfolioData(walletAddress))
     ];
     
-    // Only refresh perp balance if user has a Drift account
+    // ✅ ENHANCED: More resilient perp balance refresh
     try {
       const driftService = unifiedDriftManager.getDriftService();
       if (driftService) {
-        const hasUserAccount = await driftService.hasUserAccount();
-        if (hasUserAccount) {
-          console.log('✅ User has Drift account, refreshing perp balance');
-          refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
-        } else {
-          console.log('⏭️ Skipping perp balance refresh - no Drift user account');
-        }
+        console.log('✅ Drift service available for comprehensive refresh, adding perp balance refresh...');
+        
+        // ✅ Use the enhanced perp balance refresh that has fallback strategies
+        refreshPromises.push(dispatch(refreshPerpBalance(walletAddress)));
+        console.log('✅ Added enhanced perp balance refresh to comprehensive refresh');
       } else {
-        console.log('⏭️ Skipping perp balance refresh - Drift service not available');
+        console.log('⏭️ Skipping perp balance refresh in comprehensive refresh - Drift service not available');
       }
     } catch (error) {
-      console.warn('⚠️ Error checking Drift account, skipping perp balance refresh:', error);
+      console.warn('⚠️ Error setting up perp refresh in comprehensive refresh, continuing with spot only:', error);
+      // Spot balance refresh should always proceed regardless of perp issues
     }
     
-    // Signal positions refresh
+    // Signal positions refresh (this will handle its own account checking)
     dispatch(triggerPositionsRefresh(walletAddress));
     
-    // Wait for all to complete
+    // ✅ Wait for all refreshes to complete
+    console.log('⏳ Waiting for all comprehensive refresh operations to complete...');
     await Promise.allSettled(refreshPromises);
     
+    console.log('✅ Comprehensive refresh completed');
     return walletAddress;
   }
 );
@@ -459,7 +456,7 @@ const refreshAllDataComprehensive = createAsyncThunk(
 const refreshPerpBalance = createAsyncThunk(
   'portfolio/refreshPerpBalance',
   async (walletAddress: string, { dispatch, rejectWithValue }) => {
-    console.log('🔄 Refreshing perp balance for:', walletAddress);
+    console.log('🔄 Refreshing perp balance with enhanced fallback strategy for:', walletAddress);
     
     try {
       // First, try to get the drift service from unified manager
@@ -505,13 +502,13 @@ const refreshPerpBalance = createAsyncThunk(
         return rejectWithValue('Drift service not available');
       }
       
-      console.log('✅ Got drift service, checking user account...');
+      console.log('✅ Got drift service, attempting balance fetch with robust strategy...');
       
-      // Check if user account exists
-      const hasUserAccount = await driftService.hasUserAccount();
-      
-      if (hasUserAccount) {
-        // Get balance data
+      // ✅ ENHANCED STRATEGY: Try to fetch balances directly first, then check account existence
+      try {
+        console.log('💰 Strategy 1: Attempting direct balance fetch...');
+        
+        // Try to get balance data directly - if this succeeds, account definitely exists
         const [
           totalCollateral,
           freeCollateral,
@@ -533,6 +530,9 @@ const refreshPerpBalance = createAsyncThunk(
         const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
         const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
         
+        // ✅ If we got balances successfully, account definitely exists
+        console.log('✅ Direct balance fetch succeeded - account exists and has balances');
+        
         // Update Redux state with balance and freeCollateral
         dispatch(setPerpBalance({ 
           balance: totalCollateralUsd, 
@@ -540,7 +540,7 @@ const refreshPerpBalance = createAsyncThunk(
           freeCollateral: freeCollateralUsd 
         }));
         
-        console.log('✅ Perp balance fetched:', {
+        console.log('✅ Perp balance fetched via direct strategy:', {
           totalCollateral: totalCollateralUsd,
           freeCollateral: freeCollateralUsd,
           marginRequirement: marginRequirementUsd,
@@ -566,40 +566,111 @@ const refreshPerpBalance = createAsyncThunk(
         dispatch(triggerPositionsRefresh(walletAddress));
         
         return { balance: totalCollateralUsd, hasUserAccount: true, freeCollateral: freeCollateralUsd, fromCache: false };
-      } else {
-        console.log('ℹ️ No perp user account found');
         
-        // Update Redux state for no account
-        dispatch(setPerpBalance({ 
-          balance: 0, 
-          hasUserAccount: false, 
-          freeCollateral: 0 
-        }));
+      } catch (balanceError) {
+        console.log('💰 Direct balance fetch failed, falling back to account existence check...');
+        console.warn('⚠️ Balance fetch error:', balanceError);
         
-        // Cache the no-account state
+        // ✅ FALLBACK STRATEGY: Check if user account exists only if balance fetch fails
         try {
-          await driftBalanceCache.storeBalance(walletAddress, {
-            balance: 0,
-            hasUserAccount: false,
-            freeCollateral: 0,
-            marginRequirement: 0,
-            unrealizedPnl: 0,
-            unrealizedFundingPnl: 0
-          });
-        } catch (cacheError) {
-          console.warn('⚠️ Failed to cache no-account state:', cacheError);
+          const hasUserAccount = await driftService.hasUserAccount();
+          
+          if (hasUserAccount) {
+            console.log('✅ Account exists but balance fetch failed - likely temporary network issue');
+            
+            // Try to load from cache since we know account exists but can't get current balance
+            try {
+              const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+              if (cachedBalance) {
+                console.log('📦 Using cached balance since account exists but balance fetch failed:', cachedBalance.balance);
+                dispatch(setPerpBalance({ 
+                  balance: cachedBalance.balance, 
+                  hasUserAccount: true,
+                  freeCollateral: cachedBalance.freeCollateral || 0
+                }));
+                
+                return { 
+                  balance: cachedBalance.balance, 
+                  hasUserAccount: true,
+                  freeCollateral: cachedBalance.freeCollateral || 0,
+                  fromCache: true
+                };
+              }
+            } catch (cacheError) {
+              console.warn('⚠️ Failed to load cached balance:', cacheError);
+            }
+            
+            // If no cache available, set account exists but balance 0 temporarily
+            dispatch(setPerpBalance({ 
+              balance: 0, 
+              hasUserAccount: true, 
+              freeCollateral: 0 
+            }));
+            
+            return { balance: 0, hasUserAccount: true, freeCollateral: 0, fromCache: false };
+          } else {
+            console.log('ℹ️ No perp user account found');
+            
+            // Update Redux state for no account
+            dispatch(setPerpBalance({ 
+              balance: 0, 
+              hasUserAccount: false, 
+              freeCollateral: 0 
+            }));
+            
+            // Cache the no-account state
+            try {
+              await driftBalanceCache.storeBalance(walletAddress, {
+                balance: 0,
+                hasUserAccount: false,
+                freeCollateral: 0,
+                marginRequirement: 0,
+                unrealizedPnl: 0,
+                unrealizedFundingPnl: 0
+              });
+            } catch (cacheError) {
+              console.warn('⚠️ Failed to cache no-account state:', cacheError);
+            }
+            
+            return { balance: 0, hasUserAccount: false, freeCollateral: 0, fromCache: false };
+          }
+        } catch (accountCheckError) {
+          console.warn('⚠️ Both balance fetch and account check failed:', accountCheckError);
+          
+          // ✅ FINAL FALLBACK: Try cache regardless of account check failure
+          try {
+            const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
+            if (cachedBalance) {
+              console.log('📦 Using cached balance as final fallback:', cachedBalance.balance);
+              dispatch(setPerpBalance({ 
+                balance: cachedBalance.balance, 
+                hasUserAccount: cachedBalance.hasUserAccount,
+                freeCollateral: cachedBalance.freeCollateral || 0
+              }));
+              
+              return { 
+                balance: cachedBalance.balance, 
+                hasUserAccount: cachedBalance.hasUserAccount,
+                freeCollateral: cachedBalance.freeCollateral || 0,
+                fromCache: true
+              };
+            }
+          } catch (cacheError) {
+            console.warn('⚠️ Failed to load cached balance as final fallback:', cacheError);
+          }
+          
+          // Truly no options left
+          throw new Error('Unable to refresh balance: all strategies failed');
         }
-        
-        return { balance: 0, hasUserAccount: false, freeCollateral: 0, fromCache: false };
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('❌ Failed to refresh perp balance:', error);
       
-      // Try to get cached balance as fallback
+      // Try to get cached balance as final last resort
       try {
           const cachedBalance = await driftBalanceCache.getLastKnownBalance(walletAddress);
           if (cachedBalance) {
-            console.log('📦 Using cached balance after error:', cachedBalance.balance);
+            console.log('📦 Using cached balance after complete error:', cachedBalance.balance);
             dispatch(setPerpBalance({ 
               balance: cachedBalance.balance, 
               hasUserAccount: cachedBalance.hasUserAccount,
@@ -614,10 +685,10 @@ const refreshPerpBalance = createAsyncThunk(
             };
           }
         } catch (cacheError) {
-          console.warn('⚠️ Failed to load cached balance after error:', cacheError);
+          console.warn('⚠️ Failed to load cached balance after complete error:', cacheError);
         }
       
-      return rejectWithValue(error.message || 'Failed to fetch perp balance');
+      return rejectWithValue(error instanceof Error ? error.message : 'Failed to fetch perp balance');
     }
   }
 );
@@ -750,6 +821,37 @@ const portfolioSlice = createSlice({
       state.isInitialized = false;
     },
     
+    // ✅ NEW: Comprehensive account deletion state handler
+    handleAccountDeletion: (state, action: PayloadAction<{ 
+      deletedSubAccountId: number; 
+      walletAddress: string; 
+      txSignature: string; 
+      message: string 
+    }>) => {
+      const { deletedSubAccountId, walletAddress, txSignature, message } = action.payload;
+      console.log(`🗑️ Redux: Handling account deletion for subaccount ${deletedSubAccountId}:`, message);
+      
+      // Clear all perp-related states
+      state.perpBalance = 0;
+      state.hasPerpUserAccount = false;
+      state.freeCollateral = 0;
+      state.perpBalanceLoading = false;
+      
+      // Mark cache as completely stale to force fresh fetch on next interaction
+      state.lastUpdated = null;
+      state.isInitialized = false;
+      
+      // Recompute values to ensure UI reflects the cleared state
+      portfolioSlice.caseReducers.updateComputedValues(state);
+      
+      console.log('🗑️ Redux Portfolio: Account deletion state cleared', {
+        deletedSubAccountId,
+        perpBalance: state.perpBalance,
+        hasPerpUserAccount: state.hasPerpUserAccount,
+        freeCollateral: state.freeCollateral,
+        txSignature
+      });
+    },
 
   },
   extraReducers: (builder) => {
@@ -882,7 +984,8 @@ export const {
   setPerpBalanceLoading, 
   clearPerpBalance,
   invalidatePortfolioCache,
-  markPerpOperationCompleted
+  markPerpOperationCompleted,
+  handleAccountDeletion
 } = portfolioSlice.actions;
 
 export { 

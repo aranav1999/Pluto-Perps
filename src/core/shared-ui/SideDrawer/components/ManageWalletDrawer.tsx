@@ -25,12 +25,17 @@ const ManageWalletDrawer: React.FC<ManageWalletDrawerProps> = ({
   onHandlerStateChange,
   onExportWallet,
   onDeleteWallet,
+  onDeletePerpsAccount,
 }) => {
   const { t } = useTranslation();
 
   const handleDeleteWallet = () => {
     // Instead of showing alert, trigger the delete warning drawer
     onDeleteWallet?.();
+  };
+
+  const handleDeletePerpsAccount = () => {
+    onDeletePerpsAccount?.();
   };
 
   return (
@@ -59,6 +64,7 @@ const ManageWalletDrawer: React.FC<ManageWalletDrawerProps> = ({
           style={[
             styles.tokenOptionsBottomSheet,
             {
+              height: 400,
               transform: [
                 { translateY: translateY },
                 { translateY: dragY },
@@ -91,6 +97,26 @@ const ManageWalletDrawer: React.FC<ManageWalletDrawerProps> = ({
                   <Text style={styles.tokenOptionTitle}>{t('sideDrawer.manageWallet.exportWallet.title')}</Text>
                   <Text style={styles.tokenOptionDescription}>
                     {t('sideDrawer.manageWallet.exportWallet.description')}
+                  </Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+
+            {/* Delete Perps Account Option */}
+            <TouchableOpacity
+              style={[styles.tokenOption, { borderColor: 'rgba(251, 146, 60, 0.3)' }]}
+              onPress={handleDeletePerpsAccount}
+              activeOpacity={0.6}>
+              <View style={styles.tokenOptionLeft}>
+                <View style={[styles.tokenOptionIcon, { backgroundColor: 'rgba(251, 146, 60, 0.15)' }]}>
+                  <Icons.LogoutIcon width={22} height={22} color="#FB923C" />
+                </View>
+                <View style={styles.tokenOptionInfo}>
+                  <Text style={[styles.tokenOptionTitle, { color: '#FB923C' }]}>
+                    {t('sideDrawer.manageWallet.deletePerpsAccount.title')}
+                  </Text>
+                  <Text style={styles.tokenOptionDescription}>
+                    {t('sideDrawer.manageWallet.deletePerpsAccount.description')}
                   </Text>
                 </View>
               </View>

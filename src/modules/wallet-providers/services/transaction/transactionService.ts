@@ -700,7 +700,8 @@ export class TransactionService {
     }
 
     // Now use the enhanced or original provider
-    const { signature } = await provider.request({
+    console.log('[TransactionService] Making provider request for signAndSendTransaction...');
+    const response = await provider.request({
       method: 'signAndSendTransaction',
       params: {
         transaction,
@@ -708,9 +709,38 @@ export class TransactionService {
       },
     });
 
-    if (!signature) {
-      throw new Error('No signature returned from provider');
+    console.log('[TransactionService] Provider response:', typeof response, response);
+
+    // ✅ CRITICAL FIX: Validate response structure to prevent "Cannot read property" errors
+    if (!response) {
+      throw new Error('No response returned from provider');
     }
+
+    let signature: string;
+    
+    // Handle different response formats
+    if (typeof response === 'string') {
+      signature = response;
+    } else if (response && typeof response === 'object') {
+      if (response.signature) {
+        signature = response.signature;
+      } else if (response.data && response.data.signature) {
+        signature = response.data.signature;
+      } else if (response.result) {
+        signature = response.result;
+      } else {
+        console.error('[TransactionService] Unexpected response structure:', response);
+        throw new Error('Invalid response format from provider - no signature found');
+      }
+    } else {
+      throw new Error('Invalid response type from provider');
+    }
+
+    if (!signature || typeof signature !== 'string') {
+      throw new Error('No valid signature returned from provider');
+    }
+    
+    console.log('[TransactionService] Successfully extracted signature:', signature);
     return signature;
   }
 

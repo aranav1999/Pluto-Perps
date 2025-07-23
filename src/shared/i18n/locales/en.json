@@ -330,6 +330,10 @@
         "title": "Export Wallet",
         "description": "Export your wallet private key or recovery phrase"
       },
+      "deletePerpsAccount": {
+        "title": "Close Perps Account",
+        "description": "Close your perpetual trading account and positions"
+      },
       "deleteWallet": {
         "title": "Delete Account",
         "description": "Permanently delete your wallet and all associated data"

@@ -332,6 +332,10 @@
         "title": "导出钱包",
         "description": "导出您的钱包私钥或助记词"
       },
+      "deletePerpsAccount": {
+        "title": "关闭永续账户",
+        "description": "关闭您的永续交易账户和持仓"
+      },
       "deleteWallet": {
         "title": "删除账户",
         "description": "永久删除您的钱包和所有相关数据"

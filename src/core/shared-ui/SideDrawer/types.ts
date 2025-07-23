@@ -36,6 +36,7 @@ export interface ManageWalletDrawerProps {
   onHandlerStateChange: any;
   onExportWallet?: () => void;
   onDeleteWallet?: () => void;
+  onDeletePerpsAccount?: () => void;
 }
 
 export interface WalletHeaderProps {

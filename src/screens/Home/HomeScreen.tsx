@@ -99,7 +99,7 @@ export default function HomeScreen() {
   const [driftUtilizedCollateral, setDriftUtilizedCollateral] = useState<number>(0);
   const [driftUnrealizedProfit, setDriftUnrealizedProfit] = useState<number>(0);
   const [isDriftLoading, setIsDriftLoading] = useState(true);
-  const [hasDriftUserAccount, setHasDriftUserAccount] = useState(false);
+  // ✅ REMOVED: hasDriftUserAccount local state - now using Redux hasPerpUserAccount directly
 
   // Closing position state management (similar to PerpsScreen)
   const [closingPositionInfo, setClosingPositionInfo] = useState<{
@@ -314,7 +314,7 @@ export default function HomeScreen() {
     setDriftAvailableCollateral(perpBalance || 0);
     setDriftUtilizedCollateral(0); // This would need to be calculated if needed
     setDriftUnrealizedProfit(0); // This would need to be calculated if needed
-    setHasDriftUserAccount(hasPerpUserAccount);
+    // ✅ REMOVED: setHasDriftUserAccount - now using Redux hasPerpUserAccount directly
 
     // Only consider drift loading if we don't have any perp data and it's actually loading
     const isDriftActuallyLoading = perpBalanceLoading && perpBalance === 0 && !hasPerpUserAccount;
@@ -906,7 +906,7 @@ export default function HomeScreen() {
                 onTokenPress={handleTokenPress}
                 onManageTokens={() => setIsManageTokensVisible(true)}
                 isDriftLoading={isDriftLoading}
-                hasDriftUserAccount={hasDriftUserAccount}
+                hasDriftUserAccount={hasPerpUserAccount}
                 driftAvailableCollateral={driftAvailableCollateral}
                 driftUtilizedCollateral={driftUtilizedCollateral}
                 driftUnrealizedProfit={driftUnrealizedProfit}

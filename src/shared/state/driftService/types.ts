@@ -12,6 +12,13 @@ export interface DriftServiceState {
   hasUserAccount: boolean;
   hasSwiftAccount: boolean;
   
+  // ✅ Account deletion tracking to prevent race conditions
+  isDeletingAccount: boolean;
+  deletionInProgress: {
+    subAccountId: number | null;
+    startTime: number | null;
+  };
+  
   // Error tracking
   error: string | null;
   errorCount: number;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -22,6 +22,7 @@ import ExportWalletDrawer from './components/ExportWalletDrawer';
 import TokenOptionsDrawer from './components/TokenOptionsDrawer';
 import ManageWalletDrawer from './components/ManageWalletDrawer';
 import DeleteWalletWarningDrawer from './components/DeleteWalletWarningDrawer';
+import CustomToast from '@/shared/components/CustomToast';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -37,12 +38,33 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const [showManageWalletDrawer, setShowManageWalletDrawer] = useState(false);
   const [showDeleteWarningDrawer, setShowDeleteWarningDrawer] = useState(false);
 
+  // ✅ Toast state for elegant UX feedback
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(false);
+  const [toastShowLoading, setToastShowLoading] = useState(false);
+  const [toastIsSuccess, setToastIsSuccess] = useState(false);
+
   const walletAddress = useAppSelector((state) => state.auth.address);
   const portfolioState = useAppSelector((state) => state.portfolio);
   const { totalPortfolioValue, birdeyeData } = portfolioState;
 
   // Use Birdeye total if available, otherwise fall back to computed value
   const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
+
+  // ✅ Toast functions to pass down to handlers
+  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
+    setToastMessage(message);
+    setToastIsError(isError);
+    setToastShowLoading(showLoading);
+    setToastIsSuccess(isSuccess);
+    setToastVisible(true);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setToastVisible(false);
+    setToastShowLoading(false);
+  }, []);
 
   // Custom hooks
   const {
@@ -94,6 +116,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,
+    handleDeletePerpsAccount,
     handleDeleteWallet,
     onExportGestureEvent,
     onExportHandlerStateChange,
@@ -115,7 +138,9 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     dragY,
     tokenOptionsDragY,
     manageWalletDragY,
-    deleteWarningDragY
+    deleteWarningDragY,
+    showToast,
+    hideToast
   );
 
   // Handle drawer visibility with stable reference
@@ -361,6 +386,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         onHandlerStateChange={onManageWalletHandlerStateChange}
         onExportWallet={handleExportFromManageWallet}
         onDeleteWallet={handleDeleteFromManageWallet}
+        onDeletePerpsAccount={handleDeletePerpsAccount}
       />
 
       {/* Delete Wallet Warning Bottom Sheet Drawer */}
@@ -373,6 +399,17 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         onGestureEvent={onDeleteWarningGestureEvent}
         onHandlerStateChange={onDeleteWarningHandlerStateChange}
         onConfirmDelete={handleConfirmDeleteWallet}
+      />
+
+      {/* ✅ Elegant CustomToast for feedback */}
+      <CustomToast
+        message={toastMessage}
+        isVisible={toastVisible}
+        isError={toastIsError}
+        isSuccess={toastIsSuccess}
+        onHide={hideToast}
+        showLoading={toastShowLoading}
+        autoHide={!toastShowLoading} // Don't auto-hide when loading
       />
     </>
   );

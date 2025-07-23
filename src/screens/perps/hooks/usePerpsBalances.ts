@@ -92,6 +92,11 @@ export const usePerpsBalances = () => {
   // Track if we've fetched initial balance
   const hasInitialFetch = useRef(false);
   
+  // ✅ PERFORMANCE: Add debouncing to prevent excessive refresh calls
+  const refreshDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  const lastRefreshTimeRef = useRef<number>(0);
+  const REFRESH_DEBOUNCE_MS = 2000; // Wait 2 seconds between refreshes
+  
   // Refresh balance function
   const refreshBalance = useCallback(async () => {
     const activeDriftService = getActiveDriftService();
@@ -100,8 +105,39 @@ export const usePerpsBalances = () => {
       return;
     }
 
+    // ✅ PERFORMANCE: Debounce rapid successive calls
+    const now = Date.now();
+    if (now - lastRefreshTimeRef.current < REFRESH_DEBOUNCE_MS) {
+      console.log('⏳ Balance refresh debounced - too soon after last refresh');
+      return;
+    }
+    
+    // Clear any pending debounced calls
+    if (refreshDebounceRef.current) {
+      clearTimeout(refreshDebounceRef.current);
+      refreshDebounceRef.current = null;
+    }
+    
+    lastRefreshTimeRef.current = now;
+
     try {
       dispatch(setPerpBalanceLoading(true));
+
+      // ✅ NEW: Quick validation to prevent fetching from invalid subaccounts
+      try {
+        const hasValidAccount = await activeDriftService.hasValidActiveUserAccount();
+        if (!hasValidAccount) {
+          console.log('⏭️ Skipping balance refresh - no valid active subaccount');
+          dispatch(setPerpBalance({ 
+            balance: 0, 
+            hasUserAccount: false,
+            freeCollateral: 0 
+          }));
+          return;
+        }
+      } catch (validationError) {
+        console.warn('⚠️ Balance validation failed, proceeding with fallback checks:', validationError);
+      }
 
       // Check if user account exists with retry logic for network failures
       let userExists = false;
@@ -213,60 +249,110 @@ export const usePerpsBalances = () => {
         throw new Error('Drift service not available');
       }
 
-      // Check account status before attempting to create
+      // ✅ ENHANCED: More robust account status checking
       let userHasAccount = hasPerpUserAccount;
       
       if (!userHasAccount) {
         try {
-          // Double-check account existence to avoid "already exists" errors
-          const accountExists = await effectiveDriftService.hasUserAccount();
-          if (accountExists) {
-            console.log('🔍 Account already exists (detected via service check)');
-            userHasAccount = true;
-            // Update Redux state immediately
-            dispatch(setPerpBalance({ 
-              balance: perpBalance, 
-              hasUserAccount: true,
-              freeCollateral: freeCollateral 
-            }));
+          // ✅ STRATEGY 1: Try to get balance first (most reliable)
+          console.log('💰 Checking account via balance fetch...');
+          try {
+            const totalCollateral = await effectiveDriftService.getTotalCollateral();
+            if (totalCollateral !== null && totalCollateral !== undefined) {
+              console.log('✅ Account verified via balance fetch - user has account');
+              userHasAccount = true;
+              dispatch(setPerpBalance({ 
+                balance: totalCollateral.toNumber() / 1e6, 
+                hasUserAccount: true,
+                freeCollateral: freeCollateral 
+              }));
+            }
+          } catch (balanceError) {
+            console.log('💰 Balance fetch failed, trying account existence check...');
+            
+            // ✅ STRATEGY 2: Fallback to hasUserAccount check
+            const accountExists = await effectiveDriftService.hasUserAccount();
+            if (accountExists) {
+              console.log('✅ Account verified via existence check');
+              userHasAccount = true;
+              dispatch(setPerpBalance({ 
+                balance: perpBalance, 
+                hasUserAccount: true,
+                freeCollateral: freeCollateral 
+              }));
+            }
           }
         } catch (checkError) {
-          console.warn('⚠️ Error checking account existence, proceeding with creation:', checkError);
+          console.warn('⚠️ Account verification uncertain, proceeding with creation...', checkError);
+          // Continue with account creation if verification is uncertain
         }
       }
 
       if (!userHasAccount) {
-        console.log('🔧 No drift user account found, creating one...');
+        console.log('🔧 No drift user account found, creating one with optimistic flow...');
         try {
-          const initResult = await effectiveDriftService.initializeUserAccount();
+          // ✅ ROBUST: Add timeout wrapper for account creation to prevent hanging
+          console.log('🚀 Starting account creation with timeout protection...');
+          
+          const accountCreationPromise = effectiveDriftService.initializeUserAccount();
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => {
+              reject(new Error('Account creation timeout after 15 seconds'));
+            }, 15000); // 15 second timeout for full account creation
+          });
+          
+          const initResult = await Promise.race([accountCreationPromise, timeoutPromise]);
+          
           if (initResult?.userAccountTxSig) {
-            console.log('✅ User account created successfully:', initResult.userAccountTxSig);
+            console.log('✅ User account created successfully with optimistic approach:', initResult.userAccountTxSig);
             accountCreatedInThisSession = true;
             
-            // Immediately update Redux state to reflect account creation
+            // ✅ OPTIMISTIC: Update Redux state immediately after account creation
             dispatch(setPerpBalance({ 
               balance: 0, // Will be updated after deposit
               hasUserAccount: true,
               freeCollateral: 0 
             }));
             
-            console.log('🔄 Updated Redux state - user now has account');
-            console.log('✅ Account creation completed with robust verification');
+            console.log('✅ Account creation completed with optimistic state update');
           }
           if (initResult?.swiftAccountPublicKey) {
             console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
           }
         } catch (initError) {
-          // Handle case where account was created between our check and initialization
+          // ✅ ENHANCED: Better error handling for various scenarios including timeouts
           const errorMessage = initError instanceof Error ? initError.message : String(initError);
-          if (errorMessage.includes('already in use') || errorMessage.includes('already exists')) {
-            console.log('🔍 Account already exists (detected during creation), continuing with deposit...');
-            // Update Redux state to reflect existing account
+          
+          if (errorMessage.includes('already in use') || 
+              errorMessage.includes('already exists') ||
+              errorMessage.includes('account was created but could not be verified')) {
+            console.log('✅ Account already exists (detected during creation), updating state and continuing...');
             dispatch(setPerpBalance({ 
               balance: perpBalance, 
               hasUserAccount: true,
               freeCollateral: freeCollateral 
             }));
+          } else if (errorMessage.includes('timeout')) {
+            // ✅ ROBUST: Handle timeout errors gracefully
+            console.warn('⚠️ Account creation timed out, but may have succeeded. Attempting to continue...');
+            
+            // Try to verify if account was actually created despite timeout
+            try {
+              const accountExists = await effectiveDriftService.hasUserAccount();
+              if (accountExists) {
+                console.log('✅ Account creation succeeded despite timeout - continuing with deposit');
+                dispatch(setPerpBalance({ 
+                  balance: perpBalance, 
+                  hasUserAccount: true,
+                  freeCollateral: freeCollateral 
+                }));
+                accountCreatedInThisSession = true;
+              } else {
+                throw new Error('Account creation timed out and account does not exist. Please try again.');
+              }
+            } catch (verifyError) {
+              throw new Error('Account creation timed out. Please try again in a moment.');
+            }
           } else {
             // Re-throw other initialization errors
             throw initError;
@@ -274,7 +360,7 @@ export const usePerpsBalances = () => {
         }
       }
 
-      console.log('💰 Initiating deposit transaction...');
+      console.log('💰 Proceeding with deposit transaction...');
       
       // Check if we need to swap the token to USDC first
       const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -324,19 +410,30 @@ export const usePerpsBalances = () => {
         console.log('💰 Token is USDC, proceeding with direct deposit');
       }
       
-      // Deposit USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
-      console.log('✅ Deposit transaction successful:', txSig);
-      
-      // Start balance refresh in background - don't wait for it
-      console.log('🔄 Starting background balance refresh...');
-      refreshAfterPerpOperation('deposit', amount, txSig).catch(error => {
-        console.warn('⚠️ Background balance refresh failed:', error);
-        // Don't throw - this shouldn't affect the UI success state
-      });
-      
-      console.log('🎉 handleDeposit completing successfully - returning true');
-      return true; // Return success immediately after transaction
+      // ✅ ENHANCED: Deposit with better error handling
+      try {
+        const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
+        console.log('✅ Deposit transaction successful:', txSig);
+        
+        // ✅ Start background balance refresh (non-blocking)
+        console.log('🔄 Starting enhanced background balance refresh...');
+        refreshAfterPerpOperation('deposit', amount, txSig).catch(error => {
+          console.warn('⚠️ Background balance refresh failed (non-critical):', error);
+          // This failure is non-critical, deposit was successful
+        });
+        
+        console.log('🎉 handleDeposit completing successfully - returning true');
+        return true;
+      } catch (depositError) {
+        console.error('❌ Deposit transaction failed:', depositError);
+        
+        // If deposit fails but we created an account, we might want to keep the account state
+        if (accountCreatedInThisSession) {
+          console.log('⚠️ Deposit failed but account was created - keeping account state');
+        }
+        
+        throw depositError;
+      }
     } catch (error) {
       console.error('❌ Error in handleDeposit:', error);
       console.log('🔍 Error details:', {
@@ -459,6 +556,15 @@ export const usePerpsBalances = () => {
       setIsProcessingWithdraw(false);
     }
   }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation, signTransaction, walletAddress]);
+  
+  // ✅ PERFORMANCE: Cleanup debounce timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current);
+      }
+    };
+  }, []);
   
   return {
     perpBalance,
