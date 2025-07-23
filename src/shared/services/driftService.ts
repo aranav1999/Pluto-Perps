@@ -34,30 +34,15 @@ import {
 import {
   Connection,
   Transaction,
-  VersionedTransaction,
   TransactionInstruction,
   PublicKey,
   SystemProgram,
-  ComputeBudgetProgram,
-  LAMPORTS_PER_SOL,
 } from '@solana/web3.js';
 import axios from 'axios';
 import {DriftMarket} from '../types/drift';
 import {TransactionService} from '@/modules/wallet-providers/services/transaction/transactionService';
 import {StandardWallet} from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
-import {TokenInfo} from '@/modules/data-module/types/tokenTypes';
-// Add Jito bundle and transaction mode imports
-import { 
-  sendJitoBundleTransaction
-} from './transactions';
-import { 
-  getCurrentTransactionMode,
-  createVersionedTransaction, 
-  getLatestBlockhash,
-  waitForConfirmation,
-  handleTransactionCompletion 
-} from './transactions/core';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -288,149 +273,33 @@ export class DriftService {
   }
 
   /**
-   * Helper method to sign and send transactions using either regular transaction service or Jito bundles
-   * Routes based on current transaction mode from Redux state
+   * Helper method to sign and send transactions using the existing TransactionService
    */
   private async signAndSendTransaction(
     instructions: TransactionInstruction[],
-    onStatusUpdate?: (status: string) => void,
   ): Promise<string> {
     if (!this.standardWallet) {
       throw new Error('StandardWallet not provided to DriftService');
     }
 
     try {
-      // Get current transaction mode from Redux state
-      const transactionMode = getCurrentTransactionMode();
-      
-      if (transactionMode === 'jito') {
-        // Use Jito bundle for transaction with tip
-        return await this.sendWithJitoBundle(instructions, onStatusUpdate);
-      } else {
-        // Use regular transaction service (priority fee mode)
-        const signature = await TransactionService.signAndSendTransaction(
-          {
-            type: 'instructions',
-            instructions,
-            feePayer: this.wallet.publicKey,
-          },
-          this.standardWallet,
-          {
-            connection: this.connection,
-            confirmTransaction: true,
-            statusCallback: onStatusUpdate,
-          },
-        );
+      const signature = await TransactionService.signAndSendTransaction(
+        {
+          type: 'instructions',
+          instructions,
+          feePayer: this.wallet.publicKey,
+        },
+        this.standardWallet,
+        {
+          connection: this.connection,
+          confirmTransaction: true,
+        },
+      );
 
-        return signature;
-      }
+      return signature;
     } catch (error) {
       console.error('Error signing and sending transaction:', error);
       throw error;
-    }
-  }
-
-  /**
-   * Send transaction using Jito bundle with the user's implementation
-   */
-  private async sendWithJitoBundle(
-    instructions: TransactionInstruction[],
-    onStatusUpdate?: (status: string) => void,
-  ): Promise<string> {
-    try {
-      onStatusUpdate?.('🚀 Using Jito bundle for MEV protection...');
-      
-      // Add compute budget instruction for Jito bundles
-      const computeUnitLimitIx = ComputeBudgetProgram.setComputeUnitLimit({
-        units: 2_000_000,
-      });
-
-      // Jito tip accounts from user's implementation
-      const TIP_ACCOUNTS = [
-        "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt",
-        "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49", 
-        "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh",
-        "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL",
-        "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY",
-        "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
-        "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
-        "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT"
-      ];
-      
-      // Add Jito tip instruction (0.00005 SOL)
-      const JITO_TIP_AMOUNT = Math.floor(0.00005 * LAMPORTS_PER_SOL); // 50,000 lamports (0.00005 SOL)
-      const tipAccount = TIP_ACCOUNTS[Math.floor(Math.random() * TIP_ACCOUNTS.length)];
-      
-      const tipInstruction = SystemProgram.transfer({
-        fromPubkey: this.wallet.publicKey,
-        toPubkey: new PublicKey(tipAccount),
-        lamports: JITO_TIP_AMOUNT,
-      });
-
-      // Combine all instructions: compute budget + drift instructions + tip
-      const allInstructions = [computeUnitLimitIx, ...instructions, tipInstruction];
-
-      // Create transaction using the existing transaction creation method
-      const { blockhash } = await this.connection.getLatestBlockhash();
-      const transaction = new Transaction({
-        feePayer: this.wallet.publicKey,
-        recentBlockhash: blockhash,
-      });
-      
-      transaction.add(...allInstructions);
-
-      // Sign the transaction
-      const signedTransaction = await this.wallet.signTransaction(transaction);
-
-      // Send bundle using user's implementation approach
-      const bundle = [signedTransaction].map(tx => 
-        Buffer.from(tx.serialize({ verifySignatures: false })).toString('base64')
-      );
-
-      const data = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "sendBundle",
-        params: [bundle, { encoding: "base64" }]
-      };
-
-      const JITO_BUNDLE_URL = process.env.JITO_BUNDLE_URL || "https://frankfurt.mainnet.block-engine.jito.wtf/api/v1/bundles";
-
-      onStatusUpdate?.('📦 Sending Jito bundle...');
-      
-      const response = await fetch(JITO_BUNDLE_URL, {
-        method: 'POST',
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(data)
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.text();
-        console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
-          status: response.status,
-          statusText: response.statusText,
-          body: errorBody
-        });
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const responseData = await response.json();
-      
-      // Extract bundle ID from response
-      const bundleId = responseData.result || `jito-bundle-${Date.now()}`;
-      
-      console.log("🎯 Jito bundle sent successfully");
-      console.log("📦 Bundle ID:", bundleId);
-      console.log("📋 Full response:", responseData);
-
-      onStatusUpdate?.(`✅ Jito bundle sent - ID: ${bundleId}`);
-      return bundleId;
-    } catch (error) {
-      console.log('⚠️ Jito bundle transaction failed (falling back to regular transaction):', error);
-      onStatusUpdate?.('⚠️ Jito bundle failed, using fallback method');
-      return '';
     }
   }
 
@@ -917,9 +786,179 @@ export class DriftService {
     };
   }
 
+  public async deposit(
+    amount: number,
+    spotMarketIndex: number,
+    isSol: boolean = false,
+  ): Promise<string> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
 
+    // Ensure user account exists before depositing with robust verification
+    console.log('🔍 Verifying user account exists before deposit...');
+    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
+    if (!userExists) {
+      throw new Error(
+        'User account does not exist. Please initialize account first.',
+      );
+    }
+    console.log('✅ User account verified for deposit');
+    const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
+    if (!spotMarket) {
+      throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
+    }
 
+    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
 
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
+
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
+
+      instructions.push(
+        SystemProgram.transfer({
+          fromPubkey: this.wallet.publicKey,
+          toPubkey: wsolAta,
+          lamports: amountBN.toNumber(),
+        }),
+      );
+      instructions.push(createSyncNativeInstruction(wsolAta));
+
+      const depositInstructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+
+      instructions.push(...depositInstructions);
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      console.log({
+        userTokenAccount,
+        amountBN: amountBN.toString(),
+        spotMarketIndex,
+        mint: spotMarket.mint.toBase58(),
+      });
+
+      // Get the instructions for deposit
+      const instructions = await this.driftClient.getDepositTxnIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      const txSig = await this.signAndSendTransaction(instructions);
+
+      console.log(`✅ Perp deposit completed: ${amount}, txSig: ${txSig}`);
+
+      // ✅ Signal that a perp operation completed to trigger balance refresh
+      // This will be handled by the application layer to refresh portfolio balances
+      this.onPerpOperationCompleted?.('deposit', amount, txSig);
+
+      return txSig;
+    }
+  }
+
+  public async withdraw(
+    amount: number,
+    spotMarketIndex: number,
+    isSol: boolean = false,
+  ): Promise<string> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
+    if (!spotMarket) {
+      throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
+    }
+
+    console.log('spotMarket', spotMarket);
+
+    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
+
+    if (isSol) {
+      const instructions: TransactionInstruction[] = [];
+      const wsolAta = await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        this.wallet.publicKey,
+      );
+
+      const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      if (!accountInfo) {
+        instructions.push(
+          createAssociatedTokenAccountInstruction(
+            this.wallet.publicKey,
+            wsolAta,
+            this.wallet.publicKey,
+            NATIVE_MINT,
+          ),
+        );
+      }
+
+      const withdrawIx = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        wsolAta,
+      );
+      instructions.push(withdrawIx);
+
+      instructions.push(
+        createCloseAccountInstruction(
+          wsolAta,
+          this.wallet.publicKey,
+          this.wallet.publicKey,
+        ),
+      );
+
+      return await this.signAndSendTransaction(instructions);
+    } else {
+      const userTokenAccount = await getAssociatedTokenAddress(
+        spotMarket.mint,
+        this.wallet.publicKey,
+      );
+
+      // Get the instructions for withdraw
+      const instruction = await this.driftClient.getWithdrawIx(
+        amountBN,
+        spotMarketIndex,
+        userTokenAccount,
+      );
+
+      // Use TransactionService to sign and send
+      const txSig = await this.signAndSendTransaction([instruction]);
+
+      console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
+
+      // ✅ Signal that a perp operation completed to trigger balance refresh
+      // This will be handled by the application layer to refresh portfolio balances
+      this.onPerpOperationCompleted?.('withdraw', amount, txSig);
+
+      return txSig;
+    }
+  }
 
   /**
    * Place a Swift market order using Drift's auction params API for optimal execution
@@ -1960,7 +1999,7 @@ export class DriftService {
       const isLong = baseAssetAmount > 0;
 
       console.log(
-        `�� Calculating liquidation price for market ${marketIndex}:`,
+        `🔍 Calculating liquidation price for market ${marketIndex}:`,
         {
           currentPrice,
           baseAssetAmount,
@@ -2251,777 +2290,6 @@ export class DriftService {
       );
       // Return a reasonable default if there's an error
       return 100;
-    }
-  }
-
-  /**
-   * Original deposit method - maintains backward compatibility
-   * Always uses Jito bundles for MEV protection during deposits
-   */
-  public async deposit(
-    amount: number,
-    spotMarketIndex: number,
-    isSol: boolean = false,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists before depositing with robust verification
-    console.log('🔍 Verifying user account exists before deposit...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for deposit');
-    const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
-    if (!spotMarket) {
-      throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
-    }
-
-    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
-
-    if (isSol) {
-      const instructions: TransactionInstruction[] = [];
-      const wsolAta = await getAssociatedTokenAddress(
-        NATIVE_MINT,
-        this.wallet.publicKey,
-      );
-
-      const accountInfo = await this.connection.getAccountInfo(wsolAta);
-      if (!accountInfo) {
-        instructions.push(
-          createAssociatedTokenAccountInstruction(
-            this.wallet.publicKey,
-            wsolAta,
-            this.wallet.publicKey,
-            NATIVE_MINT,
-          ),
-        );
-      }
-
-      instructions.push(
-        SystemProgram.transfer({
-          fromPubkey: this.wallet.publicKey,
-          toPubkey: wsolAta,
-          lamports: amountBN.toNumber(),
-        }),
-      );
-      instructions.push(createSyncNativeInstruction(wsolAta));
-
-      const depositInstructions = await this.driftClient.getDepositTxnIx(
-        amountBN,
-        spotMarketIndex,
-        wsolAta,
-      );
-
-      instructions.push(...depositInstructions);
-
-      // Force Jito bundle for deposits (SOL)
-      const bundleId = await this.sendWithJitoBundle(instructions, (status) => {
-        console.log(`📦 SOL Deposit: ${status}`);
-      });
-
-      console.log(`✅ SOL deposit completed: ${amount}, Bundle ID: ${bundleId}`);
-      return bundleId;
-    } else {
-      const userTokenAccount = await getAssociatedTokenAddress(
-        spotMarket.mint,
-        this.wallet.publicKey,
-      );
-
-      console.log({
-        userTokenAccount,
-        amountBN: amountBN.toString(),
-        spotMarketIndex,
-        mint: spotMarket.mint.toBase58(),
-      });
-
-      // Get the instructions for deposit
-      const instructions = await this.driftClient.getDepositTxnIx(
-        amountBN,
-        spotMarketIndex,
-        userTokenAccount,
-      );
-
-      // Force Jito bundle for deposits
-      const bundleId = await this.sendWithJitoBundle(instructions, (status) => {
-        console.log(`📦 Deposit: ${status}`);
-      });
-
-      console.log(`✅ Perp deposit completed: ${amount}, Bundle ID: ${bundleId}`);
-
-      // ✅ Signal that a perp operation completed to trigger balance refresh
-      // This will be handled by the application layer to refresh portfolio balances
-      this.onPerpOperationCompleted?.('deposit', amount, bundleId);
-
-      return bundleId;
-    }
-  }
-
-  /**
-   * Original withdraw method - maintains backward compatibility  
-   * Always uses Jito bundles for MEV protection during withdrawals
-   */
-  public async withdraw(
-    amount: number,
-    spotMarketIndex: number,
-    isSol: boolean = false,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
-    if (!spotMarket) {
-      throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
-    }
-
-    console.log('spotMarket', spotMarket);
-
-    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
-
-    if (isSol) {
-      const instructions: TransactionInstruction[] = [];
-      const wsolAta = await getAssociatedTokenAddress(
-        NATIVE_MINT,
-        this.wallet.publicKey,
-      );
-
-      const accountInfo = await this.connection.getAccountInfo(wsolAta);
-      if (!accountInfo) {
-        instructions.push(
-          createAssociatedTokenAccountInstruction(
-            this.wallet.publicKey,
-            wsolAta,
-            this.wallet.publicKey,
-            NATIVE_MINT,
-          ),
-        );
-      }
-
-      const withdrawIx = await this.driftClient.getWithdrawIx(
-        amountBN,
-        spotMarketIndex,
-        wsolAta,
-      );
-      instructions.push(withdrawIx);
-
-      instructions.push(
-        createCloseAccountInstruction(
-          wsolAta,
-          this.wallet.publicKey,
-          this.wallet.publicKey,
-        ),
-      );
-
-      // Force Jito bundle for withdrawals (SOL)
-      const bundleId = await this.sendWithJitoBundle(instructions, (status) => {
-        console.log(`📦 SOL Withdraw: ${status}`);
-      });
-
-      console.log(`✅ SOL withdraw completed: ${amount}, Bundle ID: ${bundleId}`);
-      return bundleId;
-    } else {
-      const userTokenAccount = await getAssociatedTokenAddress(
-        spotMarket.mint,
-        this.wallet.publicKey,
-      );
-
-      // Get the instructions for withdraw
-      const instruction = await this.driftClient.getWithdrawIx(
-        amountBN,
-        spotMarketIndex,
-        userTokenAccount,
-      );
-
-      // Force Jito bundle for withdrawals
-      const bundleId = await this.sendWithJitoBundle([instruction], (status) => {
-        console.log(`📦 Withdraw: ${status}`);
-      });
-
-      console.log(`✅ Perp withdraw completed: ${amount}, Bundle ID: ${bundleId}`);
-
-      // ✅ Signal that a perp operation completed to trigger balance refresh
-      // This will be handled by the application layer to refresh portfolio balances
-      this.onPerpOperationCompleted?.('withdraw', amount, bundleId);
-
-      return bundleId;
-    }
-  }
-
-  /**
-   * Check if currently using Jito bundle mode
-   */
-  public isUsingJitoBundles(): boolean {
-    return getCurrentTransactionMode() === 'jito';
-  }
-
-  /**
-   * Get current transaction mode
-   */
-  public getTransactionMode(): 'jito' | 'priority' {
-    return getCurrentTransactionMode();
-  }
-
-  /**
-   * Swap and deposit in a single Jito bundle for MEV protection and atomicity
-   * This method handles the complete flow of swapping a token to USDC and then depositing to Drift
-   * Uses the proper Jito bundle approach with multiple transactions rather than combining instructions
-   * @param amount - The amount of input token to swap and deposit
-   * @param inputToken - The token to swap from
-   * @param spotMarketIndex - The Drift spot market index (0 for USDC)
-   * @param userPublicKey - The user's wallet public key  
-   * @param signTransaction - Function to sign transactions
-   * @returns Promise with the Jito bundle ID
-   */
-  public async swapAndDeposit(
-    amount: number,
-    inputToken: TokenInfo,
-    spotMarketIndex: number,
-    userPublicKey: PublicKey,
-    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists before the operation
-    console.log('🔍 Verifying user account exists before swap and deposit...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for swap and deposit');
-
-    try {
-      console.log(`🔄 Starting Jito bundle: ${amount} ${inputToken.symbol} -> USDC -> Drift`);
-
-      // Step 1: Get Jupiter swap transaction
-      console.log('📝 Building Jupiter swap transaction...');
-      const JupiterService = require('@/modules/swap/services/jupiterService').JupiterService;
-      
-      const usdcToken = {
-        address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-        symbol: 'USDC',
-        name: 'USD Coin',
-        decimals: 6,
-        logoURI: ''
-      };
-
-      const swapResult = await JupiterService.buildTransactionFromTokenInfo(
-        inputToken,
-        usdcToken,
-        amount.toString(),
-        userPublicKey,
-        this.connection
-      );
-
-      if (!swapResult || !swapResult.transaction) {
-        throw new Error('Failed to build Jupiter swap transaction');
-      }
-
-      console.log(`📦 Jupiter transaction type: ${swapResult.transaction.constructor.name}`);
-
-      // Step 2: Calculate expected USDC output amount from swap
-      const orderData = swapResult.orderData;
-      if (!orderData || !orderData.outAmount) {
-        throw new Error('Missing expected output amount from Jupiter swap');
-      }
-
-      // Convert Jupiter output amount to decimal USDC amount
-      const expectedUsdcAmount = parseFloat(orderData.outAmount) / Math.pow(10, usdcToken.decimals);
-      console.log(`💰 Expected USDC output from swap: ${expectedUsdcAmount} USDC`);
-
-      // Step 3: Create Drift deposit transaction
-      console.log('📝 Building Drift deposit transaction...');
-      const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
-      if (!spotMarket) {
-        throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
-      }
-
-      const userTokenAccount = await getAssociatedTokenAddress(
-        spotMarket.mint,
-        userPublicKey,
-      );
-
-      // Use the expected USDC amount for the deposit
-      const amountBN = new BN(expectedUsdcAmount * 10 ** spotMarket.decimals);
-      const depositInstructions = await this.driftClient.getDepositTxnIx(
-        amountBN,
-        spotMarketIndex,
-        userTokenAccount,
-      );
-
-      // Create deposit transaction
-      const { blockhash } = await this.connection.getLatestBlockhash();
-      const depositTransaction = new Transaction({
-        feePayer: userPublicKey,
-        recentBlockhash: blockhash,
-      });
-      depositTransaction.add(...depositInstructions);
-
-      console.log(`📦 Created deposit transaction with ${depositInstructions.length} instructions`);
-
-      // Step 4: Sign both transactions
-      console.log('✍️ Signing transactions...');
-      const signedSwapTransaction = await signTransaction(swapResult.transaction);
-      const signedDepositTransaction = await signTransaction(depositTransaction);
-
-      console.log('✅ Both transactions signed successfully');
-
-      // Step 5: Create Jito bundle with both transactions
-      console.log('🚀 Creating Jito bundle with 2 transactions...');
-      
-             // Add Jito tip to the last transaction (deposit transaction)
-       const TIP_ACCOUNTS = [
-         "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt",
-         "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49", 
-         "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh",
-         "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL",
-         "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY",
-         "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
-         "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
-         "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT"
-       ];
-      
-      const JITO_TIP_AMOUNT = Math.floor(0.00005 * LAMPORTS_PER_SOL); // 50,000 lamports (0.00005 SOL)
-      const tipAccount = TIP_ACCOUNTS[Math.floor(Math.random() * TIP_ACCOUNTS.length)];
-      
-      const tipInstruction = SystemProgram.transfer({
-        fromPubkey: userPublicKey,
-        toPubkey: new PublicKey(tipAccount),
-        lamports: JITO_TIP_AMOUNT,
-      });
-
-      // Add tip to deposit transaction (should be the last transaction in bundle)
-      if (signedDepositTransaction instanceof Transaction) {
-        signedDepositTransaction.add(tipInstruction);
-        // Re-sign with tip included
-        const finalDepositTx = await signTransaction(signedDepositTransaction);
-        
-        // Create bundle with both transactions
-        const bundle = [
-          Buffer.from(signedSwapTransaction.serialize({ verifySignatures: false })).toString('base64'),
-          Buffer.from(finalDepositTx.serialize({ verifySignatures: false })).toString('base64')
-        ];
-
-        const data = {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "sendBundle",
-          params: [bundle, { encoding: "base64" }]
-        };
-
-        const JITO_BUNDLE_URL = process.env.JITO_BUNDLE_URL || "https://frankfurt.mainnet.block-engine.jito.wtf/api/v1/bundles";
-
-        console.log('📦 Sending Jito bundle with swap + deposit transactions...');
-        
-        const response = await fetch(JITO_BUNDLE_URL, {
-          method: 'POST',
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(data)
-        });
-
-        if (!response.ok) {
-          const errorBody = await response.text();
-          console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
-            status: response.status,
-            statusText: response.statusText,
-            body: errorBody
-          });
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
-
-        const responseData = await response.json();
-        const bundleId = responseData.result || `jito-bundle-${Date.now()}`;
-        
-        console.log("🎯 Jito bundle sent successfully");
-        console.log("📦 Bundle ID:", bundleId);
-        console.log("📋 Full response:", responseData);
-
-        console.log(`✅ Swap and deposit completed in Jito bundle: ${bundleId}`);
-
-        // Signal that a perp operation completed to trigger balance refresh
-        this.onPerpOperationCompleted?.('deposit', expectedUsdcAmount, bundleId);
-
-        return bundleId;
-      } else {
-        throw new Error('Deposit transaction is not a legacy Transaction - cannot add tip instruction');
-      }
-
-    } catch (error) {
-      console.error('❌ Error in swap and deposit operation:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Attempts to perform withdraw and swap in a single Jito bundle for MEV protection
-   * Uses separate transactions in a bundle (like swapAndDeposit) rather than combining instructions
-   * @param amount - The amount of USDC to withdraw and swap (in USD terms)
-   * @param spotMarketIndex - The Drift spot market index (0 for USDC)
-   * @param outputToken - The token to swap to (final token user wants)
-   * @param userPublicKey - The user's wallet public key
-   * @param signTransaction - Function to sign transactions
-   * @returns Promise with the bundle ID
-   */
-  public async attemptWithdrawAndSwapBundle(
-    amount: number,
-    spotMarketIndex: number,
-    outputToken: TokenInfo,
-    userPublicKey: PublicKey,
-    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    console.log(`🔄 Starting Jito bundle: Withdraw ${amount} USDC from Drift -> Swap to ${outputToken.symbol}`);
-
-    try {
-      // Step 1: Create Drift withdraw transaction
-      console.log('📝 Building Drift withdraw transaction...');
-      const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
-      if (!spotMarket) {
-        throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
-      }
-
-      const userTokenAccount = await getAssociatedTokenAddress(
-        spotMarket.mint,
-        userPublicKey,
-      );
-
-      const amountBN = new BN(amount * 10 ** spotMarket.decimals);
-      const withdrawInstruction = await this.driftClient.getWithdrawIx(
-        amountBN,
-        spotMarketIndex,
-        userTokenAccount,
-      );
-
-      // Create withdraw transaction
-      const { blockhash } = await this.connection.getLatestBlockhash();
-      const withdrawTransaction = new Transaction({
-        feePayer: userPublicKey,
-        recentBlockhash: blockhash,
-      });
-      withdrawTransaction.add(withdrawInstruction);
-
-      console.log(`📦 Created withdraw transaction with ${withdrawTransaction.instructions.length} instructions`);
-
-      // Step 2: Get Jupiter swap transaction
-      console.log('📝 Building Jupiter swap transaction...');
-      const JupiterService = require('@/modules/swap/services/jupiterService').JupiterService;
-      
-      const usdcToken = {
-        address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-        symbol: 'USDC',
-        name: 'USD Coin',
-        decimals: 6,
-        logoURI: ''
-      };
-
-      const swapResult = await JupiterService.buildTransactionFromTokenInfo(
-        usdcToken,
-        outputToken,
-        amount.toString(),
-        userPublicKey,
-        this.connection
-      );
-
-      if (!swapResult || !swapResult.transaction) {
-        throw new Error('Failed to build Jupiter swap transaction for bundle');
-      }
-
-      console.log(`📦 Jupiter transaction type: ${swapResult.transaction.constructor.name}`);
-
-      // Step 3: Sign both transactions
-      console.log('✍️ Signing transactions...');
-      const signedWithdrawTransaction = await signTransaction(withdrawTransaction);
-      const signedSwapTransaction = await signTransaction(swapResult.transaction);
-
-      console.log('✅ Both transactions signed successfully');
-
-      // Step 4: Create Jito bundle with both transactions
-      console.log('🚀 Creating Jito bundle with 2 transactions...');
-      
-      // Add Jito tip to the last transaction (swap transaction)
-      const TIP_ACCOUNTS = [
-        "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt",
-        "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49", 
-        "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh",
-        "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL",
-        "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY",
-        "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
-        "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
-        "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT"
-      ];
-      
-      const JITO_TIP_AMOUNT = Math.floor(0.00005 * LAMPORTS_PER_SOL); // 50,000 lamports (0.00005 SOL)
-      const tipAccount = TIP_ACCOUNTS[Math.floor(Math.random() * TIP_ACCOUNTS.length)];
-      
-      const tipInstruction = SystemProgram.transfer({
-        fromPubkey: userPublicKey,
-        toPubkey: new PublicKey(tipAccount),
-        lamports: JITO_TIP_AMOUNT,
-      });
-
-      // Add tip to swap transaction (should be the last transaction in bundle)
-      let finalSwapTx: Transaction | VersionedTransaction;
-      
-      if (signedSwapTransaction instanceof Transaction) {
-        signedSwapTransaction.add(tipInstruction);
-        // Re-sign with tip included
-        finalSwapTx = await signTransaction(signedSwapTransaction);
-      } else {
-        // For VersionedTransaction, we can't add instructions, so use it as-is
-        // and add a separate tip transaction
-        console.log('🔄 Swap is VersionedTransaction, adding separate tip transaction');
-        const tipTransaction = new Transaction({
-          feePayer: userPublicKey,
-          recentBlockhash: blockhash,
-        });
-        tipTransaction.add(tipInstruction);
-        const signedTipTransaction = await signTransaction(tipTransaction);
-        
-        // Create bundle with 3 transactions: withdraw, swap, tip
-        const bundle = [
-          Buffer.from(signedWithdrawTransaction.serialize({ verifySignatures: false })).toString('base64'),
-          Buffer.from(signedSwapTransaction.serialize()).toString('base64'),
-          Buffer.from(signedTipTransaction.serialize({ verifySignatures: false })).toString('base64')
-        ];
-
-        const data = {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "sendBundle",
-          params: [bundle, { encoding: "base64" }]
-        };
-
-        const JITO_BUNDLE_URL = process.env.JITO_BUNDLE_URL || "https://frankfurt.mainnet.block-engine.jito.wtf/api/v1/bundles";
-
-        console.log('📦 Sending Jito bundle with withdraw + swap + tip transactions...');
-        
-        const response = await fetch(JITO_BUNDLE_URL, {
-          method: 'POST',
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(data)
-        });
-
-        if (!response.ok) {
-          const errorBody = await response.text();
-          console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
-            status: response.status,
-            statusText: response.statusText,
-            body: errorBody
-          });
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
-
-        const responseData = await response.json();
-        const bundleId = responseData.result || `jito-bundle-${Date.now()}`;
-        
-        console.log("🎯 Jito bundle sent successfully");
-        console.log("📦 Bundle ID:", bundleId);
-        console.log("📋 Full response:", responseData);
-
-        console.log(`✅ Withdraw and swap completed in Jito bundle: ${bundleId}`);
-
-        // Signal that a perp operation completed
-        this.onPerpOperationCompleted?.('withdraw', amount, bundleId);
-
-        return bundleId;
-      }
-      
-      // Create bundle with 2 transactions: withdraw and swap (with tip)
-      const bundle = [
-        Buffer.from(signedWithdrawTransaction.serialize({ verifySignatures: false })).toString('base64'),
-        Buffer.from(finalSwapTx.serialize({ verifySignatures: false })).toString('base64')
-      ];
-
-      const data = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "sendBundle",
-        params: [bundle, { encoding: "base64" }]
-      };
-
-      const JITO_BUNDLE_URL = process.env.JITO_BUNDLE_URL || "https://frankfurt.mainnet.block-engine.jito.wtf/api/v1/bundles";
-
-      console.log('📦 Sending Jito bundle with withdraw + swap transactions...');
-      
-      const response = await fetch(JITO_BUNDLE_URL, {
-        method: 'POST',
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(data)
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.text();
-        console.log("⚠️ Jito bundle failed (expected fallback scenario)", {
-          status: response.status,
-          statusText: response.statusText,
-          body: errorBody
-        });
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const responseData = await response.json();
-      const bundleId = responseData.result || `jito-bundle-${Date.now()}`;
-      
-      console.log("🎯 Jito bundle sent successfully");
-      console.log("📦 Bundle ID:", bundleId);
-      console.log("📋 Full response:", responseData);
-
-      console.log(`✅ Withdraw and swap completed in Jito bundle: ${bundleId}`);
-
-      // Signal that a perp operation completed
-      this.onPerpOperationCompleted?.('withdraw', amount, bundleId);
-
-      return bundleId;
-
-    } catch (error) {
-      console.log('⚠️ Jito bundle approach failed (falling back to separate operations):', error);
-      // Don't throw here - let the caller handle fallback
-      throw error;
-    }
-  }
-
-  /**
-   * Fallback method: Withdraw and swap as separate Jito-protected transactions
-   * Used when the atomic bundle approach fails due to Jito restrictions
-   * @param amount - The amount of USDC to withdraw and swap (in USD terms)
-   * @param spotMarketIndex - The Drift spot market index (0 for USDC)
-   * @param outputToken - The token to swap to (final token user wants)
-   * @param userPublicKey - The user's wallet public key
-   * @param signTransaction - Function to sign transactions
-   * @returns Promise with the final transaction signature
-   */
-  public async withdrawAndSwapSeparately(
-    amount: number,
-    spotMarketIndex: number,
-    outputToken: TokenInfo,
-    userPublicKey: PublicKey,
-    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    console.log(`🔄 Starting separate operations: Withdraw ${amount} USDC -> Swap to ${outputToken.symbol}`);
-
-    try {
-      // Step 1: Withdraw USDC from Drift using existing Jito-protected method
-      console.log('💸 Withdrawing USDC from Drift...');
-      const withdrawTxSig = await this.withdraw(amount, spotMarketIndex, false);
-      console.log('✅ Withdrawal successful:', withdrawTxSig);
-
-      // Step 2: Wait longer for the withdrawal to be processed and confirmed
-      console.log('⏳ Waiting for withdrawal to settle on chain...');
-      await new Promise(resolve => setTimeout(resolve, 5000)); // 5 second delay for better settlement
-
-      // Step 3: Try multiple swap approaches with better error handling
-      console.log(`🔄 Attempting swap: ${amount} USDC -> ${outputToken.symbol}...`);
-      
-      const usdcToken = {
-        address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-        symbol: 'USDC',
-        name: 'USD Coin',
-        decimals: 6,
-        logoURI: ''
-      };
-
-      // Try swap with retries for better reliability
-      let swapResult;
-      let swapAttempts = 0;
-      const maxSwapAttempts = 3;
-
-      while (swapAttempts < maxSwapAttempts) {
-        try {
-          swapAttempts++;
-          console.log(`🔄 Swap attempt ${swapAttempts}/${maxSwapAttempts}...`);
-          
-          const JupiterService = require('@/modules/swap/services/jupiterService').JupiterService;
-          
-          swapResult = await JupiterService.executeSwap(
-            usdcToken,
-            outputToken,
-            amount.toString(),
-            userPublicKey,
-            signTransaction,
-            {
-              statusCallback: (status: string) => {
-                console.log(`📊 Swap status: ${status}`);
-              },
-              isComponentMounted: () => true
-            }
-          );
-
-          if (swapResult.success && swapResult.signature) {
-            console.log(`✅ Swap successful on attempt ${swapAttempts}!`);
-            break;
-          } else {
-            throw new Error(swapResult.error?.message || 'Swap returned unsuccessful result');
-          }
-
-        } catch (swapError) {
-          console.log(`⚠️ Swap attempt ${swapAttempts} failed:`, swapError instanceof Error ? swapError.message : String(swapError));
-          
-          if (swapAttempts >= maxSwapAttempts) {
-            // All attempts failed - provide user-friendly message
-            console.error('❌ All swap attempts failed. User has USDC in wallet from successful withdrawal.');
-            throw new Error(
-              `Withdrawal completed successfully but swap to ${outputToken.symbol} failed. ` +
-              `Your USDC is available in your wallet. Please try swapping manually or contact support.`
-            );
-          }
-          
-          // Wait before retry
-          console.log('⏳ Waiting before retry...');
-          await new Promise(resolve => setTimeout(resolve, 2000));
-        }
-      }
-
-      if (!swapResult || !swapResult.success || !swapResult.signature) {
-        throw new Error(
-          `Withdrawal completed but swap failed. Your USDC is in your wallet. Please try swapping manually.`
-        );
-      }
-
-      // Convert output amount to decimal for logging
-      const finalTokenAmount = swapResult.outputAmount / Math.pow(10, outputToken.decimals);
-      console.log(`✅ Complete success! Received ${finalTokenAmount} ${outputToken.symbol}`);
-      console.log(`📋 Withdraw signature: ${withdrawTxSig}`);
-      console.log(`📋 Swap signature: ${swapResult.signature}`);
-
-      // Signal that a perp operation completed (using the swap signature as the final one)
-      this.onPerpOperationCompleted?.('withdraw', amount, swapResult.signature);
-
-      // Return the swap signature as the final transaction
-      return swapResult.signature;
-
-    } catch (error) {
-      console.log('⚠️ Error in separate withdraw and swap operations:', error);
-      
-      // If the error message indicates withdrawal was successful, don't make it seem like a complete failure
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      if (errorMessage.includes('Withdrawal completed')) {
-        // Re-throw with the user-friendly message that explains their funds are safe
-        throw error;
-      } else {
-        // For other errors, provide a generic message
-        throw new Error('Transaction failed. Please try again or contact support if the issue persists.');
-      }
     }
   }
 }
