@@ -8,12 +8,15 @@ import {
   Image,
 } from 'react-native';
 import { useNavigation, CommonActions } from '@react-navigation/native';
+import { useDispatch } from 'react-redux';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
 import CustomToast from '@/shared/components/CustomToast';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -24,8 +27,7 @@ interface WithdrawModalProps {
   onSelectWithdrawToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
   balance: number;
-  tokenImages: Record<string, any>;
-  tokenPrices: Record<string, number>;
+  tokenImages: Record<string, string>;
 }
 
 // Component for token icon with fallback colors
@@ -38,9 +40,9 @@ const TokenIcon = ({
   tokenName: string;
   size?: number;
   style?: any;
-  tokenImages: Record<string, any>;
+  tokenImages: Record<string, string>;
 }) => {
-  const imageSource = tokenImages[tokenName];
+  const imageUrl = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
     'USDC': '#2775CA',
@@ -48,16 +50,11 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageSource) {
-    // Determine if it's a local image (object) or remote URL (string)
-    const source = typeof imageSource === 'string'
-      ? { uri: imageSource }
-      : imageSource;
-
+  if (imageUrl) {
     return (
       <View style={[{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }, style]}>
         <Image
-          source={source}
+          source={{ uri: imageUrl }}
           style={{ width: size, height: size }}
           resizeMode="cover"
         />
@@ -91,9 +88,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   onOpenTokenSelection,
   balance,
   tokenImages,
-  tokenPrices,
 }) => {
+  const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [tokenPrice, setTokenPrice] = useState<number | null>(null);
+  const [isLoadingPrice, setIsLoadingPrice] = useState(false);
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -107,12 +106,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const operationInProgressRef = useRef(false);
   const timeoutRefs = useRef<NodeJS.Timeout[]>([]);
   const loadingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Store the original balance when withdrawal starts to prevent validation issues during processing
-  const originalBalanceRef = useRef<number>(balance);
-  
-  // Track if we've ever started a withdrawal in this session to prevent red flashing
-  const hasStartedWithdrawalRef = useRef<boolean>(false);
 
   // Cleanup timeouts when component unmounts or modal closes
   useEffect(() => {
@@ -140,22 +133,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       operationInProgressRef.current = false;
       hideToast();
       setWithdrawAmount('');
-      // Reset original balance reference and withdrawal tracking when modal closes
-      originalBalanceRef.current = balance;
-      hasStartedWithdrawalRef.current = false;
     } else {
-      // Reset mounted ref and update original balance when modal opens
+      // Reset mounted ref when modal opens
       isMountedRef.current = true;
-      originalBalanceRef.current = balance;
     }
-  }, [visible, balance]);
-
-  // Update original balance reference when balance changes but only when not processing
-  useEffect(() => {
-    if (!operationInProgressRef.current && !isProcessingWithdraw && !toastShowLoading) {
-      originalBalanceRef.current = balance;
-    }
-  }, [balance, isProcessingWithdraw, toastShowLoading]);
+  }, [visible]);
 
   // Safe setTimeout that tracks refs for cleanup
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -210,7 +192,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   }, [toastShowLoading, hideToast, showToast]);
 
   // Function to calculate USD value
-  const calculateUsdValue = useCallback((amount: string, price: number) => {
+  const calculateUsdValue = useCallback((amount: string, price: number | null) => {
     if (!price || !amount || isNaN(parseFloat(amount))) {
       return '$0.00';
     }
@@ -221,7 +203,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   }, []);
 
   // Function to get numeric USD value for validation
-  const getUsdValue = useCallback((amount: string, price: number): number => {
+  const getUsdValue = useCallback((amount: string, price: number | null): number => {
     if (!price || !amount || isNaN(parseFloat(amount))) {
       return 0;
     }
@@ -229,117 +211,41 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     return numericAmount * price;
   }, []);
 
-  // Function to format the withdraw amount for better UI display
-  const formatWithdrawAmount = useCallback((amount: string): string => {
-    if (!amount || amount === '0') return '0';
-    
-    const numericAmount = parseFloat(amount);
-    if (isNaN(numericAmount)) return '0';
-    
-    // For very small amounts (< 0.001), show more decimals
-    if (numericAmount < 0.001) {
-      return numericAmount.toFixed(6);
-    }
-    // For small amounts (< 1), show 4 decimals
-    else if (numericAmount < 1) {
-      return numericAmount.toFixed(4);
-    }
-    // For medium amounts (< 100), show 2 decimals
-    else if (numericAmount < 100) {
-      return numericAmount.toFixed(2);
-    }
-    // For large amounts (>= 100), show 1 decimal or no decimals
-    else if (numericAmount < 1000) {
-      return numericAmount.toFixed(1);
-    }
-    // For very large amounts, show no decimals
-    else {
-      return Math.floor(numericAmount).toLocaleString();
-    }
-  }, []);
+  // Fetch token price when token changes
+  useEffect(() => {
+    const fetchPrice = async () => {
+      if (!selectedWithdrawToken) return;
 
-  // Function to get dynamic font size based on amount length
-  const getAmountFontSize = useCallback((amount: string): number => {
-    const formattedAmount = formatWithdrawAmount(amount);
-    const length = formattedAmount.length;
-    
-    if (length <= 6) return 72;      // Normal size for short numbers
-    else if (length <= 8) return 60; // Smaller for medium numbers  
-    else if (length <= 10) return 48; // Even smaller for longer numbers
-    else return 36;                   // Very small for very long numbers
-  }, [formatWithdrawAmount]);
+      setIsLoadingPrice(true);
+      try {
+        const price = await fetchTokenPrice(selectedWithdrawToken);
+        setTokenPrice(price);
+      } catch (error) {
+        console.error('Error fetching token price:', error);
+        setTokenPrice(null);
+      } finally {
+        setIsLoadingPrice(false);
+      }
+    };
 
-  // Get token price from props
-  const tokenPrice = tokenPrices[selectedWithdrawToken.symbol] || 0;
+    fetchPrice();
+  }, [selectedWithdrawToken]);
 
   const handleKeypadPress = useCallback((key: string) => {
     if (operationInProgressRef.current) return; // Prevent input during operation
     
-    let newAmount = '';
     if (key === 'backspace') {
-      newAmount = withdrawAmount.slice(0, -1);
+      setWithdrawAmount(prev => prev.slice(0, -1));
     } else if (key === '.') {
-      newAmount = withdrawAmount.includes('.') ? withdrawAmount : withdrawAmount + key;
+      setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
     } else {
-      newAmount = (withdrawAmount === '0' && key !== '.') ? key : withdrawAmount + key;
+      setWithdrawAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
     }
-    
-    setWithdrawAmount(newAmount);
-  }, [withdrawAmount]);
+  }, []);
 
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-    
-    const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-    
-    if (selectedWithdrawToken.address === USDC_ADDRESS) {
-      // For USDC, max is simply the balance since we're withdrawing USDC directly
-      setWithdrawAmount(balance.toString());
-    } else {
-      // For other tokens (like SEND/SOL), calculate max token amount that can be obtained 
-      // with available USDC balance. The flow will be:
-      // 1. User sees max token amount they can get (e.g., 58.17 SEND)
-      // 2. System calculates USD equivalent (e.g., 58.17 * SEND_price = $11.75 USDC)
-      // 3. System withdraws that USDC amount from Perps
-      // 4. System swaps USDC to SEND and sends SEND to user's wallet
-      if (tokenPrice > 0) {
-        const maxTokenAmount = balance / tokenPrice;
-        // Round down slightly to account for potential price fluctuations during withdrawal
-        const adjustedAmount = maxTokenAmount * 0.995; // 0.5% buffer for better safety
-        
-        // Format the amount appropriately based on size
-        let formattedAmount: string;
-        if (adjustedAmount < 0.001) {
-          formattedAmount = adjustedAmount.toFixed(8); // Very small amounts need more precision
-        } else if (adjustedAmount < 1) {
-          formattedAmount = adjustedAmount.toFixed(6); // Small amounts
-        } else if (adjustedAmount < 100) {
-          formattedAmount = adjustedAmount.toFixed(4); // Medium amounts
-        } else if (adjustedAmount < 1000) {
-          formattedAmount = adjustedAmount.toFixed(2); // Large amounts
-        } else {
-          formattedAmount = Math.floor(adjustedAmount).toString(); // Very large amounts, no decimals
-        }
-        
-        setWithdrawAmount(formattedAmount);
-      } else {
-        // If no price available, fallback to showing USDC amount
-        // This shouldn't happen in normal flow, but provides safety
-        console.warn('No token price available for MAX calculation, using USDC amount');
-        setWithdrawAmount(balance.toString());
-      }
-    }
-  };
-
-  const handlePercentageAmount = (percentage: number) => {
-    if (operationInProgressRef.current) return;
-    const amount = balance * percentage;
-    setWithdrawAmount(amount.toString());
-  };
-
-  const handleClearAmount = () => {
-    if (operationInProgressRef.current) return;
-    setWithdrawAmount('');
+    setWithdrawAmount(balance.toString());
   };
 
   const navigation = useNavigation();
@@ -360,7 +266,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     // Check if USD equivalent exceeds balance (consistent with UI validation)
     const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
-    // Use current balance for pre-withdrawal validation (not frozen balance)
     if (usdEquivalent > balance) {
       console.log('❌ Validation failed: USD equivalent exceeds balance', { usdEquivalent, balance });
       showToast('Amount exceeds available balance', true, false, false);
@@ -369,10 +274,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     console.log('✅ All validations passed, starting withdrawal operation');
     operationInProgressRef.current = true;
-    // Mark that we've started a withdrawal to prevent red styling
-    hasStartedWithdrawalRef.current = true;
-    // Capture the current balance at the moment withdrawal starts
-    originalBalanceRef.current = balance;
     const messages = getOperationMessages('withdraw');
     
     // Add timeout mechanism to prevent infinite loading
@@ -426,10 +327,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           }
         }, 200); // Ensure loading state is cleared before showing success
         
-        // Close modal after showing success toast for adequate time
+        // Close modal immediately and navigate - no delay
         safeSetTimeout(() => {
           if (isMountedRef.current) {
-            console.log('🏠 Closing modal after success toast display and navigating home');
+            console.log('🏠 Closing modal immediately and navigating home');
             handleClose();
             // Navigate back to wallet screen after successful withdrawal
             navigation.dispatch(
@@ -441,26 +342,22 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               })
             );
           }
-        }, 2000); // Give 1.8 seconds for user to see success toast (2000ms - 200ms delay)
+        }, 500); // Very brief delay just to show success toast, then close immediately
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
-        // Clear loading toast first, then show error toast
+        // Clear loading toast first, then show error notification
         hideToast();
         
-        // Show error as local toast
-        safeSetTimeout(() => {
-          if (isMountedRef.current) {
-            console.log('📱 Showing error toast for general failure');
-            showToast(messages.failed, true, false, false);
-          }
-        }, 200);
+        // Show error as transaction notification
+        console.log('📱 Showing transaction notification for general failure');
+        dispatch(showErrorNotification({ message: messages.failed }));
         
-        // Close the modal after showing error toast for adequate time
+        // Close the modal after a brief delay
         safeSetTimeout(() => {
           if (isMountedRef.current) {
             handleClose();
           }
-        }, 2500);
+        }, 500);
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Withdrawal error in modal:', error);
@@ -477,23 +374,20 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // Clear loading toast first, then show parsed error
       hideToast();
       
-      // Show error as local toast
+      // Show error as transaction notification instead of modal toast
       const errorMessage = parseSimulationError(error, 'withdraw');
       console.log('🎯 Parsed error message:', errorMessage);
+      console.log('📱 Showing transaction notification for error:', errorMessage);
       
-      safeSetTimeout(() => {
-        if (isMountedRef.current) {
-          console.log('📱 Showing error toast for parsed error:', errorMessage);
-          showToast(errorMessage, true, false, false);
-        }
-      }, 200);
+      // Dispatch the error to the app-wide transaction notification system
+      dispatch(showErrorNotification({ message: errorMessage }));
       
-      // Close the modal after showing error toast for adequate time
+      // Close the modal after a brief delay so user can see the notification
       safeSetTimeout(() => {
         if (isMountedRef.current) {
           handleClose();
         }
-      }, 2500);
+      }, 500);
     } finally {
       console.log('🔚 Withdrawal operation finished, cleaning up');
       operationInProgressRef.current = false;
@@ -518,16 +412,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   // Updated validation logic to check USDC equivalent
   const withdrawAmountNum = parseFloat(withdrawAmount) || 0;
   const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
-  
-  // Don't show insufficient balance errors when withdrawal is processing OR has ever started
-  const isWithdrawInProgress = isProcessingWithdraw || toastShowLoading || operationInProgressRef.current || hasStartedWithdrawalRef.current;
-  
-  // Use original balance during processing to prevent validation issues when balance updates mid-withdrawal
-  const balanceForValidation = isWithdrawInProgress ? originalBalanceRef.current : balance;
-  
-  // Consider valid during processing to show the processing button instead of error button
-  const isValidAmount = (withdrawAmountNum > 0 && usdEquivalent <= balanceForValidation && usdEquivalent > 0) || isWithdrawInProgress;
-  const exceedsBalance = withdrawAmountNum > 0 && usdEquivalent > balanceForValidation && !isWithdrawInProgress;
+  const isValidAmount = withdrawAmountNum > 0 && usdEquivalent <= balance && usdEquivalent > 0;
+  const exceedsBalance = withdrawAmountNum > 0 && usdEquivalent > balance;
 
   return (
     <Modal
@@ -550,11 +436,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           {/* Amount and Token Display */}
           <View style={styles.amountSection}>
             <View style={styles.amountContainer}>
-              <Text style={[
-                styles.amountNumber,
-                { fontSize: getAmountFontSize(withdrawAmount) }
-              ]}>
-                {formatWithdrawAmount(withdrawAmount)}
+              <Text style={styles.amountNumber}>
+                {withdrawAmount || '0'}
               </Text>
               <Text style={styles.tokenSymbol}>
                 {selectedWithdrawToken.symbol}
@@ -563,15 +446,16 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
             {/* USD Conversion Display */}
             <View style={styles.usdConversionContainer}>
-              <Text style={[
-                styles.usdConversionText,
-                // Use the enhanced isWithdrawInProgress logic for consistent styling
-                withdrawAmountNum > 0 && 
-                usdEquivalent > balanceForValidation && 
-                !isWithdrawInProgress && { color: COLORS.errorRed }
-              ]}>
-                {calculateUsdValue(withdrawAmount, tokenPrice)}
-              </Text>
+              {isLoadingPrice ? (
+                <ActivityIndicator size="small" color={COLORS.greyMid} />
+              ) : (
+                <Text style={[
+                  styles.usdConversionText,
+                  exceedsBalance && { color: COLORS.errorRed }
+                ]}>
+                  {calculateUsdValue(withdrawAmount, tokenPrice)}
+                </Text>
+              )}
             </View>
 
             {/* Balance Display */}
@@ -600,90 +484,39 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           {/* Numeric Keypad */}
           <View style={styles.keypad}>
             <View style={styles.keypadRow}>
-              <TouchableOpacity
-                style={styles.keypadUtilityButton}
-                onPress={handleMaxAmount}
-              >
-                <Text style={styles.keypadUtilityButtonText}>MAX</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('1')}
-              >
-                <Text style={styles.keypadText}>1</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('2')}
-              >
-                <Text style={styles.keypadText}>2</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('3')}
-              >
-                <Text style={styles.keypadText}>3</Text>
-              </TouchableOpacity>
+              {['1', '2', '3'].map((key) => (
+                <TouchableOpacity
+                  key={key}
+                  style={styles.keypadButton}
+                  onPress={() => handleKeypadPress(key)}
+                >
+                  <Text style={styles.keypadText}>{key}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <View style={styles.keypadRow}>
-              <TouchableOpacity
-                style={styles.keypadUtilityButton}
-                onPress={() => handlePercentageAmount(0.75)}
-              >
-                <Text style={styles.keypadUtilityButtonText}>75%</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('4')}
-              >
-                <Text style={styles.keypadText}>4</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('5')}
-              >
-                <Text style={styles.keypadText}>5</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('6')}
-              >
-                <Text style={styles.keypadText}>6</Text>
-              </TouchableOpacity>
+              {['4', '5', '6'].map((key) => (
+                <TouchableOpacity
+                  key={key}
+                  style={styles.keypadButton}
+                  onPress={() => handleKeypadPress(key)}
+                >
+                  <Text style={styles.keypadText}>{key}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <View style={styles.keypadRow}>
-              <TouchableOpacity
-                style={styles.keypadUtilityButton}
-                onPress={() => handlePercentageAmount(0.5)}
-              >
-                <Text style={styles.keypadUtilityButtonText}>50%</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('7')}
-              >
-                <Text style={styles.keypadText}>7</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('8')}
-              >
-                <Text style={styles.keypadText}>8</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.keypadButton}
-                onPress={() => handleKeypadPress('9')}
-              >
-                <Text style={styles.keypadText}>9</Text>
-              </TouchableOpacity>
+              {['7', '8', '9'].map((key) => (
+                <TouchableOpacity
+                  key={key}
+                  style={styles.keypadButton}
+                  onPress={() => handleKeypadPress(key)}
+                >
+                  <Text style={styles.keypadText}>{key}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <View style={styles.keypadRow}>
-              <TouchableOpacity
-                style={styles.keypadUtilityButton}
-                onPress={handleClearAmount}
-              >
-                <Text style={styles.keypadUtilityButtonText}>CLR</Text>
-              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.keypadButton}
                 onPress={() => handleKeypadPress('.')}
@@ -731,10 +564,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   disabled={true}
                 >
                   <Text style={styles.minimumButtonText}>
-                    {isWithdrawInProgress ? 'Processing Withdrawal...' :
-                      withdrawAmountNum === 0 ? 'Enter Amount' :
-                        exceedsBalance ? 'Insufficient Balance' :
-                          !tokenPrice ? 'Loading Price...' : 'Enter Amount'}
+                    {withdrawAmountNum === 0 ? 'Enter Amount' :
+                      exceedsBalance ? 'Insufficient Balance' :
+                        !tokenPrice ? 'Loading Price...' : 'Enter Amount'}
                   </Text>
                 </TouchableOpacity>
               )}
