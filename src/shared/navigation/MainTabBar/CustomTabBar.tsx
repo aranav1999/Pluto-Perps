@@ -14,14 +14,14 @@ import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
 import historyAnimation from '@/assets/animation/history.json';
-import perpsAnimation from '@/assets/animation/perps.json';
+import perpsAnimation from '@/assets/animation/infinity.json';
 
 const iconStyle = {
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
+  shadowColor: COLORS.black,
+  shadowOffset: { width: 0, height: 10 },
+  shadowOpacity: 0.3,
+  shadowRadius: 8,
+  elevation: 6,
 };
 
 // Custom Tab Bar Component
@@ -183,7 +183,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
         // Immediately move bubble to new position (no animation)
         bubbleX.setValue(layout.x);
         bubbleWidth.setValue(layout.width);
-        
+
         // Then fade in at new position
         Animated.parallel([
           Animated.timing(bubbleOpacity, {
@@ -238,9 +238,9 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
     // Trigger animations based on tab
     if (routeName === 'Search') {
-        setSearchTrigger(t => t + 1);
+      setSearchTrigger(t => t + 1);
     } else if (routeName === 'Swap') {
-        setSwapTrigger(t => t + 1);
+      setSwapTrigger(t => t + 1);
     }
 
     // Navigate to the tab
@@ -372,11 +372,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
         );
       case 'Perps':
         return (
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 4 }}>
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 14, paddingLeft: 2 }}>
 
             <AnimatedTabIcon
               focused={focused}
-              size={size * 3}
+              size={size * 2.7}
               // icon={
               //   Icons.CryptoIcon as React.ComponentType<{
               //     width: number;
