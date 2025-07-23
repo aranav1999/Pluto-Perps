@@ -42,7 +42,23 @@ interface UseTokenDetailsReturn extends TokenDetailData {
         extensions?: Record<string, any>;
         isLive: boolean;
         lastUpdate: number | null;
+        // Additional real-time fields
+        currentPrice?: number;
+        liquidity?: number;
+        marketCap?: number;
+        fdv?: number;
+        holderCount?: number;
+        volume24h?: {
+            total: number;
+            buy: number;
+            sell: number;
+        };
+        priceChange24h?: number;
     } | null;
+    // Debug utilities
+    refreshWebSocketData: () => void;
+    wsConnectionStatus: string;
+    wsLastUpdate: number | null;
 }
 
 export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps): UseTokenDetailsReturn {
@@ -111,15 +127,28 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
     const realtimeData = wsTokenData ? {
         dailyVolume: wsTokenData.stats24h ? (wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume) : undefined,
         authorities: {
-            freeze: wsTokenData.audit?.freezeAuthorityDisabled ? null : 'Active',
+            // Fix authority logic: if disabled = true, then authority is null (renounced)
+            freeze: wsTokenData.audit?.freezeAuthorityDisabled ? null : 'Active', 
             mint: wsTokenData.audit?.mintAuthorityDisabled ? null : 'Active',
             delegate: null, // Not available in current data structure
         },
         tags: wsTokenData.tags,
-        mintedAt: null, // Not available in current data structure
-        extensions: {}, // Not available in current data structure
+        mintedAt: null, // Creation time not available in current WebSocket data
+        extensions: wsTokenData.audit || {},
         isLive,
         lastUpdate,
+        // Additional real-time fields
+        currentPrice: wsTokenData.usdPrice,
+        liquidity: wsTokenData.liquidity,
+        marketCap: wsTokenData.mcap,
+        fdv: wsTokenData.fdv,
+        holderCount: wsTokenData.holderCount,
+        volume24h: wsTokenData.stats24h ? {
+            total: wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume,
+            buy: wsTokenData.stats24h.buyVolume,
+            sell: wsTokenData.stats24h.sellVolume,
+        } : undefined,
+        priceChange24h: wsTokenData.stats24h?.priceChange,
     } : null;
 
     // Load data when component becomes visible
@@ -129,6 +158,34 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
             handleTimeframeChange('1D');
         }
     }, [visible, tokenAddress, fetchTokenData, handleTimeframeChange]);
+
+    // Log WebSocket data updates for debugging
+    useEffect(() => {
+        if (wsTokenData) {
+            console.log('🔄 useTokenDetails: WebSocket data updated:', {
+                symbol: wsTokenData.symbol,
+                price: wsTokenData.usdPrice,
+                volume24h: wsTokenData.stats24h ? wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume : 0,
+                marketCap: wsTokenData.mcap,
+                liquidity: wsTokenData.liquidity,
+                holderCount: wsTokenData.holderCount,
+                authorities: wsTokenData.audit,
+                lastUpdate
+            });
+        }
+    }, [wsTokenData, lastUpdate]);
+
+    // Force refresh WebSocket connection (for debugging)
+    const refreshWebSocketData = useCallback(() => {
+        if (tokenAddress && typeof window !== 'undefined') {
+            console.log('🔄 Force refreshing WebSocket data for:', tokenAddress);
+            // Access the global service for debugging
+            const service = (window as any).tokenDetailsWebSocketService;
+            if (service) {
+                service.debugRefreshToken(tokenAddress);
+            }
+        }
+    }, [tokenAddress]);
 
     return {
         priceHistory,
@@ -142,6 +199,10 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
         handleTimeframeChange,
         getTimestamps,
         riskReport,
-        realtimeData
+        realtimeData,
+        // Debug utilities
+        refreshWebSocketData,
+        wsConnectionStatus: isLive ? 'connected' : 'disconnected',
+        wsLastUpdate: lastUpdate
     };
 } 
