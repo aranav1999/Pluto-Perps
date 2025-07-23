@@ -482,6 +482,10 @@ export const usePerpsBalances = () => {
         const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
         console.log('✅ Deposit transaction successful:', txSig);
         
+        // ✅ CRITICAL FIX: Clear processing state immediately after deposit completes
+        console.log('🔄 Clearing isProcessingDeposit state after deposit completion');
+        setIsProcessingDeposit(false);
+        
         // ✅ Start background balance refresh (non-blocking)
         console.log('🔄 Starting enhanced background balance refresh...');
         refreshAfterPerpOperation('deposit', amount, txSig).catch(error => {
@@ -514,7 +518,8 @@ export const usePerpsBalances = () => {
       // Re-throw the original error to preserve simulation details for parsing
       throw error;
     } finally {
-      console.log('🔄 Setting isProcessingDeposit to false');
+      // ✅ SAFETY: Ensure processing state is cleared even if something unexpected happens
+      console.log('🔄 Finally block: Ensuring isProcessingDeposit is false');
       setIsProcessingDeposit(false);
     }
   }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral, signTransaction, walletAddress]);
@@ -630,6 +635,10 @@ export const usePerpsBalances = () => {
         console.log('💰 Target token is USDC, withdrawal complete without swap');
       }
       
+      // ✅ CRITICAL FIX: Clear processing state immediately after all operations complete
+      console.log('🔄 Clearing isProcessingWithdraw state after all operations complete');
+      setIsProcessingWithdraw(false);
+      
       // Start balance refresh in background - don't wait for it
       console.log('🔄 Starting background balance refresh...');
       refreshAfterPerpOperation('withdraw', usdAmount, txSig).catch(error => {
@@ -651,7 +660,8 @@ export const usePerpsBalances = () => {
       // Re-throw the original error to preserve simulation details for parsing
       throw error;
     } finally {
-      console.log('🔄 Setting isProcessingWithdraw to false in finally block');
+      // ✅ SAFETY: Ensure processing state is cleared even if something unexpected happens
+      console.log('🔄 Finally block: Ensuring isProcessingWithdraw is false');
       setIsProcessingWithdraw(false);
     }
   }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation, signTransaction, walletAddress]);

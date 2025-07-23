@@ -742,19 +742,32 @@ export class JupiterService {
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('RFQ swap successful!');
 
-          // Process first swap for referral rewards (async, non-blocking)
-          // Use USD value from swap screen if provided, otherwise calculate it
-          let swapUsdValue = outputUsdValue;
-          if (!swapUsdValue) {
-            const outputTokenAmount = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
-            swapUsdValue = await this.calculateOutputUsdValue(outputTokenAmount, outputToken);
-          }
+          // ✅ CRITICAL FIX: Process first swap for referral rewards (async, non-blocking)
+          // Make USD calculation non-blocking to prevent Promise hanging
+          const processReferralAsync = async () => {
+            try {
+              let swapUsdValue = outputUsdValue;
+              if (!swapUsdValue) {
+                const outputTokenAmount = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
+                swapUsdValue = await this.calculateOutputUsdValue(outputTokenAmount, outputToken);
+              }
+              
+              // Only process referral if we have a valid signature
+              if (executeResponse.signature) {
+                this.processFirstSwapReferral(
+                  walletPublicKey.toString(),
+                  swapUsdValue,
+                  executeResponse.signature
+                );
+              }
+            } catch (error) {
+              console.error('[JupiterService] Error in async referral processing:', error);
+              // Don't throw - this shouldn't block the swap success
+            }
+          };
           
-          this.processFirstSwapReferral(
-            walletPublicKey.toString(),
-            swapUsdValue, // Pass USD value instead of token amount
-            executeResponse.signature
-          );
+          // Start async processing but don't await it
+          processReferralAsync();
           
           return {
             success: true,
@@ -878,19 +891,32 @@ export class JupiterService {
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('Swap successful!');
 
-          // Process first swap for referral rewards (async, non-blocking)
-          // Use USD value from swap screen if provided, otherwise calculate it
-          let swapUsdValue2 = outputUsdValue;
-          if (!swapUsdValue2) {
-            const outputTokenAmount2 = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
-            swapUsdValue2 = await this.calculateOutputUsdValue(outputTokenAmount2, outputToken);
-          }
+          // ✅ CRITICAL FIX: Process first swap for referral rewards (async, non-blocking)
+          // Make USD calculation non-blocking to prevent Promise hanging
+          const processReferralAsync = async () => {
+            try {
+              let swapUsdValue2 = outputUsdValue;
+              if (!swapUsdValue2) {
+                const outputTokenAmount2 = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
+                swapUsdValue2 = await this.calculateOutputUsdValue(outputTokenAmount2, outputToken);
+              }
+              
+              // Only process referral if we have a valid signature
+              if (executeResponse.signature) {
+                this.processFirstSwapReferral(
+                  walletPublicKey.toString(),
+                  swapUsdValue2,
+                  executeResponse.signature
+                );
+              }
+            } catch (error) {
+              console.error('[JupiterService] Error in async referral processing:', error);
+              // Don't throw - this shouldn't block the swap success
+            }
+          };
           
-          this.processFirstSwapReferral(
-            walletPublicKey.toString(),
-            swapUsdValue2, // Pass USD value instead of token amount
-            executeResponse.signature
-          );
+          // Start async processing but don't await it
+          processReferralAsync();
 
           // Return swap result
           return {
