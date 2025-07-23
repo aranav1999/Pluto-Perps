@@ -27,6 +27,10 @@ interface TradeControlsProps {
   onDeposit: () => void; // Add deposit handler
 }
 
+// ✅ CONSERVATIVE ACCOUNT STATUS APPROACH
+// This component uses the same robust logic as Holdings and other components
+// to ensure "Create Account" button shows consistently when user has no perps account
+// Key principle: Only trust Redux hasUserAccount state, not drift service availability
 const TradeControls: React.FC<TradeControlsProps> = ({
   amount,
   value,
@@ -47,6 +51,14 @@ const TradeControls: React.FC<TradeControlsProps> = ({
     }
     return 'Syncing balance';
   };
+
+  // ✅ CONSERVATIVE ACCOUNT STATUS LOGIC
+  // Use the same conservative approach as other components
+  // Only trust the hasUserAccount prop from Redux state
+  const shouldShowCreateAccount = !hasUserAccount;
+  const shouldShowDepositOnly = hasUserAccount && freeCollateral <= 0;
+  const hasInsufficientButSomeBalance = hasUserAccount && freeCollateral > 0 && hasInsufficientBalance;
+
   const [isFocused, setIsFocused] = useState(false);
   const [activeQuickAction, setActiveQuickAction] = useState<'half' | 'max' | null>(null);
   const [buttonAnimations] = useState({
@@ -99,7 +111,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
       // Balance loaded - animate entry
       shimmerAnimation.setValue(0);
       pulseAnimation.setValue(1);
-      
+
       Animated.spring(balanceEntryAnimation, {
         toValue: 1,
         tension: 80,
@@ -118,7 +130,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
     const bufferCents = 1; // 0.01 USDC = 1 cent
     const maxWithBufferCents = Math.max(0, freeCollateralCents - bufferCents);
     const maxAmount = maxWithBufferCents / 100;
-    
+
     onAmountChange(maxAmount.toFixed(2));
     // DON'T call onValueChange here - it would recalculate and override our buffered amount
     // The onAmountChange callback in usePerpsModals will handle percentage calculation
@@ -171,7 +183,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
 
   const handleAmountChange = (text: string) => {
     const formattedText = formatAmount(text);
-    
+
     onAmountChange(formattedText);
 
     // Don't call onValueChange here - it creates a feedback loop!
@@ -205,7 +217,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
         </View>
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>Available:</Text>
-          <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
+          <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance || shouldShowCreateAccount}>
             {isLoadingBalance ? (
               <View style={styles.shimmerContainer}>
                 <View style={styles.shimmerBalance}>
@@ -226,6 +238,21 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                   </View>
                 </View>
               </View>
+            ) : shouldShowCreateAccount ? (
+              // ✅ Show clear state when no account exists
+              <Animated.View style={{
+                opacity: balanceEntryAnimation,
+                transform: [{
+                  scale: balanceEntryAnimation.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.9, 1],
+                  })
+                }]
+              }}>
+                <Text style={[styles.balanceAmount, { opacity: 0.6 }]}>
+                  $0.00
+                </Text>
+              </Animated.View>
             ) : (
               <Animated.View style={{
                 opacity: balanceEntryAnimation,
@@ -298,7 +325,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                 <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleHalfPress}
-                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                  disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>50%</Text>
@@ -308,7 +335,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
               <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleHalfPress}
-                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>50%</Text>
@@ -327,7 +354,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                 <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleMaxPress}
-                  disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                  disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>Max</Text>
@@ -337,7 +364,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
               <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleMaxPress}
-                disabled={isLoadingBalance || freeCollateral <= 0} // Use freeCollateral instead of balance
+                disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>Max</Text>
@@ -364,7 +391,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
       ) : hasInsufficientBalance ? (
         <View style={styles.statusMessage}>
           {/* Show deposit button when no account or no balance */}
-          {(!hasUserAccount || freeCollateral <= 0) ? (
+          {shouldShowCreateAccount ? (
             <TouchableOpacity
               style={styles.depositButton}
               onPress={onDeposit}
@@ -377,11 +404,34 @@ const TradeControls: React.FC<TradeControlsProps> = ({
                 end={{ x: 1, y: 0 }}
               >
                 <Text style={styles.depositButtonText}>
-                  {!hasUserAccount ? '+ Create Account & Deposit' : '+ Deposit Funds'}
+                  + Create Account & Deposit
                 </Text>
               </LinearGradient>
             </TouchableOpacity>
+          ) : shouldShowDepositOnly ? (
+            <TouchableOpacity
+              style={styles.depositButton}
+              onPress={onDeposit}
+              activeOpacity={0.8}
+            >
+              <LinearGradient
+                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
+                style={styles.depositButtonGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <Text style={styles.depositButtonText}>
+                  + Deposit Funds
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          ) : hasInsufficientButSomeBalance ? (
+            // ✅ User has account and some balance, but not enough for the entered amount
+            <Animated.View style={styles.errorMessageContainer}>
+              <Text style={styles.errorText}>Insufficient balance</Text>
+            </Animated.View>
           ) : (
+            // ✅ Fallback: Show generic insufficient balance (defensive programming)
             <Animated.View style={styles.errorMessageContainer}>
               <Text style={styles.errorText}>Insufficient balance</Text>
             </Animated.View>
@@ -391,7 +441,17 @@ const TradeControls: React.FC<TradeControlsProps> = ({
 
       {!isLoadingBalance && !hasInsufficientBalance && (
         <View style={styles.statusMessage}>
-          {amount ? (
+          {shouldShowCreateAccount ? (
+            // ✅ Guide user to create account
+            <Text style={styles.placeholderText}>
+              Create account to start trading
+            </Text>
+          ) : shouldShowDepositOnly ? (
+            // ✅ Guide user to deposit funds
+            <Text style={styles.placeholderText}>
+              Deposit funds to start trading
+            </Text>
+          ) : amount ? (
             <Text style={styles.percentageText}>
               {Math.round(value)}% of available balance
             </Text>

@@ -455,7 +455,7 @@ const refreshAllDataComprehensive = createAsyncThunk(
 // ✅ Add action to refresh perp balance specifically
 const refreshPerpBalance = createAsyncThunk(
   'portfolio/refreshPerpBalance',
-  async (walletAddress: string, { dispatch, rejectWithValue }) => {
+  async (walletAddress: string, { dispatch, getState, rejectWithValue }) => {
     console.log('🔄 Refreshing perp balance with enhanced fallback strategy for:', walletAddress);
     
     try {
@@ -600,14 +600,19 @@ const refreshPerpBalance = createAsyncThunk(
               console.warn('⚠️ Failed to load cached balance:', cacheError);
             }
             
-            // If no cache available, set account exists but balance 0 temporarily
-            dispatch(setPerpBalance({ 
-              balance: 0, 
-              hasUserAccount: true, 
-              freeCollateral: 0 
-            }));
+            // ✅ CONSERVATIVE: If no cache available, don't assume account exists - let user verify
+            console.log('⚠️ Account verification uncertain - keeping existing state rather than assuming account exists');
             
-            return { balance: 0, hasUserAccount: true, freeCollateral: 0, fromCache: false };
+            // Get current state to preserve existing values when uncertain
+            const currentState = (getState() as any).portfolio;
+            
+            // Don't change account status when uncertain - preserve existing state
+            return { 
+              balance: currentState.perpBalance || 0, 
+              hasUserAccount: currentState.hasPerpUserAccount || false, 
+              freeCollateral: currentState.freeCollateral || 0, 
+              fromCache: false 
+            };
           } else {
             console.log('ℹ️ No perp user account found');
             

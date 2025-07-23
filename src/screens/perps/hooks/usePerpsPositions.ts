@@ -71,7 +71,8 @@ export const usePerpsPositions = () => {
   
   // Use the more permissive check - either Redux or direct check
   const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
-  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+  // ✅ FIXED: Only use Redux state for account status - drift service existence doesn't mean user has account
+  const hasDriftUserAccount = hasDriftUserAccountRedux;
   
   // Debug logging
   // useEffect(() => {

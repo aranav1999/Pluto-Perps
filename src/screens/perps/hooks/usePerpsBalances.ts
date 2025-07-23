@@ -12,6 +12,7 @@ import {
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { store } from '@/shared/state/store';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { PublicKey } from '@solana/web3.js';
@@ -49,7 +50,8 @@ export const usePerpsBalances = () => {
   
   // Use the more permissive check - either Redux or direct check
   const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
-  const hasDriftUserAccount = hasDriftUserAccountRedux || (driftService !== null);
+  // ✅ FIXED: Only use Redux state for account status - drift service existence doesn't mean user has account
+  const hasDriftUserAccount = hasDriftUserAccountRedux;
 
   // Get drift service with robust fallback - this is the key fix
   const getActiveDriftService = useCallback(() => {
@@ -171,7 +173,8 @@ export const usePerpsBalances = () => {
         
         console.log('✅ Balance refreshed:', { totalCollateralUsd, freeCollateralUsd });
       } else {
-        // Update Redux state for no account
+        // ✅ CONSERVATIVE: Update Redux state for no account ONLY if we're certain
+        console.log('⚠️ No user account found - setting account status to false');
         dispatch(setPerpBalance({ 
           balance: 0, 
           hasUserAccount: false,
@@ -181,12 +184,23 @@ export const usePerpsBalances = () => {
       }
     } catch (error) {
       console.error('❌ Error refreshing drift balance:', error);
-      // Update Redux state to reset balance and freeCollateral on error
-      dispatch(setPerpBalance({ 
-        balance: 0, 
-        hasUserAccount: false,
-        freeCollateral: 0 
-      }));
+      // ✅ CONSERVATIVE: On error, don't change account status - preserve existing state
+      const currentState = store.getState()?.portfolio;
+      if (currentState) {
+        console.log('⚠️ Error occurred, preserving existing account status:', currentState.hasPerpUserAccount);
+        dispatch(setPerpBalance({ 
+          balance: currentState.perpBalance || 0, 
+          hasUserAccount: currentState.hasPerpUserAccount || false,
+          freeCollateral: currentState.freeCollateral || 0
+        }));
+      } else {
+        // Fallback if can't get current state
+        dispatch(setPerpBalance({ 
+          balance: 0, 
+          hasUserAccount: false,
+          freeCollateral: 0 
+        }));
+      }
     } finally {
       dispatch(setPerpBalanceLoading(false));
     }
@@ -258,28 +272,43 @@ export const usePerpsBalances = () => {
           console.log('💰 Checking account via balance fetch...');
           try {
             const totalCollateral = await effectiveDriftService.getTotalCollateral();
-            if (totalCollateral !== null && totalCollateral !== undefined) {
-              console.log('✅ Account verified via balance fetch - user has account');
+            // ✅ CONSERVATIVE: Only set account to true if balance is meaningful AND > 0
+            if (totalCollateral !== null && totalCollateral !== undefined && !totalCollateral.isZero()) {
+              console.log('✅ Account verified via balance fetch - user has account with meaningful balance');
               userHasAccount = true;
               dispatch(setPerpBalance({ 
                 balance: totalCollateral.toNumber() / 1e6, 
                 hasUserAccount: true,
                 freeCollateral: freeCollateral 
               }));
+            } else {
+              console.log('⚠️ Balance fetch returned zero or null - account verification uncertain');
             }
           } catch (balanceError) {
             console.log('💰 Balance fetch failed, trying account existence check...');
             
-            // ✅ STRATEGY 2: Fallback to hasUserAccount check
-            const accountExists = await effectiveDriftService.hasUserAccount();
-            if (accountExists) {
-              console.log('✅ Account verified via existence check');
-              userHasAccount = true;
-              dispatch(setPerpBalance({ 
-                balance: perpBalance, 
-                hasUserAccount: true,
-                freeCollateral: freeCollateral 
-              }));
+            // ✅ STRATEGY 2: Fallback to hasUserAccount check - but be more careful
+            try {
+              const accountExists = await effectiveDriftService.hasUserAccount();
+              if (accountExists) {
+                // ✅ CONSERVATIVE: Double-check with user.exists() before setting to true
+                const userExistsCheck = await effectiveDriftService.getUser().exists();
+                if (userExistsCheck) {
+                  console.log('✅ Account verified via existence check with double verification');
+                  userHasAccount = true;
+                  dispatch(setPerpBalance({ 
+                    balance: perpBalance, 
+                    hasUserAccount: true,
+                    freeCollateral: freeCollateral 
+                  }));
+                } else {
+                  console.log('⚠️ Account existence check passed but user.exists() failed - staying conservative');
+                }
+              } else {
+                console.log('⚠️ Account existence check failed');
+              }
+            } catch (existsError) {
+              console.log('⚠️ Account existence check threw error:', existsError);
             }
           }
         } catch (checkError) {

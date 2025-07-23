@@ -100,6 +100,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const driftServiceReadyRedux = useAppSelector(state => state.perpsPositions.isDriftServiceReady);
   const driftServiceReady = driftServiceReadyRedux;
 
+  // ✅ CONSERVATIVE APPROACH: Only trust Redux state for account status
+  // This prevents the "Create Account" button from disappearing incorrectly
+  // when drift service is available but user doesn't actually have an account
+
   // Determine if we should show skeleton for perps tab
   const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
 
@@ -172,9 +176,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Auto-refresh positions every 5 seconds when on perps tab and there are active positions
   useEffect(() => {
     if (
-      activeTab !== 'perps' || 
-      !hasDriftUserAccount || 
-      !driftServiceReady || 
+      activeTab !== 'perps' ||
+      !hasDriftUserAccount ||
+      !driftServiceReady ||
       isDriftInitializing ||
       !positions ||
       positions.length === 0
@@ -389,7 +393,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           onPress={onCashPress}
         />
 
-        {!hasDriftUserAccount && !isDriftLoading && driftServiceReady && (
+        {/* Create Account Section - Show when no account OR uncertain state */}
+        {(!hasDriftUserAccount && !isDriftLoading && driftServiceReady) && (
           <View style={styles.noAccountContainer}>
             <Text style={styles.noAccountText}>
               Start trading perps
@@ -408,25 +413,25 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         {/* Open Positions Section */}
         {hasDriftUserAccount && driftServiceReady && (
           <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
-              <View style={styles.cashHeader}>
-                <Text style={styles.cashTitle}>Open Positions</Text>
-                <TouchableOpacity
-                  style={styles.refreshButton}
-                  onPress={() => handleRefreshPositionsAndBalance(false)}
-                  disabled={isLoadingPositions || !driftServiceReady}
-                >
-                  <Text style={[
-                    styles.refreshButtonText,
-                    { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
-                  ]}>
-                    ↻
-                  </Text>
-                </TouchableOpacity>
-              </View>
+            <View style={styles.cashHeader}>
+              <Text style={styles.cashTitle}>Open Positions</Text>
+              <TouchableOpacity
+                style={styles.refreshButton}
+                onPress={() => handleRefreshPositionsAndBalance(false)}
+                disabled={isLoadingPositions || !driftServiceReady}
+              >
+                <Text style={[
+                  styles.refreshButtonText,
+                  { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
+                ]}>
+                  ↻
+                </Text>
+              </TouchableOpacity>
+            </View>
 
-              <View style={{ marginTop: 16 }}>
-                {perpsPositionsContent}
-              </View>
+            <View style={{ marginTop: 16 }}>
+              {perpsPositionsContent}
+            </View>
           </View>
         )}
       </View>
