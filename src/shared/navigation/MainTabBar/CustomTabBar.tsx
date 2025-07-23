@@ -372,7 +372,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
         );
       case 'Perps':
         return (
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 14, paddingLeft: 2 }}>
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingLeft: 2 }}>
 
             <AnimatedTabIcon
               focused={focused}
