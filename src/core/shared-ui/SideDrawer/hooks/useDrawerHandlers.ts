@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Platform, Linking, Clipboard, Alert, Animated } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { State } from 'react-native-gesture-handler';
@@ -32,6 +32,22 @@ export const useDrawerHandlers = (
   const { user } = usePrivy();
   const { driftService } = useDrift();
   const dispatch = useAppDispatch();
+
+  // Delete Perps Account Modal State
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteModalState, setDeleteModalState] = useState<'confirmation' | 'progress' | 'success' | 'error'>('confirmation');
+  const [deleteProgressStep, setDeleteProgressStep] = useState('');
+  const [deleteErrorMessage, setDeleteErrorMessage] = useState<string>('');
+
+  // Protection flag to prevent modal from being affected by drawer state changes
+  const deleteModalActiveRef = useRef(false);
+
+  // Instrumented setDeleteModalVisible to track what's setting it
+  const setDeleteModalVisibleWithLogging = useCallback((visible: boolean, caller: string) => {
+    console.log(`🔥 MODAL STATE CHANGE: ${caller} setting deleteModalVisible to ${visible}`);
+    console.trace(`🔍 Stack trace for modal visibility change`);
+    setDeleteModalVisible(visible);
+  }, []);
 
   const handleCopyAddress = useCallback(async () => {
     if (walletAddress) {
@@ -141,74 +157,107 @@ export const useDrawerHandlers = (
   const handleDeletePerpsAccount = useCallback(async () => {
     console.log('handleDeletePerpsAccount called');
     
-    // Close the manage wallet drawer first
-    animateManageWalletDrawerClose();
-
     if (!driftService) {
       showToast('Drift service not available. Please try again later.', true);
       return;
     }
 
-    // ✅ Enhanced UX: Show confirmation with CustomToast instead of Alert
-    // For confirmation, we still need Alert since CustomToast doesn't handle user choice
-    // But we'll make it more elegant
-    Alert.alert(
-      'Delete Perps Account',
-      'This will permanently delete your Drift perpetuals trading account. All your funds will be automatically withdrawn to your wallet before deletion. This action cannot be undone.\n\nDo you want to continue?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              console.log('Attempting to delete perps account...');
-              
-              // ✅ Track deletion in Redux to prevent race conditions
-              const subAccountId = driftService.getActiveSubAccountId();
-              dispatch(startAccountDeletion({ subAccountId }));
-              
-              // ✅ Show elegant loading toast instead of blocking alert
-              showToast('Deleting perps account...', false, true);
+    // TEST: Don't close drawer, show modal immediately to test if drawer closing is the issue
+    console.log('🔥 TESTING: Showing modal immediately WITHOUT closing drawer');
+    deleteModalActiveRef.current = true;
+    setDeleteModalState('confirmation');
+    setDeleteModalVisibleWithLogging(true, 'handleDeletePerpsAccount - IMMEDIATE TEST');
+  }, [driftService, showToast, setDeleteModalVisibleWithLogging]);
 
-              const result = await driftService.deleteSubAccount(undefined, {
-                allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
-                forceDelete: false // Keep safety checks but allow active account deletion
-              });
+  const handleConfirmDelete = useCallback(async () => {
+    if (!driftService) {
+      setDeleteModalState('error');
+      setDeleteErrorMessage('Drift service not available. Please try again later.');
+      return;
+    }
 
-              // ✅ Clear deletion loading state
-              dispatch(endAccountDeletion());
+    try {
+      console.log('Attempting to delete perps account...');
+      
+      // Switch to progress state
+      setDeleteModalState('progress');
+      
+      // Track deletion in Redux to prevent race conditions
+      const subAccountId = driftService.getActiveSubAccountId();
+      dispatch(startAccountDeletion({ subAccountId }));
 
-              // ✅ Hide loading toast and show success
-              hideToast();
-              showToast('Account deleted successfully', false, false, true);
+      // Step 1: Settling positions and orders (2 seconds)
+      setDeleteProgressStep('Settling positions and orders...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      // Step 2: Withdrawing funds (3 seconds - simulate withdrawal process)
+      setDeleteProgressStep('Withdrawing funds to wallet...');
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      
+      // Step 3: Start actual deletion process (2 seconds initial)
+      setDeleteProgressStep('Deleting account permanently...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      // Perform the actual deletion during this step
+      const deletionPromise = driftService.deleteSubAccount(undefined, {
+        allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
+        forceDelete: false // Keep safety checks but allow active account deletion
+      });
+      
+      // Step 4: Cleanup while deletion is happening (1.5 seconds)
+      setDeleteProgressStep('Cleaning up account data...');
+      
+      // Wait for both the cleanup delay and actual deletion to complete
+      await Promise.all([
+        new Promise(resolve => setTimeout(resolve, 1500)),
+        deletionPromise
+      ]);
 
-              // Close the main drawer after a brief delay to let user see success
-              setTimeout(() => {
-                onClose();
-              }, 2000);
+      // Clear deletion loading state
+      dispatch(endAccountDeletion());
 
-            } catch (error: any) {
-              console.error('Error deleting perps account:', error);
-              
-              // ✅ Clear deletion loading state on error
-              dispatch(endAccountDeletion());
-              
-              // ✅ Hide loading and show error toast
-              hideToast();
-              showToast(
-                error.message || 'Failed to delete perps account. Please try again.',
-                true
-              );
-            }
-          },
-        },
-      ]
-    );
-  }, [animateManageWalletDrawerClose, driftService, onClose, showToast, hideToast, dispatch]);
+      // Show success state
+      if (deleteModalActiveRef.current) {
+        setDeleteModalState('success');
+
+        // Auto-close after success
+        setTimeout(() => {
+          if (deleteModalActiveRef.current) {
+            deleteModalActiveRef.current = false;
+            setDeleteModalVisibleWithLogging(false, 'success auto-close after 3s');
+            setDeleteModalState('confirmation');
+            setDeleteProgressStep('');
+            onClose();
+          }
+        }, 3000);
+      }
+
+    } catch (error: any) {
+      console.error('Error deleting perps account:', error);
+      
+      // Clear deletion loading state on error
+      dispatch(endAccountDeletion());
+      
+      // Show error state only if modal is still active
+      if (deleteModalActiveRef.current) {
+        setDeleteModalState('error');
+        setDeleteErrorMessage(error.message || 'Failed to delete perps account. Please try again.');
+      }
+    }
+  }, [driftService, dispatch, onClose, setDeleteModalVisibleWithLogging]);
+
+  const handleCloseDeleteModal = useCallback(() => {
+    deleteModalActiveRef.current = false;
+    setDeleteModalVisibleWithLogging(false, 'handleCloseDeleteModal - user manually closed');
+    setDeleteModalState('confirmation');
+    setDeleteProgressStep('');
+    setDeleteErrorMessage('');
+  }, [setDeleteModalVisibleWithLogging]);
+
+  const handleRetryDelete = useCallback(() => {
+    setDeleteModalState('confirmation');
+    setDeleteErrorMessage('');
+  }, []);
 
   const handleDeleteWallet = useCallback(async () => {
     console.log('handleDeleteWallet called');
@@ -409,5 +458,13 @@ export const useDrawerHandlers = (
     onManageWalletHandlerStateChange,
     onDeleteWarningGestureEvent,
     onDeleteWarningHandlerStateChange,
+    // Delete Perps Account Modal handlers
+    deleteModalVisible,
+    deleteModalState,
+    deleteProgressStep,
+    deleteErrorMessage,
+    handleConfirmDelete,
+    handleCloseDeleteModal,
+    handleRetryDelete,
   };
 }; 

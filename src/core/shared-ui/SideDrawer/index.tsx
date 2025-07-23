@@ -22,6 +22,7 @@ import ExportWalletDrawer from './components/ExportWalletDrawer';
 import TokenOptionsDrawer from './components/TokenOptionsDrawer';
 import ManageWalletDrawer from './components/ManageWalletDrawer';
 import DeleteWalletWarningDrawer from './components/DeleteWalletWarningDrawer';
+import DeletePerpsAccountModal from './components/DeletePerpsAccountModal';
 import CustomToast from '@/shared/components/CustomToast';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -126,6 +127,14 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     onManageWalletHandlerStateChange,
     onDeleteWarningGestureEvent,
     onDeleteWarningHandlerStateChange,
+    // Delete Perps Account Modal handlers
+    deleteModalVisible,
+    deleteModalState,
+    deleteProgressStep,
+    deleteErrorMessage,
+    handleConfirmDelete,
+    handleCloseDeleteModal,
+    handleRetryDelete,
   } = useDrawerHandlers(
     walletAddress,
     animateCopyButton,
@@ -154,13 +163,20 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
       return cleanup;
     } else {
       animateDrawerClose(() => {
-        // Only update renderContent if still not visible
-        if (!isVisibleRef.current) {
+        // Only update renderContent if still not visible AND modal is not active
+        if (!isVisibleRef.current && !deleteModalVisible) {
           setRenderContent(false);
         }
       });
     }
-  }, [isVisible]); // Remove all other dependencies
+  }, [isVisible, deleteModalVisible]); // Add deleteModalVisible as dependency
+
+  // Handle cleanup when modal closes and drawer should be hidden
+  useEffect(() => {
+    if (!deleteModalVisible && !isVisible && renderContent) {
+      setRenderContent(false);
+    }
+  }, [deleteModalVisible, isVisible, renderContent]);
 
   // Export drawer handlers
   const handleOpenExportDrawer = () => {
@@ -256,17 +272,20 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     animateDrawerClose(() => onClose());
   };
 
-  if (!renderContent) {
+  // Keep component mounted if delete modal is active, even if drawer is hidden
+  if (!renderContent && !deleteModalVisible) {
     return null;
   }
 
   return (
     <>
-      <Modal
-        transparent
-        visible={isVisible}
-        onRequestClose={handleSmoothClose}
-        animationType="none">
+      {/* Only show main drawer UI when drawer is supposed to be visible */}
+      {renderContent && (
+        <Modal
+          transparent
+          visible={isVisible}
+          onRequestClose={handleSmoothClose}
+          animationType="none">
         <TouchableWithoutFeedback onPress={handleSmoothClose}>
           <Animated.View
             style={[
@@ -344,6 +363,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
           />
         </Animated.View>
       </Modal>
+      )}
 
       {/* Export Wallet Bottom Sheet Drawer */}
       <ExportWalletDrawer
@@ -399,6 +419,17 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         onGestureEvent={onDeleteWarningGestureEvent}
         onHandlerStateChange={onDeleteWarningHandlerStateChange}
         onConfirmDelete={handleConfirmDeleteWallet}
+      />
+
+      {/* Delete Perps Account Modal */}
+      <DeletePerpsAccountModal
+        isVisible={deleteModalVisible}
+        onClose={handleCloseDeleteModal}
+        onConfirmDelete={handleConfirmDelete}
+        modalState={deleteModalState}
+        progressStep={deleteProgressStep}
+        errorMessage={deleteErrorMessage}
+        onRetry={handleRetryDelete}
       />
 
       {/* ✅ Elegant CustomToast for feedback */}
