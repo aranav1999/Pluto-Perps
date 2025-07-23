@@ -11,6 +11,7 @@ import { useNavigation, CommonActions } from '@react-navigation/native';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import CustomToast from '@/shared/components/CustomToast';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 
@@ -101,6 +102,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const [toastIsError, setToastIsError] = useState(false);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
+
+  // Real-time price fetching state
+  const [dynamicTokenPrices, setDynamicTokenPrices] = useState<Record<string, number>>({});
+  const [fetchingPrice, setFetchingPrice] = useState(false);
 
   // Ref to track if component is mounted and operation is in progress
   const isMountedRef = useRef(true);
@@ -209,10 +214,55 @@ const DepositModal: React.FC<DepositModalProps> = ({
     setDepositAmount('10');
   };
 
+  // Fetch token price if not available in tokenPrices prop
+  const fetchTokenPriceIfNeeded = useCallback(async (token: TokenInfo) => {
+    // If price is already available in props or dynamic state, don't fetch
+    const propsPrice = tokenPrices[token.symbol];
+    const dynamicPrice = dynamicTokenPrices[token.symbol];
+    
+    if (propsPrice > 0 || dynamicPrice > 0 || fetchingPrice) {
+      return;
+    }
+
+    console.log(`[DepositModal] Fetching real-time price for ${token.symbol} using Birdeye API`);
+    setFetchingPrice(true);
+    
+    try {
+      const price = await fetchTokenPrice(token);
+      if (price && price > 0) {
+        console.log(`[DepositModal] ✅ Fetched ${token.symbol} price: $${price}`);
+        setDynamicTokenPrices(prev => ({
+          ...prev,
+          [token.symbol]: price
+        }));
+      } else {
+        console.warn(`[DepositModal] ⚠️ Could not fetch price for ${token.symbol}`);
+      }
+    } catch (error) {
+      console.error(`[DepositModal] ❌ Error fetching ${token.symbol} price:`, error);
+    } finally {
+      setFetchingPrice(false);
+    }
+  }, [tokenPrices, dynamicTokenPrices, fetchingPrice]);
+
+  // Fetch price when token changes or modal opens
+  useEffect(() => {
+    if (visible && selectedToken) {
+      fetchTokenPriceIfNeeded(selectedToken);
+    }
+  }, [visible, selectedToken, fetchTokenPriceIfNeeded]);
+
+  // Function to get the current token price (from props or dynamic fetch)
+  const getCurrentTokenPrice = useCallback((token: TokenInfo): number => {
+    const propsPrice = tokenPrices[token.symbol] || 0;
+    const dynamicPrice = dynamicTokenPrices[token.symbol] || 0;
+    return propsPrice > 0 ? propsPrice : dynamicPrice;
+  }, [tokenPrices, dynamicTokenPrices]);
+
   // Calculate USD value of the current deposit amount
   const calculateUsdValue = () => {
     const amount = parseFloat(depositAmount) || 0;
-    const price = tokenPrices[selectedToken.symbol] || 0;
+    const price = getCurrentTokenPrice(selectedToken);
     return amount * price;
   };
 
@@ -238,6 +288,9 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const formatUsdValue = (value: number) => {
     return value < 0.01 ? '$0.00' : `$${value.toFixed(2)}`;
   };
+
+  // Check if we're still loading the price for the current token
+  const isLoadingTokenPrice = fetchingPrice && getCurrentTokenPrice(selectedToken) === 0;
 
   const navigation = useNavigation();
 
@@ -577,7 +630,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   style={styles.minimumButton}
                   onPress={() => {
                     // Set amount that equals $10 for the selected token
-                    const price = tokenPrices[selectedToken.symbol] || 0;
+                    const price = getCurrentTokenPrice(selectedToken);
                     if (price > 0) {
                       const amountFor10Usd = (10 / price).toFixed(6);
                       setDepositAmount(amountFor10Usd);
@@ -592,13 +645,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
-                    (isProcessingDeposit || toastShowLoading || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
+                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
                   ]}
                   onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
+                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
                 >
                   {(isProcessingDeposit || toastShowLoading) ? (
                     <ActivityIndicator color={COLORS.white} />
+                  ) : isLoadingTokenPrice ? (
+                    <Text style={styles.depositActionButtonText}>Loading Price...</Text>
                   ) : (
                     <Text style={styles.depositActionButtonText}>
                       {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}

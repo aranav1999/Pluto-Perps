@@ -115,6 +115,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
 
+  // Real-time price fetching state
+  const [dynamicTokenPrices, setDynamicTokenPrices] = useState<Record<string, number>>({});
+  const [fetchingPrice, setFetchingPrice] = useState(false);
+
   // Ref to track if component is mounted and operation is in progress
   const isMountedRef = useRef(true);
   const operationInProgressRef = useRef(false);
@@ -310,8 +314,53 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     [formatWithdrawAmount],
   );
 
-  // Get token price from props
-  const tokenPrice = tokenPrices[selectedWithdrawToken.symbol] || 0;
+  // Fetch token price if not available in tokenPrices prop
+  const fetchTokenPriceIfNeeded = useCallback(async (token: TokenInfo) => {
+    // If price is already available in props or dynamic state, don't fetch
+    const propsPrice = tokenPrices[token.symbol];
+    const dynamicPrice = dynamicTokenPrices[token.symbol];
+    
+    if (propsPrice > 0 || dynamicPrice > 0 || fetchingPrice) {
+      return;
+    }
+
+    console.log(`[WithdrawModal] Fetching real-time price for ${token.symbol} using Birdeye API`);
+    setFetchingPrice(true);
+    
+    try {
+      const price = await fetchTokenPrice(token);
+      if (price && price > 0) {
+        console.log(`[WithdrawModal] ✅ Fetched ${token.symbol} price: $${price}`);
+        setDynamicTokenPrices(prev => ({
+          ...prev,
+          [token.symbol]: price
+        }));
+      } else {
+        console.warn(`[WithdrawModal] ⚠️ Could not fetch price for ${token.symbol}`);
+      }
+    } catch (error) {
+      console.error(`[WithdrawModal] ❌ Error fetching ${token.symbol} price:`, error);
+    } finally {
+      setFetchingPrice(false);
+    }
+  }, [tokenPrices, dynamicTokenPrices, fetchingPrice]);
+
+  // Fetch price when token changes or modal opens
+  useEffect(() => {
+    if (visible && selectedWithdrawToken) {
+      fetchTokenPriceIfNeeded(selectedWithdrawToken);
+    }
+  }, [visible, selectedWithdrawToken, fetchTokenPriceIfNeeded]);
+
+  // Function to get the current token price (from props or dynamic fetch)
+  const getCurrentTokenPrice = useCallback((token: TokenInfo): number => {
+    const propsPrice = tokenPrices[token.symbol] || 0;
+    const dynamicPrice = dynamicTokenPrices[token.symbol] || 0;
+    return propsPrice > 0 ? propsPrice : dynamicPrice;
+  }, [tokenPrices, dynamicTokenPrices]);
+
+  // Get token price from props or dynamic fetch
+  const tokenPrice = getCurrentTokenPrice(selectedWithdrawToken);
 
   const handleKeypadPress = useCallback(
     (key: string) => {
@@ -370,8 +419,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
         setWithdrawAmount(formattedAmount);
       } else {
-        // If no price available, fallback to showing USDC amount
-        // This shouldn't happen in normal flow, but provides safety
+        // If no price available and not currently fetching, try to fetch it
+        if (!fetchingPrice) {
+          console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
+          fetchTokenPriceIfNeeded(selectedWithdrawToken);
+        }
+        
+        // For now, fallback to showing USDC amount (existing behavior)
         console.warn(
           'No token price available for MAX calculation, using USDC amount',
         );
@@ -627,6 +681,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     usdEquivalent > balanceForValidation &&
     !isWithdrawInProgress;
 
+  // Check if we're still loading the price for the current token
+  const isLoadingTokenPrice = fetchingPrice && tokenPrice === 0;
+
   return (
     <Modal
       animationType="slide"
@@ -790,7 +847,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           {/* Action Button with Curve Effect */}
           <View style={styles.bottomSection}>
             <View style={styles.actionContainer}>
-              {isValidAmount ? (
+              {isValidAmount && !isLoadingTokenPrice ? (
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
@@ -817,7 +874,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                       ? 'Enter Amount'
                       : exceedsBalance
                       ? 'Insufficient Balance'
-                      : !tokenPrice
+                      : isLoadingTokenPrice
                       ? 'Loading Price...'
                       : 'Enter Amount'}
                   </Text>
