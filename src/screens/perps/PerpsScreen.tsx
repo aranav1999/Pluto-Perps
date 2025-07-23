@@ -1155,8 +1155,7 @@ const PerpsScreen = () => {
             // Let the error bubble up to WithdrawModal for proper error parsing
             const result = await handleWithdraw(numericAmount, token);
             console.log('📤 handleWithdraw completed with result:', result);
-            console.log('🎉 PerpsScreen onWithdraw returning true');
-            return true;
+            return result;
           } catch (error) {
             console.error('❌ PerpsScreen onWithdraw caught error:', error);
             console.log('🔍 Error details in PerpsScreen:', {
@@ -1174,6 +1173,11 @@ const PerpsScreen = () => {
         onOpenTokenSelection={() => setWithdrawTokenSelectionModalVisible(true)}
         balance={balance}
         tokenImages={tokenImages}
+        tokenPrices={{
+          SOL: solPrice,
+          USDC: usdcPrice,
+          SEND: sendPrice
+        }}
       />
 
       <TokenSelectionModal

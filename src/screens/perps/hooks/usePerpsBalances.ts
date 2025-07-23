@@ -12,9 +12,9 @@ import {
 import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { PublicKey } from '@solana/web3.js';
+import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 
 const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   if (!driftService) {
@@ -278,55 +278,41 @@ export const usePerpsBalances = () => {
       
       // Check if we need to swap the token to USDC first
       const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-      let finalAmount = amount;
+      let txSig: string;
       
       if (token && token.address !== USDC_ADDRESS) {
-        console.log('🔄 Token is not USDC, need to swap first:', token.symbol);
+        console.log('🔄 Token is not USDC, performing atomic swap and deposit in Jito bundle:', token.symbol);
         
         if (!signTransaction || !walletAddress) {
           throw new Error('Wallet not connected for swap operation');
         }
         
-        // Define USDC token info
-        const usdcToken: TokenInfo = {
-          address: USDC_ADDRESS,
-          symbol: 'USDC',
-          name: 'USDC',
-          decimals: 6,
-          logoURI: ''
-        };
-        
         try {
-          // Perform the swap using Jupiter
-          console.log(`🔄 Swapping ${amount} ${token.symbol} to USDC...`);
-          const swapResult = await JupiterService.executeSwap(
+          // Perform atomic swap and deposit using Jito bundle for MEV protection
+          console.log(`🔄 Atomic swap and deposit: ${amount} ${token.symbol} -> USDC -> Drift`);
+          txSig = await effectiveDriftService.swapAndDeposit(
+            amount,
             token,
-            usdcToken,
-            amount.toString(),
+            0, // spotMarketIndex 0 for USDC
             new PublicKey(walletAddress),
             signTransaction
           );
           
-          if (!swapResult.success || !swapResult.outputAmount) {
-            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
-            throw new Error(errorMessage);
-          }
-          
-          // Convert output amount to decimal (Jupiter returns in base units)
-          finalAmount = swapResult.outputAmount / Math.pow(10, usdcToken.decimals);
-          console.log(`✅ Swap successful! Received ${finalAmount} USDC`);
+          console.log(`✅ Atomic swap and deposit successful! Bundle ID: ${txSig}`);
           
         } catch (swapError) {
-          console.error('❌ Swap failed:', swapError);
-          throw new Error(`Failed to swap ${token.symbol} to USDC: ${swapError instanceof Error ? swapError.message : String(swapError)}`);
+          console.error('❌ Atomic swap and deposit failed:', swapError);
+          throw new Error(`Failed to swap ${token.symbol} to USDC and deposit: ${swapError instanceof Error ? swapError.message : String(swapError)}`);
         }
       } else {
-        console.log('💰 Token is USDC, proceeding with direct deposit');
+        console.log('💰 Token is USDC, proceeding with direct deposit via Jito bundle');
+        // Deposit USDC directly (spotMarketIndex 0 for USDC) - this already uses Jito bundles
+        txSig = await effectiveDriftService.deposit(amount, 0, false);
       }
-      
-      // Deposit USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
       console.log('✅ Deposit transaction successful:', txSig);
+      
+      // Show success notification using the global transaction notification system
+      TransactionService.showSuccess(txSig, 'token');
       
       // Start balance refresh in background - don't wait for it
       console.log('🔄 Starting background balance refresh...');
@@ -381,59 +367,52 @@ export const usePerpsBalances = () => {
     setIsProcessingWithdraw(true);
     
     try {
-      console.log('💸 Initiating withdrawal transaction...');
-      // Withdraw USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.withdraw(usdAmount, 0, false);
-      console.log('✅ Withdrawal transaction successful:', txSig);
-      
       // Check if we need to swap USDC to target token
       const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
       
+      let txSig: string;
+
       if (token && token.address !== USDC_ADDRESS) {
-        console.log('🔄 Target token is not USDC, need to swap after withdrawal:', token.symbol);
+        console.log('🔄 Target token is not USDC, attempting atomic withdraw + swap:', token.symbol);
         
         if (!signTransaction || !walletAddress) {
           throw new Error('Wallet not connected for swap operation');
         }
         
-        // Define USDC token info for the swap
-        const usdcToken: TokenInfo = {
-          address: USDC_ADDRESS,
-          symbol: 'USDC',
-          name: 'USDC',
-          decimals: 6,
-          logoURI: ''
-        };
-        
+        // Try Jito bundle approach first, with fallback to separate operations
         try {
-          // Perform the swap from USDC to target token
-          console.log(`🔄 Swapping ${usdAmount} USDC to ${token.symbol}...`);
-          const swapResult = await JupiterService.executeSwap(
-            usdcToken,
+          console.log('📦 Attempting Jito bundle for withdraw + swap...');
+          txSig = await effectiveDriftService.attemptWithdrawAndSwapBundle(
+            usdAmount,
+            0, // spotMarketIndex 0 for USDC
             token,
-            usdAmount.toString(),
             new PublicKey(walletAddress),
             signTransaction
           );
+          console.log(`✅ Jito bundle successful! Bundle ID: ${txSig}`);
+        } catch (bundleError) {
+          const errorMessage = bundleError instanceof Error ? bundleError.message : String(bundleError);
+          console.log('⚠️ Jito bundle failed, falling back to separate operations:', errorMessage);
           
-          if (!swapResult.success || !swapResult.outputAmount) {
-            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
-            throw new Error(`Failed to swap USDC to ${token.symbol}: ${errorMessage}`);
-          }
-          
-          // Convert output amount to decimal
-          const finalTokenAmount = swapResult.outputAmount / Math.pow(10, token.decimals);
-          console.log(`✅ Swap successful! Received ${finalTokenAmount} ${token.symbol}`);
-          
-        } catch (swapError) {
-          console.error('❌ Swap failed after successful withdrawal:', swapError);
-          // Even if swap fails, the withdrawal was successful, so don't throw error
-          // The user will have USDC in their wallet
-          console.warn('⚠️ Withdrawal successful but swap failed. User will have USDC in wallet.');
+          // Fallback: Use separate Jito-protected transactions
+          txSig = await effectiveDriftService.withdrawAndSwapSeparately(
+            usdAmount,
+            0, // spotMarketIndex 0 for USDC
+            token,
+            new PublicKey(walletAddress),
+            signTransaction
+          );
+          console.log(`✅ Separate operations successful! Final signature: ${txSig}`);
         }
       } else {
-        console.log('💰 Target token is USDC, withdrawal complete without swap');
+        console.log('💰 Target token is USDC, proceeding with direct withdrawal');
+        // Withdraw USDC directly (spotMarketIndex 0 for USDC)
+        txSig = await effectiveDriftService.withdraw(usdAmount, 0, false);
+        console.log('✅ Withdrawal transaction successful:', txSig);
       }
+      
+      // Show success notification using the global transaction notification system
+      TransactionService.showSuccess(txSig, 'token');
       
       // Start balance refresh in background - don't wait for it
       console.log('🔄 Starting background balance refresh...');
