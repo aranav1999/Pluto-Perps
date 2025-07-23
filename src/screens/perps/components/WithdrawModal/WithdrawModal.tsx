@@ -15,6 +15,7 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
 import CustomToast from '@/shared/components/CustomToast';
+import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 
@@ -29,6 +30,9 @@ interface WithdrawModalProps {
   balance: number;
   tokenImages: Record<string, string>;
   tokenPrices: Record<string, number>;
+  // ✅ NEW: Enhanced withdrawal flow state
+  withdrawStateDescription?: string | null;
+  clearWithdrawState?: () => void;
 }
 
 // Component for token icon with fallback colors
@@ -104,6 +108,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   balance,
   tokenImages,
   tokenPrices,
+  // ✅ NEW: Enhanced withdrawal flow state
+  withdrawStateDescription,
+  clearWithdrawState,
 }) => {
   const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -651,6 +658,12 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     // Clear all timeouts
     timeoutRefs.current.forEach(clearTimeout);
     timeoutRefs.current = [];
+    
+    // ✅ NEW: Clear withdrawal flow state when modal closes
+    if (clearWithdrawState) {
+      clearWithdrawState();
+    }
+    
     onClose();
   };
 
@@ -858,7 +871,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   onPress={handleWithdraw}
                   disabled={isProcessingWithdraw || toastShowLoading}>
                   {isProcessingWithdraw || toastShowLoading ? (
-                    <ActivityIndicator color={COLORS.white} />
+                    <ShimmerText
+                      text={withdrawStateDescription || 'Processing withdrawal...'}
+                      isActive={true}
+                      style={[styles.depositActionButtonText, { fontSize: 14 }]}
+                    />
                   ) : (
                     <Text style={styles.depositActionButtonText}>Withdraw</Text>
                   )}
@@ -868,8 +885,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   style={[styles.minimumButton, { opacity: 0.5 }]}
                   disabled={true}>
                   <Text style={styles.minimumButtonText}>
-                    {isWithdrawInProgress
-                      ? 'Processing Withdrawal...'
+                    {isWithdrawInProgress || withdrawStateDescription
+                      ? withdrawStateDescription || 'Processing Withdrawal...'
                       : withdrawAmountNum === 0
                       ? 'Enter Amount'
                       : exceedsBalance

@@ -8,6 +8,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { triggerPositionsRefresh } from '../perpsPositions';
+import type { WithdrawFlowState, WithdrawErrorType } from '@/services/withdrawFlowManager';
+import type { DepositFlowState, DepositErrorCode } from '@/services/depositFlowManager';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -79,6 +81,20 @@ export interface PortfolioState {
   hasPerpUserAccount: boolean;
   freeCollateral: number;
   
+  // Withdrawal flow state
+  withdrawFlowState: WithdrawFlowState;
+  withdrawFlowProgress: number;
+  withdrawFlowError: string | null;
+  withdrawFlowErrorType: WithdrawErrorType | null;
+  withdrawFlowCanRetry: boolean;
+  
+  // Deposit flow state
+  depositFlowState: DepositFlowState;
+  depositFlowProgress: number;
+  depositFlowError: string | null;
+  depositFlowErrorType: DepositErrorCode | null;
+  depositFlowCanRetry: boolean;
+  
   // Token visibility
   hiddenTokens: string[];
   
@@ -113,6 +129,20 @@ const initialState: PortfolioState = {
   perpBalanceLoading: false,
   hasPerpUserAccount: false,
   freeCollateral: 0,
+  
+  // Withdrawal flow initial state
+  withdrawFlowState: 'idle',
+  withdrawFlowProgress: 0,
+  withdrawFlowError: null,
+  withdrawFlowErrorType: null,
+  withdrawFlowCanRetry: false,
+  
+  // Deposit flow initial state
+  depositFlowState: 'idle',
+  depositFlowProgress: 0,
+  depositFlowError: null,
+  depositFlowErrorType: null,
+  depositFlowCanRetry: false,
   
   hiddenTokens: [],
   
@@ -858,6 +888,90 @@ const portfolioSlice = createSlice({
       });
     },
 
+    // ✅ NEW: Withdrawal flow state management
+    setWithdrawFlowState: (state, action: PayloadAction<{
+      state: WithdrawFlowState;
+      progress?: number;
+      currentStep?: string;
+    }>) => {
+      state.withdrawFlowState = action.payload.state;
+      if (action.payload.progress !== undefined) {
+        state.withdrawFlowProgress = action.payload.progress;
+      }
+      
+      // Clear error when starting new flow or completing
+      if (action.payload.state === 'idle' || action.payload.state === 'completed') {
+        state.withdrawFlowError = null;
+        state.withdrawFlowErrorType = null;
+        state.withdrawFlowCanRetry = false;
+      }
+    },
+
+    setWithdrawFlowError: (state, action: PayloadAction<{
+      error: string;
+      errorType: WithdrawErrorType;
+      canRetry: boolean;
+    }>) => {
+      state.withdrawFlowError = action.payload.error;
+      state.withdrawFlowErrorType = action.payload.errorType;
+      state.withdrawFlowCanRetry = action.payload.canRetry;
+      state.withdrawFlowState = 'failed';
+    },
+
+    clearWithdrawFlowState: (state) => {
+      state.withdrawFlowState = 'idle';
+      state.withdrawFlowProgress = 0;
+      state.withdrawFlowError = null;
+      state.withdrawFlowErrorType = null;
+      state.withdrawFlowCanRetry = false;
+    },
+
+    setWithdrawFlowProgress: (state, action: PayloadAction<number>) => {
+      state.withdrawFlowProgress = action.payload;
+    },
+
+    // ✅ NEW: Deposit flow state management
+    setDepositFlowState: (state, action: PayloadAction<{
+      state: DepositFlowState;
+      progress?: number;
+      currentStep?: string;
+    }>) => {
+      state.depositFlowState = action.payload.state;
+      if (action.payload.progress !== undefined) {
+        state.depositFlowProgress = action.payload.progress;
+      }
+      
+      // Clear error when starting new flow or completing
+      if (action.payload.state === 'idle' || action.payload.state === 'completed') {
+        state.depositFlowError = null;
+        state.depositFlowErrorType = null;
+        state.depositFlowCanRetry = false;
+      }
+    },
+
+    setDepositFlowError: (state, action: PayloadAction<{
+      error: string;
+      errorType: DepositErrorCode;
+      canRetry: boolean;
+    }>) => {
+      state.depositFlowError = action.payload.error;
+      state.depositFlowErrorType = action.payload.errorType;
+      state.depositFlowCanRetry = action.payload.canRetry;
+      state.depositFlowState = 'failed';
+    },
+
+    clearDepositFlowState: (state) => {
+      state.depositFlowState = 'idle';
+      state.depositFlowProgress = 0;
+      state.depositFlowError = null;
+      state.depositFlowErrorType = null;
+      state.depositFlowCanRetry = false;
+    },
+
+    setDepositFlowProgress: (state, action: PayloadAction<number>) => {
+      state.depositFlowProgress = action.payload;
+    },
+
   },
   extraReducers: (builder) => {
     // Helius portfolio
@@ -990,7 +1104,17 @@ export const {
   clearPerpBalance,
   invalidatePortfolioCache,
   markPerpOperationCompleted,
-  handleAccountDeletion
+  handleAccountDeletion,
+  // ✅ NEW: Withdrawal flow actions
+  setWithdrawFlowState,
+  setWithdrawFlowError,
+  clearWithdrawFlowState,
+  setWithdrawFlowProgress,
+  // ✅ NEW: Deposit flow actions
+  setDepositFlowState,
+  setDepositFlowError,
+  clearDepositFlowState,
+  setDepositFlowProgress
 } = portfolioSlice.actions;
 
 export { 

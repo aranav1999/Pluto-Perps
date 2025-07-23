@@ -143,7 +143,13 @@ const PerpsScreen = () => {
     actualSendBalance,
     solPrice,
     usdcPrice,
-    sendPrice
+    sendPrice,
+    // ✅ NEW: Enhanced deposit flow state
+    depositStateDescription,
+    clearDepositState,
+    // ✅ NEW: Enhanced withdrawal flow state
+    withdrawStateDescription,
+    clearWithdrawState
   } = usePerpsBalances();
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
@@ -1102,6 +1108,8 @@ const PerpsScreen = () => {
           }
         }}
         isProcessingDeposit={isProcessingDeposit}
+        depositStateDescription={depositStateDescription}
+        clearDepositState={clearDepositState}
         selectedToken={selectedToken}
         onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
         onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
@@ -1179,6 +1187,9 @@ const PerpsScreen = () => {
           USDC: usdcPrice,
           SEND: sendPrice
         }}
+        // ✅ NEW: Enhanced withdrawal flow state
+        withdrawStateDescription={withdrawStateDescription}
+        clearWithdrawState={clearWithdrawState}
       />
 
       <TokenSelectionModal

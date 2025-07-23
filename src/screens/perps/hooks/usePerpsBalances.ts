@@ -16,6 +16,9 @@ import { store } from '@/shared/state/store';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { PublicKey } from '@solana/web3.js';
+import { DepositFlowManager } from '@/services/depositFlowManager';
+import { useWithdrawFlow } from '@/shared/hooks/useWithdrawFlow';
+import { useDepositFlow } from '@/shared/hooks/useDepositFlow';
 
 const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   if (!driftService) {
@@ -31,6 +34,24 @@ export const usePerpsBalances = () => {
   const { refreshAfterPerpOperation } = useBalanceRefresh();
   const { signTransaction } = useWallet();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  
+  // ✅ NEW: Use the enhanced withdrawal flow
+  const {
+    executeWithdraw: executeWithdrawFlow,
+    isProcessing: isProcessingWithdrawFlow,
+    isReady: isWithdrawFlowReady,
+    stateDescription: withdrawStateDescription,
+    clearState: clearWithdrawState
+  } = useWithdrawFlow();
+  
+  // ✅ NEW: Use the enhanced deposit flow
+  const {
+    executeDeposit: executeDepositFlow,
+    isProcessing: isProcessingDepositFlow,
+    isReady: isDepositFlowReady,
+    stateDescription: depositStateDescription,
+    clearState: clearDepositState
+  } = useDepositFlow();
   
   // Get state from Redux
   const perpBalance = useAppSelector((state) => state.portfolio.perpBalance) || 0;
@@ -87,9 +108,8 @@ export const usePerpsBalances = () => {
   // State for wallet balances - using actual data
   const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ sol: 0, usdc: 0 });
   
-  // State for processing
-  const [isProcessingDeposit, setIsProcessingDeposit] = useState(false);
-  const [isProcessingWithdraw, setIsProcessingWithdraw] = useState(false);
+  // ✅ REMOVED: Old deposit processing state (now handled by DepositFlowManager)
+  // ✅ REMOVED: Old isProcessingWithdraw state (now handled by WithdrawFlowManager)
   
   // Track if we've fetched initial balance
   const hasInitialFetch = useRef(false);
@@ -233,467 +253,132 @@ export const usePerpsBalances = () => {
     });
   }, [actualSolBalance, actualUsdcBalance]);
   
-  // Handle deposit with token support
+  // ✅ NEW: Enhanced handleDeposit using DepositFlowManager
   const handleDeposit = useCallback(async (amount: number, token?: TokenInfo): Promise<boolean> => {
-    console.log('🚀 handleDeposit called with amount:', amount, 'token:', token?.symbol);
+    console.log('🚀 Enhanced handleDeposit called with amount:', amount, 'token:', token?.symbol);
     
-    // Get the single drift service instance
-    const effectiveDriftService = getActiveDriftService();
+    // Validation checks
+    if (!isDepositFlowReady) {
+      console.error('❌ Deposit service not ready');
+      throw new Error('Wallet or trading service not available. Please ensure your wallet is connected and try again.');
+    }
     
-    if (!effectiveDriftService || amount <= 0) {
-      console.error('❌ No drift service available or invalid amount');
-      throw new Error('Trading service not available. Please try again.');
+    if (amount <= 0) {
+      console.error('❌ Invalid amount:', amount);
+      throw new Error('Invalid amount: must be greater than 0');
     }
 
-    // Final readiness validation using unifiedDriftManager
-    const managerStatus = unifiedDriftManager.getStatus();
-    if (!managerStatus.isReady) {
-      console.error('❌ UnifiedDriftManager not ready:', managerStatus);
-      throw new Error('Trading service initializing. Please wait.');
+    if (!walletAddress) {
+      console.error('❌ No wallet address available');
+      throw new Error('Wallet not connected');
     }
 
-    console.log('🔄 Setting isProcessingDeposit to true');
-    setIsProcessingDeposit(true);
-    
-    // Track if we created an account in this session to avoid double init
-    let accountCreatedInThisSession = false;
-    
+    // Use default USDC token if none specified
+    const depositToken = token || {
+      address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      symbol: 'USDC',
+      name: 'USDC',
+      decimals: 6,
+      logoURI: ''
+    };
+
     try {
-      if (!checkCanCreateDriftUserAccount(effectiveDriftService)) {
-        throw new Error('Drift service not available');
-      }
-
-      // ✅ ENHANCED: More robust account status checking
-      let userHasAccount = hasPerpUserAccount;
-      
-      if (!userHasAccount) {
-        try {
-          // ✅ STRATEGY 1: Try to get balance first (most reliable)
-          console.log('💰 Checking account via balance fetch...');
-          try {
-            const totalCollateral = await effectiveDriftService.getTotalCollateral();
-            // ✅ CONSERVATIVE: Only set account to true if balance is meaningful AND > 0
-            if (totalCollateral !== null && totalCollateral !== undefined && !totalCollateral.isZero()) {
-              console.log('✅ Account verified via balance fetch - user has account with meaningful balance');
-              userHasAccount = true;
-              dispatch(setPerpBalance({ 
-                balance: totalCollateral.toNumber() / 1e6, 
-                hasUserAccount: true,
-                freeCollateral: freeCollateral 
-              }));
-            } else {
-              console.log('⚠️ Balance fetch returned zero or null - account verification uncertain');
-            }
-          } catch (balanceError) {
-            console.log('💰 Balance fetch failed, trying account existence check...');
-            
-            // ✅ STRATEGY 2: Fallback to hasUserAccount check - but be more careful
-            try {
-              const accountExists = await effectiveDriftService.hasUserAccount();
-              if (accountExists) {
-                // ✅ CONSERVATIVE: Double-check with user.exists() before setting to true
-                const userExistsCheck = await effectiveDriftService.getUser().exists();
-                if (userExistsCheck) {
-                  console.log('✅ Account verified via existence check with double verification');
-                  userHasAccount = true;
-                  dispatch(setPerpBalance({ 
-                    balance: perpBalance, 
-                    hasUserAccount: true,
-                    freeCollateral: freeCollateral 
-                  }));
-                } else {
-                  console.log('⚠️ Account existence check passed but user.exists() failed - staying conservative');
-                }
-              } else {
-                console.log('⚠️ Account existence check failed');
-              }
-            } catch (existsError) {
-              console.log('⚠️ Account existence check threw error:', existsError);
-            }
-          }
-        } catch (checkError) {
-          console.warn('⚠️ Account verification uncertain, proceeding with creation...', checkError);
-          // Continue with account creation if verification is uncertain
-        }
-      }
-
-      if (!userHasAccount) {
-        console.log('🔧 No drift user account found, creating one with optimistic flow...');
-        try {
-          // ✅ ROBUST: Add timeout wrapper for account creation to prevent hanging
-          console.log('🚀 Starting account creation with timeout protection...');
-          
-          const accountCreationPromise = effectiveDriftService.initializeUserAccount();
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            setTimeout(() => {
-              reject(new Error('Account creation timeout after 15 seconds'));
-            }, 15000); // 15 second timeout for full account creation
-          });
-          
-          const initResult = await Promise.race([accountCreationPromise, timeoutPromise]);
-          
-          if (initResult?.userAccountTxSig) {
-            console.log('✅ User account created successfully with optimistic approach:', initResult.userAccountTxSig);
-            accountCreatedInThisSession = true;
-            
-            // ✅ OPTIMISTIC: Update Redux state immediately after account creation
-            dispatch(setPerpBalance({ 
-              balance: 0, // Will be updated after deposit
-              hasUserAccount: true,
-              freeCollateral: 0 
-            }));
-            
-            console.log('✅ Account creation completed with optimistic state update');
-          }
-          if (initResult?.swiftAccountPublicKey) {
-            console.log('📝 Swift account public key:', initResult.swiftAccountPublicKey?.toBase58());
-          }
-        } catch (initError) {
-          // ✅ ENHANCED: Better error handling for various scenarios including timeouts
-          const errorMessage = initError instanceof Error ? initError.message : String(initError);
-          
-          if (errorMessage.includes('already in use') || 
-              errorMessage.includes('already exists') ||
-              errorMessage.includes('account was created but could not be verified')) {
-            console.log('✅ Account already exists (detected during creation), updating state and continuing...');
-            dispatch(setPerpBalance({ 
-              balance: perpBalance, 
-              hasUserAccount: true,
-              freeCollateral: freeCollateral 
-            }));
-          } else if (errorMessage.includes('timeout')) {
-            // ✅ ROBUST: Handle timeout errors gracefully
-            console.warn('⚠️ Account creation timed out, but may have succeeded. Attempting to continue...');
-            
-            // Try to verify if account was actually created despite timeout
-            try {
-              const accountExists = await effectiveDriftService.hasUserAccount();
-              if (accountExists) {
-                console.log('✅ Account creation succeeded despite timeout - continuing with deposit');
-                dispatch(setPerpBalance({ 
-                  balance: perpBalance, 
-                  hasUserAccount: true,
-                  freeCollateral: freeCollateral 
-                }));
-                accountCreatedInThisSession = true;
-              } else {
-                throw new Error('Account creation timed out and account does not exist. Please try again.');
-              }
-            } catch (verifyError) {
-              throw new Error('Account creation timed out. Please try again in a moment.');
-            }
-          } else {
-            // Re-throw other initialization errors
-            throw initError;
-          }
-        }
-      }
-
-      console.log('💰 Proceeding with deposit transaction...');
-      
-      // Check if we need to swap the token to USDC first
-      const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-      let finalAmount = amount;
-      
-      if (token && token.address !== USDC_ADDRESS) {
-        console.log('🔄 Token is not USDC, need to swap first:', token.symbol);
-        
-        if (!signTransaction || !walletAddress) {
-          throw new Error('Wallet not connected for swap operation');
-        }
-        
-        // Define USDC token info
-        const usdcToken: TokenInfo = {
-          address: USDC_ADDRESS,
-          symbol: 'USDC',
-          name: 'USDC',
-          decimals: 6,
-          logoURI: ''
-        };
-        
-        try {
-          // Perform the swap using Jupiter
-          console.log(`🔄 Swapping ${amount} ${token.symbol} to USDC...`);
-          const swapResult = await JupiterService.executeSwap(
-            token,
-            usdcToken,
-            amount.toString(),
-            new PublicKey(walletAddress),
-            signTransaction
-          );
-          
-          console.log('🔍 Deposit swap result received:', {
-            success: swapResult.success,
-            signature: swapResult.signature,
-            rawOutputAmount: swapResult.outputAmount,
-            outputAmountType: typeof swapResult.outputAmount,
-            inputAmount: amount,
-            inputToken: token.symbol
-          });
-          
-          // Check if swap was successful - Jupiter service returns { success: boolean, signature?: string }
-          if (!swapResult.success || !swapResult.signature) {
-            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed or signature missing');
-            throw new Error(errorMessage);
-          }
-          
-          console.log('✅ Swap transaction confirmed with signature:', swapResult.signature);
-          
-          // ✅ CRITICAL FIX: Use the actual output amount from the swap for the deposit
-          // Jupiter returns outputAmount in base units (lamports), convert to decimal
-          console.log('🔍 Converting output amount:', {
-            rawOutputAmount: swapResult.outputAmount,
-            outputAmountType: typeof swapResult.outputAmount,
-            usdcDecimals: usdcToken.decimals
-          });
-          
-          const usdcOutputAmount = Number(swapResult.outputAmount) / Math.pow(10, usdcToken.decimals);
-          
-          console.log('🔍 Converted USDC amount:', {
-            rawAmount: swapResult.outputAmount,
-            convertedAmount: usdcOutputAmount,
-            isValid: usdcOutputAmount > 0
-          });
-
-          if (usdcOutputAmount <= 0 || isNaN(usdcOutputAmount)) {
-            console.warn('⚠️ Swap successful but invalid outputAmount after conversion:', {
-              raw: swapResult.outputAmount,
-              converted: usdcOutputAmount,
-              isNaN: isNaN(usdcOutputAmount)
-            });
-            throw new Error('Swap completed but received invalid output amount. Please try again.');
-          }
-
-          finalAmount = usdcOutputAmount;
-          
-          console.log(`✅ Swap successful! Final amount for deposit: ${finalAmount} USDC (from ${amount} ${token.symbol})`);
-          console.log('🔄 Swap completed successfully, proceeding to deposit execution...');
-          
-        } catch (swapError) {
-          console.error('❌ Swap failed:', swapError);
-          console.error('❌ Swap error details:', {
-            errorType: typeof swapError,
-            errorConstructor: swapError?.constructor?.name,
-            errorMessage: swapError instanceof Error ? swapError.message : String(swapError),
-            errorStack: swapError instanceof Error ? swapError.stack : undefined
-          });
-          throw new Error(`Failed to swap ${token.symbol} to USDC: ${swapError instanceof Error ? swapError.message : String(swapError)}`);
-        }
-      } else {
-        console.log('💰 Token is USDC, proceeding with direct deposit');
-      }
-      
-      // ✅ ENHANCED: Deposit with additional validation
-      console.log('🔍 About to execute deposit - current state check');
-      console.log('🔍 Final deposit validation:', {
-        finalAmount,
-        finalAmountType: typeof finalAmount,
-        isPositive: finalAmount > 0,
-        meetsMinimum: finalAmount >= 0.01,
-        effectiveDriftServiceExists: !!effectiveDriftService
+      // Execute using the enhanced deposit flow
+      const result = await executeDepositFlow({
+        amount,
+        token: depositToken,
+        walletAddress,
+        minUsdValue: 10 // $10 minimum
       });
+
+      console.log('📤 Enhanced executeDepositFlow completed with result:', result);
+      return result.success;
       
-      // Final validation before deposit
-      if (finalAmount <= 0) {
-        console.error('❌ Invalid deposit amount validation failed:', finalAmount);
-        throw new Error('Invalid deposit amount: amount must be greater than 0');
-      }
-      
-      if (finalAmount < 0.01) {
-        console.error('❌ Minimum deposit amount validation failed:', finalAmount);
-        throw new Error('Deposit amount too small: minimum 0.01 USDC required');
-      }
-      
-      console.log(`💰 Executing Drift deposit: ${finalAmount} USDC`);
-      console.log('🚀 Calling effectiveDriftService.deposit...');
-      
-      try {
-        const txSig = await effectiveDriftService.deposit(finalAmount, 0, false);
-        console.log('✅ Deposit transaction successful:', txSig);
-        
-        // ✅ CRITICAL FIX: Clear processing state immediately after deposit completes
-        console.log('🔄 Clearing isProcessingDeposit state after deposit completion');
-        setIsProcessingDeposit(false);
-        
-        // ✅ Start background balance refresh (non-blocking)
-        console.log('🔄 Starting enhanced background balance refresh...');
-        refreshAfterPerpOperation('deposit', amount, txSig).catch(error => {
-          console.warn('⚠️ Background balance refresh failed (non-critical):', error);
-          // This failure is non-critical, deposit was successful
-        });
-        
-        console.log('🎉 handleDeposit completing successfully - returning true');
-        return true;
-      } catch (depositError) {
-        console.error('❌ Drift deposit failed:', depositError);
-        console.error('❌ Deposit error details:', {
-          errorType: typeof depositError,
-          errorConstructor: depositError?.constructor?.name,
-          errorMessage: depositError instanceof Error ? depositError.message : String(depositError),
-          finalAmount,
-          effectiveDriftServiceStatus: !!effectiveDriftService
-        });
-                 throw depositError;
-       }
     } catch (error) {
-      console.error('❌ Error in handleDeposit:', error);
-      console.log('🔍 Error details:', {
-        errorType: typeof error,
-        errorConstructor: error?.constructor?.name,
-        errorMessage: error instanceof Error ? error.message : String(error),
-        accountCreatedInThisSession
-      });
-      
-      // Re-throw the original error to preserve simulation details for parsing
+      console.error('❌ Enhanced handleDeposit error:', error);
+      // Re-throw to let the UI handle error parsing
       throw error;
-    } finally {
-      // ✅ SAFETY: Ensure processing state is cleared even if something unexpected happens
-      console.log('🔄 Finally block: Ensuring isProcessingDeposit is false');
-      setIsProcessingDeposit(false);
     }
-  }, [getActiveDriftService, hasPerpUserAccount, refreshAfterPerpOperation, dispatch, perpBalance, freeCollateral, signTransaction, walletAddress]);
+  }, [isDepositFlowReady, executeDepositFlow, walletAddress]);
   
-  // Handle withdraw with token support
+  // ✅ NEW: Enhanced handleWithdraw using WithdrawFlowManager
   const handleWithdraw = useCallback(async (usdAmount: number, token?: TokenInfo): Promise<boolean> => {
-    console.log('🚀 handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
+    console.log('🚀 Enhanced handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
     
-    // Get the single drift service instance
-    const effectiveDriftService = getActiveDriftService();
+    // Validation checks
+    if (!isWithdrawFlowReady) {
+      console.error('❌ Withdrawal service not ready');
+      throw new Error('Wallet or trading service not available. Please ensure your wallet is connected and try again.');
+    }
     
-    if (!effectiveDriftService || usdAmount <= 0) {
-      console.error('❌ No drift service available or invalid amount');
-      throw new Error('Trading service not available. Please try again.');
+    if (usdAmount <= 0) {
+      console.error('❌ Invalid amount:', usdAmount);
+      throw new Error('Invalid amount: must be greater than 0');
     }
 
     if (usdAmount > perpBalance) {
+      console.error('❌ Insufficient balance:', { requested: usdAmount, available: perpBalance });
       throw new Error('Insufficient balance');
     }
 
-    // Final readiness validation using unifiedDriftManager
-    const managerStatus = unifiedDriftManager.getStatus();
-    if (!managerStatus.isReady) {
-      console.error('❌ UnifiedDriftManager not ready:', managerStatus);
-      throw new Error('Trading service initializing. Please wait.');
+    if (!walletAddress) {
+      console.error('❌ No wallet address available');
+      throw new Error('Wallet not connected');
     }
 
-    console.log('🔄 Setting isProcessingWithdraw to true');
-    setIsProcessingWithdraw(true);
+    // Use default USDC token if none specified
+    const targetToken = token || {
+      address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      symbol: 'USDC',
+      name: 'USDC',
+      decimals: 6,
+      logoURI: ''
+    };
     
     try {
-      console.log('💸 Initiating withdrawal transaction...');
-      // Withdraw USDC (spotMarketIndex 0 for USDC)
-      const txSig = await effectiveDriftService.withdraw(usdAmount, 0, false);
-      console.log('✅ Withdrawal transaction successful:', txSig);
+      console.log('🚀 Executing withdrawal with WithdrawFlowManager...');
       
-      // Check if we need to swap USDC to target token
-      const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+      // Execute withdrawal using the new WithdrawFlowManager
+      const result = await executeWithdrawFlow({
+        amount: usdAmount,
+        targetToken,
+        walletAddress
+      });
       
-      if (token && token.address !== USDC_ADDRESS) {
-        console.log('🔄 Target token is not USDC, need to swap after withdrawal:', token.symbol);
+      if (result.success) {
+        console.log('✅ Enhanced withdrawal completed successfully!', {
+          withdrawSignature: result.withdrawSignature,
+          swapSignature: result.swapSignature,
+          finalAmount: result.finalAmount,
+          finalToken: result.finalToken?.symbol
+        });
         
-        if (!signTransaction || !walletAddress) {
-          throw new Error('Wallet not connected for swap operation');
-        }
-        
-        // Define USDC token info for the swap
-        const usdcToken: TokenInfo = {
-          address: USDC_ADDRESS,
-          symbol: 'USDC',
-          name: 'USDC',
-          decimals: 6,
-          logoURI: ''
-        };
-        
-        try {
-          // ✅ CRITICAL FIX: Perform the swap from USDC to target token using the correct withdrawn amount
-          console.log(`🔄 Swapping ${usdAmount} USDC to ${token.symbol}...`);
-          
-          const swapResult = await JupiterService.executeSwap(
-            usdcToken,
-            token,
-            usdAmount.toString(),
-            new PublicKey(walletAddress),
-            signTransaction
-          );
-          
-          console.log('🔍 Withdraw swap result received:', {
-            success: swapResult.success,
-            signature: swapResult.signature,
-            rawOutputAmount: swapResult.outputAmount,
-            outputAmountType: typeof swapResult.outputAmount,
-            inputAmount: usdAmount,
-            targetToken: token.symbol
-          });
-          
-          // ✅ ROBUST: Enhanced swap result validation for withdrawals
-          if (swapResult && swapResult.success && swapResult.signature) {
-            console.log('✅ Withdrawal swap was successful, processing output amount...');
-            
-            // Validate the output amount if provided
-            if (swapResult.outputAmount && swapResult.outputAmount > 0) {
-              const finalTokenAmount = swapResult.outputAmount / Math.pow(10, token.decimals);
-              console.log(`✅ Swap successful! Received ${finalTokenAmount} ${token.symbol} for ${usdAmount} USDC`);
-            } else {
-              console.log(`✅ Swap successful! Transaction: ${swapResult.signature} (amount details not available)`);
-            }
-          } else if (swapResult && swapResult.success === false) {
-            const errorMessage = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
-            console.warn(`⚠️ Swap failed but withdrawal was successful: ${errorMessage}`);
-            console.warn('⚠️ User will have USDC in their wallet instead of', token.symbol);
-            // Don't throw error - withdrawal was successful even if swap failed
-          } else {
-            console.log('✅ Swap appears to have completed (no explicit error)');
-          }
-          
-          console.log('🎯 Withdrawal swap processing completed, continuing with cleanup...');
-          
-        } catch (swapError) {
-          console.error('❌ Swap failed after successful withdrawal:', swapError);
-          console.error('❌ Withdrawal swap error details:', {
-            errorType: typeof swapError,
-            errorConstructor: swapError?.constructor?.name,
-            errorMessage: swapError instanceof Error ? swapError.message : String(swapError),
-            errorStack: swapError instanceof Error ? swapError.stack : undefined
-          });
-          // Even if swap fails, the withdrawal was successful, so don't throw error
-          // The user will have USDC in their wallet
-          console.warn('⚠️ Withdrawal successful but swap failed. User will have USDC in wallet.');
-          // Continue with the rest of the function - don't let swap failure block the success flow
-        }
+        return true;
       } else {
-        console.log('💰 Target token is USDC, withdrawal complete without swap');
+        console.error('❌ Enhanced withdrawal failed:', result.error);
+        
+        // Handle partial success gracefully
+        if (result.partialSuccess?.withdrawalCompleted) {
+          console.warn('⚠️ Partial success: Withdrawal completed but swap failed');
+          // Still return true since the core withdrawal succeeded
+          return true;
+        }
+        
+        // Throw error with proper context
+        throw new Error(result.error || 'Withdrawal failed');
       }
       
-      // ✅ CRITICAL FIX: Clear processing state immediately after all operations complete
-      console.log('🔄 Clearing isProcessingWithdraw state after all operations complete');
-      setIsProcessingWithdraw(false);
-      
-      // Start balance refresh in background - don't wait for it
-      console.log('🔄 Starting background balance refresh...');
-      refreshAfterPerpOperation('withdraw', usdAmount, txSig).catch(error => {
-        console.warn('⚠️ Background balance refresh failed:', error);
-        // Don't throw - this shouldn't affect the UI success state
-      });
-      
-      console.log('🎉 handleWithdraw completing successfully - returning true');
-      console.log('🔍 Final withdrawal state check before return - all operations completed');
-      return true; // Return success immediately after transaction
     } catch (error) {
-      console.error('❌ Error in handleWithdraw:', error);
-      console.log('🔍 Error details:', {
-        errorType: typeof error,
-        errorConstructor: error?.constructor?.name,
-        errorMessage: error instanceof Error ? error.message : String(error)
-      });
+      console.error('❌ Error in enhanced handleWithdraw:', error);
       
-      // Re-throw the original error to preserve simulation details for parsing
-      throw error;
-    } finally {
-      // ✅ SAFETY: Ensure processing state is cleared even if something unexpected happens
-      console.log('🔄 Finally block: Ensuring isProcessingWithdraw is false');
-      setIsProcessingWithdraw(false);
+      // Re-throw with preserved error details
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('An unexpected error occurred during withdrawal');
+      }
     }
-  }, [getActiveDriftService, perpBalance, refreshAfterPerpOperation, signTransaction, walletAddress]);
+  }, [isWithdrawFlowReady, perpBalance, walletAddress, executeWithdrawFlow]);
   
   // ✅ PERFORMANCE: Cleanup debounce timeout on unmount
   useEffect(() => {
@@ -716,8 +401,14 @@ export const usePerpsBalances = () => {
     unrealizedPnl: 0,
     unrealizedFundingPnl: 0,
     // Processing states
-    isProcessingDeposit,
-    isProcessingWithdraw,
+    isProcessingDeposit: isProcessingDepositFlow, // ✅ NEW: Use DepositFlowManager processing state
+    isProcessingWithdraw: isProcessingWithdrawFlow, // ✅ NEW: Use WithdrawFlowManager processing state
+    // ✅ NEW: Enhanced deposit flow state
+    depositStateDescription,
+    clearDepositState,
+    // ✅ NEW: Enhanced withdrawal flow state
+    withdrawStateDescription,
+    clearWithdrawState,
     // Actions
     handleDeposit,
     handleWithdraw,
