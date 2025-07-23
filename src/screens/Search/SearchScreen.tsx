@@ -32,6 +32,7 @@ import {
   clearSearch,
   TrendingToken
 } from '@/shared/state/searchTokens/reducer';
+import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -185,8 +186,25 @@ export default function SearchScreen() {
     searchQuery,
     filteredTokens,
     isSearchingApi,
-    hasSearched
+    hasSearched,
+    webSocketStatus,
+    isUsingWebSocket,
+    lastWebSocketUpdate
   } = useAppSelector((state) => state.searchTokens);
+
+  // Initialize WebSocket connection for real-time trending tokens
+  const {
+    isConnected: isWebSocketConnected,
+    connectionStatus,
+    connect: connectWebSocket,
+    disconnect: disconnectWebSocket,
+    forceReconnect,
+    fallbackToRest
+  } = useTrendingTokensWebSocket({
+    autoConnect: true,
+    enableFallbackToRest: true,
+    fallbackDelay: 8000 // 8 seconds before falling back to REST API
+  });
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
@@ -254,13 +272,14 @@ export default function SearchScreen() {
     }
   }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
-  // Fetch trending tokens on component mount
+  // Fetch trending tokens on component mount (fallback for when WebSocket is not used)
   useEffect(() => {
-    if (trendingTokens.length === 0) {
-      console.log('🔍 Fetching trending tokens from Redux...');
+    // Only fetch via REST API if not using WebSocket and no tokens available
+    if (!isUsingWebSocket && trendingTokens.length === 0 && !trendingLoading) {
+      console.log('🔍 Fetching trending tokens from REST API (WebSocket not in use)...');
       dispatch(fetchTrendingTokens());
     }
-  }, [dispatch, trendingTokens.length]);
+  }, [dispatch, trendingTokens.length, isUsingWebSocket, trendingLoading]);
 
   // Handle API search when no local results are found
   useEffect(() => {
@@ -851,7 +870,12 @@ export default function SearchScreen() {
             style={styles.retryButton}
             onPress={async () => {
               if (trendingError) {
-                dispatch(fetchTrendingTokens());
+                // If we're using WebSocket, try reconnecting first, otherwise use REST API
+                if (isUsingWebSocket) {
+                  forceReconnect();
+                } else {
+                  dispatch(fetchTrendingTokens());
+                }
               } else if (searchQuery.trim()) {
                 // Try Birdeye API first, then Jupiter Ultra as fallback
                 const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
@@ -880,6 +904,81 @@ export default function SearchScreen() {
             : t('search.searchSolanaDescription')
           }
         </Text>
+      </View>
+    );
+  };
+
+  // Connection status indicator
+  const renderConnectionStatus = () => {
+    if (!isUsingWebSocket) return null;
+
+    const getStatusConfig = () => {
+      switch (webSocketStatus) {
+        case 'connected':
+          return {
+            color: '#00C851',
+            text: t('search.connectionStatus.live'),
+            icon: '●',
+            pulse: true
+          };
+        case 'connecting':
+          return {
+            color: '#FF6B35',
+            text: t('search.connectionStatus.connecting'),
+            icon: '●',
+            pulse: true
+          };
+        case 'reconnecting':
+          return {
+            color: '#FF6B35',
+            text: t('search.connectionStatus.reconnecting'),
+            icon: '●',
+            pulse: true
+          };
+        case 'failed':
+        case 'stale':
+          return {
+            color: '#FF4444',
+            text: t('search.connectionStatus.disconnected'),
+            icon: '●',
+            pulse: false
+          };
+        default:
+          return {
+            color: '#666',
+            text: t('search.connectionStatus.offline'),
+            icon: '●',
+            pulse: false
+          };
+      }
+    };
+
+    const statusConfig = getStatusConfig();
+
+    return (
+      <View style={styles.connectionIndicator}>
+        <Animated.View style={[
+          styles.statusDot,
+          { backgroundColor: statusConfig.color },
+          statusConfig.pulse && {
+            opacity: pulseAnim.interpolate({
+              inputRange: [1, 1.2],
+              outputRange: [0.7, 1],
+            }),
+          }
+        ]} />
+        <Text style={[styles.statusText, { color: statusConfig.color }]}>
+          {statusConfig.text}
+        </Text>
+                 {webSocketStatus === 'failed' && (
+           <TouchableOpacity
+             style={styles.retryButton}
+             onPress={forceReconnect}
+             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+           >
+             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
+           </TouchableOpacity>
+         )}
       </View>
     );
   };
@@ -1438,5 +1537,26 @@ const styles = StyleSheet.create({
   tokenImageShimmer: {
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 16,
+  },
+  // Connection status styles
+  connectionIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 4,
+  },
+  statusText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
 }); 

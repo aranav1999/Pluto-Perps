@@ -1,0 +1,208 @@
+import { useEffect, useCallback, useRef, useState } from 'react';
+import { tokenDetailsWebSocketService, WebSocketTokenDetails } from '@/shared/services/tokenDetailsWebSocketService';
+
+export interface UseTokenDetailsWebSocketOptions {
+  tokenAddress?: string;
+  enabled?: boolean;
+  autoConnect?: boolean;
+}
+
+export interface TokenDataWithAddress extends WebSocketTokenDetails {
+  address: string;
+}
+
+export interface UseTokenDetailsWebSocketReturn {
+  isConnected: boolean;
+  connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale';
+  tokenData: TokenDataWithAddress | null;
+  lastUpdate: number | null;
+  connect: () => void;
+  disconnect: () => void;
+  forceReconnect: () => void;
+}
+
+/**
+ * Hook for managing individual token WebSocket connection and real-time data
+ */
+export const useTokenDetailsWebSocket = ({
+  tokenAddress,
+  enabled = true,
+  autoConnect = true,
+}: UseTokenDetailsWebSocketOptions = {}): UseTokenDetailsWebSocketReturn => {
+  
+  // State management
+  const [tokenData, setTokenData] = useState<TokenDataWithAddress | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale'>('disconnected');
+  const [isConnected, setIsConnected] = useState<boolean>(false);
+  
+  // Refs for preventing memory leaks
+  const isMountedRef = useRef(true);
+
+  /**
+   * Handle token data updates from WebSocket
+   */
+  const handleTokenUpdate = useCallback((wsTokenData: TokenDataWithAddress) => {
+    if (!isMountedRef.current) return;
+    
+    if (wsTokenData && wsTokenData.symbol) {
+      setTokenData(wsTokenData);
+      setLastUpdate(Date.now());
+    }
+  }, []);
+
+  /**
+   * Handle WebSocket connection status changes
+   */
+  const handleConnectionStatusChange = useCallback((connectionData: any) => {
+    if (!isMountedRef.current) return;
+    
+    const { status } = connectionData;
+    console.log('🔌 WebSocket connection status changed in hook:', status);
+    
+    setConnectionStatus(status);
+    setIsConnected(status === 'connected');
+  }, []);
+
+  /**
+   * Connect to WebSocket and subscribe to token
+   */
+  const connectWebSocket = useCallback(async () => {
+    if (!enabled || !tokenAddress) return;
+    
+    try {
+      // Connect to WebSocket service
+      await tokenDetailsWebSocketService.connect();
+      
+      // Subscribe to specific token
+      tokenDetailsWebSocketService.subscribeToToken(tokenAddress);
+      
+      setConnectionStatus('connecting');
+    } catch (error) {
+      console.error('❌ Failed to connect to token details WebSocket:', error);
+      setConnectionStatus('failed');
+    }
+  }, [enabled, tokenAddress]);
+
+  /**
+   * Disconnect from WebSocket
+   */
+  const disconnectWebSocket = useCallback(() => {
+    if (tokenAddress) {
+      console.log('🔌 Unsubscribing from token:', tokenAddress);
+      tokenDetailsWebSocketService.unsubscribeFromToken(tokenAddress);
+    }
+    
+    // Only disconnect service if no other tokens are subscribed
+    const subscribedTokens = tokenDetailsWebSocketService.getSubscribedTokens();
+    if (subscribedTokens.size === 0) {
+      console.log('🔌 Disconnecting token details WebSocket service (no subscribers)');
+      tokenDetailsWebSocketService.disconnect();
+    }
+    
+    setConnectionStatus('disconnected');
+    setIsConnected(false);
+  }, [tokenAddress]);
+
+  /**
+   * Force reconnection
+   */
+  const forceReconnect = useCallback(() => {
+    console.log('🔄 Force reconnecting token details WebSocket...');
+    tokenDetailsWebSocketService.forceReconnect();
+  }, []);
+
+  // Set up event listeners and connection on mount or when tokenAddress changes
+  useEffect(() => {
+    if (!enabled || !tokenAddress) return;
+    
+    // Set up event listeners
+    const tokenSpecificEvent = `token_update_${tokenAddress}`;
+    tokenDetailsWebSocketService.addEventListener(tokenSpecificEvent, handleTokenUpdate);
+    tokenDetailsWebSocketService.addEventListener('connection', handleConnectionStatusChange);
+    
+    // Auto-connect if enabled
+    if (autoConnect) {
+      connectWebSocket();
+    }
+    
+         // Cleanup function
+     return () => {
+       console.log('🧹 Cleaning up token details WebSocket hook for:', tokenAddress);
+       
+       // Remove event listeners
+       tokenDetailsWebSocketService.removeEventListener(tokenSpecificEvent, handleTokenUpdate);
+       tokenDetailsWebSocketService.removeEventListener('connection', handleConnectionStatusChange);
+       
+       // Unsubscribe from token
+       if (tokenAddress) {
+         tokenDetailsWebSocketService.unsubscribeFromToken(tokenAddress);
+       }
+       
+       // Reset local state
+       setTokenData(null);
+       setLastUpdate(null);
+     };
+   }, [enabled, tokenAddress, autoConnect, connectWebSocket, handleTokenUpdate, handleConnectionStatusChange]);
+
+   // Monitor connection health and sync status
+   useEffect(() => {
+     if (!enabled || !tokenAddress) return;
+     
+     const healthCheckInterval = setInterval(() => {
+       if (!isMountedRef.current) return;
+       
+       const currentStatus = tokenDetailsWebSocketService.getConnectionStatus();
+       const currentConnected = tokenDetailsWebSocketService.isWebSocketConnected();
+       
+       // Sync status if they differ
+       if (currentStatus !== connectionStatus || currentConnected !== isConnected) {
+         console.log(`🔄 Syncing WebSocket status: ${connectionStatus} -> ${currentStatus}`);
+         setConnectionStatus(currentStatus);
+         setIsConnected(currentConnected);
+       }
+     }, 30000); // Check every 30 seconds
+     
+     return () => {
+       clearInterval(healthCheckInterval);
+     };
+   }, [enabled, tokenAddress, connectionStatus, isConnected]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+     return {
+     isConnected,
+     connectionStatus,
+     tokenData,
+     lastUpdate,
+     connect: connectWebSocket,
+     disconnect: disconnectWebSocket,
+     forceReconnect,
+   };
+};
+
+/**
+ * Simplified hook for just getting real-time token data without connection controls
+ */
+export const useTokenWebSocketData = (tokenAddress?: string, enabled: boolean = true): {
+  tokenData: WebSocketTokenDetails | null;
+  isLive: boolean;
+  lastUpdate: number | null;
+} => {
+  const { tokenData, isConnected, lastUpdate } = useTokenDetailsWebSocket({
+    tokenAddress,
+    enabled,
+    autoConnect: true,
+  });
+
+  return {
+    tokenData,
+    isLive: isConnected && !!tokenData,
+    lastUpdate,
+  };
+}; 

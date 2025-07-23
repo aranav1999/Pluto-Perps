@@ -383,4 +383,35 @@ export const styles = StyleSheet.create({
         backgroundColor: COLORS.greyMid,
         opacity: 0.6,
     },
+    // Real-time live indicator styles
+    performanceLabelContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 6,
+    },
+    liveIndicator: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(0, 200, 81, 0.15)',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(0, 200, 81, 0.3)',
+    },
+    liveDot: {
+        width: 4,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: '#00C851',
+        marginRight: 3,
+    },
+    liveText: {
+        fontSize: 8,
+        fontWeight: '700',
+        color: '#00C851',
+        letterSpacing: 0.5,
+        textTransform: 'uppercase',
+    },
 }); 
