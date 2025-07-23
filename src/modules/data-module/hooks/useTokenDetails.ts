@@ -18,6 +18,7 @@ import {
     fetchTradeData
 } from '../services/tokenDetailsService';
 import { getTokenRiskReport, TokenRiskReport } from '@/shared/services/rugCheckService';
+import { useTokenDetailsWebSocket } from '@/shared/hooks/useTokenDetailsWebSocket';
 
 interface UseTokenDetailsProps {
     tokenAddress: string;
@@ -28,6 +29,20 @@ interface UseTokenDetailsReturn extends TokenDetailData {
     handleTimeframeChange: (timeframe: Timeframe) => void;
     getTimestamps: () => number[];
     riskReport: TokenRiskReport | null;
+    // Real-time WebSocket data
+    realtimeData: {
+        dailyVolume?: number;
+        authorities?: {
+            freeze: string | null;
+            mint: string | null;
+            delegate: string | null;
+        };
+        tags?: string[];
+        mintedAt?: number | null;
+        extensions?: Record<string, any>;
+        isLive: boolean;
+        lastUpdate: number | null;
+    } | null;
 }
 
 export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps): UseTokenDetailsReturn {
@@ -40,6 +55,12 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
     const [riskReport, setRiskReport] = useState<TokenRiskReport | null>(null);
     const [loading, setLoading] = useState(true);
     const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1D');
+
+    // Real-time WebSocket data integration (only when visible)
+    const { tokenData: wsTokenData, isConnected: isLive, lastUpdate } = useTokenDetailsWebSocket({
+        tokenAddress, 
+        enabled: visible // Only connect when token details are visible
+    });
 
     const fetchTokenData = useCallback(async () => {
         if (!tokenAddress) return;
@@ -86,6 +107,21 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
         return priceHistory.map(item => item.unixTime * 1000);
     }, [priceHistory]);
 
+    // Compute real-time data object
+    const realtimeData = wsTokenData ? {
+        dailyVolume: wsTokenData.stats24h ? (wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume) : undefined,
+        authorities: {
+            freeze: wsTokenData.audit?.freezeAuthorityDisabled ? null : 'Active',
+            mint: wsTokenData.audit?.mintAuthorityDisabled ? null : 'Active',
+            delegate: null, // Not available in current data structure
+        },
+        tags: wsTokenData.tags,
+        mintedAt: null, // Not available in current data structure
+        extensions: {}, // Not available in current data structure
+        isLive,
+        lastUpdate,
+    } : null;
+
     // Load data when component becomes visible
     useEffect(() => {
         if (visible && tokenAddress) {
@@ -105,6 +141,7 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
         selectedTimeframe,
         handleTimeframeChange,
         getTimestamps,
-        riskReport
+        riskReport,
+        realtimeData
     };
 } 

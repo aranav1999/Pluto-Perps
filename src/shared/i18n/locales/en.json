@@ -87,6 +87,14 @@
       "token": "Token",
       "liquidity": "Liq.",
       "marketCap": "M.Cap"
+    },
+    "connectionStatus": {
+      "live": "Live",
+      "connecting": "Connecting...",
+      "reconnecting": "Reconnecting...",
+      "disconnected": "Disconnected",
+      "offline": "Offline",
+      "failed": "Failed"
     }
   },
   "history": {

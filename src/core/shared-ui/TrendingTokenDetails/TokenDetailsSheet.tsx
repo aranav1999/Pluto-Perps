@@ -29,7 +29,9 @@ import {
     formatNumber,
     formatPrice,
     formatPriceChange,
-    getGraphData
+    getGraphData,
+    formatRealtimeVolume,
+    formatAuthorityStatus
 } from '@/modules/data-module/utils/tokenDetailsFormatters';
 import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
@@ -220,7 +222,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         selectedTimeframe,
         handleTimeframeChange,
         getTimestamps,
-        riskReport
+        riskReport,
+        realtimeData
     } = useTokenDetails({
         tokenAddress: token.address,
         visible
@@ -638,6 +641,22 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     })()}
                                 </Text>
                             </View>
+                            {realtimeData?.authorities && (
+                                <View style={styles.infoItem}>
+                                    <View style={styles.performanceLabelContainer}>
+                                        <Text style={styles.infoLabel}>Mint Authority</Text>
+                                        {realtimeData?.isLive && (
+                                            <View style={styles.liveIndicator}>
+                                                <View style={styles.liveDot} />
+                                                <Text style={styles.liveText}>LIVE</Text>
+                                            </View>
+                                        )}
+                                    </View>
+                                    <Text style={styles.infoValue}>
+                                        {formatAuthorityStatus(realtimeData.authorities.mint)}
+                                    </Text>
+                                </View>
+                            )}
                         </View>
                     </View>
 
@@ -646,9 +665,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
                         <View style={styles.performanceGrid}>
                             <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
+                                <View style={styles.performanceLabelContainer}>
+                                    <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
+                                    {realtimeData?.isLive && (
+                                        <View style={styles.liveIndicator}>
+                                            <View style={styles.liveDot} />
+                                            <Text style={styles.liveText}>LIVE</Text>
+                                        </View>
+                                    )}
+                                </View>
                                 <Text style={styles.performanceValue}>
-                                    ${formatNumber(tradeData?.volume_24h_usd)}
+                                    ${formatRealtimeVolume(realtimeData?.dailyVolume, tradeData?.volume_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
