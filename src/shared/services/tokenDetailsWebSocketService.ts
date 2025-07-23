@@ -90,6 +90,14 @@ export class TokenDetailsWebSocketService {
    * Transform WebSocket data to our application format
    */
   private transformWebSocketData(address: string, wsToken: WebSocketTokenDetails): WebSocketTokenDetails {
+    // Add debug logging to track data transformation
+    console.log(`🔄 Transforming WebSocket data for token ${address}:`, {
+      symbol: wsToken.symbol,
+      price: wsToken.usdPrice,
+      volume24h: wsToken.stats24h ? wsToken.stats24h.buyVolume + wsToken.stats24h.sellVolume : 0,
+      authorities: wsToken.audit
+    });
+    
     // Return the token data as is, since it already matches our new interface
     return wsToken;
   }
@@ -164,10 +172,21 @@ export class TokenDetailsWebSocketService {
 
   private resubscribeToTokens() {
     if (this.subscribedTokens.size > 0) {
-      console.log(`📋 Re-subscribing to ${this.subscribedTokens.size} tokens`);
-      this.subscribedTokens.forEach(address => {
-        this.subscribeToToken(address, false); // false to avoid duplicate logging
+      console.log(`📋 Re-subscribing to ${this.subscribedTokens.size} tokens...`);
+      
+      // Send subscription for all tokens at once for better performance
+      const subscriptionMessage = JSON.stringify({
+        action: 'subscribe',
+        stream: 'tokens',
+        addresses: Array.from(this.subscribedTokens)
       });
+      
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        console.log('📤 Sending bulk resubscription for tokens:', Array.from(this.subscribedTokens));
+        this.ws.send(subscriptionMessage);
+      } else {
+        console.warn('⚠️ Cannot resubscribe - WebSocket not open');
+      }
     }
   }
 
@@ -228,19 +247,32 @@ export class TokenDetailsWebSocketService {
     private handleMessage(message: any) {
     // Check if this looks like our expected message format
     if (message && typeof message === 'object' && message.stream === 'tokens' && message.data) {
+      console.log(`📨 Received token details WebSocket message with ${Object.keys(message.data).length} tokens`);
+      
       // Process each token in the data object
       Object.entries(message.data).forEach(([address, tokenData]: [string, any]) => {
-        // Transform WebSocket data (currently just returns as-is)
-        const transformedToken = this.transformWebSocketData(address, tokenData);
-        
-        // Store token data
-        this.tokenData.set(address, transformedToken);
-        
-        // Notify listeners with transformed data
-        const dataWithAddress = { address, ...transformedToken };
-        this.notifyListeners('token_update', dataWithAddress);
-        this.notifyListeners(`token_update_${address}`, dataWithAddress);
+        // Only process if this token is in our subscribed list
+        if (this.subscribedTokens.has(address)) {
+          console.log(`📊 Processing update for subscribed token: ${address}`);
+          
+          // Transform WebSocket data
+          const transformedToken = this.transformWebSocketData(address, tokenData);
+          
+          // Store token data
+          this.tokenData.set(address, transformedToken);
+          
+          // Notify listeners with transformed data
+          const dataWithAddress = { address, ...transformedToken };
+          this.notifyListeners('token_update', dataWithAddress);
+          this.notifyListeners(`token_update_${address}`, dataWithAddress);
+          
+          console.log(`✅ Notified listeners for token ${address}`);
+        } else {
+          console.log(`⏭️ Skipping unsubscribed token: ${address}`);
+        }
       });
+    } else {
+      console.log('❌ Received unexpected message format:', message);
     }
   }
 
@@ -407,10 +439,58 @@ export class TokenDetailsWebSocketService {
   public getSubscribedTokens(): Set<string> {
     return new Set(this.subscribedTokens);
   }
+
+  /**
+   * Debug utility: Get current token data
+   */
+  public getTokenData(address: string): WebSocketTokenDetails | null {
+    return this.tokenData.get(address) || null;
+  }
+
+  /**
+   * Debug utility: Get all stored token data
+   */
+  public getAllTokenData(): Map<string, WebSocketTokenDetails> {
+    return new Map(this.tokenData);
+  }
+
+  /**
+   * Debug utility: Force data refresh for a token
+   */
+  public debugRefreshToken(address: string): void {
+    console.log(`🔄 Debug: Forcing refresh for token ${address}`);
+    this.unsubscribeFromToken(address);
+    setTimeout(() => {
+      this.subscribeToToken(address);
+    }, 1000);
+  }
+
+  /**
+   * Debug utility: Get connection info
+   */
+  public getDebugInfo(): object {
+    return {
+      isConnected: this.isConnected,
+      isConnecting: this.isConnecting,
+      connectionStatus: this.getConnectionStatus(),
+      subscribedTokens: Array.from(this.subscribedTokens),
+      reconnectAttempts: this.reconnectAttempts,
+      lastMessageTime: this.lastMessageTime,
+      wsReadyState: this.ws?.readyState,
+      eventListenerCount: this.eventListeners.size,
+      tokenDataCount: this.tokenData.size
+    };
+  }
 }
 
 // Singleton instance
 export const tokenDetailsWebSocketService = new TokenDetailsWebSocketService();
+
+// Make service globally accessible for debugging
+if (typeof window !== 'undefined') {
+  (window as any).tokenDetailsWebSocketService = tokenDetailsWebSocketService;
+  console.log('🔧 TokenDetailsWebSocketService available globally for debugging');
+}
 
 // Ensure WebSocket is available in React Native
 if (typeof WebSocket === 'undefined') {

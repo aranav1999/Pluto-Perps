@@ -233,6 +233,21 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
 
+    // Debug real-time data updates
+    useEffect(() => {
+        if (realtimeData) {
+            console.log('📊 TokenDetailsSheet: Real-time data updated:', {
+                isLive: realtimeData.isLive,
+                dailyVolume: realtimeData.dailyVolume,
+                lastUpdate: realtimeData.lastUpdate,
+                authorities: realtimeData.authorities,
+                token: token.symbol
+            });
+        } else {
+            console.log('📊 TokenDetailsSheet: No real-time data available for token:', token.symbol);
+        }
+    }, [realtimeData, token.symbol]);
+
     // Animation values for smooth transitions
     const chartFadeAnim = useRef(new Animated.Value(1)).current;
     const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
@@ -243,8 +258,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setHoveredTimestamp(timestamp || null);
     };
 
-    // Get the display price (hovered price if available, otherwise token price)
-    const displayPrice = hoveredPrice !== null ? hoveredPrice : token.price;
+    // Get the display price (hovered price if available, otherwise WebSocket price, then fallback to token price)
+    const displayPrice = hoveredPrice !== null 
+        ? hoveredPrice 
+        : (realtimeData?.currentPrice || token.price);
 
     // Format timestamp for display
     const formatTimestamp = (ts: number) => {
@@ -503,15 +520,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.priceChangeContainer}>
                                 <Text style={[
                                     styles.priceChangeAmount,
-                                    { color: (token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
+                                    { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
                                 ]}>
-                                    {formatDollarChange(token.price, token.priceChange24h)}
+                                    {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)}
                                 </Text>
                                 <Text style={[
                                     styles.percentageText,
-                                    { color: (token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
+                                    { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
                                 ]}>
-                                    {formatPriceChange(token.priceChange24h)}
+                                    {formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)}
                                 </Text>
                             </View>
                         )}
@@ -604,7 +621,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.infoItem}>
                                 <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
                                 <Text style={styles.infoValue}>
-                                    ${formatNumber(tokenOverview?.liquidity || tradeData?.liquidity)}
+                                    ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
@@ -620,7 +637,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.infoItem}>
                                 <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
                                 <Text style={styles.infoValue}>
-                                    ${formatNumber(tokenOverview?.market_cap || tokenOverview?.marketCap)}
+                                    ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
                                 </Text>
                             </View>
                             <View style={styles.infoItem}>
@@ -634,7 +651,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
                                 <Text style={styles.infoValue}>
                                     {(() => {
-                                        const count = riskReport?.totalHolders ||
+                                        const count = realtimeData?.holderCount ||
+                                            riskReport?.totalHolders ||
                                             tokenOverview?.holder_count ||
                                             tokenOverview?.holderCount;
                                         return count ? count.toLocaleString() : 'N/A';
@@ -643,15 +661,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             </View>
                             {realtimeData?.authorities && (
                                 <View style={styles.infoItem}>
-                                    <View style={styles.performanceLabelContainer}>
-                                        <Text style={styles.infoLabel}>Mint Authority</Text>
-                                        {realtimeData?.isLive && (
-                                            <View style={styles.liveIndicator}>
-                                                <View style={styles.liveDot} />
-                                                <Text style={styles.liveText}>LIVE</Text>
-                                            </View>
-                                        )}
-                                    </View>
+                                    <Text style={styles.infoLabel}>Mint Authority</Text>
                                     <Text style={styles.infoValue}>
                                         {formatAuthorityStatus(realtimeData.authorities.mint)}
                                     </Text>
@@ -665,15 +675,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
                         <View style={styles.performanceGrid}>
                             <View style={styles.performanceItem}>
-                                <View style={styles.performanceLabelContainer}>
-                                    <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
-                                    {realtimeData?.isLive && (
-                                        <View style={styles.liveIndicator}>
-                                            <View style={styles.liveDot} />
-                                            <Text style={styles.liveText}>LIVE</Text>
-                                        </View>
-                                    )}
-                                </View>
+                                <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
                                 <Text style={styles.performanceValue}>
                                     ${formatRealtimeVolume(realtimeData?.dailyVolume, tradeData?.volume_24h_usd)}
                                 </Text>
@@ -681,19 +683,21 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <View style={styles.performanceItem}>
                                 <Text style={styles.performanceLabel}>{t('tokenDetails.trades')}</Text>
                                 <Text style={styles.performanceValue}>
-                                    {tradeData?.trade_24h?.toLocaleString() || 'N/A'}
+                                    {(realtimeData?.volume24h ? 
+                                        (realtimeData.volume24h.total / ((realtimeData.currentPrice || token.price) || 1)).toFixed(0) : 
+                                        tradeData?.trade_24h?.toLocaleString()) || 'N/A'}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
                                 <Text style={styles.performanceLabel}>{t('tokenDetails.buyVolume')}</Text>
                                 <Text style={styles.performanceValue}>
-                                    ${formatNumber(tradeData?.volume_buy_24h_usd)}
+                                    ${formatNumber(realtimeData?.volume24h?.buy || tradeData?.volume_buy_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
                                 <Text style={styles.performanceLabel}>{t('tokenDetails.sellVolume')}</Text>
                                 <Text style={styles.performanceValue}>
-                                    ${formatNumber(tradeData?.volume_sell_24h_usd)}
+                                    ${formatNumber(realtimeData?.volume24h?.sell || tradeData?.volume_sell_24h_usd)}
                                 </Text>
                             </View>
                             <View style={styles.performanceItem}>
