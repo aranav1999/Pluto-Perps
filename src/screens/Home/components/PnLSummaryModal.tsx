@@ -10,10 +10,13 @@ import {
   PanResponder,
   StatusBar,
   ImageBackground,
+  Alert,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import LottieView from 'lottie-react-native';
 import QRCodeStyled from 'react-native-qrcode-styled';
+import { captureRef } from 'react-native-view-shot';
+import Share from 'react-native-share';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from './PnLSummaryModal.styles';
@@ -75,14 +78,14 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const confettiRef = useRef<LottieView>(null);
+  const cardRef = useRef<View>(null);
   
   // Simple confetti effect using scale animation
   const confettiScale = useRef(new Animated.Value(0)).current;
 
   const [showContent, setShowContent] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
-  // Auto-dismiss timer
-  const autoDismissTimer = useRef<NodeJS.Timeout | null>(null);
 
   // Pan responder for swipe-to-dismiss
   const panResponder = PanResponder.create({
@@ -152,26 +155,15 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
         }, 500);
       }
 
-      // Auto-dismiss after 8 seconds
-      autoDismissTimer.current = setTimeout(() => {
-        handleClose();
-      }, 8000);
 
     } else {
       setShowContent(false);
     }
 
-    return () => {
-      if (autoDismissTimer.current) {
-        clearTimeout(autoDismissTimer.current);
-      }
-    };
+    return () => {};
   }, [isVisible, position]);
 
   const handleClose = () => {
-    if (autoDismissTimer.current) {
-      clearTimeout(autoDismissTimer.current);
-    }
 
     Animated.parallel([
       Animated.timing(fadeAnim, {
@@ -194,9 +186,48 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
     });
   };
 
+  const handleShare = async () => {
+    if (!cardRef.current || isSharing) return;
+
+    setIsSharing(true);
+    try {
+      const uri = await captureRef(cardRef.current, {
+        format: 'png',
+        quality: 1.0,
+        result: 'tmpfile',
+      });
+
+      const shareOptions = {
+        title: 'My Trading Performance',
+        message: `Check out my ${position?.direction} position on ${position?.market}! 📈`,
+        url: `file://${uri}`,
+        type: 'image/png',
+      };
+
+      await Share.open(shareOptions);
+    } catch (error) {
+      console.log('Error sharing:', error);
+      if (error && typeof error === 'object' && 'message' in error && error.message !== 'User did not share') {
+        Alert.alert('Share Error', 'Unable to share image. Please try again.');
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
   if (!position || !showContent) {
     return null;
   }
+
+  // Debug logging for PnL values
+  console.log('🔍 PnL Modal Debug:', {
+    pnlValue: position.pnlValue,
+    pnlPercentage: position.pnlPercentage,
+    typeofPnlValue: typeof position.pnlValue,
+    typeofPnlPercentage: typeof position.pnlPercentage,
+    isNaN_pnlValue: isNaN(position.pnlValue),
+    isNaN_pnlPercentage: isNaN(position.pnlPercentage),
+  });
 
   const isPositivePnL = position.pnlValue > 0;
   const tokenImageUri = getTokenImageUrl(position.market);
@@ -237,6 +268,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
 
         {/* Main card */}
         <Animated.View
+          ref={cardRef}
           style={[
             styles.cardContainer,
             {
@@ -257,6 +289,19 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
             {/* Close button */}
             <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
               <Icons.CloseIcon size={20} color="rgba(255, 255, 255, 0.7)" />
+            </TouchableOpacity>
+
+            {/* Share button */}
+            <TouchableOpacity 
+              style={styles.shareButton} 
+              onPress={handleShare}
+              disabled={isSharing}
+            >
+              <Icons.ShareIdle 
+                width={20} 
+                height={20} 
+                color={isSharing ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.7)"} 
+              />
             </TouchableOpacity>
 
             {/* Header with token info */}
@@ -283,12 +328,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
             </View>
 
             {/* Main PnL display */}
-            <Animated.View 
-              style={[
-                styles.pnlContainer,
-                { transform: [{ scale: confettiScale }] }
-              ]}
-            >
+            <View style={styles.pnlContainer}>
               <View style={styles.pnlRow}>
                 <Text
                   style={[
@@ -298,7 +338,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                     }
                   ]}
                 >
-                  {isPositivePnL ? '+' : '-'}{Math.abs(position.pnlPercentage).toFixed(1)}%
+                  {isPositivePnL ? '+' : ''}{(position.pnlPercentage || 0).toFixed(1)}%
                 </Text>
                 <Text
                   style={[
@@ -308,10 +348,10 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                     }
                   ]}
                 >
-                  ({isPositivePnL ? '+' : '-'}${Math.abs(position.pnlValue).toFixed(2)})
+                  ({isPositivePnL ? '+' : ''}${Math.abs(position.pnlValue || 0).toFixed(2)})
                 </Text>
               </View>
-            </Animated.View>
+            </View>
 
             {/* Price details */}
             <View style={styles.priceDetails}>

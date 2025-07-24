@@ -62,6 +62,18 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 20,
   },
+  shareButton: {
+    position: 'absolute',
+    top: 15,
+    right: 55,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 20,
+  },
   header: {
     alignItems: 'flex-start',
     marginBottom: 10,
