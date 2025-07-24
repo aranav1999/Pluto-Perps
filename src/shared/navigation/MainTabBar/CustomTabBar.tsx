@@ -14,7 +14,7 @@ import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
 import historyAnimation from '@/assets/animation/history.json';
-import perpsAnimation from '@/assets/animation/infinity.json';
+import perpsAnimation from '@/assets/animation/newcandle.json';
 
 const iconStyle = {
   shadowColor: COLORS.black,
