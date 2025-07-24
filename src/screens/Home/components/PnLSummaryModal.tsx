@@ -13,6 +13,7 @@ import {
   Alert,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 import LottieView from 'lottie-react-native';
 import QRCodeStyled from 'react-native-qrcode-styled';
 import { captureRef } from 'react-native-view-shot';
@@ -134,6 +135,9 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
           useNativeDriver: true,
         }),
       ]).start();
+
+      // Trigger haptic feedback
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
       // Trigger confetti animation for positive PnL
       if (position.pnlValue > 0) {
