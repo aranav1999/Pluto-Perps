@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Pluto Wallet",
+    "name": "Pluto Mobile",
     "slug": "pluto-wallet",
     "scheme": "plutowallet",
     "version": "0.1.1",
@@ -18,6 +18,8 @@
       },
       "permissions": [
         "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA"
       ],
       "intentFilters": [
@@ -30,7 +32,7 @@
               "host": "pluto.app.link"
             },
             {
-              "scheme": "https", 
+              "scheme": "https",
               "host": "plutowallet.app.link"
             },
             {
@@ -38,7 +40,32 @@
               "host": "plutomobile.app"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        },
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "pluto.app.link"
+            },
+            {
+              "scheme": "https",
+              "host": "plutowallet.app.link"
+            },
+            {
+              "scheme": "https",
+              "host": "plutomobile.app"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -57,9 +84,18 @@
               "plutowallet",
               "com.sendai.plutowallet"
             ]
+          },
+          {
+            "CFBundleURLSchemes": [
+              "plutowallet",
+              "com.sendai.plutowallet"
+            ]
           }
         ],
         "com.apple.developer.associated-domains": [
+          "applinks:pluto.app.link",
+          "applinks:plutowallet.app.link",
+          "applinks:plutomobile.app",
           "applinks:pluto.app.link",
           "applinks:plutowallet.app.link",
           "applinks:plutomobile.app"
@@ -123,6 +159,10 @@
       "privyAppId": "cma9wc9g3011iju0lyglbkuu9",
       "privyClientId": "client-WY6L7nP3ykcucmrEBcVdFDKuA6G8zNbEp4zCpnuDWRkNJ"
     },
-    "owner": "sendarcade"
+    "owner": "sendarcade",
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/16a54013-c0d7-491c-baa8-4642df42b003"
+    }
   }
 }

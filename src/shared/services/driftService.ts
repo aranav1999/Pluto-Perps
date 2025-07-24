@@ -1164,7 +1164,7 @@ export class DriftService {
         timeout: 10000, // 10 second timeout
         headers: {
           'Accept': 'application/json',
-          'User-Agent': 'PlutoWallet/1.0',
+          'User-Agent': 'PlutoMobile/1.0',
         }
       });
       console.log('✅ Auction params response:', response.data);

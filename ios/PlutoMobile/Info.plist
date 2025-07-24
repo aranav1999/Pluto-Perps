@@ -9,7 +9,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>Pluto Wallet</string>
+    <string>Pluto Mobile</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -26,6 +26,13 @@
     <string>????</string>
     <key>CFBundleURLTypes</key>
     <array>
+      <dict>
+        <key>CFBundleURLSchemes</key>
+        <array>
+          <string>plutowallet</string>
+          <string>com.sendai.plutowallet</string>
+        </array>
+      </dict>
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
@@ -93,6 +100,9 @@
     <false/>
     <key>com.apple.developer.associated-domains</key>
     <array>
+      <string>applinks:pluto.app.link</string>
+      <string>applinks:plutowallet.app.link</string>
+      <string>applinks:plutomobile.app</string>
       <string>applinks:pluto.app.link</string>
       <string>applinks:plutowallet.app.link</string>
       <string>applinks:plutomobile.app</string>
