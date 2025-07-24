@@ -482,6 +482,9 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    justifyContent: 'flex-end',
+    maxWidth: '100%',
   },
   copyIcon: {
     marginLeft: 4,
@@ -561,6 +564,8 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 4,
+    width: '100%',
+    maxWidth: '100%',
   },
   perpDetailLabel: {
     fontSize: TYPOGRAPHY.size.sm,
@@ -578,6 +583,8 @@ export const styles = StyleSheet.create({
     textAlign: 'right',
     flex: 1,
     marginLeft: 16,
+    flexShrink: 1, // Allow text to shrink if needed
+    maxWidth: '70%', // Ensure it doesn't take up more than 70% of available space
   },
   perpValueContainer: {
     alignItems: 'flex-end',

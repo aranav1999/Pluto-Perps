@@ -7,7 +7,7 @@ import ActionsPage from '@/core/profile/components/actions/ActionsPage';
 import { 
   useTransactionHistory, 
   convertBirdeyeTransactionsToActions,
-  convertDriftOrderToBirdeyeTransaction 
+  convertDriftPositionToBirdeyeTransaction 
 } from '@/shared/state/transactionHistory';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -121,11 +121,14 @@ export default function HistoryScreen() {
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { driftService } = useDrift();
 
-  // State for perp orders
+  // State for perp positions/trades
   const [perpOrders, setPerpOrders] = useState<any[]>([]);
   const [perpLoading, setPerpLoading] = useState(false);
   const [perpError, setPerpError] = useState<string | null>(null);
 
+  // Get accountId from drift service if available
+  const [accountId, setAccountId] = useState<string | undefined>(undefined);
+  
   // --- Data Fetching for Wallet Transactions ---
   const {
     transactions,
@@ -136,7 +139,7 @@ export default function HistoryScreen() {
     loadMore,
     hasMore,
     loadingMore,
-  } = useTransactionHistory(walletAddress || undefined);
+  } = useTransactionHistory(walletAddress || undefined, accountId);
 
   // Get drift service using the same robust pattern as usePerpsOrders
   const getActiveDriftService = useCallback(() => {
@@ -154,16 +157,34 @@ export default function HistoryScreen() {
   // Check drift service readiness
   const isDriftServiceReady = unifiedDriftManager.isReady();
 
+  // Get accountId from drift service when available
+  React.useEffect(() => {
+    const activeDriftService = getActiveDriftService();
+    if (activeDriftService && isDriftServiceReady && walletAddress) {
+      try {
+        const userAccountId = activeDriftService.getUser().userAccountPublicKey.toBase58();
+        setAccountId(userAccountId);
+        console.log('🔍 Set accountId from drift service:', userAccountId);
+      } catch (error) {
+        console.log('⚠️ Could not get accountId from drift service:', error);
+        setAccountId(undefined);
+      }
+    } else {
+      setAccountId(undefined);
+    }
+  }, [getActiveDriftService, isDriftServiceReady, walletAddress]);
+
   // Add debugging for drift service state
   console.log('🔍 HistoryScreen render - Drift service info:', {
     walletAddress,
+    accountId,
     driftServiceFromHook: !!driftService,
     isDriftServiceReady,
     unifiedDriftManagerStatus: unifiedDriftManager.getStatus(),
     activeDriftService: !!getActiveDriftService()
   });
 
-  // --- Data Fetching for Perp Orders ---
+  // --- Data Fetching for Perp Positions/Trades ---
   const fetchPerpOrders = useCallback(async () => {
     console.log('🔍 fetchPerpOrders called', { walletAddress, isDriftServiceReady });
     
@@ -190,48 +211,50 @@ export default function HistoryScreen() {
       
       if (!userExists) {
         console.log('⚠️ Drift user account does not exist on-chain');
-        setPerpError('Drift account not found. Please create a Drift account to view perp history.');
+        setPerpError('Drift account not found. Please create a Drift account to view perp trade history.');
         setPerpOrders([]);
         return;
       }
 
-      console.log('🔍 Fetching perp orders using getUserOrdersFromApi...');
+      console.log('🔍 Fetching perp positions using getUserPositionsFromApi...');
       
-      // Use the same method as usePerpsOrders
-      const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
+      // Get the accountId from the drift service user object
+      const accountId = activeDriftService.getUser().userAccountPublicKey.toBase58();
+      console.log('🔍 Using accountId from drift service:', accountId);
+      
+      // Use the new positions API to get trade history
+      const positionsData = await activeDriftService.getUserPositionsFromApi();
 
-      // Parse the orders array from response (same logic as usePerpsOrders)
-      let allOrders = [];
-      if (ordersData && ordersData.success && Array.isArray(ordersData.records)) {
-        allOrders = ordersData.records;
-      } else if (ordersData && ordersData.orders) {
-        allOrders = ordersData.orders;
-      } else if (ordersData && Array.isArray(ordersData)) {
-        allOrders = ordersData;
+      // Parse the positions array from response
+      let allPositions = [];
+      if (positionsData && positionsData.success && Array.isArray(positionsData.records)) {
+        allPositions = positionsData.records;
+      } else if (positionsData && Array.isArray(positionsData)) {
+        allPositions = positionsData;
       } else {
-        console.log('⚠️ No orders found in response format:', typeof ordersData);
-        allOrders = [];
+        console.log('⚠️ No positions found in response format:', typeof positionsData);
+        allPositions = [];
       }
 
-      console.log('✅ Processing', allOrders.length, 'perp orders');
+      console.log('✅ Processing', allPositions.length, 'perp positions');
       
-      if (allOrders.length > 0) {
-        const convertedOrders = allOrders.map(convertDriftOrderToBirdeyeTransaction);
-        console.log('✅ Converted', convertedOrders.length, 'orders');
-        console.log('📊 Sample converted order:', convertedOrders[0]);
-        setPerpOrders(convertedOrders);
+      if (allPositions.length > 0) {
+        const convertedPositions = allPositions.map(convertDriftPositionToBirdeyeTransaction);
+        console.log('✅ Converted', convertedPositions.length, 'positions');
+        console.log('📊 Sample converted position:', convertedPositions[0]);
+        setPerpOrders(convertedPositions);
       } else {
-        console.log('⚠️ No perp orders found');
+        console.log('⚠️ No perp positions found');
         setPerpOrders([]);
       }
     } catch (e: any) {
-      console.error('❌ Error fetching Drift perp orders:', e);
+      console.error('❌ Error fetching Drift perp positions:', e);
       console.error('❌ Error details:', {
         message: e.message,
         stack: e.stack,
         name: e.name
       });
-      setPerpError(e.message || 'Failed to fetch perp orders');
+      setPerpError(e.message || 'Failed to fetch perp trade history');
       setPerpOrders([]);
     } finally {
       setPerpLoading(false);
@@ -291,24 +314,24 @@ export default function HistoryScreen() {
   }, [transactions]);
 
   const perpActions = useMemo(() => {
-    console.log('🔄 Converting perp orders to actions:', { 
+    console.log('🔄 Converting perp positions to actions:', { 
       perpOrdersLength: perpOrders.length,
-      sampleOrder: perpOrders[0]
+      samplePosition: perpOrders[0]
     });
     
-    const actions = perpOrders.map((order: any) => {
+    const actions = perpOrders.map((position: any) => {
       const action: Action & { drift_data?: any } = {
-        id: order.tx_hash,
-        signature: order.tx_hash,
-        timestamp: order.timestamp || (order.block_unix_time * 1000),
+        id: position.tx_hash,
+        signature: position.tx_hash,
+        timestamp: position.timestamp || (position.block_unix_time * 1000),
         type: 'perp_order',
         transactionType: 'perp_order',
-        enrichedType: order.enrichedType || 'PERP_ORDER',
-        description: order.description || 'Perp Order',
-        source: order.source || 'Drift Protocol',
-        enrichedData: order.enrichedData,
-        birdeyeData: order,
-        drift_data: order.drift_data,
+        enrichedType: position.enrichedType || 'PERP_ORDER',
+        description: position.description || 'Perp Order',
+        source: position.source || 'Drift Protocol',
+        enrichedData: position.enrichedData,
+        birdeyeData: position,
+        drift_data: position.drift_data,
       };
       return action;
     });
@@ -333,7 +356,7 @@ export default function HistoryScreen() {
     shouldShowSkeleton,
     walletActionsLength: walletActions.length,
     perpActionsLength: perpActions.length,
-    perpOrdersLength: perpOrders.length,
+    perpPositionsLength: perpOrders.length,
     perpLoading,
     perpError
   });

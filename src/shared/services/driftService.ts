@@ -2595,6 +2595,26 @@ export class DriftService {
     }
   }
 
+  /**
+   * Get user positions/trades from Drift Data API
+   * This fetches filled trades/positions history rather than pending orders
+   */
+  public async getUserPositionsFromApi(): Promise<any> {
+    try {
+      const accountId = this.getUser().userAccountPublicKey;
+      const url = `${DATA_API_URL}/user/${accountId}/positions`;
+      console.log(`🌐 Positions API URL: ${url}`);
+      const response = await axios.get(url);
+      return response.data;
+    } catch (error) {
+      console.error('Error fetching user positions from API:', error);
+      if (axios.isAxiosError(error) && error.response) {
+        console.error('API Error Response:', error.response.data);
+      }
+      throw error;
+    }
+  }
+
   public async getPerpPosition(
     marketIndex: number,
   ): Promise<PerpPosition | undefined> {

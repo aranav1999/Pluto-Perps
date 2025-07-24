@@ -40,6 +40,7 @@ export interface FetchTransactionHistoryPayload {
   limit?: number;
   loadMore?: boolean; // For pagination
   dataSource?: 'wallet' | 'perps'; // Data source selection
+  accountId?: string; // Optional accountId for perps transactions (from drift service)
 }
 
 export interface TransactionHistoryResponse {

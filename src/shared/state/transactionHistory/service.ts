@@ -404,7 +404,55 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
 };
 
 /**
- * Fetch Drift perp orders from the Drift API
+ * Fetch Drift perp positions/trades from the Drift API
+ * This fetches filled trades/positions history rather than pending orders
+ */
+const fetchDriftPerpPositions = async (
+  accountId: string,
+  limit: number = 30
+): Promise<any[]> => {
+  try {
+    console.log('Fetching Drift perp positions/trades...');
+    
+    // Use the accountId from drift service user object instead of wallet address
+    const url = `https://data.api.drift.trade/user/${accountId}/positions`;
+    
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Drift API error: ${response.status} - ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    
+    if (!data.success || !Array.isArray(data.records)) {
+      console.warn('Drift API returned unsuccessful response or invalid data format');
+      return [];
+    }
+
+    // Convert Drift positions to BirdeyeTransaction format for compatibility
+    const convertedPositions = data.records
+      .slice(0, limit) // Apply limit
+      .map((position: any) => convertDriftPositionToBirdeyeTransaction(position));
+    
+    console.log(`Drift perp positions fetched: ${data.records.length}, converted: ${convertedPositions.length}`);
+    return convertedPositions;
+    
+  } catch (error: any) {
+    console.error('Error fetching Drift perp positions:', error);
+    return []; // Return empty array instead of throwing to allow graceful fallback
+  }
+};
+
+/**
+ * Fetch Drift perp orders from the Drift API (legacy function for backward compatibility)
+ * @deprecated Use fetchDriftPerpPositions for trade history instead
  */
 const fetchDriftPerpOrders = async (
   walletAddress: string,
@@ -447,6 +495,166 @@ const fetchDriftPerpOrders = async (
     console.error('Error fetching Drift perp orders:', error);
     return []; // Return empty array instead of throwing to allow graceful fallback
   }
+};
+
+/**
+ * Convert Drift position/trade data to BirdeyeTransaction format for UI compatibility
+ * This is used for the /user/{accountId}/positions endpoint which returns filled trades
+ */
+export const convertDriftPositionToBirdeyeTransaction = (driftPosition: any): any => {
+  // Extract relevant information from Drift position data
+  const {
+    ts,
+    txSig,
+    slot,
+    baseAssetAmountFilled,
+    quoteAssetAmountFilled,
+    takerOrderDirection,
+    makerOrderDirection,
+    existingPositionDirection, // Add this field for better direction detection
+    positionDirection, // Alternative field name
+    direction, // Another possible field name
+    symbol,
+    action,
+    actionExplanation,
+    oraclePrice,
+    marketIndex,
+    marketType,
+    takerFee,
+    makerRebate,
+    fillerReward,
+    userFee,
+    fillRecordId,
+    taker,
+    maker,
+    takerOrderId,
+    makerOrderId,
+    baseClosedForPnl,
+    quoteAssetAmountSurplus
+  } = driftPosition;
+
+  // Parse the symbol to get the base currency (e.g., "SOL-PERP" -> "SOL")
+  const baseSymbol = symbol ? symbol.replace('-PERP', '').replace('-SPOT', '') : 'UNKNOWN';
+  
+  // Convert direction to human-readable - prioritize takerOrderDirection over makerOrderDirection
+  const actualDirection = existingPositionDirection || 
+                          positionDirection || 
+                          direction || 
+                          takerOrderDirection || 
+                          makerOrderDirection;
+  
+  const directionText = actualDirection === 'long' ? 'LONG' : 'SHORT';
+  
+  // Calculate actual fill price
+  const fillPrice = (baseAssetAmountFilled && parseFloat(baseAssetAmountFilled) > 0) 
+    ? parseFloat(quoteAssetAmountFilled) / parseFloat(baseAssetAmountFilled)
+    : (oraclePrice ? parseFloat(oraclePrice) : 0);
+
+  // Create description based on action
+  const getActionDescription = (action: string, actionExplanation: string): string => {
+    if (actionExplanation) {
+      switch (actionExplanation) {
+        case 'orderFilledWithMatchJit': return 'JIT Order Fill';
+        case 'orderFilledWithAmm': return 'AMM Order Fill';
+        case 'orderFilledWithMatch': return 'Matched Order Fill';
+        default: return actionExplanation;
+      }
+    }
+    return action === 'fill' ? 'Order Filled' : (action || 'Trade');
+  };
+
+  // Create a BirdeyeTransaction-compatible object
+  return {
+    // Core transaction data
+    tx_hash: txSig || `drift_position_${fillRecordId}`,
+    block_unix_time: ts || Math.floor(Date.now() / 1000), // ts is already in seconds
+    
+    // Add proper timestamp for UI
+    timestamp: ts ? ts * 1000 : Date.now(), // Convert seconds to milliseconds
+    
+    // Source identification
+    source: 'Drift Protocol',
+    tx_type: 'perp_order',
+    
+    // Transaction description
+    description: `${getActionDescription(action, actionExplanation)} - ${symbol} ${directionText}`,
+    
+    // Base and quote token info (for perp trades, base is the market token, quote is USD)
+    base: {
+      address: '', // Perp trades don't have token addresses like spot transactions
+      symbol: baseSymbol,
+      name: `${baseSymbol} Perpetual`,
+      decimals: 9
+    },
+    quote: {
+      address: '',
+      symbol: 'USD',
+      name: 'USD',
+      decimals: 6
+    },
+    
+    // Transaction amounts (API returns decimal strings)
+    base_amount: baseAssetAmountFilled ? Math.abs(parseFloat(baseAssetAmountFilled)) : 0,
+    quote_amount: quoteAssetAmountFilled ? Math.abs(parseFloat(quoteAssetAmountFilled)) : 0,
+    
+    // For positions, filled amounts are the actual amounts
+    base_amount_filled: baseAssetAmountFilled ? Math.abs(parseFloat(baseAssetAmountFilled)) : 0,
+    quote_amount_filled: quoteAssetAmountFilled ? Math.abs(parseFloat(quoteAssetAmountFilled)) : 0,
+    
+    // Price data
+    price_in_usd: fillPrice,
+    
+    // Additional Drift-specific data (map positions fields to match UI expectations)
+    drift_data: {
+      fillRecordId,
+      slot,
+      marketIndex,
+      marketType,
+      action,
+      actionExplanation,
+      direction: actualDirection, // Use the correct direction from priority order
+      orderType: action === 'fill' ? 'market' : 'unknown', // Positions are filled orders, likely market orders
+      status: 'filled', // Positions are always filled
+      orderId: takerOrderId,
+      userOrderId: takerOrderId,
+      // Keep all direction fields for debugging and reference
+      takerOrderDirection,
+      makerOrderDirection,
+      existingPositionDirection,
+      positionDirection,
+      rawDirection: direction,
+      takerOrderId,
+      makerOrderId,
+      taker,
+      maker,
+      oraclePrice: oraclePrice ? parseFloat(oraclePrice) : null,
+      takerFee: takerFee ? parseFloat(takerFee) : null,
+      makerRebate: makerRebate ? parseFloat(makerRebate) : null,
+      userFee: userFee ? parseFloat(userFee) : null,
+      fillerReward: fillerReward ? parseFloat(fillerReward) : null,
+      baseClosedForPnl: baseClosedForPnl ? parseFloat(baseClosedForPnl) : null,
+      quoteAssetAmountSurplus: quoteAssetAmountSurplus ? parseFloat(quoteAssetAmountSurplus) : null,
+    },
+    
+    // Enriched data for UI compatibility (keep PERP_ORDER format for UI)
+    enrichedType: 'PERP_ORDER',
+    enrichedData: {
+      direction: actualDirection === 'long' ? 'IN' : 'OUT', // Long = buying/IN, Short = selling/OUT
+      inputSymbol: actualDirection === 'long' ? 'USD' : baseSymbol,
+      outputSymbol: actualDirection === 'long' ? baseSymbol : 'USD',
+      orderDetails: {
+        type: getActionDescription(action, actionExplanation),
+        status: action === 'fill' ? 'filled' : (action || 'unknown'),
+        lastActionStatus: 'filled', // Positions are always filled trades
+        direction: directionText,
+        amount: baseAssetAmountFilled ? Math.abs(parseFloat(baseAssetAmountFilled)) : 0,
+        amountFilled: baseAssetAmountFilled ? Math.abs(parseFloat(baseAssetAmountFilled)) : 0,
+        quoteAmountFilled: quoteAssetAmountFilled ? Math.abs(parseFloat(quoteAssetAmountFilled)) : 0,
+        price: fillPrice,
+        marketSymbol: symbol
+      }
+    }
+  };
 };
 
 /**
@@ -637,24 +845,29 @@ export const fetchWalletTransactionHistory = async (
   walletAddress: string,
   limit: number = 50,
   offset: number = 0,
-  dataSource: 'wallet' | 'perps' = 'wallet'
+  dataSource: 'wallet' | 'perps' = 'wallet',
+  accountId?: string // Optional accountId for perps transactions
 ): Promise<TransactionHistoryResponse> => {
   try {
     console.log(`Fetching ${dataSource} transaction history for wallet: ${walletAddress}, limit: ${limit}, offset: ${offset}`);
     
     if (dataSource === 'perps') {
-      // Fetch Drift perp orders only
-      const perpOrders = await fetchDriftPerpOrders(walletAddress, limit + offset);
+      // Use accountId if provided, otherwise fall back to walletAddress
+      const identifier = accountId || walletAddress;
+      console.log(`Using identifier for perps: ${identifier} ${accountId ? '(accountId)' : '(walletAddress fallback)'}`);
+      
+      // Fetch Drift perp positions/trades for history
+      const perpPositions = await fetchDriftPerpPositions(identifier, limit + offset);
       
       // Apply pagination by slicing the results
-      const paginatedOrders = perpOrders.slice(offset, offset + limit);
-      const hasMore = perpOrders.length > offset + limit;
+      const paginatedPositions = perpPositions.slice(offset, offset + limit);
+      const hasMore = perpPositions.length > offset + limit;
       
-      console.log(`Drift perp orders: ${perpOrders.length} total, returning ${paginatedOrders.length} (offset: ${offset})`);
+      console.log(`Drift perp positions: ${perpPositions.length} total, returning ${paginatedPositions.length} (offset: ${offset})`);
       
       return {
         data: {
-          items: paginatedOrders,
+          items: paginatedPositions,
           has_next: hasMore,
         },
         success: true,

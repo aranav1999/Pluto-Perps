@@ -744,7 +744,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     <View style={styles.perpDetailRow}>
                       <Text style={styles.perpDetailLabel}>Order Size</Text>
                       <Text style={styles.perpDetailValue}>
-                        {`${(transactionDetails.orderInfo.amount || 0).toFixed(4)} ${action.base?.symbol || 'Units'}`}
+                        {`${(transactionDetails.orderInfo.amount || 0).toFixed(4)}`}
                       </Text>
                     </View>
 
@@ -753,7 +753,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                         <Text style={styles.perpDetailLabel}>Filled Amount</Text>
                         <View style={styles.perpValueContainer}>
                           <Text style={styles.perpDetailValue}>
-                            {`${(transactionDetails.orderInfo.amountFilled || 0).toFixed(4)} ${action.base?.symbol || 'Units'}`}
+                            {`${(transactionDetails.orderInfo.amountFilled || 0).toFixed(4)}`}
                           </Text>
                           {(transactionDetails.orderInfo.amount || 0) > 0 && (
                             <Text style={styles.perpFillPercentage}>
@@ -769,6 +769,15 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                         <Text style={styles.perpDetailLabel}>Entry Price</Text>
                         <Text style={styles.perpDetailValue}>
                           {`$${(transactionDetails.orderInfo.price || 0).toFixed(4)}`}
+                        </Text>
+                      </View>
+                    )}
+
+                    {action.drift_data?.oraclePrice && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Oracle Price</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {`$${(action.drift_data.oraclePrice || 0).toFixed(4)}`}
                         </Text>
                       </View>
                     )}
