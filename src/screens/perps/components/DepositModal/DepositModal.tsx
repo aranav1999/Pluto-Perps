@@ -184,6 +184,103 @@ const DepositModal: React.FC<DepositModalProps> = ({
     setDepositAmount('10');
   };
 
+  // Function to format the deposit amount for better UI display
+  const formatDepositAmount = useCallback((amount: string): string => {
+    if (!amount || amount === '0') return '0';
+
+    const numericAmount = parseFloat(amount);
+    if (isNaN(numericAmount)) return '0';
+
+    // For very small amounts (< 0.001), show more decimals
+    if (numericAmount < 0.001) {
+      return numericAmount.toFixed(6);
+    }
+    // For small amounts (< 1), show 4 decimals
+    else if (numericAmount < 1) {
+      return numericAmount.toFixed(4);
+    }
+    // For medium amounts (< 100), show 2 decimals
+    else if (numericAmount < 100) {
+      return numericAmount.toFixed(2);
+    }
+    // For large amounts (< 1000), show 1 decimal
+    else if (numericAmount < 1000) {
+      return numericAmount.toFixed(1);
+    }
+    // For very large amounts, show no decimals
+    else {
+      return Math.floor(numericAmount).toLocaleString();
+    }
+  }, []);
+
+  // Function to get dynamic font size based on amount length
+  const getAmountFontSize = useCallback(
+    (amount: string): number => {
+      const formattedAmount = formatDepositAmount(amount);
+      const length = formattedAmount.length;
+
+      if (length <= 6) return 72; // Normal size for short numbers
+      else if (length <= 8) return 60; // Smaller for medium numbers
+      else if (length <= 10) return 48; // Even smaller for longer numbers
+      else return 36; // Very small for very long numbers
+    },
+    [formatDepositAmount],
+  );
+
+  const handleMaxAmount = () => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    
+    // For deposits, we set the maximum available balance of the selected token
+    const balance = getCurrentBalance();
+    if (balance > 0) {
+      // Format the amount appropriately based on size
+      let formattedAmount: string;
+      if (balance < 0.001) {
+        formattedAmount = balance.toFixed(8); // Very small amounts need more precision
+      } else if (balance < 1) {
+        formattedAmount = balance.toFixed(6); // Small amounts
+      } else if (balance < 100) {
+        formattedAmount = balance.toFixed(4); // Medium amounts
+      } else if (balance < 1000) {
+        formattedAmount = balance.toFixed(2); // Large amounts
+      } else {
+        formattedAmount = Math.floor(balance).toString(); // Very large amounts, no decimals
+      }
+      
+      setDepositAmount(formattedAmount);
+    }
+  };
+
+  const handlePercentageAmount = (percentage: number) => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    
+    const balance = getCurrentBalance();
+    const percentageAmount = balance * percentage;
+    
+    if (percentageAmount > 0) {
+      // Format the amount appropriately based on size
+      let formattedAmount: string;
+      if (percentageAmount < 0.001) {
+        formattedAmount = percentageAmount.toFixed(8); // Very small amounts need more precision
+      } else if (percentageAmount < 1) {
+        formattedAmount = percentageAmount.toFixed(6); // Small amounts
+      } else if (percentageAmount < 100) {
+        formattedAmount = percentageAmount.toFixed(4); // Medium amounts
+      } else if (percentageAmount < 1000) {
+        formattedAmount = percentageAmount.toFixed(2); // Large amounts
+      } else {
+        formattedAmount = Math.floor(percentageAmount).toString(); // Very large amounts, no decimals
+      }
+      
+      setDepositAmount(formattedAmount);
+    }
+  };
+
+  const handleClearAmount = () => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    setDepositAmount('');
+  };
+
   // Fetch token price if not available in tokenPrices prop
   const fetchTokenPriceIfNeeded = useCallback(async (token: TokenInfo) => {
     // If price is already available in props or dynamic state, don't fetch
@@ -414,8 +511,12 @@ const DepositModal: React.FC<DepositModalProps> = ({
           {/* Amount and Token Display */}
           <View style={styles.amountSection}>
             <View style={styles.amountContainer}>
-              <Text style={styles.amountNumber}>
-                {depositAmount || '0'}
+              <Text
+                style={[
+                  styles.amountNumber,
+                  { fontSize: getAmountFontSize(depositAmount) },
+                ]}>
+                {formatDepositAmount(depositAmount)}
               </Text>
               <Text style={styles.tokenSymbol}>
                 {selectedToken.symbol}
@@ -454,58 +555,93 @@ const DepositModal: React.FC<DepositModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Numeric Keypad */}
+          {/* Enhanced Numeric Keypad */}
           <View style={styles.keypad}>
             <View style={styles.keypadRow}>
-              {['1', '2', '3'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.keypadRow}>
-              {['4', '5', '6'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.keypadRow}>
-              {['7', '8', '9'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={handleMaxAmount}>
+                <Text style={styles.keypadUtilityButtonText}>MAX</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('1')}>
+                <Text style={styles.keypadText}>1</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('2')}>
+                <Text style={styles.keypadText}>2</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('3')}>
+                <Text style={styles.keypadText}>3</Text>
+              </TouchableOpacity>
             </View>
             <View style={styles.keypadRow}>
               <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={() => handlePercentageAmount(0.75)}>
+                <Text style={styles.keypadUtilityButtonText}>75%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('.')}
-              >
+                onPress={() => handleKeypadPress('4')}>
+                <Text style={styles.keypadText}>4</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('5')}>
+                <Text style={styles.keypadText}>5</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('6')}>
+                <Text style={styles.keypadText}>6</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.keypadRow}>
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={() => handlePercentageAmount(0.5)}>
+                <Text style={styles.keypadUtilityButtonText}>50%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('7')}>
+                <Text style={styles.keypadText}>7</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('8')}>
+                <Text style={styles.keypadText}>8</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('9')}>
+                <Text style={styles.keypadText}>9</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.keypadRow}>
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={handleClearAmount}>
+                <Text style={styles.keypadUtilityButtonText}>CLR</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('.')}>
                 <Text style={styles.keypadText}>.</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('0')}
-              >
+                onPress={() => handleKeypadPress('0')}>
                 <Text style={styles.keypadText}>0</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('backspace')}
-              >
+                onPress={() => handleKeypadPress('backspace')}>
                 <Text style={styles.keypadText}>←</Text>
               </TouchableOpacity>
             </View>
