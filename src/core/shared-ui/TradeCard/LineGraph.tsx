@@ -16,22 +16,22 @@ import {
   Text,
   Platform,
 } from 'react-native';
-import { LineChart } from 'react-native-chart-kit';
 import {
-  Circle,
-  ClipPath,
-  Defs,
-  Image as SvgImage,
-  Line,
+  Canvas,
   Path,
-  Rect,
-  G,
-  Text as SvgText,
-  LinearGradient as SvgLinearGradient,
-  Stop,
-  Polygon,
-} from 'react-native-svg';
-import { LinearGradient } from 'expo-linear-gradient';
+  Circle,
+  LinearGradient,
+  vec,
+  Group,
+  Line,
+} from '@shopify/react-native-skia';
+import { 
+  useSharedValue, 
+  withTiming, 
+  Easing as ReanimatedEasing,
+  runOnJS,
+} from 'react-native-reanimated';
+import { LinearGradient as ExpoLinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -50,13 +50,13 @@ interface LineGraphProps {
 
 const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
   const shimmerAnim = useRef(new Animated.Value(0)).current;
-  const gradientWidth = width * 0.6; // Width of the shimmer gradient
+  const gradientWidth = width * 0.6;
 
   useEffect(() => {
     const animation = Animated.loop(
       Animated.timing(shimmerAnim, {
         toValue: 1,
-        duration: 1200, // Duration for one shimmer cycle
+        duration: 1200,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: true,
       })
@@ -69,12 +69,11 @@ const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.mem
 
   const translateX = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    // Move from off-screen left to off-screen right
     outputRange: [-gradientWidth, width + gradientWidth],
   });
 
-  const baseColor = COLORS.borderDarkColor; // Base color of the skeleton
-  const highlightColor = COLORS.lightBackground; // Color of the shimmer highlight
+  const baseColor = COLORS.background;
+  const highlightColor = COLORS.background;
 
   return (
     <View
@@ -82,7 +81,7 @@ const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.mem
         width,
         height,
         backgroundColor: baseColor,
-        overflow: 'hidden', // Important to clip the gradient
+        overflow: 'hidden',
         borderRadius: 0,
       }}
     >
@@ -94,7 +93,7 @@ const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.mem
           transform: [{ translateX }],
         }}
       >
-        <LinearGradient
+        <ExpoLinearGradient
           colors={['transparent', highlightColor, 'transparent']}
           style={{ flex: 1 }}
           start={{ x: 0, y: 0.5 }}
@@ -105,10 +104,6 @@ const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.mem
   );
 });
 
-/**
- * A line chart that handles its own hover tooltip
- * without the chart's built-in touch events.
- */
 const LineGraph: React.FC<LineGraphProps> = ({
   data,
   width,
@@ -120,22 +115,10 @@ const LineGraph: React.FC<LineGraphProps> = ({
   isLoading = false,
   onPriceHover,
 }) => {
-  // The chart height is set to 180px
   const chartHeight = 220;
+  const containerWidth = width || Dimensions.get('window').width;
 
-  // We'll assume the caller either passes a width or we do a default
-  const containerWidth = width || Dimensions.get('window').width - 64;
-
-  // Adjusted padding to ensure rightmost points are visible
-  const HORIZONTAL_PADDING = 16;
-  const usableChartWidth = containerWidth;
-
-  // We'll animate data changes
-  const animatedData = useRef(new Animated.Value(0)).current;
-  const currentData = useRef(data);
-  const [displayData, setDisplayData] = useState(data);
-
-  // Our tooltip state
+  // State for tooltip and hover
   const [tooltipPos, setTooltipPos] = useState<{
     x: number;
     y: number;
@@ -143,25 +126,19 @@ const LineGraph: React.FC<LineGraphProps> = ({
     price: number;
   } | null>(null);
 
-  // Track if we're currently hovering to change line color
+  // Hover state
   const [isHovering, setIsHovering] = useState(false);
+  const [hoverPathString, setHoverPathString] = useState('');
 
-  // Track current data point index for haptic feedback
+  // Haptic feedback refs
   const currentPointIndexRef = useRef<number>(-1);
-
-  // Track last haptic position for distance-based feedback
   const lastHapticPositionRef = useRef<number>(-1);
-  const lastHapticTimeRef = useRef<number>(-1);
-  const lastPositionRef = useRef<number>(-1);
-  const lastTimeRef = useRef<number>(-1);
-  const hapticIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const isDraggingRef = useRef<boolean>(false);
-  const hapticDistanceThreshold = 3; // Trigger haptic every 3 pixels moved - MUCH more responsive
 
-  // Keep track of old data length to see if the data truly changed
-  const prevDataLengthRef = useRef(data.length);
+  // Data management
+  const currentData = useRef(data);
+  const [displayData, setDisplayData] = useState(data);
 
-  // Precompute min/max
+  // Calculate data range
   const dataRange = useMemo(() => {
     if (!data || data.length === 0) return { min: 0, max: 0, range: 0 };
     const min = Math.min(...data);
@@ -169,7 +146,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
     return { min, max, range: max - min };
   }, [data]);
 
-  // Convert potentially second-based timestamps to ms
+  // Convert timestamps
   const convertTimestampToMs = (timestamp: number): number => {
     const year2000 = 946684800000;
     if (timestamp < year2000 / 1000) {
@@ -182,283 +159,59 @@ const LineGraph: React.FC<LineGraphProps> = ({
     return timestamp;
   };
 
-  // Calculate the Y position for a dataPoint
-  const interpolateY = useCallback(
-    (dataPoint: number) => {
-      const availableHeight = chartHeight - 16;
-      const ratio =
-        (dataPoint - dataRange.min) /
-        (dataRange.range === 0 ? 1 : dataRange.range);
-      return availableHeight - ratio * availableHeight + 8;
-    },
-    [dataRange],
-  );
-
-  // Simple distance-based haptic feedback - like iOS scroll wheels
-  const triggerDistanceBasedHaptic = useCallback((currentX: number) => {
-    if (lastHapticPositionRef.current === -1) {
-      // First touch
-      lastHapticPositionRef.current = currentX;
-      Haptics.selectionAsync();
-      return;
-    }
-
-    // Calculate distance moved since last haptic
-    const distanceMoved = Math.abs(currentX - lastHapticPositionRef.current);
+  // Calculate points for the line chart - minimal padding to prevent edge cutoff
+  const chartPoints = useMemo(() => {
+    if (!displayData || displayData.length === 0) return [];
     
-    // Trigger haptic on EVERY movement - true scroll wheel feel
-    if (distanceMoved >= 0.5) {
-      // Trigger multiple immediate haptics based on distance
-      const hapticCount = Math.min(5, Math.max(1, Math.floor(distanceMoved * 2)));
-      
-      // Fire haptics immediately without delays
-      for (let i = 0; i < hapticCount; i++) {
-        Haptics.selectionAsync();
-      }
-      
-      lastHapticPositionRef.current = currentX;
-    }
-  }, []);
-
-  // Start simple haptic tracking
-  const startSimpleHaptics = useCallback(() => {
-    // Reset tracking
-    lastHapticPositionRef.current = -1;
-  }, []);
-
-  const stopSimpleHaptics = useCallback(() => {
-    // Reset tracking
-    lastHapticPositionRef.current = -1;
-  }, []);
-
-  // Called each time the user moves or presses
-  const calculateHoverPosition = useCallback(
-    (rawX: number) => {
-      if (data.length === 0) {
-        return;
-      }
-
-      // Clamp the X so it doesn't go beyond the chart
-      let clampedX = Math.max(0, Math.min(rawX, usableChartWidth));
-
-      const segmentWidth = usableChartWidth / (data.length - 1);
-      let index = Math.round(clampedX / segmentWidth);
-      index = Math.max(0, Math.min(data.length - 1, index));
-
-      const dataPoint = displayData[index];
-      const y = interpolateY(dataPoint);
-
-      setTooltipPos({ x: clampedX, y, index, price: dataPoint });
-      
-      // Call the callback to update the price in the parent component
-      if (onPriceHover) {
-        const timestamp = timestamps && timestamps[index] ? timestamps[index] : undefined;
-        onPriceHover(dataPoint, timestamp);
-      }
-
-      // Return the index for haptic feedback
-      return index;
-    },
-    [data, displayData, usableChartWidth, interpolateY, onPriceHover, timestamps],
-  );
-
-  // PanResponder to track finger movement across the overlay
-  const panResponder = useMemo(() => {
-    return PanResponder.create({
-      // Always try to become responder for touches in this area
-      onStartShouldSetPanResponder: () => true,
-      // Respond to ANY movement - ultra sensitive for scroll wheel feel
-      onMoveShouldSetPanResponder: (_, { dx, dy }) => {
-        // Capture even the tiniest movements
-        return Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001;
-      },
-      // Grant responder and start continuous haptic stream
-      onPanResponderGrant: evt => {
-        setIsHovering(true);
-        const index = calculateHoverPosition(evt.nativeEvent.locationX);
-        // Start continuous haptic stream
-        startSimpleHaptics();
-        triggerDistanceBasedHaptic(evt.nativeEvent.locationX);
-      },
-      onPanResponderMove: evt => {
-        const index = calculateHoverPosition(evt.nativeEvent.locationX);
-        // Track movement to adjust haptic stream speed
-        triggerDistanceBasedHaptic(evt.nativeEvent.locationX);
-      },
-      onPanResponderRelease: () => {
-        setIsHovering(false);
-        setTooltipPos(null);
-        // Stop continuous haptic stream
-        stopSimpleHaptics();
-        // Reset all tracking
-        currentPointIndexRef.current = -1;
-        lastHapticPositionRef.current = -1;
-        lastHapticTimeRef.current = -1;
-        lastPositionRef.current = -1;
-        lastTimeRef.current = -1;
-        // Reset the price to original when hovering stops
-        if (onPriceHover) {
-          onPriceHover(null);
-        }
-      },
-      onPanResponderTerminate: () => {
-        setIsHovering(false);
-        setTooltipPos(null);
-        // Stop continuous haptic stream
-        stopSimpleHaptics();
-        // Reset all tracking
-        currentPointIndexRef.current = -1;
-        lastHapticPositionRef.current = -1;
-        lastHapticTimeRef.current = -1;
-        lastPositionRef.current = -1;
-        lastTimeRef.current = -1;
-        // Reset the price to original when hovering stops
-        if (onPriceHover) {
-          onPriceHover(null);
-        }
-      },
-      // Request that no parent view intercept this touch
-      onPanResponderTerminationRequest: () => false,
-      // Prevent other components from becoming responder
-      onShouldBlockNativeResponder: () => true,
+    const points: { x: number; y: number }[] = [];
+    const padding = 12; // Minimal padding to prevent end points from being cut off
+    const availableWidth = containerWidth - (padding * 2);
+    const availableHeight = chartHeight - 32;
+    
+    displayData.forEach((value, index) => {
+      const x = padding + (index / Math.max(1, displayData.length - 1)) * availableWidth;
+      const normalizedValue = dataRange.range === 0 ? 0.5 : (value - dataRange.min) / dataRange.range;
+      const y = padding + availableHeight - (normalizedValue * availableHeight);
+      points.push({ x, y });
     });
-  }, [calculateHoverPosition, onPriceHover, startSimpleHaptics, stopSimpleHaptics, triggerDistanceBasedHaptic]);
+    
+    return points;
+  }, [displayData, containerWidth, chartHeight, dataRange]);
 
-  // Animate from old data to new data only if the array truly changed
-  useLayoutEffect(() => {
-    const dataChanged =
-      data.length !== prevDataLengthRef.current ||
-      JSON.stringify(data) !== JSON.stringify(currentData.current);
-
-    if (!dataChanged) {
-      return;
-    }
-    prevDataLengthRef.current = data.length;
-
-    // Start animation
-    animatedData.setValue(0);
-    const prevData = [...currentData.current];
-    currentData.current = data;
-
-    Animated.timing(animatedData, {
-      toValue: 1,
-      duration: 400,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-
-    // Linear interpolation for the displayed data
-    const id = animatedData.addListener(({ value }) => {
-      const newData = data.map((target, i) => {
-        // If prevData didn't have this point, animate from the bottom of the new data range
-        const start = prevData[i] ?? dataRange.min;
-        return start + (target - start) * value;
-      });
-      setDisplayData(newData);
-    });
-
-    return () => {
-      animatedData.removeListener(id);
-    };
-  }, [data, animatedData]);
-
-  // Format date/time
-  const formatTimestamp = useCallback((ts: number) => {
-    if (!ts) return '';
-    const inMs = ts < 10000000000 ? ts * 1000 : ts;
-    const d = new Date(inMs);
-    if (isNaN(d.getTime())) return '';
-    return d.toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }, []);
-
-  // Format price
-  const formatPrice = useCallback((price: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    }).format(price);
-  }, []);
-
-  // Convert userAvatar into a string URI if possible
-  const avatarUri = useMemo(() => {
-    if (!userAvatar) return null;
-
-    // For iOS, use original avatar directly without transformation
-    if (Platform.OS === 'ios') {
-      if (typeof userAvatar === 'string') return userAvatar;
-      if (userAvatar.uri) return userAvatar.uri;
-      return null;
-    }
-
-    // For Android - handle IPFS URLs to avoid 403/429 errors
-    if (typeof userAvatar === 'string') {
-      const avatarStr = String(userAvatar);
-      // Handle IPFS URLs
-      if (avatarStr.includes('ipfs.io/ipfs/')) {
-        const parts = avatarStr.split('/ipfs/');
-        if (parts.length > 1) {
-          const ipfsHash = parts[1].split('?')[0]?.split('#')[0];
-          if (ipfsHash) {
-            return `https://nftstorage.link/ipfs/${ipfsHash}`;
-          }
-        }
-      } else if (avatarStr.startsWith('ipfs://')) {
-        const ipfsHash = avatarStr.slice(7).split('?')[0]?.split('#')[0];
-        if (ipfsHash) {
-          return `https://nftstorage.link/ipfs/${ipfsHash}`;
-        }
+  // Create main line path string
+  const linePathString = useMemo(() => {
+    if (chartPoints.length < 2) return '';
+    
+    let pathData = `M ${chartPoints[0].x} ${chartPoints[0].y}`;
+    
+    for (let i = 1; i < chartPoints.length; i++) {
+      const prevPoint = chartPoints[i - 1];
+      const currentPoint = chartPoints[i];
+      
+      if (i === 1) {
+        pathData += ` L ${currentPoint.x} ${currentPoint.y}`;
+      } else {
+        const controlX = (prevPoint.x + currentPoint.x) / 2;
+        pathData += ` Q ${controlX} ${prevPoint.y} ${currentPoint.x} ${currentPoint.y}`;
       }
-      // Not an IPFS URL or couldn't extract hash
-      return avatarStr;
     }
+    
+    return pathData;
+  }, [chartPoints]);
 
-    // Handle object with URI
-    if (userAvatar.uri) {
-      const uriStr = String(userAvatar.uri);
-      if (uriStr.includes('ipfs.io/ipfs/')) {
-        const parts = uriStr.split('/ipfs/');
-        if (parts.length > 1) {
-          const ipfsHash = parts[1].split('?')[0]?.split('#')[0];
-          if (ipfsHash) {
-            return `https://nftstorage.link/ipfs/${ipfsHash}`;
-          }
-        }
-      }
-      return uriStr;
-    }
-
-    return null;
-  }, [userAvatar]);
-
-  // Figure out where to place the "execution" marker
+  // Find execution index
   const executionIndex = useMemo(() => {
     if (!executionPrice || data.length === 0) return -1;
 
-    // If we have timestamps
     if (timestamps && timestamps.length === data.length && executionTimestamp) {
-      let parsedExecTs =
-        typeof executionTimestamp === 'number'
-          ? executionTimestamp
-          : Date.parse(String(executionTimestamp));
+      let parsedExecTs = typeof executionTimestamp === 'number'
+        ? executionTimestamp
+        : Date.parse(String(executionTimestamp));
 
-      if (Number.isNaN(parsedExecTs)) {
-        // fallback to price-based below if parse failed
-      } else {
+      if (!Number.isNaN(parsedExecTs)) {
         parsedExecTs = convertTimestampToMs(parsedExecTs);
-
         const timeInMs = timestamps.map(t => (t < 10000000000 ? t * 1000 : t));
-        const first = timeInMs[0];
-        const last = timeInMs[timeInMs.length - 1];
-        if (parsedExecTs < first) return 0;
-        if (parsedExecTs > last) return data.length - 1;
-
+        
         let closest = 0;
         let minDiff = Math.abs(timeInMs[0] - parsedExecTs);
         for (let i = 1; i < timeInMs.length; i++) {
@@ -472,7 +225,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
       }
     }
 
-    // fallback: find by price
+    // Fallback: find by price
     let idx = 0;
     let best = Math.abs(data[0] - executionPrice);
     for (let i = 1; i < data.length; i++) {
@@ -485,284 +238,322 @@ const LineGraph: React.FC<LineGraphProps> = ({
     return idx;
   }, [data, timestamps, executionPrice, executionTimestamp]);
 
-  // Chart config
-  const chartConfig = useMemo(
-    () => ({
-      backgroundColor: COLORS.lightBackground,
-      backgroundGradientFrom: COLORS.lightBackground,
-      backgroundGradientTo: COLORS.lightBackground,
-      decimalPlaces: 2,
-      color: () => isHovering ? '#3a3a3a' : COLORS.brandBlue, // Dark dull gray when hovering, blue otherwise
-      labelColor: () => COLORS.accessoryDarkColor,
-      formatYLabel: (v: string) => `$${v}`,
-      style: { borderRadius: 0 },
-      propsForDots: { r: '0' },
-      propsForBackgroundLines: { strokeWidth: 0 },
-      propsForLabels: { fontSize: TYPOGRAPHY.size.xs, display: 'none' }, // Hide axis labels
-    }),
-    [isHovering],
-  );
+  // Haptic feedback functions
+  const triggerPointBasedHaptic = useCallback((pointIndex: number) => {
+    // Trigger haptic only when moving to a different data point
+    if (currentPointIndexRef.current !== pointIndex) {
+      currentPointIndexRef.current = pointIndex;
+      Haptics.selectionAsync();
+    }
+  }, []);
 
-  // Data to feed to the chart library
-  const chartData = useMemo(
-    () => ({
-      labels: ['', '', '', '', '', ''],
-      datasets: [
-        {
-          data: displayData.length > 0 ? displayData : [0, 0],
-          strokeWidth: 3,
-          color: () => isHovering ? '#3a3a3a' : COLORS.brandBlue,
-        },
-      ],
-    }),
-    [displayData, isHovering],
-  );
-
-  // Keep track of each data point's (x, y)
-  const pointsRef = useRef<{ x: number; y: number }[]>([]);
-
-  // Render the line filling effect - draws the line from start to hover point
-  const renderLineFill = useCallback(() => {
-    if (!tooltipPos || pointsRef.current.length === 0) return null;
+  // Update hover path when tooltip changes
+  useEffect(() => {
+    if (!tooltipPos || chartPoints.length === 0) {
+      setHoverPathString('');
+      return;
+    }
     
-    const hoveredIndex = tooltipPos.index;
-    if (hoveredIndex <= 0) return null;
-
-    // Create path data for the line from start to hover point
-    let pathData = '';
-    for (let i = 0; i <= hoveredIndex; i++) {
-      const point = pointsRef.current[i];
-      if (!point) continue;
+    const endIndex = Math.min(tooltipPos.index, chartPoints.length - 1);
+    
+    if (endIndex < 0) {
+      setHoverPathString('');
+      return;
+    }
+    
+    let pathData = `M ${chartPoints[0].x} ${chartPoints[0].y}`;
+    
+    for (let i = 1; i <= endIndex; i++) {
+      const prevPoint = chartPoints[i - 1];
+      const currentPoint = chartPoints[i];
       
-      if (i === 0) {
-        pathData += `M ${point.x} ${point.y}`;
+      if (i === 1) {
+        pathData += ` L ${currentPoint.x} ${currentPoint.y}`;
       } else {
-        // Use quadratic curves for smooth line (bezier effect)
-        const prevPoint = pointsRef.current[i - 1];
-        const controlX = (prevPoint.x + point.x) / 2;
-        pathData += ` Q ${controlX} ${prevPoint.y} ${point.x} ${point.y}`;
+        const controlX = (prevPoint.x + currentPoint.x) / 2;
+        pathData += ` Q ${controlX} ${prevPoint.y} ${currentPoint.x} ${currentPoint.y}`;
       }
     }
-
-    return (
-      <G>
-        <Defs>
-          <SvgLinearGradient id="lineGradient" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor={COLORS.brandGreen} stopOpacity={1} />
-            <Stop offset="1" stopColor={COLORS.brandBlue} stopOpacity={1} />
-          </SvgLinearGradient>
-        </Defs>
-        <Path
-          d={pathData}
-          stroke="url(#lineGradient)"
-          strokeWidth={4}
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.9}
-        />
-      </G>
-    );
-  }, [tooltipPos]);
-
-  // Render a sleek vertical line at hover position
-  const renderVerticalLine = useCallback(() => {
-    if (!tooltipPos) return null;
     
-    const { x } = tooltipPos;
+    setHoverPathString(pathData);
+  }, [tooltipPos, chartPoints]);
 
+  // Calculate hover position
+  const calculateHoverPosition = useCallback((rawX: number) => {
+    if (data.length === 0 || chartPoints.length === 0) return -1;
+
+    const clampedX = Math.max(0, Math.min(rawX, containerWidth));
+    const segmentWidth = (containerWidth - 24) / Math.max(1, data.length - 1); // Account for padding
+    let index = Math.round((clampedX - 12) / segmentWidth);
+    index = Math.max(0, Math.min(data.length - 1, index));
+
+    const dataPoint = displayData[index];
+    const point = chartPoints[index];
+    
+    if (point) {
+      setTooltipPos({ x: point.x, y: point.y, index, price: dataPoint });
+      
+      if (onPriceHover) {
+        const timestamp = timestamps && timestamps[index] ? timestamps[index] : undefined;
+        onPriceHover(dataPoint, timestamp);
+      }
+    }
+
+    return index;
+  }, [data, displayData, containerWidth, chartPoints, onPriceHover, timestamps]);
+
+  // Pan responder for touch handling
+  const panResponder = useMemo(() => {
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        // Always capture movement to prevent parent scroll
+        return Math.abs(gestureState.dx) > 0 || Math.abs(gestureState.dy) > 0;
+      },
+      onPanResponderGrant: evt => {
+        setIsHovering(true);
+        const index = calculateHoverPosition(evt.nativeEvent.locationX);
+        if (index >= 0) {
+          triggerPointBasedHaptic(index);
+        }
+      },
+      onPanResponderMove: evt => {
+        const index = calculateHoverPosition(evt.nativeEvent.locationX);
+        if (index >= 0) {
+          triggerPointBasedHaptic(index);
+        }
+      },
+      onPanResponderRelease: () => {
+        setIsHovering(false);
+        setTooltipPos(null);
+        setHoverPathString('');
+        currentPointIndexRef.current = -1;
+        lastHapticPositionRef.current = -1;
+        if (onPriceHover) {
+          onPriceHover(null);
+        }
+      },
+      onPanResponderTerminate: () => {
+        setIsHovering(false);
+        setTooltipPos(null);
+        setHoverPathString('');
+        currentPointIndexRef.current = -1;
+        lastHapticPositionRef.current = -1;
+        if (onPriceHover) {
+          onPriceHover(null);
+        }
+      },
+      // Never allow other gestures to take over when user is interacting with graph
+      onPanResponderTerminationRequest: () => false,
+      // Always block native responders (including scroll views) when interacting
+      onShouldBlockNativeResponder: () => true,
+      // Reject other gesture handlers to maintain exclusive control
+      onPanResponderReject: () => {
+        // Reset state if gesture is rejected
+        setIsHovering(false);
+        setTooltipPos(null);
+        setHoverPathString('');
+        currentPointIndexRef.current = -1;
+        lastHapticPositionRef.current = -1;
+        if (onPriceHover) {
+          onPriceHover(null);
+        }
+      },
+    });
+  }, [calculateHoverPosition, onPriceHover, triggerPointBasedHaptic]);
+
+  // Animate data changes
+  useLayoutEffect(() => {
+    const dataChanged = data.length !== currentData.current.length ||
+      JSON.stringify(data) !== JSON.stringify(currentData.current);
+
+    if (!dataChanged) return;
+
+    const prevData = [...currentData.current];
+    currentData.current = data;
+
+    // Simple data interpolation
+    const startTime = Date.now();
+    const animate = () => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / 400, 1);
+      
+      const newData = data.map((target, i) => {
+        const start = prevData[i] ?? dataRange.min;
+        return start + (target - start) * progress;
+      });
+      
+      setDisplayData(newData);
+      
+      if (progress < 1) {
+        requestAnimationFrame(animate);
+      }
+    };
+    
+    requestAnimationFrame(animate);
+  }, [data, dataRange]);
+
+  // Don't render the chart if we don't have valid path data
+  if (!linePathString || chartPoints.length < 2) {
     return (
-      <G>
-        <Line
-          x1={x}
-          y1={8}
-          x2={x}
-          y2={chartHeight - 8}
-          stroke={COLORS.brandBlue}
-          strokeWidth={1.5}
-          strokeOpacity={0.6}
-          strokeDasharray="4,4"
-        />
-      </G>
+      <View style={styles.container}>
+        <View style={styles.noDataContainer}>
+          <Text style={styles.noDataText}>No chart data available</Text>
+        </View>
+      </View>
     );
-  }, [tooltipPos]);
-
-  // Render hover indicator with a sleek dot
-  const renderHoverIndicator = useCallback(
-    (x: number, y: number, idx: number) => {
-      return (
-        <React.Fragment key={`hover-${idx}`}>
-          {/* Outer glow circle */}
-          <Circle
-            cx={x}
-            cy={y}
-            r={8}
-            fill={COLORS.brandBlue}
-            fillOpacity={0.2}
-          />
-          {/* Main dot */}
-          <Circle
-            cx={x}
-            cy={y}
-            r={5}
-            fill={COLORS.brandBlue}
-            stroke={COLORS.background}
-            strokeWidth={2}
-          />
-          {/* Inner highlight */}
-          <Circle
-            cx={x}
-            cy={y}
-            r={2}
-            fill={COLORS.background}
-          />
-        </React.Fragment>
-      );
-    },
-    [],
-  );
-
-  // Called by the chart for each data point
-  const renderDotContent = useCallback(
-    ({ x, y, index }: { x: number; y: number; index: number }) => {
-      pointsRef.current[index] = { x, y };
-
-      const elements: JSX.Element[] = [];
-
-      // If we have an execution marker
-      if (executionPrice && index === executionIndex) {
-        elements.push(
-          <React.Fragment key={`exec-${index}`}>
-            {avatarUri ? (
-              <>
-                <Defs>
-                  <ClipPath id={`avatar-clip-${index}`}>
-                    <Circle cx={x} cy={y} r={10} />
-                  </ClipPath>
-                </Defs>
-                <Circle
-                  cx={x}
-                  cy={y}
-                  r={11}
-                  stroke={executionColor}
-                  strokeWidth={2}
-                  fill={executionColor}
-                />
-                <SvgImage
-                  x={x - 10}
-                  y={y - 10}
-                  width={20}
-                  height={20}
-                  href={{ uri: avatarUri }}
-                  clipPath={`url(#avatar-clip-${index})`}
-                  preserveAspectRatio="xMidYMid slice"
-                />
-              </>
-            ) : (
-              <>
-                <Circle
-                  cx={x}
-                  cy={y}
-                  r={8}
-                  stroke={executionColor}
-                  strokeWidth={3}
-                  fill={COLORS.background}
-                />
-                <Circle cx={x} cy={y} r={4} fill={executionColor} />
-              </>
-            )}
-          </React.Fragment>,
-        );
-      }
-
-      // Make rightmost point visible
-      if (index === data.length - 1) {
-        elements.push(
-          <Circle
-            key={`last-point-${index}`}
-            cx={x}
-            cy={y}
-            r={8}
-            fill={COLORS.brandBlue}
-            stroke={COLORS.background}
-            strokeWidth={2}
-          />
-        );
-      }
-
-      // If user is hovering near this point
-      if (tooltipPos && index === tooltipPos.index) {
-        elements.push(renderHoverIndicator(x, y, index));
-      }
-
-      return elements;
-    },
-    [
-      executionPrice,
-      executionIndex,
-      avatarUri,
-      executionColor,
-      tooltipPos,
-      renderHoverIndicator,
-      data.length,
-    ],
-  );
-
-  // Combined decorator that renders line fill and vertical line (without area highlight)
-  const renderChartDecorator = useCallback(() => {
-    const elements: JSX.Element[] = [];
-
-    // Add the line filling effect
-    const lineFill = renderLineFill();
-    if (lineFill) {
-      elements.push(<G key="line-fill">{lineFill}</G>);
-    }
-
-    // Add the vertical line indicator
-    const verticalLine = renderVerticalLine();
-    if (verticalLine) {
-      elements.push(<G key="vertical-line">{verticalLine}</G>);
-    }
-
-    return elements.length > 0 ? <G>{elements}</G> : null;
-  }, [tooltipPos, renderLineFill, renderVerticalLine]);
+  }
 
   return (
     <View style={styles.container}>
       {isLoading ? (
         <LineGraphSkeleton width={containerWidth} height={chartHeight} />
-      ) : !data || data.length < 2 ? (
-        <View style={styles.noDataContainer}>
-          <Text style={styles.noDataText}>No chart data available</Text>
-        </View>
       ) : (
         <>
-          <LineChart
-            data={chartData}
-            width={containerWidth}
-            height={chartHeight}
-            chartConfig={chartConfig}
-            bezier
-            withDots
-            withHorizontalLines={false}
-            withVerticalLines={false}
-            withHorizontalLabels={false}
-            withVerticalLabels={false}
-            withShadow={false}
-            style={{
-              borderRadius: 0,
-              paddingRight: 0,
-              paddingLeft: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
-              margin: 0,
-              backgroundColor: COLORS.lightBackground,
-            }}
-            renderDotContent={renderDotContent}
-            decorator={renderChartDecorator}
-          />
+          <Canvas style={{ width: containerWidth, height: chartHeight }}>
+            <Group>
+              {/* Main line path - filled initially with brand color */}
+              {!isHovering ? (
+                <Path
+                  path={linePathString}
+                  style="stroke"
+                  strokeWidth={3}
+                  color={COLORS.brandBlue} // Filled with brand color initially
+                  strokeCap="round"
+                  strokeJoin="round"
+                />
+              ) : (
+                <Group>
+                  {/* Left portion - filled with brand color */}
+                  {hoverPathString && (
+                    <Path
+                      path={hoverPathString}
+                      style="stroke"
+                      strokeWidth={3}
+                      color={COLORS.brandBlue} // Left portion filled
+                      strokeCap="round"
+                      strokeJoin="round"
+                    />
+                  )}
+                  
+                  {/* Right portion - unfilled with metallic gray */}
+                  {tooltipPos && (
+                    <Path
+                      path={`M ${chartPoints[tooltipPos.index].x} ${chartPoints[tooltipPos.index].y} ${chartPoints.slice(tooltipPos.index + 1).map(point => `L ${point.x} ${point.y}`).join(' ')}`}
+                      style="stroke"
+                      strokeWidth={3}
+                      color="rgba(142, 142, 147, 0.3)" // Right portion unfilled (metallic gray)
+                      strokeCap="round"
+                      strokeJoin="round"
+                    />
+                  )}
+                </Group>
+              )}
 
-          {/* Transparent overlay that captures all pointer events */}
+
+              
+              {/* Hover vertical line */}
+              {tooltipPos && isHovering && (
+                <Line
+                  p1={vec(tooltipPos.x, 0)}
+                  p2={vec(tooltipPos.x, chartHeight)}
+                  color={COLORS.brandBlue}
+                  strokeWidth={1.5}
+                  opacity={0.6}
+                />
+              )}
+              
+              {/* Data points */}
+              {chartPoints.map((point, index) => {
+                // Last point indicator
+                if (index === chartPoints.length - 1) {
+                  return (
+                    <Group key={`last-${index}`}>
+                      <Circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={6}
+                        color={COLORS.background}
+                      />
+                      <Circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={6}
+                        style="stroke"
+                        color={COLORS.brandBlue} // Back to original brand blue
+                        strokeWidth={2}
+                      />
+                    </Group>
+                  );
+                }
+                
+                // Execution marker
+                if (executionPrice && index === executionIndex) {
+                  return (
+                    <Group key={`exec-${index}`}>
+                      <Circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={8}
+                        color={COLORS.background}
+                      />
+                      <Circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={8}
+                        style="stroke"
+                        color={executionColor}
+                        strokeWidth={3}
+                      />
+                      <Circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={4}
+                        color={executionColor}
+                      />
+                    </Group>
+                  );
+                }
+                
+                return null;
+              })}
+              
+              {/* Hover indicator */}
+              {tooltipPos && isHovering && (
+                <Group>
+                  <Circle
+                    cx={tooltipPos.x}
+                    cy={tooltipPos.y}
+                    r={8}
+                    color={COLORS.brandBlue} // Back to original brand blue
+                    opacity={0.2}
+                  />
+                  <Circle
+                    cx={tooltipPos.x}
+                    cy={tooltipPos.y}
+                    r={5}
+                    color={COLORS.background}
+                  />
+                  <Circle
+                    cx={tooltipPos.x}
+                    cy={tooltipPos.y}
+                    r={5}
+                    style="stroke"
+                    color={COLORS.brandBlue} // Back to original brand blue
+                    strokeWidth={2}
+                  />
+                  <Circle
+                    cx={tooltipPos.x}
+                    cy={tooltipPos.y}
+                    r={2}
+                    color={COLORS.background}
+                  />
+                </Group>
+              )}
+            </Group>
+          </Canvas>
+          
+          {/* Touch overlay */}
           <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
         </>
       )}
@@ -777,9 +568,9 @@ const styles = StyleSheet.create({
     height: 220,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.background, // Changed from lightBackground to background for dark theme
     overflow: 'hidden',
-    marginTop: 24,
+    marginTop: 0, // Removed margin to blend seamlessly
   },
   noDataContainer: {
     flex: 1,
@@ -803,7 +594,6 @@ export default React.memo(LineGraph, (prev, next) => {
   if (prev.onPriceHover !== next.onPriceHover) return false;
   if (JSON.stringify(prev.data) !== JSON.stringify(next.data)) return false;
 
-  // Compare timestamps array
   if (
     prev.timestamps &&
     next.timestamps &&
@@ -812,6 +602,5 @@ export default React.memo(LineGraph, (prev, next) => {
     return false;
   }
 
-  // Return true if none of the above conditions triggered a return false
   return true;
 });

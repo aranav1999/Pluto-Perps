@@ -393,37 +393,40 @@ const PerpsScreen = () => {
     }
   }, [selectedMarket, driftService]);
 
-  // Pan responder for market modal
-  const pan = useRef(new Animated.ValueXY()).current;
+  // Pan responder for market modal - proper initialization to prevent _tracking error
+  const pan = useRef<Animated.ValueXY>();
+  if (!pan.current) {
+    pan.current = new Animated.ValueXY();
+  }
 
   const marketModalPanResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onPanResponderMove: (e, gestureState) => {
-          pan.setValue({ x: 0, y: Math.max(0, gestureState.dy) });
+          pan.current?.setValue({ x: 0, y: Math.max(0, gestureState.dy) });
         },
         onPanResponderRelease: (e, gestureState) => {
           if (gestureState.dy > 150 || gestureState.vy > 0.5) {
-            Animated.timing(pan, {
+            Animated.timing(pan.current!, {
               toValue: { x: 0, y: Dimensions.get('window').height },
               duration: 200,
               useNativeDriver: false,
             }).start(() => {
               setMarketModalVisible(false);
-              pan.setValue({ x: 0, y: 0 });
+              pan.current?.setValue({ x: 0, y: 0 });
             });
           } else if (gestureState.dy < 5 && gestureState.dx < 5) {
             setMarketModalVisible(false);
           } else {
-            Animated.spring(pan, {
+            Animated.spring(pan.current!, {
               toValue: { x: 0, y: 0 },
               useNativeDriver: false,
             }).start();
           }
         },
       }),
-    [pan, setMarketModalVisible],
+    [pan.current, setMarketModalVisible],
   );
 
   const filteredMarkets = useMemo(() => {

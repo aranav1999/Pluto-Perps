@@ -42,10 +42,18 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
         }
     };
 
+    // Get risk label based on score
+    const getRiskLabel = (score: number): string => {
+        if (score < 30) return t('tokenDetails.riskAnalysis.lowRisk');
+        if (score < 60) return t('tokenDetails.riskAnalysis.mediumRisk');
+        if (score < 80) return t('tokenDetails.riskAnalysis.highRisk');
+        return t('tokenDetails.riskAnalysis.criticalRisk');
+    };
+
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
                 <Text style={styles.loadingText}>{t('tokenDetails.riskAnalysis.loadingSecurityAnalysis')}</Text>
             </View>
         );
@@ -62,95 +70,70 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
     // Format the risk score as a percentage
     const normalizedScore = Math.min(100, Math.max(0, Math.round(riskReport.score_normalised)));
     const scoreColor = getRiskScoreColor(normalizedScore);
-
-    // Get risk label based on score
-    const getRiskLabel = (score: number): string => {
-        if (score < 30) return t('tokenDetails.riskAnalysis.lowRisk');
-        if (score < 60) return t('tokenDetails.riskAnalysis.mediumRisk');
-        if (score < 80) return t('tokenDetails.riskAnalysis.highRisk');
-        return t('tokenDetails.riskAnalysis.criticalRisk');
-    };
+    const riskLabel = riskReport.rugged ? t('tokenDetails.riskAnalysis.rugged') : getRiskLabel(normalizedScore);
 
     return (
         <View style={styles.container}>
-            {/* Risk Score */}
-            <View style={styles.scoreSection}>
-                <View style={styles.scoreContainer}>
-                    <View style={[styles.scoreBadge, { backgroundColor: scoreColor }]}>
-                        <Text style={styles.scoreValue}>{normalizedScore}</Text>
-                    </View>
-                    <Text style={[styles.riskLabel, { color: scoreColor }]}>
-                        {riskReport.rugged ? t('tokenDetails.riskAnalysis.rugged') : getRiskLabel(normalizedScore)}
+            {/* Clean Risk Score Display */}
+            <View style={styles.scoreRow}>
+                <View style={[styles.scoreBadge, { backgroundColor: scoreColor }]}>
+                    <Text style={styles.scoreValue}>{normalizedScore}</Text>
+                </View>
+                <View style={styles.scoreInfo}>
+                    <Text style={[styles.riskLabel, { color: scoreColor }]}>{riskLabel}</Text>
+                    <Text style={styles.riskDescription}>
+                        {getRiskExplanation(normalizedScore, riskReport.rugged, t)}
                     </Text>
                 </View>
-
-                {riskReport.rugged && (
-                    <View style={styles.ruggedBadge}>
-                        <Text style={styles.ruggedText}>{t('tokenDetails.riskAnalysis.rugged')}</Text>
-                    </View>
-                )}
             </View>
 
-            {/* Risk Explanation */}
-            <View style={styles.explanationContainer}>
-                <Text style={styles.explanationTitle}>{t('tokenDetails.securityAnalysis')}</Text>
-                <Text style={styles.explanationText}>
-                    {getRiskExplanation(normalizedScore, riskReport.rugged, t)}
-                </Text>
-            </View>
-
-            {/* Risk Factors */}
+            {/* Risk Factors - Minimal List */}
             {riskReport.risks && riskReport.risks.length > 0 && (
-                <View style={styles.riskFactorsContainer}>
-                    <Text style={styles.factorsTitle}>{t('tokenDetails.riskAnalysis.riskFactors')}</Text>
-
-                    {riskReport.risks.map((risk, index) => (
-                        <View key={index} style={styles.riskItem}>
-                            <View style={styles.riskItemHeader}>
-                                <Text style={styles.riskName}>{risk.name}</Text>
-                                <View style={[
-                                    styles.riskLevelBadge,
-                                    { backgroundColor: getRiskLevelColor(risk.level.toLowerCase() as RiskLevel) }
-                                ]}>
-                                    <Text style={styles.riskLevelText}>{risk.level.toUpperCase()}</Text>
-                                </View>
+                <View style={styles.factorsSection}>
+                    <Text style={styles.sectionTitle}>{t('tokenDetails.riskAnalysis.riskFactors')}</Text>
+                    {riskReport.risks.slice(0, 3).map((risk, index) => (
+                        <View key={index} style={styles.factorRow}>
+                            <View style={styles.factorContent}>
+                                <Text style={styles.factorName}>{risk.name}</Text>
+                                <Text style={styles.factorDescription}>{risk.description}</Text>
                             </View>
-                            <Text style={styles.riskDescription}>{risk.description}</Text>
+                            <View style={[
+                                styles.factorBadge,
+                                { backgroundColor: getRiskLevelColor(risk.level.toLowerCase() as RiskLevel) }
+                            ]}>
+                                <Text style={styles.factorLevel}>{risk.level.toUpperCase()}</Text>
+                            </View>
                         </View>
                     ))}
                 </View>
             )}
 
-            {/* Distribution Section */}
+            {/* Top Holders - Simplified */}
             {riskReport.topHolders && riskReport.topHolders.length > 0 && (
-                <View style={styles.holdersContainer}>
-                    <Text style={styles.holdersTitle}>{t('tokenDetails.riskAnalysis.topHolders')}</Text>
-                    <Text style={styles.holdersSubtitle}>
-                        {t('tokenDetails.riskAnalysis.totalHolders')}: {riskReport.totalHolders?.toLocaleString() || t('common.na')}
+                <View style={styles.holdersSection}>
+                    <Text style={styles.sectionTitle}>
+                        {t('tokenDetails.riskAnalysis.topHolders')} ({riskReport.totalHolders?.toLocaleString() || 'N/A'} total)
                     </Text>
-
-                    {riskReport.topHolders.slice(0, 5).map((holder, index) => (
-                        <View key={index} style={styles.holderItem}>
-                            <Text style={styles.holderAddress} numberOfLines={1}>
-                                {holder.address.substring(0, 4)}...{holder.address.substring(holder.address.length - 4)}
+                    {riskReport.topHolders.slice(0, 3).map((holder, index) => (
+                        <View key={index} style={styles.holderRow}>
+                            <Text style={styles.holderAddress}>
+                                {holder.address.substring(0, 6)}...{holder.address.substring(holder.address.length - 4)}
                             </Text>
-                            <View style={styles.holderBarContainer}>
-                                <View
-                                    style={[
-                                        styles.holderBar,
-                                        { width: `${Math.min(100, holder.pct)}%` },
-                                        holder.insider && styles.insiderBar
-                                    ]}
-                                />
-                            </View>
-                            <Text style={styles.holderPercentage}>
-                                {holder.pct.toFixed(2)}%
-                            </Text>
-                            {holder.insider && (
-                                <View style={styles.insiderBadge}>
-                                    <Text style={styles.insiderText}>{t('tokenDetails.riskAnalysis.insider')}</Text>
+                            <View style={styles.holderInfo}>
+                                <View style={styles.holderBarContainer}>
+                                    <View
+                                        style={[
+                                            styles.holderBar,
+                                            { 
+                                                width: `${Math.min(100, holder.pct)}%`,
+                                                backgroundColor: holder.insider ? COLORS.brandPurple : scoreColor
+                                            }
+                                        ]}
+                                    />
                                 </View>
-                            )}
+                                <Text style={styles.holderPercentage}>{holder.pct.toFixed(1)}%</Text>
+                                {holder.insider && <Text style={styles.insiderTag}>INSIDER</Text>}
+                            </View>
                         </View>
                     ))}
                 </View>
@@ -162,17 +145,17 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
 // Helper function to generate risk explanations
 function getRiskExplanation(score: number, isRugged: boolean, t: any): string {
     if (isRugged) {
-        return t('tokenDetails.riskAnalysis.explanations.rugged');
+        return 'This token has been flagged as potentially malicious.';
     }
 
     if (score < 30) {
-        return t('tokenDetails.riskAnalysis.explanations.lowRisk');
+        return 'Strong security indicators with minimal risk factors detected.';
     } else if (score < 60) {
-        return t('tokenDetails.riskAnalysis.explanations.mediumRisk');
+        return 'Some security concerns present but generally acceptable.';
     } else if (score < 80) {
-        return t('tokenDetails.riskAnalysis.explanations.highRisk');
+        return 'Multiple risk factors detected. Exercise caution.';
     } else {
-        return t('tokenDetails.riskAnalysis.explanations.criticalRisk');
+        return 'Critical security issues identified. High risk of loss.';
     }
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,18 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  PanResponder,
-  Animated,
   Dimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  runOnJS,
+  interpolate,
+  Extrapolate,
+} from 'react-native-reanimated';
 import { DriftMarket } from '@/shared/types/drift';
 import TokenImage from '@/shared/components/TokenImage';
 import Icons from '@/assets/svgs';
@@ -25,6 +33,11 @@ interface MarketSelectModalProps {
   tokenAddresses: Record<string, string>;
   onSelectMarket: (market: DriftMarket) => void;
 }
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const MODAL_HEIGHT = SCREEN_HEIGHT * 0.9;
+const CLOSE_THRESHOLD = 150;
+const VELOCITY_THRESHOLD = 800;
 
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
@@ -60,7 +73,12 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
   onSelectMarket,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const pan = useRef(new Animated.ValueXY()).current;
+  const [pressedItem, setPressedItem] = useState<string | null>(null);
+  
+  // Animated values
+  const translateY = useSharedValue(MODAL_HEIGHT);
+  const scrollY = useSharedValue(0);
+  const context = useSharedValue({ y: 0 });
 
   const filteredMarkets = useMemo(() => {
     let filtered = markets;
@@ -72,69 +90,129 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
     return filtered;
   }, [markets, searchQuery]);
 
-  const marketModalPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onPanResponderMove: (e, gestureState) => {
-          pan.setValue({ x: 0, y: Math.max(0, gestureState.dy) });
-        },
-        onPanResponderRelease: (e, gestureState) => {
-          if (gestureState.dy > 150 || gestureState.vy > 0.5) {
-            Animated.timing(pan, {
-              toValue: { x: 0, y: Dimensions.get('window').height },
-              duration: 200,
-              useNativeDriver: false,
-            }).start(() => {
-              onClose();
-              setSearchQuery('');
-              pan.setValue({ x: 0, y: 0 });
-            });
-          } else if (gestureState.dy < 5 && gestureState.dx < 5) {
-            onClose();
-            setSearchQuery('');
-          } else {
-            Animated.spring(pan, {
-              toValue: { x: 0, y: 0 },
-              useNativeDriver: false,
-            }).start();
-          }
-        },
-      }),
-    [pan, onClose],
-  );
+  // Close modal function
+  const closeModal = useCallback(() => {
+    'worklet';
+    translateY.value = withTiming(MODAL_HEIGHT, { duration: 300 }, () => {
+      runOnJS(onClose)();
+    });
+  }, [onClose, translateY]);
 
+  // Reset modal position
+  const resetModal = useCallback(() => {
+    'worklet';
+    translateY.value = withSpring(0, {
+      damping: 50,
+      stiffness: 200,
+    });
+  }, [translateY]);
+
+  // Pan gesture for dragging the modal
+  const panGesture = Gesture.Pan()
+    .onStart(() => {
+      context.value = { y: translateY.value };
+    })
+    .onUpdate((event) => {
+      // Only allow dragging if we're at the top of the list or dragging down
+      const isAtTop = scrollY.value <= 0;
+      const isDraggingDown = (event?.translationY ?? 0) > 0;
+      
+      if (isAtTop || isDraggingDown) {
+        // Apply resistance when dragging up beyond bounds
+        let newTranslateY = context.value.y + (event?.translationY ?? 0);
+        
+        if (newTranslateY < 0) {
+          // Apply resistance when dragging up
+          newTranslateY = newTranslateY * 0.3;
+        }
+        
+        translateY.value = Math.max(newTranslateY, -50); // Limit upward drag
+      }
+    })
+    .onEnd((event) => {
+      const draggedDistance = event?.translationY ?? 0;
+      const dragVelocity = event?.velocityY ?? 0;
+      
+      // Determine whether to close or reset based on distance and velocity
+      const shouldClose = 
+        draggedDistance > CLOSE_THRESHOLD || 
+        dragVelocity > VELOCITY_THRESHOLD;
+        
+      if (shouldClose) {
+        closeModal();
+      } else {
+        resetModal();
+      }
+    });
+
+  // Handle backdrop press
+  const handleBackdropPress = () => {
+    closeModal();
+  };
+
+  // Handle market selection
   const handleSelectMarket = (market: DriftMarket) => {
     onSelectMarket(market);
-    onClose(); // Close the modal after selection
+    closeModal();
     setSearchQuery('');
   };
 
+  // Handle scroll position updates
+  const handleScroll = useCallback((event: any) => {
+    'worklet';
+    const offsetY = event?.nativeEvent?.contentOffset?.y ?? 0;
+    scrollY.value = offsetY;
+  }, [scrollY]);
+
+  // Animated styles
+  const modalAnimatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateY: translateY.value }],
+    };
+  });
+
+  const backdropAnimatedStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      translateY.value,
+      [0, MODAL_HEIGHT],
+      [0.6, 0],
+      Extrapolate.CLAMP
+    );
+    return {
+      opacity,
+    };
+  });
+
+  // Render market item
   const renderMarketItem = ({ item }: { item: DriftMarket }) => {
     const tokenAddress = tokenAddresses[item.base_currency] || '';
-
-    // Get 24h price change percentage from new endpoint
     const priceChangePercent = parseFloat(item.price_change_percent_24h || '0');
     const isPositive = priceChangePercent >= 0;
     
-    // Format 24h change with proper colors
     const formatPriceChange = (change: number) => {
       const sign = change > 0 ? '+' : '';
       return `${sign}${change.toFixed(2)}%`;
     };
 
+    const isPressed = pressedItem === item.ticker_id;
+
     return (
       <TouchableOpacity
         onPress={() => handleSelectMarket(item)}
-        style={styles.item}
+        onPressIn={() => setPressedItem(item.ticker_id)}
+        onPressOut={() => setPressedItem(null)}
+        style={[styles.item, isPressed && styles.itemPressed]}
+        activeOpacity={0.7}
       >
         <View style={styles.itemLeft}>
-          <TokenImage
-            symbol={item.base_currency}
-            size={32}
-            tokenAddress={tokenAddress}
-          />
-          <View style={{ marginLeft: 12 }}>
+          <View style={styles.tokenImageContainer}>
+            <TokenImage
+              symbol={item.base_currency}
+              size={32}
+              tokenAddress={tokenAddress}
+            />
+          </View>
+          <View style={styles.itemInfo}>
             <Text style={styles.itemSymbol}>{item.ticker_id}</Text>
             <Text style={styles.itemVolume}>
               Vol: {formatUsd(item.quote_volume)}
@@ -145,10 +223,12 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
           <Text style={styles.itemPrice}>
             {formatPrice(item.last_price)}
           </Text>
-          <Text style={[
-            styles.itemChange, 
-            { color: isPositive ? '#00C853' : '#FF1744' }
-          ]}>
+          <Text
+            style={[
+              styles.itemChange,
+              isPositive ? styles.itemChangePositive : styles.itemChangeNegative,
+            ]}
+          >
             {item.price_change_percent_24h ? formatPriceChange(priceChangePercent) : 'N/A'}
           </Text>
         </View>
@@ -156,60 +236,108 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
     );
   };
 
-  // Reset search query when modal closes
+  const renderEmptyState = () => (
+    <View style={styles.emptyContainer}>
+      <Text style={styles.emptyText}>
+        {searchQuery ? 'No markets found' : 'No markets available'}
+      </Text>
+    </View>
+  );
+
+  const renderLoadingState = () => (
+    <View style={styles.loadingContainer}>
+      <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+    </View>
+  );
+
+  // Show modal animation
   React.useEffect(() => {
-    if (!visible) {
+    if (visible) {
+      translateY.value = withSpring(0, {
+        damping: 50,
+        stiffness: 200,
+      });
+    } else {
       setSearchQuery('');
+      setPressedItem(null);
+      scrollY.value = 0;
+      translateY.value = MODAL_HEIGHT;
     }
-  }, [visible]);
+  }, [visible, translateY, scrollY]);
+
+  if (!visible) return null;
 
   return (
     <Modal
-      animationType="none"
+      animationType="fade"
       transparent={true}
       visible={visible}
-      onRequestClose={onClose}
+      onRequestClose={closeModal}
+      statusBarTranslucent
     >
       <View style={styles.overlay}>
-        <Animated.View
-          style={[
-            styles.container,
-            { transform: [{ translateY: pan.y }] },
-          ]}
-          {...marketModalPanResponder.panHandlers}
+        <Animated.View 
+          style={[styles.overlay, backdropAnimatedStyle]}
         >
-          <View style={styles.handle} />
-          <View style={styles.searchContainer}>
-            <Icons.searchIcon height={20} width={20} color={COLORS.greyMid} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search Markets"
-              placeholderTextColor={COLORS.greyMid}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </View>
-
-          <View style={styles.headerRow}>
-            <Text style={styles.headerText}>Market/24h Vol.</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={[styles.headerText, { marginRight: 40 }]}>
-                Price
-              </Text>
-              <Text style={styles.headerText}>24h Change</Text>
-            </View>
-          </View>
-
-          {isLoadingMarkets ? (
-            <ActivityIndicator size="large" color={COLORS.brandPrimary} />
-          ) : (
-            <FlatList
-              data={filteredMarkets}
-              renderItem={renderMarketItem}
-              keyExtractor={(item) => item.ticker_id}
-            />
-          )}
+          <TouchableOpacity 
+            style={{ flex: 1 }}
+            activeOpacity={1} 
+            onPress={handleBackdropPress}
+          />
         </Animated.View>
+        
+        <GestureDetector gesture={panGesture}>
+          <Animated.View style={[styles.container, modalAnimatedStyle]}>
+            <View style={styles.draggableArea}>
+              <View style={styles.handle} />
+              <Text style={styles.title}>Select Market</Text>
+            </View>
+            
+            <View style={styles.searchContainer}>
+              <Icons.searchIcon height={18} width={18} color={COLORS.greyMid} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search markets..."
+                placeholderTextColor={COLORS.greyMid}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                returnKeyType="search"
+                autoCorrect={false}
+                autoCapitalize="none"
+              />
+            </View>
+
+            <View style={styles.contentContainer}>
+              <View style={styles.headerRow}>
+                <Text style={styles.headerText}>Market / 24h Vol.</Text>
+                <View style={styles.headerRight}>
+                  <Text style={styles.headerPriceText}>Price</Text>
+                  <Text style={styles.headerText}>24h Change</Text>
+                </View>
+              </View>
+
+              <View style={styles.listContainer}>
+                {isLoadingMarkets ? (
+                  renderLoadingState()
+                ) : filteredMarkets.length === 0 ? (
+                  renderEmptyState()
+                ) : (
+                  <FlatList
+                    data={filteredMarkets}
+                    renderItem={renderMarketItem}
+                    keyExtractor={(item) => item.ticker_id}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={{ paddingBottom: 20 }}
+                    onScroll={handleScroll}
+                    scrollEventThrottle={16}
+                    bounces={true}
+                  />
+                )}
+              </View>
+            </View>
+          </Animated.View>
+        </GestureDetector>
       </View>
     </Modal>
   );

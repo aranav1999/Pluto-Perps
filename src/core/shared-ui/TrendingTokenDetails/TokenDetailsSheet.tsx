@@ -131,27 +131,10 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
             height,
             justifyContent: 'center',
             alignItems: 'center',
-            backgroundColor: COLORS.lightBackground,
+            backgroundColor: COLORS.background,
             opacity: fadeAnim,
             overflow: 'hidden'
         }}>
-            {/* Shimmer overlay */}
-            <Animated.View
-                style={{
-                    position: 'absolute',
-                    width: width * 0.3,
-                    height: '100%',
-                    transform: [{ translateX: shimmerTranslateX }],
-                }}
-            >
-                <LinearGradient
-                    colors={['transparent', 'rgba(142, 142, 147, 0.1)', 'transparent']}
-                    style={{ flex: 1 }}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                />
-            </Animated.View>
-
             <Svg width={width} height={height}>
                 <Defs>
                     <SvgLinearGradient id="skeletonGradient" x1="0" y1="0" x2="1" y2="0">
@@ -232,6 +215,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // State for tracking hovered price from graph
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
+    const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
 
     // Debug real-time data updates
     useEffect(() => {
@@ -251,11 +235,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Animation values for smooth transitions
     const chartFadeAnim = useRef(new Animated.Value(1)).current;
     const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
+    const swapButtonScale = useRef(new Animated.Value(1)).current;
+    const sectionsOpacity = useRef(new Animated.Value(0)).current;
+    const sectionsTranslateY = useRef(new Animated.Value(20)).current;
 
     // Handle price hover from graph
     const handlePriceHover = (price: number | null, timestamp?: number) => {
         setHoveredPrice(price);
         setHoveredTimestamp(timestamp || null);
+        setIsGraphInteracting(price !== null); // Track if user is interacting with graph
     };
 
     // Get the display price (hovered price if available, otherwise WebSocket price, then fallback to token price)
@@ -359,6 +347,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         if (visible) {
             panY.setValue(0);
             opacity.setValue(1);
+            sectionsOpacity.setValue(0);
+            sectionsTranslateY.setValue(20);
 
             // Entrance animation
             Animated.parallel([
@@ -373,7 +363,25 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     duration: 200,
                     useNativeDriver: true,
                 })
-            ]).start();
+            ]).start(() => {
+                // Animate sections in after modal is visible
+                Animated.parallel([
+                    Animated.timing(sectionsOpacity, {
+                        toValue: 1,
+                        duration: 400,
+                        delay: 150,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(sectionsTranslateY, {
+                        toValue: 0,
+                        duration: 400,
+                        delay: 150,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    })
+                ]).start();
+            });
         }
     }, [visible]);
 
@@ -416,8 +424,24 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [loading]);
 
-    // Handle swap button press
+    // Handle swap button press with animation
     const handleSwapPress = () => {
+        // Animate button press
+        Animated.sequence([
+            Animated.timing(swapButtonScale, {
+                toValue: 0.95,
+                duration: 100,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+            }),
+            Animated.timing(swapButtonScale, {
+                toValue: 1,
+                duration: 100,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+            })
+        ]).start();
+
         // Close the current modal first
         onClose();
 
@@ -492,9 +516,14 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <Text style={styles.tokenSymbol}>{token.symbol}</Text>
                         </View>
                         <TouchableOpacity
-                            style={styles.swapButton}
+                            style={[
+                                styles.swapButton,
+                                {
+                                    transform: [{ scale: swapButtonScale }],
+                                }
+                            ]}
                             onPress={handleSwapPress}
-                            activeOpacity={0.8}
+                            activeOpacity={0.9}
                         >
                             <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
                         </TouchableOpacity>
@@ -504,12 +533,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 <ScrollView
                     style={styles.content}
                     showsVerticalScrollIndicator={false}
-                    bounces={false}
+                    bounces={true}
+                    scrollEnabled={!isGraphInteracting}
                 >
-
                     {/* Price Information */}
                     <View style={styles.priceContainer}>
-                        <AnimatedPrice value={displayPrice} style={styles.price} />
+                        <AnimatedPrice 
+                            value={displayPrice} 
+                            style={styles.price} 
+                        />
                         {hoveredTimestamp ? (
                             <View style={styles.timestampContainer}>
                                 <Text style={styles.timestampText}>
@@ -536,7 +568,6 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Chart Section */}
                     <View style={styles.chartSection}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.priceChart')}</Text>
                         <View style={styles.chartContainer}>
                             <View style={styles.graphWrapper}>
                                 {/* Chart Skeleton - Always rendered but with opacity animation */}
@@ -547,7 +578,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     opacity: skeletonFadeAnim,
                                     zIndex: loading ? 2 : 1
                                 }}>
-                                    <ChartSkeleton width={width - 72} height={220} />
+                                    <ChartSkeleton width={width} height={220} />
                                 </Animated.View>
 
                                 {/* Actual Chart - Always rendered but with opacity animation */}
@@ -561,7 +592,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     }}>
                                         <LineGraph
                                             data={getGraphData(priceHistory.map(item => item.value))}
-                                            width={width - 72}
+                                            width={width}
                                             timestamps={getTimestamps()}
                                             onPriceHover={handlePriceHover}
                                         />
@@ -609,15 +640,21 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
 
                     {/* Risk Analysis Section */}
-                    <View style={styles.section}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                    <View style={styles.firstSection}>
+                        <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
                         <RiskAnalysisSection tokenAddress={token.address} />
                     </View>
 
                     {/* Info Section */}
-                    <View style={styles.infoSection}>
+                    <Animated.View style={[
+                        styles.infoSection,
+                        {
+                            opacity: sectionsOpacity,
+                            transform: [{ translateY: sectionsTranslateY }],
+                        }
+                    ]}>
                         <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
-                        <View style={styles.infoGrid}>
+                        <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
                             <View style={styles.infoItem}>
                                 <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
                                 <Text style={styles.infoValue}>
@@ -668,12 +705,18 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </View>
                             )}
                         </View>
-                    </View>
+                    </Animated.View>
 
                     {/* 24h Performance Section */}
-                    <View style={styles.performanceSection}>
+                    <Animated.View style={[
+                        styles.performanceSection,
+                        {
+                            opacity: sectionsOpacity,
+                            transform: [{ translateY: sectionsTranslateY }],
+                        }
+                    ]}>
                         <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
-                        <View style={styles.performanceGrid}>
+                        <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
                             <View style={styles.performanceItem}>
                                 <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
                                 <Text style={styles.performanceValue}>
@@ -718,7 +761,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </Text>
                             </View>
                         </View>
-                    </View>
+                    </Animated.View>
                 </ScrollView>
             </Animated.View>
         </Modal>
