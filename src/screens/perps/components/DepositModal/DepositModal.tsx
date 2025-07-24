@@ -230,24 +230,39 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const handleMaxAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
     
-    // For deposits, we set the maximum available balance of the selected token
+    // For deposits, we set the maximum available balance minus gas fee buffer
     const balance = getCurrentBalance();
     if (balance > 0) {
-      // Format the amount appropriately based on size
-      let formattedAmount: string;
-      if (balance < 0.001) {
-        formattedAmount = balance.toFixed(8); // Very small amounts need more precision
-      } else if (balance < 1) {
-        formattedAmount = balance.toFixed(6); // Small amounts
-      } else if (balance < 100) {
-        formattedAmount = balance.toFixed(4); // Medium amounts
-      } else if (balance < 1000) {
-        formattedAmount = balance.toFixed(2); // Large amounts
+      let adjustedBalance = balance;
+      
+      // Leave a buffer for gas fees
+      if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
+        // For SOL, leave 0.01 SOL buffer for transaction fees
+        adjustedBalance = Math.max(0, balance - 0.001);
       } else {
-        formattedAmount = Math.floor(balance).toString(); // Very large amounts, no decimals
+        // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
+        const bufferAmount = Math.max(balance * 0.01, 0.001);
+        adjustedBalance = Math.max(0, balance - bufferAmount);
       }
       
-      setDepositAmount(formattedAmount);
+      // Only proceed if we have a positive adjusted balance
+      if (adjustedBalance > 0) {
+        // Format the amount appropriately based on size
+        let formattedAmount: string;
+        if (adjustedBalance < 0.001) {
+          formattedAmount = adjustedBalance.toFixed(8); // Very small amounts need more precision
+        } else if (adjustedBalance < 1) {
+          formattedAmount = adjustedBalance.toFixed(6); // Small amounts
+        } else if (adjustedBalance < 100) {
+          formattedAmount = adjustedBalance.toFixed(4); // Medium amounts
+        } else if (adjustedBalance < 1000) {
+          formattedAmount = adjustedBalance.toFixed(2); // Large amounts
+        } else {
+          formattedAmount = Math.floor(adjustedBalance).toString(); // Very large amounts, no decimals
+        }
+        
+        setDepositAmount(formattedAmount);
+      }
     }
   };
 
@@ -255,7 +270,19 @@ const DepositModal: React.FC<DepositModalProps> = ({
     if (isProcessingDeposit) return; // Prevent changes during operation
     
     const balance = getCurrentBalance();
-    const percentageAmount = balance * percentage;
+    let adjustedBalance = balance;
+    
+    // Leave a buffer for gas fees (same logic as MAX button)
+    if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
+      // For SOL, leave 0.01 SOL buffer for transaction fees
+      adjustedBalance = Math.max(0, balance - 0.01);
+    } else {
+      // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
+      const bufferAmount = Math.max(balance * 0.01, 0.001);
+      adjustedBalance = Math.max(0, balance - bufferAmount);
+    }
+    
+    const percentageAmount = adjustedBalance * percentage;
     
     if (percentageAmount > 0) {
       // Format the amount appropriately based on size
