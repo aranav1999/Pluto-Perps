@@ -9,10 +9,11 @@ import {
   Dimensions,
   PanResponder,
   StatusBar,
+  ImageBackground,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import LottieView from 'lottie-react-native';
+import QRCodeStyled from 'react-native-qrcode-styled';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from './PnLSummaryModal.styles';
@@ -248,13 +249,10 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
           ]}
           {...panResponder.panHandlers}
         >
-          <LinearGradient
-            colors={[
-              'rgba(20, 25, 40, 0.85)',
-              'rgba(30, 35, 50, 0.90)',
-              'rgba(25, 30, 45, 0.85)',
-            ]}
+          <ImageBackground
+            source={require('@/assets/images/PnL_Card_bg.png')}
             style={styles.card}
+            imageStyle={styles.cardBackgroundImage}
           >
             {/* Close button */}
             <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
@@ -279,9 +277,8 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                   )}
                 </View>
                 <Text style={styles.tokenSymbol}>
-                  {position.market} {position.direction} {position.leverage}x
+                  {position.market} {position.direction}
                 </Text>
-                <ArrowIcon width={20} height={20} color={directionColor} />
               </View>
             </View>
 
@@ -292,53 +289,78 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                 { transform: [{ scale: confettiScale }] }
               ]}
             >
-              <Text
-                style={[
-                  styles.pnlPercentage,
-                  { color: getProfitColor(position.pnlValue) }
-                ]}
-              >
-                {getProfitPrefix(position.pnlValue)}{Math.abs(position.pnlPercentage).toFixed(2)}%
-              </Text>
-              <Text
-                style={[
-                  styles.pnlValue,
-                  { color: getProfitColor(position.pnlValue) }
-                ]}
-              >
-                {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
-              </Text>
+              <View style={styles.pnlRow}>
+                <Text
+                  style={[
+                    styles.pnlPercentage,
+                    { 
+                      color: isPositivePnL ? '#00FF87' : '#FF453A',
+                    }
+                  ]}
+                >
+                  {isPositivePnL ? '+' : '-'}{Math.abs(position.pnlPercentage).toFixed(1)}%
+                </Text>
+                <Text
+                  style={[
+                    styles.pnlValue,
+                    { 
+                      color: isPositivePnL ? '#00FF87' : '#FF453A',
+                    }
+                  ]}
+                >
+                  ({isPositivePnL ? '+' : '-'}${Math.abs(position.pnlValue).toFixed(2)})
+                </Text>
+              </View>
             </Animated.View>
 
             {/* Price details */}
             <View style={styles.priceDetails}>
-              <View style={styles.priceRow}>
+              <View style={styles.priceColumn}>
                 <Text style={styles.priceLabel}>Entry Price</Text>
-                <Text style={styles.priceValue}>{formatUsd(position.entryPrice)}</Text>
+                <Text style={styles.priceValue}>${Math.round(position.entryPrice)}</Text>
               </View>
-              <View style={styles.priceRow}>
+              <View style={styles.priceColumn}>
                 <Text style={styles.priceLabel}>Current Price</Text>
-                <Text style={styles.priceValue}>{formatUsd(position.currentPrice)}</Text>
+                <Text style={styles.priceValue}>${Math.round(position.currentPrice)}</Text>
               </View>
             </View>
 
-            {/* QR Code removed as requested */}
-
             {/* Footer branding */}
             <View style={styles.footer}>
-              <Image
-                source={require('@/assets/images/PlutoLogo.png')}
-                style={styles.logoImage}
-                resizeMode="contain"
-              />
-              <Text style={styles.footerText}>plutomobile.app</Text>
+              <View style={styles.brandContainer}>
+                <Image
+                  source={require('@/assets/images/PlutoLogo.png')}
+                  style={styles.logoImage}
+                  resizeMode="contain"
+                />
+                <View style={styles.brandTextContainer}>
+                  <Text style={styles.brandTitle}>Pluto</Text>
+                  <Text style={styles.brandSubtitle}>plutomobile.app</Text>
+                </View>
+              </View>
+              
+              {/* QR Code */}
+              <View style={styles.qrContainer}>
+                <View style={styles.qrCode}>
+                  <QRCodeStyled
+                    data="https://plutomobile.app/"
+                    style={{ width: 44, height: 44 }}
+                    padding={1}
+                    pieceSize={1.8}
+                    pieceBorderRadius={0.3}
+                    isPiecesGlued
+                    color={'#000000'}
+                    backgroundColor={'#FFFFFF'}
+                  />
+                </View>
+              </View>
             </View>
 
             {/* Swipe indicator */}
             <View style={styles.swipeIndicator}>
               <View style={styles.swipeHandle} />
             </View>
-          </LinearGradient>
+          </ImageBackground>
         </Animated.View>
       </Animated.View>
     </Modal>
