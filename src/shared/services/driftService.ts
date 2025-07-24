@@ -2918,102 +2918,114 @@ export class DriftService {
   }
 
   /**
-   * Cancel Take Profit and Stop Loss orders for a specific market
-   * Only cancels trigger orders that are reduce-only (TP/SL characteristic)
+   * Cancel Take Profit and Stop Loss orders for a specific market (OPTIMIZED VERSION)
    * @param marketIndex - The market index to cancel TP/SL orders for
    * @returns Promise with the number of orders cancelled
    */
   private async cancelTPSLOrdersForMarket(marketIndex: number): Promise<number> {
     try {
-      console.log(`🎯 Checking for TP/SL orders to cancel for market ${marketIndex}...`);
+      console.log(`🚀 Fetching TP/SL orders for market ${marketIndex}...`);
       
-      // Get all open orders for this user
-      const ordersResponse = await this.getUserOrdersFromApi('perp');
-      
-      // Add detailed logging to debug the API response structure
-      console.log('🔍 Raw API response:', ordersResponse);
-      console.log('🔍 Response type:', typeof ordersResponse);
-      console.log('🔍 Is array?', Array.isArray(ordersResponse));
-      if (ordersResponse && typeof ordersResponse === 'object') {
-        console.log('🔍 Response keys:', Object.keys(ordersResponse));
-      }
+      // Get all open orders for this user with timeout
+      const ordersResponse = await Promise.race([
+        this.getUserOrdersFromApi('perp'),
+        new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Orders fetch timeout')), 5000)
+        )
+      ]);
       
       // Parse the response correctly - handle multiple possible response formats
       let allOrders: any[] = [];
       if (ordersResponse && ordersResponse.success && Array.isArray(ordersResponse.records)) {
-        // Format: {success: true, records: [...]}
         allOrders = ordersResponse.records;
-        console.log('🔍 Using records format, found', allOrders.length, 'orders');
       } else if (ordersResponse && ordersResponse.orders && Array.isArray(ordersResponse.orders)) {
-        // Format: {orders: [...]}
         allOrders = ordersResponse.orders;
-        console.log('🔍 Using orders format, found', allOrders.length, 'orders');
       } else if (ordersResponse && Array.isArray(ordersResponse)) {
-        // Format: [...]
         allOrders = ordersResponse;
-        console.log('🔍 Using direct array format, found', allOrders.length, 'orders');
-      } else {
-        console.log('🔍 No orders found in response - unknown format');
-        console.log('🔍 Response structure:', JSON.stringify(ordersResponse, null, 2));
       }
       
       if (!allOrders || allOrders.length === 0) {
-        console.log(`🎯 No orders found for user`);
+        console.log(`🚀 No orders found for market ${marketIndex}`);
         return 0;
       }
 
-      console.log(`🔍 Processing ${allOrders.length} total orders from API`);
-
       // Filter for TP/SL orders for this specific market
       const tpSlOrders = allOrders.filter((order: any) => {
-        const isCorrectMarket = order.marketIndex === marketIndex;
-        const isOpenOrder = order.status === 'open' || order.status === 'init' || order.status === 'pending';
-        const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
-        const isReduceOnly = order.reduceOnly === true;
-        
-        console.log(`🔍 Order ${order.orderId}: market=${order.marketIndex}, status=${order.status}, type=${order.orderType}, reduceOnly=${order.reduceOnly}`);
-        console.log(`🔍 Filter check: correctMarket=${isCorrectMarket}, openOrder=${isOpenOrder}, triggerOrder=${isTriggerOrder}, reduceOnly=${isReduceOnly}`);
-        
-        return isCorrectMarket && isOpenOrder && isTriggerOrder && isReduceOnly;
+        return order.marketIndex === marketIndex &&
+               (order.status === 'open' || order.status === 'init' || order.status === 'pending') &&
+               (order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit') &&
+               order.reduceOnly === true;
       });
 
-      console.log(`🎯 Found ${tpSlOrders.length} TP/SL orders to cancel for market ${marketIndex}`);
+      console.log(`🚀 Found ${tpSlOrders.length} TP/SL orders for market ${marketIndex}`);
       
-      // Log details of found TP/SL orders
-      tpSlOrders.forEach((order, index) => {
-        console.log(`🎯 TP/SL Order ${index + 1}: ID=${order.orderId}, Type=${order.orderType}, Direction=${order.direction}, Price=${order.triggerPrice || order.price}`);
-      });
-
       if (tpSlOrders.length === 0) {
         return 0;
       }
 
-      // Cancel each TP/SL order
-      let cancelledCount = 0;
-      for (const order of tpSlOrders) {
+      // Cancel all TP/SL orders in parallel with timeout for each
+      const cancellationPromises = tpSlOrders.map(async (order) => {
         try {
-          console.log(`🎯 Cancelling TP/SL order: ${order.orderId} (${order.orderType}, ${order.direction})`);
-          await this.driftClient.cancelOrder(order.orderId);
-          cancelledCount++;
-          console.log(`✅ Successfully cancelled TP/SL order: ${order.orderId}`);
-        } catch (orderError) {
-          console.warn(`⚠️ Failed to cancel TP/SL order ${order.orderId}:`, orderError);
-          // Continue with other orders even if one fails
+          console.log(`🚀 Cancelling order ${order.orderId}...`);
+          
+          // Add timeout to each cancellation
+          await Promise.race([
+            this.driftClient.cancelOrder(order.orderId),
+            new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('Cancel timeout')), 3000)
+            )
+          ]);
+          
+          console.log(`✅ Cancelled order ${order.orderId}`);
+          return true;
+        } catch (error) {
+          console.warn(`⚠️ Failed to cancel order ${order.orderId}:`, error);
+          return false;
         }
-      }
+      });
 
-      console.log(`🎯 Successfully cancelled ${cancelledCount}/${tpSlOrders.length} TP/SL orders for market ${marketIndex}`);
+      // Wait for all cancellations with overall timeout
+      const results = await Promise.race([
+        Promise.allSettled(cancellationPromises),
+        new Promise<PromiseSettledResult<boolean>[]>((_, reject) => 
+          setTimeout(() => reject(new Error('Overall cancellation timeout')), 8000)
+        )
+      ]);
+
+      const cancelledCount = results.filter(
+        (result): result is PromiseFulfilledResult<boolean> => 
+          result.status === 'fulfilled' && result.value === true
+      ).length;
+
+      console.log(`🚀 Cancelled ${cancelledCount}/${tpSlOrders.length} TP/SL orders`);
       return cancelledCount;
     } catch (error) {
-      console.error(`❌ Error cancelling TP/SL orders for market ${marketIndex}:`, error);
-      // Don't throw error here - we still want to close the position even if TP/SL cancellation fails
+      console.error(`❌ Error in TP/SL cancellation for market ${marketIndex}:`, error);
       return 0;
     }
   }
 
   /**
-   * Close a perpetual position by placing a market order in the opposite direction
-   * Also cancels any associated Take Profit and Stop Loss orders
+   * Cancel TP/SL orders in the background without blocking the main thread
+   * @param marketIndex - The market index to cancel TP/SL orders for
+   */
+  private async cancelTPSLOrdersInBackground(marketIndex: number): Promise<void> {
+    try {
+      console.log(`🔄 Background: Starting TP/SL cancellation for market ${marketIndex}...`);
+      const cancelledCount = await this.cancelTPSLOrdersForMarket(marketIndex);
+      if (cancelledCount > 0) {
+        console.log(`✅ Background: Cancelled ${cancelledCount} TP/SL orders for market ${marketIndex}`);
+      } else {
+        console.log(`ℹ️ Background: No TP/SL orders found for market ${marketIndex}`);
+      }
+    } catch (error) {
+      console.warn(`⚠️ Background: TP/SL cancellation failed for market ${marketIndex}:`, error);
+    }
+  }
+
+  /**
+   * Close a perpetual position OPTIMIZED for speed and UX
+   * Closes position immediately and cancels TP/SL orders in background
    * @param marketIndex - The market index of the position to close
    * @returns Promise with the response from Swift API or transaction signature
    */
@@ -3036,16 +3048,7 @@ export class DriftService {
         );
       }
 
-      // Step 1: Cancel any TP/SL orders for this market BEFORE closing the position
-      console.log(`🎯 Step 1: Cancelling TP/SL orders for market ${marketIndex} before closing position...`);
-      const cancelledOrdersCount = await this.cancelTPSLOrdersForMarket(marketIndex);
-      
-      if (cancelledOrdersCount > 0) {
-        console.log(`🎯 Cancelled ${cancelledOrdersCount} TP/SL orders before closing position`);
-      }
-
-      // Step 2: Close the position (existing logic)
-      console.log(`🎯 Step 2: Closing position for market ${marketIndex}...`);
+      console.log(`🚀 Closing position for market ${marketIndex}...`);
 
       // Determine the opposite direction and position size
       const isLong = position.baseAssetAmount.gt(new BN(0));
@@ -3063,50 +3066,41 @@ export class DriftService {
       }
 
       // Use the actual base asset amount directly from the position
-      // For closing positions, we need the exact base asset amount
-      const positionSizeNumber = positionSizeBase.toNumber() / 1e9; // Human readable for logging
-      
-      // For closing positions, let's use the human readable amount and let the auction params API
-      // handle the conversion. This avoids sending extremely large numbers that might cause validation issues.
-      const exactBaseAssetAmountForAPI = positionSizeNumber; // Human readable amount for API
-      const exactBaseAssetAmountRaw = positionSizeBase.toNumber(); // Raw amount for fallback
+      const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
+      const exactBaseAssetAmountForAPI = positionSizeNumber;
 
-      console.log(`📊 Position details for closing:`, {
-        positionSizeBase: positionSizeBase.toString(),
-        exactBaseAssetAmountForAPI,
-        exactBaseAssetAmountRaw,
-        marketIndex,
-        cancelledTPSLOrders: cancelledOrdersCount,
-        precisionNote: 'Using human readable amount for auction params API'
-      });
-
-      // Get current price for logging purposes
+      // Get current price for calculations
       const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
-      const currentPriceUsd = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
+      const currentPriceUsd = oracleInfo.price.toNumber() / 1e6;
       const notionalValueUsd = positionSizeNumber * currentPriceUsd;
 
       console.log(
-        `Closing ${
+        `🚀 Closing ${
           isLong ? 'LONG' : 'SHORT'
-        } position: ${exactBaseAssetAmountForAPI} base units (raw: ${exactBaseAssetAmountRaw}) (notional: $${notionalValueUsd.toFixed(2)}) on market ${marketIndex}`,
-      );
-      console.log(
-        `Placing ${oppositeDirection} market order to close exact position size`,
+        } position: ${exactBaseAssetAmountForAPI} units ($${notionalValueUsd.toFixed(2)}) on market ${marketIndex}`,
       );
 
-      // Place a market order in the opposite direction to close the position
-      // Use human readable base asset amount for API call
+      // STEP 1: Close the position FIRST (highest priority for user experience) 
+      // YES - We still use the auction endpoint via placeSwiftMarketOrder
       const result = await this.placeSwiftMarketOrder(
         marketIndex,
         oppositeDirection,
-        notionalValueUsd, // Pass notional value for logging/fallback
+        notionalValueUsd,
         undefined, // stopLossPrice
         undefined, // takeProfitPrice
         true, // isClosePosition
-        exactBaseAssetAmountForAPI, // exact base asset amount (human readable) for API
+        exactBaseAssetAmountForAPI,
       );
 
-      console.log(`✅ Position closed successfully. Cancelled ${cancelledOrdersCount} TP/SL orders and closed position.`);
+      console.log(`✅ Position closed successfully! Processing TP/SL cleanup...`);
+
+      // STEP 2: Cancel TP/SL orders in background (non-blocking)
+      // This runs asynchronously without blocking the user
+      this.cancelTPSLOrdersInBackground(marketIndex).catch(error => {
+        console.warn(`Background TP/SL cancellation error:`, error);
+      });
+
+      // Return immediately with success - user doesn't wait for TP/SL cancellation
       return result;
     } catch (error) {
       console.error(`❌ Error closing position for market ${marketIndex}:`, error);

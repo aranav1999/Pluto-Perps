@@ -45,6 +45,7 @@ interface LineGraphProps {
   executionColor?: string;
   userAvatar?: any;
   isLoading?: boolean;
+  isLive?: boolean;
   onPriceHover?: (price: number | null, timestamp?: number) => void;
 }
 
@@ -113,6 +114,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
   userAvatar,
   executionColor = COLORS.brandGreen,
   isLoading = false,
+  isLive = false,
   onPriceHover,
 }) => {
   const chartHeight = 220;
@@ -133,6 +135,71 @@ const LineGraph: React.FC<LineGraphProps> = ({
   // Haptic feedback refs
   const currentPointIndexRef = useRef<number>(-1);
   const lastHapticPositionRef = useRef<number>(-1);
+
+  // Live animation for last point with forced re-renders
+  const [lastPointScale, setLastPointScale] = useState(1);
+  const [, forceRender] = useState(0);
+  const animationStartTime = useRef<number | null>(null);
+  const isAnimating = useRef(false);
+
+  // Start animation immediately when isLive changes to true
+  useEffect(() => {
+    if (isLive) {
+      setLastPointScale(1.1); // Start with slight scale to show immediate feedback
+      forceRender(prev => prev + 1);
+    }
+  }, [isLive]);
+
+    // Fast continuous animation when live
+  useEffect(() => {
+    let animationFrame: number;
+    
+    if (isLive) {
+      isAnimating.current = true;
+      animationStartTime.current = null; // Reset start time
+      
+      const animate = (timestamp: number) => {
+        if (!isAnimating.current) return;
+        
+        if (!animationStartTime.current) {
+          animationStartTime.current = timestamp;
+        }
+        
+        // Calculate elapsed time in seconds
+        const elapsed = (timestamp - animationStartTime.current) / 1000;
+        
+        // Fast pulsing animation - 0.8 second cycle
+        const cycle = (elapsed % 0.8) / 0.8; // 0 to 1 over 0.8 seconds
+        const pingPong = cycle < 0.5 ? cycle * 2 : (1 - cycle) * 2; // 0 to 1 to 0
+        
+        // Convert to scale range: 1.0 to 1.2 for visible effect
+        const scale = 1 + (pingPong * 0.2); // 1.0 to 1.2
+        
+        setLastPointScale(scale);
+        // Force component re-render to ensure Skia Canvas updates
+        forceRender(prev => prev + 1);
+        
+        // Continue animation
+        animationFrame = requestAnimationFrame(animate);
+      };
+      
+      // Start animation immediately
+      animationFrame = requestAnimationFrame(animate);
+    } else {
+      // Stop animation and reset
+      isAnimating.current = false;
+      setLastPointScale(1);
+      animationStartTime.current = null;
+      forceRender(prev => prev + 1);
+    }
+
+    return () => {
+      isAnimating.current = false;
+      if (animationFrame) {
+        cancelAnimationFrame(animationFrame);
+      }
+    };
+  }, [isLive]);
 
   // Data management
   const currentData = useRef(data);
@@ -465,24 +532,33 @@ const LineGraph: React.FC<LineGraphProps> = ({
               
               {/* Data points */}
               {chartPoints.map((point, index) => {
-                // Last point indicator
+                // Last point indicator with live animation
                 if (index === chartPoints.length - 1) {
+                  const baseRadius = isLive ? 4 : 6; // Smaller when live
+                  // Use direct scale value for smooth rendering
+                  const animatedRadius = baseRadius * lastPointScale;
+                  
                   return (
                     <Group key={`last-${index}`}>
+                      {/* Single filled circle - brand blue color */}
                       <Circle
                         cx={point.x}
                         cy={point.y}
-                        r={6}
-                        color={COLORS.background}
+                        r={animatedRadius}
+                        color={COLORS.brandBlue}
                       />
-                      <Circle
-                        cx={point.x}
-                        cy={point.y}
-                        r={6}
-                        style="stroke"
-                        color={COLORS.brandBlue} // Back to original brand blue
-                        strokeWidth={2}
-                      />
+                      {/* Subtle outer glow when live */}
+                      {isLive && (
+                        <Circle
+                          cx={point.x}
+                          cy={point.y}
+                          r={animatedRadius + 2}
+                          style="stroke"
+                          color={COLORS.brandBlue}
+                          strokeWidth={0.5}
+                          opacity={0.15}
+                        />
+                      )}
                     </Group>
                   );
                 }
@@ -591,6 +667,7 @@ export default React.memo(LineGraph, (prev, next) => {
   if (prev.executionTimestamp !== next.executionTimestamp) return false;
   if (prev.width !== next.width) return false;
   if (prev.isLoading !== next.isLoading) return false;
+  if (prev.isLive !== next.isLive) return false;
   if (prev.onPriceHover !== next.onPriceHover) return false;
   if (JSON.stringify(prev.data) !== JSON.stringify(next.data)) return false;
 

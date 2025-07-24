@@ -31,7 +31,13 @@ import {
     formatPriceChange,
     getGraphData,
     formatRealtimeVolume,
-    formatAuthorityStatus
+    formatAuthorityStatus,
+    mergeHistoricalWithLiveData,
+    extractChartValues,
+    extractChartTimestamps,
+    createUpdateThrottle,
+    isSignificantPriceChange,
+    ChartDataPoint
 } from '@/modules/data-module/utils/tokenDetailsFormatters';
 import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
@@ -216,6 +222,185 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
     const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
+    
+    // State for live chart data management
+    const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
+    const [lastLivePrice, setLastLivePrice] = useState<number | null>(null);
+
+    // Create throttled update function for live data (max 1 update per 2 seconds)
+    const throttledChartUpdate = useMemo(() => createUpdateThrottle(2000), []);
+
+    // Merge historical and live data for chart display with debugging
+    const chartData = useMemo(() => {
+        console.log('📊 chartData useMemo triggered:', {
+            priceHistoryLength: priceHistory?.length || 0,
+            currentPrice: realtimeData?.currentPrice,
+            lastUpdate: realtimeData?.lastUpdate,
+            isLive: realtimeData?.isLive,
+            selectedTimeframe,
+            token: token.symbol
+        });
+
+        // Handle edge case: no historical data but live data available
+        if ((!priceHistory || priceHistory.length === 0) && 
+            realtimeData?.currentPrice && 
+            realtimeData?.isLive) {
+            console.log('📊 No historical data available, using live data only for:', token.symbol);
+            const result = mergeHistoricalWithLiveData(
+                [], // Empty historical data
+                realtimeData.currentPrice,
+                realtimeData.lastUpdate || undefined
+            );
+            console.log('📊 Live-only chart data generated:', result.length, 'points');
+            return result;
+        }
+
+        // Standard case: merge historical with live data
+        if (priceHistory && priceHistory.length > 0) {
+            const merged = mergeHistoricalWithLiveData(
+                priceHistory,
+                realtimeData?.currentPrice,
+                realtimeData?.lastUpdate || undefined
+            );
+            console.log('📊 Merged chart data generated:', {
+                originalHistoricalPoints: priceHistory.length,
+                mergedPoints: merged.length,
+                hasLiveData: !!realtimeData?.currentPrice,
+                lastMergedPrice: merged[merged.length - 1]?.value
+            });
+            return merged;
+        }
+
+        // Fallback: no data available
+        console.log('📊 No chart data available');
+        return [];
+    }, [
+        priceHistory, 
+        realtimeData?.currentPrice, 
+        realtimeData?.lastUpdate,
+        realtimeData?.isLive,
+        selectedTimeframe,
+        token.symbol
+    ]);
+
+    // Extract chart values and timestamps for LineGraph with debugging
+    const { chartValues, chartTimestamps } = useMemo(() => {
+        console.log('📊 chartValues useMemo triggered:', {
+            chartDataLength: chartData?.length || 0,
+            firstPoint: chartData?.[0],
+            lastPoint: chartData?.[chartData?.length - 1]
+        });
+
+        if (!chartData || chartData.length === 0) {
+            console.log('📊 No chart data to extract values from');
+            return { chartValues: [], chartTimestamps: [] };
+        }
+
+        const values = extractChartValues(chartData);
+        const timestamps = extractChartTimestamps(chartData);
+        
+        const result = {
+            chartValues: getGraphData(values), // Apply existing smoothing logic
+            chartTimestamps: timestamps
+        };
+
+        console.log('📊 Chart values extracted:', {
+            originalValues: values.length,
+            processedValues: result.chartValues.length,
+            lastValue: result.chartValues[result.chartValues.length - 1],
+            timestamps: result.chartTimestamps.length
+        });
+
+        return result;
+    }, [chartData]);
+
+    // Debug chartValues changes to track data flow to LineGraph
+    useEffect(() => {
+        console.log('📊 chartValues changed - LineGraph should update:', {
+            valuesLength: chartValues.length,
+            timestampsLength: chartTimestamps.length,
+            lastValue: chartValues[chartValues.length - 1],
+            token: token.symbol
+        });
+    }, [chartValues, chartTimestamps, token.symbol]);
+
+    // Enhanced debugging for real-time data flow
+    useEffect(() => {
+        console.log('📊 TokenDetailsSheet: realtimeData changed:', {
+            hasRealtimeData: !!realtimeData,
+            currentPrice: realtimeData?.currentPrice,
+            lastUpdate: realtimeData?.lastUpdate,
+            isLive: realtimeData?.isLive,
+            token: token.symbol,
+            lastLivePrice
+        });
+    }, [realtimeData, token.symbol, lastLivePrice]);
+
+    // Handle live price updates with improved logic 
+    useEffect(() => {
+        if (!realtimeData) {
+            console.log('📊 No realtime data available for:', token.symbol);
+            return;
+        }
+
+        const { currentPrice, lastUpdate, isLive } = realtimeData;
+        
+        // Only process live updates if we have valid real-time data and WebSocket is connected
+        if (currentPrice && 
+            lastUpdate && 
+            isLive &&
+            typeof currentPrice === 'number' &&
+            currentPrice > 0) {
+            
+            console.log('📊 Processing live price update:', {
+                currentPrice,
+                lastLivePrice,
+                significant: !lastLivePrice || isSignificantPriceChange(lastLivePrice, currentPrice, 0.001),
+                token: token.symbol
+            });
+            
+            // Check if the price change is significant enough to update
+            const shouldUpdate = !lastLivePrice || 
+                isSignificantPriceChange(lastLivePrice, currentPrice, 0.001);
+            
+            if (shouldUpdate) {
+                // Remove throttling temporarily to test immediate updates
+                setLastLivePrice(currentPrice);
+                console.log('✅ Live price updated in chart:', {
+                    price: currentPrice,
+                    timestamp: lastUpdate,
+                    token: token.symbol,
+                    isLive
+                });
+            }
+        } else if (!isLive && lastLivePrice) {
+            // WebSocket disconnected, clear live data to prevent stale updates
+            console.log('📊 WebSocket disconnected, clearing live chart data for:', token.symbol);
+            setLastLivePrice(null);
+        }
+    }, [
+        realtimeData?.currentPrice, 
+        realtimeData?.lastUpdate, 
+        realtimeData?.isLive,
+        lastLivePrice, 
+        token.symbol
+    ]);
+
+    // Clear live data when timeframe changes to prevent mixing with new historical data
+    useEffect(() => {
+        setLastLivePrice(null);
+        setMergedChartData([]);
+    }, [selectedTimeframe]);
+
+    // Cleanup on component unmount or when modal becomes invisible
+    useEffect(() => {
+        if (!visible) {
+            setLastLivePrice(null);
+            setMergedChartData([]);
+        }
+    }, [visible]);
+
+
 
     // Debug real-time data updates
     useEffect(() => {
@@ -238,6 +423,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const swapButtonScale = useRef(new Animated.Value(1)).current;
     const sectionsOpacity = useRef(new Animated.Value(0)).current;
     const sectionsTranslateY = useRef(new Animated.Value(20)).current;
+
 
     // Handle price hover from graph
     const handlePriceHover = (price: number | null, timestamp?: number) => {
@@ -569,6 +755,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     {/* Chart Section */}
                     <View style={styles.chartSection}>
                         <View style={styles.chartContainer}>
+
                             <View style={styles.graphWrapper}>
                                 {/* Chart Skeleton - Always rendered but with opacity animation */}
                                 <Animated.View style={{
@@ -582,7 +769,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </Animated.View>
 
                                 {/* Actual Chart - Always rendered but with opacity animation */}
-                                {priceHistory.length > 0 ? (
+                                {chartValues.length > 0 ? (
                                     <Animated.View style={{
                                         position: 'absolute',
                                         width: '100%',
@@ -591,10 +778,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                         zIndex: loading ? 1 : 2
                                     }}>
                                         <LineGraph
-                                            data={getGraphData(priceHistory.map(item => item.value))}
+                                            data={chartValues}
                                             width={width}
-                                            timestamps={getTimestamps()}
+                                            timestamps={chartTimestamps}
                                             onPriceHover={handlePriceHover}
+                                            isLive={realtimeData?.isLive || false}
+                                            key={`chart-${chartValues.length}-${chartValues[chartValues.length - 1]}`}
                                         />
                                     </Animated.View>
                                 ) : !loading ? (
