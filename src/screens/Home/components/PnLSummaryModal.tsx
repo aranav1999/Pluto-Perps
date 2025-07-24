@@ -80,7 +80,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
   const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const confettiRef = useRef<LottieView>(null);
   const cardRef = useRef<View>(null);
-  
+
   // Simple confetti effect using scale animation
   const confettiScale = useRef(new Animated.Value(0)).current;
 
@@ -114,7 +114,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
   useEffect(() => {
     if (isVisible && position) {
       setShowContent(true);
-      
+
       // Entrance animation
       Animated.parallel([
         Animated.timing(fadeAnim, {
@@ -164,7 +164,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
       setShowContent(false);
     }
 
-    return () => {};
+    return () => { };
   }, [isVisible, position]);
 
   const handleClose = () => {
@@ -247,7 +247,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
       onRequestClose={handleClose}
     >
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
-      
+
       {/* Background overlay */}
       <Animated.View
         style={[
@@ -258,7 +258,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
         ]}
       >
         <BlurView intensity={20} tint="dark" style={styles.blurOverlay} />
-        
+
         {/* Confetti animation for positive PnL */}
         {isPositivePnL && (
           <LottieView
@@ -296,15 +296,15 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
             </TouchableOpacity>
 
             {/* Share button */}
-            <TouchableOpacity 
-              style={styles.shareButton} 
+            <TouchableOpacity
+              style={styles.shareButton}
               onPress={handleShare}
               disabled={isSharing}
             >
-              <Icons.ShareIdle 
-                width={20} 
-                height={20} 
-                color={isSharing ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.7)"} 
+              <Icons.ShareIdle
+                width={20}
+                height={20}
+                color={isSharing ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.7)"}
               />
             </TouchableOpacity>
 
@@ -337,7 +337,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                 <Text
                   style={[
                     styles.pnlPercentage,
-                    { 
+                    {
                       color: isPositivePnL ? '#00FF87' : '#FF453A',
                     }
                   ]}
@@ -347,7 +347,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                 <Text
                   style={[
                     styles.pnlValue,
-                    { 
+                    {
                       color: isPositivePnL ? '#00FF87' : '#FF453A',
                     }
                   ]}
@@ -382,19 +382,22 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
                   <Text style={styles.brandSubtitle}>plutomobile.app</Text>
                 </View>
               </View>
-              
+
               {/* QR Code */}
               <View style={styles.qrContainer}>
                 <View style={styles.qrCode}>
                   <QRCodeStyled
                     data="https://plutomobile.app/"
-                    style={{ width: 44, height: 44 }}
-                    padding={1}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      backgroundColor: '#FFFFFF',
+                      padding: 1
+                    }}
                     pieceSize={1.8}
                     pieceBorderRadius={0.3}
                     isPiecesGlued
                     color={'#000000'}
-                    backgroundColor={'#FFFFFF'}
                   />
                 </View>
               </View>
