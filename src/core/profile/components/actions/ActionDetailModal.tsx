@@ -489,12 +489,11 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                               : COLORS.errorRed
                           }
                         ]}>
-                          {transactionDetails.direction === 'IN' ? '+' : '-'}
-                          {transactionDetails.transferInfo.amount.toFixed(4)}
+                          {`${transactionDetails.direction === 'IN' ? '+' : '-'}${transactionDetails.transferInfo.amount.toFixed(4)}`}
                         </Text>
                         {transactionDetails.transferInfo.usdValue > 0 && (
                           <Text style={styles.tokenUsdValue}>
-                            ${transactionDetails.transferInfo.usdValue.toFixed(2)}
+                            {`$${transactionDetails.transferInfo.usdValue.toFixed(2)}`}
                           </Text>
                         )}
                         <Text style={styles.tokenPrice}>
@@ -583,10 +582,10 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                           {(transactionDetails.inputToken.amount || 0).toFixed(4)}
                         </Text>
                         <Text style={styles.tokenUsdValue}>
-                          ${(transactionDetails.inputToken.usdValue || 0).toFixed(2)}
+                          {`$${(transactionDetails.inputToken.usdValue || 0).toFixed(2)}`}
                         </Text>
                         <Text style={styles.tokenPrice}>
-                          @ ${(transactionDetails.inputToken.price || 0).toFixed(6)}
+                          {`@ $${(transactionDetails.inputToken.price || 0).toFixed(6)}`}
                         </Text>
                       </View>
                     </View>
@@ -620,10 +619,10 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                           {(transactionDetails.outputToken.amount || 0).toFixed(4)}
                         </Text>
                         <Text style={styles.tokenUsdValue}>
-                          ${(transactionDetails.outputToken.usdValue || 0).toFixed(2)}
+                          {`$${(transactionDetails.outputToken.usdValue || 0).toFixed(2)}`}
                         </Text>
                         <Text style={styles.tokenPrice}>
-                          @ ${(transactionDetails.outputToken.price || 0).toFixed(6)}
+                          {`@ $${(transactionDetails.outputToken.price || 0).toFixed(6)}`}
                         </Text>
                       </View>
                     </View>
@@ -671,7 +670,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                             {t('actionDetail.priceLabel', { symbol: transactionDetails.inputToken.symbol })}
                           </Text>
                           <Text style={styles.priceValue}>
-                            ${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}
+                            {`$${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}`}
                           </Text>
                         </View>
                         <View style={styles.priceItem}>
@@ -679,7 +678,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                             {t('actionDetail.priceLabel', { symbol: transactionDetails.outputToken.symbol })}
                           </Text>
                           <Text style={styles.priceValue}>
-                            ${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}
+                            {`$${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}`}
                           </Text>
                         </View>
                       </View>
@@ -703,19 +702,167 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 </View>
               )}
 
+              {/* Enhanced Perp Order Details */}
+              {isPerpOrder && transactionDetails?.orderInfo && (
+                <View style={styles.perpOrderSection}>
+                  <Text style={styles.sectionTitle}>Order Details</Text>
+                  
+                  <View style={styles.perpSummaryCard}>
+                    <View style={styles.perpSummaryHeader}>
+                      <View style={styles.perpDirectionContainer}>
+                        <Text style={[
+                          styles.perpDirection,
+                          { color: transactionDetails.orderInfo.direction === 'long' ? COLORS.successGreen : COLORS.errorRed }
+                        ]}>
+                          {(transactionDetails.orderInfo.direction || 'unknown').toUpperCase()}
+                        </Text>
+                        <Text style={styles.perpOrderType}>
+                          {transactionDetails.orderInfo.type || 'Unknown'}
+                        </Text>
+                      </View>
+                      <View style={styles.perpStatusContainer}>
+                        <Text style={[
+                          styles.perpStatus,
+                          { 
+                            color: transactionDetails.orderInfo.status === 'Filled' ? COLORS.successGreen : 
+                                   transactionDetails.orderInfo.status === 'Cancelled' ? COLORS.errorRed : COLORS.brandBlue
+                          }
+                        ]}>
+                          {transactionDetails.orderInfo.status || 'Unknown'}
+                        </Text>
+                      </View>
+                    </View>
+                    
+                    <View style={styles.perpMarketInfo}>
+                      <Text style={styles.perpMarketSymbol}>
+                        {transactionDetails.orderInfo.marketSymbol || 'Unknown Market'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.perpDetailsGrid}>
+                    <View style={styles.perpDetailRow}>
+                      <Text style={styles.perpDetailLabel}>Order Size</Text>
+                      <Text style={styles.perpDetailValue}>
+                        {`${(transactionDetails.orderInfo.amount || 0).toFixed(4)} ${action.base?.symbol || 'Units'}`}
+                      </Text>
+                    </View>
+
+                    {(transactionDetails.orderInfo.amountFilled || 0) > 0 && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Filled Amount</Text>
+                        <View style={styles.perpValueContainer}>
+                          <Text style={styles.perpDetailValue}>
+                            {`${(transactionDetails.orderInfo.amountFilled || 0).toFixed(4)} ${action.base?.symbol || 'Units'}`}
+                          </Text>
+                          {(transactionDetails.orderInfo.amount || 0) > 0 && (
+                            <Text style={styles.perpFillPercentage}>
+                              {`(${(((transactionDetails.orderInfo.amountFilled || 0) / (transactionDetails.orderInfo.amount || 1)) * 100).toFixed(1)}%)`}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    )}
+
+                    {(transactionDetails.orderInfo.price || 0) > 0 && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Entry Price</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {`$${(transactionDetails.orderInfo.price || 0).toFixed(4)}`}
+                        </Text>
+                      </View>
+                    )}
+
+                    {(action.quote_amount_filled || 0) > 0 && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Order Value</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {`$${(action.quote_amount_filled || 0).toFixed(2)}`}
+                        </Text>
+                      </View>
+                    )}
+
+                    {action.drift_data?.triggerPrice && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Trigger Price</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {`$${(action.drift_data.triggerPrice || 0).toFixed(4)}`}
+                        </Text>
+                      </View>
+                    )}
+
+                    {action.drift_data?.auctionStartPrice && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Auction Start Price</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {`$${(action.drift_data.auctionStartPrice || 0).toFixed(4)}`}
+                        </Text>
+                      </View>
+                    )}
+
+                    {(action.drift_data?.reduceOnly || action.drift_data?.postOnly || action.drift_data?.immediateOrCancel) && (
+                      <View style={styles.perpFlagsContainer}>
+                        {action.drift_data?.reduceOnly && (
+                          <View style={styles.perpFlag}>
+                            <Text style={styles.perpFlagText}>Reduce Only</Text>
+                          </View>
+                        )}
+                        {action.drift_data?.postOnly && (
+                          <View style={styles.perpFlag}>
+                            <Text style={styles.perpFlagText}>Post Only</Text>
+                          </View>
+                        )}
+                        {action.drift_data?.immediateOrCancel && (
+                          <View style={styles.perpFlag}>
+                            <Text style={styles.perpFlagText}>IOC</Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+
+                    {action.drift_data?.orderId && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Order ID</Text>
+                        <TouchableOpacity
+                          onPress={() => copyToClipboard(action.drift_data.orderId.toString(), 'orderId')}
+                          style={styles.addressContainer}
+                        >
+                          <Text style={[styles.perpDetailValue, { color: COLORS.brandBlue }]}>
+                            {`#${action.drift_data.orderId}`}
+                          </Text>
+                          <FontAwesome5
+                            name={copiedAddress === 'orderId' ? 'check' : 'copy'}
+                            size={12}
+                            color={copiedAddress === 'orderId' ? '#4caf50' : COLORS.brandBlue}
+                            style={styles.copyIcon}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {action.drift_data?.marketIndex !== undefined && (
+                      <View style={styles.perpDetailRow}>
+                        <Text style={styles.perpDetailLabel}>Market Index</Text>
+                        <Text style={styles.perpDetailValue}>
+                          {action.drift_data.marketIndex}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              )}
+
               {/* Transaction Details */}
               <View style={styles.detailsSection}>
                 <Text style={styles.sectionTitle}>{t('actionDetail.details')}</Text>
 
                 {/* Fee or Trade Value */}
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>
-                    {isPerpOrder ? 'Trade Value' : t('actionDetail.fee')}
-                  </Text>
-                  <Text style={styles.detailValue}>
-                    {isPerpOrder ? fee : `${fee} SOL`}
-                  </Text>
-                </View>
+                {!isPerpOrder && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>{t('actionDetail.fee')}</Text>
+                    <Text style={styles.detailValue}>{`${fee} SOL`}</Text>
+                  </View>
+                )}
 
                 {/* Pool/Program Address from Birdeye */}
                 {transactionDetails?.dexInfo?.poolAddress && (
@@ -809,8 +956,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                       {action.instructions.map((instr: any, idx: number) => (
                         <View key={idx} style={styles.instructionItem}>
                           <Text style={styles.instructionProgram}>
-                            {t('actionDetail.program')}:{' '}
-                            {instr.programId || instr.program || 'Unknown'}
+                            {`${t('actionDetail.program')}: ${instr.programId || instr.program || 'Unknown'}`}
                           </Text>
                           <View style={styles.instructionData}>
                             <Text style={styles.instructionDataText}>
