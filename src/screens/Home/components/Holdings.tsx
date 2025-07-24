@@ -51,7 +51,7 @@ interface HoldingsProps {
   perpBalance: number;
   balanceSectionLoading: boolean;
   // Position closing props
-  onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
+  onClosePosition: (marketIndex: number, positionData?: any) => Promise<{ success: boolean; message?: string }>;
   getClosingStatusForPosition: (marketIndex: number) => 'closing' | 'processing' | 'finalizing' | 'updating' | undefined;
   onDismissClosingStatus: () => void;
   onRefreshClosingStatus: () => Promise<void>;
@@ -338,7 +338,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               position={position}
               index={index}
               isLast={index === positions.length - 1}
-              onClosePosition={onClosePosition}
+              onClosePosition={(marketIndex) => {
+                console.log('🟠 Holdings: onClosePosition called with marketIndex:', marketIndex, 'position:', position.market);
+                return onClosePosition(marketIndex, position);
+              }}
               formatUsd={formatUsd}
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}

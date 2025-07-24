@@ -29,6 +29,7 @@ import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
+import { PnLSummaryModal } from './components/PnLSummaryModal';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -108,6 +109,10 @@ export default function HomeScreen() {
   } | null>(null);
   const closingPositionPollingRef = useRef<NodeJS.Timeout | null>(null);
 
+  // PnL Summary Modal state - completely independent of existing logic
+  const [pnlModalVisible, setPnlModalVisible] = useState(false);
+  const [closedPositionData, setClosedPositionData] = useState<any>(null);
+
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
   const netWorthOpacity = useRef(new Animated.Value(0)).current;
@@ -123,7 +128,7 @@ export default function HomeScreen() {
   const { driftService, isInitializing: isDriftInitializing } = useDrift();
 
   // Perps positions hook for closing positions
-  const { handleClosePosition: handleClosePositionHook } = usePerpsPositions();
+  const { handleClosePosition: handleClosePositionHook, positions } = usePerpsPositions();
 
   // Get portfolio data from Redux state with memoized selectors
   const portfolioState = useAppSelector((state) => state.portfolio);
@@ -533,16 +538,19 @@ export default function HomeScreen() {
 
   // Helper functions for perps data
   const formatUsd = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return '$0.00';
     return `$${Math.abs(value).toFixed(2)}`;
   };
 
   const getProfitColor = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
     if (value > 0) return '#34C759';
-    if (value < 0) return '#FF3B30';
+    if (value < 0) return '#FF453A'; // Brighter red for better visibility
     return COLORS.greyMid;
   };
 
   const getProfitPrefix = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return '';
     if (value > 0) return '+';
     if (value < 0) return '-';
     return '';
@@ -612,8 +620,32 @@ export default function HomeScreen() {
   };
 
   // Comprehensive position closing handler with state management and polling
-  const handleClosePosition = async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
-    console.log('🟡 HomeScreen handleClosePosition called with marketIndex:', marketIndex);
+  const handleClosePosition = async (marketIndex: number, positionData?: any): Promise<{ success: boolean; message?: string }> => {
+    console.log('🟡 HomeScreen handleClosePosition called with:', { 
+      marketIndex, 
+      hasPositionData: !!positionData,
+      positionMarket: positionData?.market,
+      positionPnL: positionData?.pnlValue 
+    });
+
+    // 🎯 ZERO-DISRUPTION: Use position data passed from component or fallback to finding it
+    let positionToClose = positionData;
+    if (!positionToClose) {
+      try {
+        console.log('🔍 DEBUG: No position data passed, searching in positions array:', positions?.length, positions?.map(p => ({ marketIndex: p.marketIndex, market: p.market })));
+        positionToClose = positions.find(p => p.marketIndex === marketIndex);
+      } catch (error) {
+        console.warn('⚠️ Failed to find position data for PnL modal (non-critical):', error);
+      }
+    }
+    console.log('📊 Position data for PnL modal:', {
+      marketIndex,
+      found: !!positionToClose,
+      market: positionToClose?.market,
+      pnlValue: positionToClose?.pnlValue,
+      pnlPercentage: positionToClose?.pnlPercentage,
+      source: positionData ? 'passed-from-component' : 'found-in-array'
+    });
 
     try {
       // Clear any existing polling to prevent conflicts
@@ -700,6 +732,23 @@ export default function HomeScreen() {
                   if (closingPositionPollingRef.current) {
                     clearTimeout(closingPositionPollingRef.current);
                     closingPositionPollingRef.current = null;
+                  }
+
+                  // 🎯 ZERO-DISRUPTION: Show PnL modal if position data was captured
+                  try {
+                    if (positionToClose) {
+                      console.log('🎉 Showing PnL summary modal for closed position:', {
+                        market: positionToClose.market,
+                        pnlValue: positionToClose.pnlValue,
+                        pnlPercentage: positionToClose.pnlPercentage
+                      });
+                      setClosedPositionData(positionToClose);
+                      setPnlModalVisible(true);
+                    } else {
+                      console.warn('⚠️ No position data available for PnL modal');
+                    }
+                  } catch (error) {
+                    console.warn('⚠️ Failed to show PnL modal (non-critical):', error);
                   }
 
                   showToast('Position closed successfully', false, false, true);
@@ -1008,6 +1057,19 @@ export default function HomeScreen() {
         onHide={hideToast}
         showLoading={toastShowLoading}
         autoHide={!toastShowLoading} // Don't auto-hide when loading
+      />
+
+      {/* 🎯 ZERO-DISRUPTION: PnL Summary Modal - completely independent */}
+      <PnLSummaryModal
+        isVisible={pnlModalVisible}
+        position={closedPositionData}
+        onClose={() => {
+          setPnlModalVisible(false);
+          setClosedPositionData(null);
+        }}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
       />
     </View>
   );

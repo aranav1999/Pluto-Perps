@@ -16,6 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
+import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -260,6 +261,28 @@ const PerpsScreen = () => {
     status: 'closing' | 'processing' | 'finalizing' | 'updating';
   } | undefined>(undefined);
 
+  // PnL Summary Modal state - completely independent
+  const [pnlModalVisible, setPnlModalVisible] = useState(false);
+  const [closedPositionData, setClosedPositionData] = useState<any>(null);
+
+  // Helper functions for PnL modal
+  const formatUsd = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return '$0.00';
+    return `$${Math.abs(value).toFixed(2)}`;
+  };
+  const getProfitColor = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
+    if (value > 0) return '#34C759';
+    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    return COLORS.greyMid;
+  };
+  const getProfitPrefix = (value: number): string => {
+    if (isNaN(value) || value === null || value === undefined) return '';
+    if (value > 0) return '+';
+    if (value < 0) return '-';
+    return '';
+  };
+
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
@@ -483,9 +506,12 @@ const PerpsScreen = () => {
     console.log('🟡 PerpsScreen handleClosePosition called with marketIndex:', marketIndex);
 
     try {
-      // Find the position to get its details
+      // Find the position to get its details and capture for PnL modal
       const targetPosition = positions.find(p => p.marketIndex === marketIndex);
       console.log('🟡 Target position found:', targetPosition);
+      
+      // 🎯 Capture position data for PnL modal
+      const positionDataForModal = targetPosition ? { ...targetPosition } : null;
 
       if (!targetPosition) {
         console.log('🟡 Position not found for marketIndex:', marketIndex);
@@ -577,6 +603,23 @@ const PerpsScreen = () => {
 
                 // Clear closing state
                 setClosingPositionInfo(undefined);
+
+                // 🎯 Show PnL modal if position data was captured
+                try {
+                  if (positionDataForModal) {
+                    console.log('🎉 Showing PnL summary modal for closed position:', {
+                      market: positionDataForModal.market,
+                      pnlValue: positionDataForModal.pnlValue,
+                      pnlPercentage: positionDataForModal.pnlPercentage
+                    });
+                    setClosedPositionData(positionDataForModal);
+                    setPnlModalVisible(true);
+                  } else {
+                    console.warn('⚠️ No position data available for PnL modal');
+                  }
+                } catch (error) {
+                  console.warn('⚠️ Failed to show PnL modal (non-critical):', error);
+                }
 
                 // Show success message
                 showToast('Position closed successfully!', false, false, true);
@@ -1346,6 +1389,19 @@ const PerpsScreen = () => {
       />
 
       {/* Toast removed - now handled globally in App.tsx */}
+
+      {/* 🎯 PnL Summary Modal - completely independent */}
+      <PnLSummaryModal
+        isVisible={pnlModalVisible}
+        position={closedPositionData}
+        onClose={() => {
+          setPnlModalVisible(false);
+          setClosedPositionData(null);
+        }}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+      />
     </View>
   );
 };
