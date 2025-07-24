@@ -31,7 +31,13 @@ import {
     formatPriceChange,
     getGraphData,
     formatRealtimeVolume,
-    formatAuthorityStatus
+    formatAuthorityStatus,
+    mergeHistoricalWithLiveData,
+    extractChartValues,
+    extractChartTimestamps,
+    createUpdateThrottle,
+    isSignificantPriceChange,
+    ChartDataPoint
 } from '@/modules/data-module/utils/tokenDetailsFormatters';
 import RiskAnalysisSection from './RiskAnalysisSection';
 import LineGraph from '@/core/shared-ui/TradeCard/LineGraph';
@@ -131,27 +137,10 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
             height,
             justifyContent: 'center',
             alignItems: 'center',
-            backgroundColor: COLORS.lightBackground,
+            backgroundColor: COLORS.background,
             opacity: fadeAnim,
             overflow: 'hidden'
         }}>
-            {/* Shimmer overlay */}
-            <Animated.View
-                style={{
-                    position: 'absolute',
-                    width: width * 0.3,
-                    height: '100%',
-                    transform: [{ translateX: shimmerTranslateX }],
-                }}
-            >
-                <LinearGradient
-                    colors={['transparent', 'rgba(142, 142, 147, 0.1)', 'transparent']}
-                    style={{ flex: 1 }}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                />
-            </Animated.View>
-
             <Svg width={width} height={height}>
                 <Defs>
                     <SvgLinearGradient id="skeletonGradient" x1="0" y1="0" x2="1" y2="0">
@@ -232,6 +221,186 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // State for tracking hovered price from graph
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
+    const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
+    
+    // State for live chart data management
+    const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
+    const [lastLivePrice, setLastLivePrice] = useState<number | null>(null);
+
+    // Create throttled update function for live data (max 1 update per 2 seconds)
+    const throttledChartUpdate = useMemo(() => createUpdateThrottle(2000), []);
+
+    // Merge historical and live data for chart display with debugging
+    const chartData = useMemo(() => {
+        console.log('📊 chartData useMemo triggered:', {
+            priceHistoryLength: priceHistory?.length || 0,
+            currentPrice: realtimeData?.currentPrice,
+            lastUpdate: realtimeData?.lastUpdate,
+            isLive: realtimeData?.isLive,
+            selectedTimeframe,
+            token: token.symbol
+        });
+
+        // Handle edge case: no historical data but live data available
+        if ((!priceHistory || priceHistory.length === 0) && 
+            realtimeData?.currentPrice && 
+            realtimeData?.isLive) {
+            console.log('📊 No historical data available, using live data only for:', token.symbol);
+            const result = mergeHistoricalWithLiveData(
+                [], // Empty historical data
+                realtimeData.currentPrice,
+                realtimeData.lastUpdate || undefined
+            );
+            console.log('📊 Live-only chart data generated:', result.length, 'points');
+            return result;
+        }
+
+        // Standard case: merge historical with live data
+        if (priceHistory && priceHistory.length > 0) {
+            const merged = mergeHistoricalWithLiveData(
+                priceHistory,
+                realtimeData?.currentPrice,
+                realtimeData?.lastUpdate || undefined
+            );
+            console.log('📊 Merged chart data generated:', {
+                originalHistoricalPoints: priceHistory.length,
+                mergedPoints: merged.length,
+                hasLiveData: !!realtimeData?.currentPrice,
+                lastMergedPrice: merged[merged.length - 1]?.value
+            });
+            return merged;
+        }
+
+        // Fallback: no data available
+        console.log('📊 No chart data available');
+        return [];
+    }, [
+        priceHistory, 
+        realtimeData?.currentPrice, 
+        realtimeData?.lastUpdate,
+        realtimeData?.isLive,
+        selectedTimeframe,
+        token.symbol
+    ]);
+
+    // Extract chart values and timestamps for LineGraph with debugging
+    const { chartValues, chartTimestamps } = useMemo(() => {
+        console.log('📊 chartValues useMemo triggered:', {
+            chartDataLength: chartData?.length || 0,
+            firstPoint: chartData?.[0],
+            lastPoint: chartData?.[chartData?.length - 1]
+        });
+
+        if (!chartData || chartData.length === 0) {
+            console.log('📊 No chart data to extract values from');
+            return { chartValues: [], chartTimestamps: [] };
+        }
+
+        const values = extractChartValues(chartData);
+        const timestamps = extractChartTimestamps(chartData);
+        
+        const result = {
+            chartValues: getGraphData(values), // Apply existing smoothing logic
+            chartTimestamps: timestamps
+        };
+
+        console.log('📊 Chart values extracted:', {
+            originalValues: values.length,
+            processedValues: result.chartValues.length,
+            lastValue: result.chartValues[result.chartValues.length - 1],
+            timestamps: result.chartTimestamps.length
+        });
+
+        return result;
+    }, [chartData]);
+
+    // Debug chartValues changes to track data flow to LineGraph
+    useEffect(() => {
+        console.log('📊 chartValues changed - LineGraph should update:', {
+            valuesLength: chartValues.length,
+            timestampsLength: chartTimestamps.length,
+            lastValue: chartValues[chartValues.length - 1],
+            token: token.symbol
+        });
+    }, [chartValues, chartTimestamps, token.symbol]);
+
+    // Enhanced debugging for real-time data flow
+    useEffect(() => {
+        console.log('📊 TokenDetailsSheet: realtimeData changed:', {
+            hasRealtimeData: !!realtimeData,
+            currentPrice: realtimeData?.currentPrice,
+            lastUpdate: realtimeData?.lastUpdate,
+            isLive: realtimeData?.isLive,
+            token: token.symbol,
+            lastLivePrice
+        });
+    }, [realtimeData, token.symbol, lastLivePrice]);
+
+    // Handle live price updates with improved logic 
+    useEffect(() => {
+        if (!realtimeData) {
+            console.log('📊 No realtime data available for:', token.symbol);
+            return;
+        }
+
+        const { currentPrice, lastUpdate, isLive } = realtimeData;
+        
+        // Only process live updates if we have valid real-time data and WebSocket is connected
+        if (currentPrice && 
+            lastUpdate && 
+            isLive &&
+            typeof currentPrice === 'number' &&
+            currentPrice > 0) {
+            
+            console.log('📊 Processing live price update:', {
+                currentPrice,
+                lastLivePrice,
+                significant: !lastLivePrice || isSignificantPriceChange(lastLivePrice, currentPrice, 0.001),
+                token: token.symbol
+            });
+            
+            // Check if the price change is significant enough to update
+            const shouldUpdate = !lastLivePrice || 
+                isSignificantPriceChange(lastLivePrice, currentPrice, 0.001);
+            
+            if (shouldUpdate) {
+                // Remove throttling temporarily to test immediate updates
+                setLastLivePrice(currentPrice);
+                console.log('✅ Live price updated in chart:', {
+                    price: currentPrice,
+                    timestamp: lastUpdate,
+                    token: token.symbol,
+                    isLive
+                });
+            }
+        } else if (!isLive && lastLivePrice) {
+            // WebSocket disconnected, clear live data to prevent stale updates
+            console.log('📊 WebSocket disconnected, clearing live chart data for:', token.symbol);
+            setLastLivePrice(null);
+        }
+    }, [
+        realtimeData?.currentPrice, 
+        realtimeData?.lastUpdate, 
+        realtimeData?.isLive,
+        lastLivePrice, 
+        token.symbol
+    ]);
+
+    // Clear live data when timeframe changes to prevent mixing with new historical data
+    useEffect(() => {
+        setLastLivePrice(null);
+        setMergedChartData([]);
+    }, [selectedTimeframe]);
+
+    // Cleanup on component unmount or when modal becomes invisible
+    useEffect(() => {
+        if (!visible) {
+            setLastLivePrice(null);
+            setMergedChartData([]);
+        }
+    }, [visible]);
+
+
 
     // Debug real-time data updates
     useEffect(() => {
@@ -251,11 +420,16 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Animation values for smooth transitions
     const chartFadeAnim = useRef(new Animated.Value(1)).current;
     const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
+    const swapButtonScale = useRef(new Animated.Value(1)).current;
+    const sectionsOpacity = useRef(new Animated.Value(0)).current;
+    const sectionsTranslateY = useRef(new Animated.Value(20)).current;
+
 
     // Handle price hover from graph
     const handlePriceHover = (price: number | null, timestamp?: number) => {
         setHoveredPrice(price);
         setHoveredTimestamp(timestamp || null);
+        setIsGraphInteracting(price !== null); // Track if user is interacting with graph
     };
 
     // Get the display price (hovered price if available, otherwise WebSocket price, then fallback to token price)
@@ -359,6 +533,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         if (visible) {
             panY.setValue(0);
             opacity.setValue(1);
+            sectionsOpacity.setValue(0);
+            sectionsTranslateY.setValue(20);
 
             // Entrance animation
             Animated.parallel([
@@ -373,7 +549,25 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     duration: 200,
                     useNativeDriver: true,
                 })
-            ]).start();
+            ]).start(() => {
+                // Animate sections in after modal is visible
+                Animated.parallel([
+                    Animated.timing(sectionsOpacity, {
+                        toValue: 1,
+                        duration: 400,
+                        delay: 150,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(sectionsTranslateY, {
+                        toValue: 0,
+                        duration: 400,
+                        delay: 150,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    })
+                ]).start();
+            });
         }
     }, [visible]);
 
@@ -416,8 +610,24 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [loading]);
 
-    // Handle swap button press
+    // Handle swap button press with animation
     const handleSwapPress = () => {
+        // Animate button press
+        Animated.sequence([
+            Animated.timing(swapButtonScale, {
+                toValue: 0.95,
+                duration: 100,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+            }),
+            Animated.timing(swapButtonScale, {
+                toValue: 1,
+                duration: 100,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+            })
+        ]).start();
+
         // Close the current modal first
         onClose();
 
@@ -492,9 +702,14 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             <Text style={styles.tokenSymbol}>{token.symbol}</Text>
                         </View>
                         <TouchableOpacity
-                            style={styles.swapButton}
+                            style={[
+                                styles.swapButton,
+                                {
+                                    transform: [{ scale: swapButtonScale }],
+                                }
+                            ]}
                             onPress={handleSwapPress}
-                            activeOpacity={0.8}
+                            activeOpacity={0.9}
                         >
                             <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
                         </TouchableOpacity>
@@ -504,12 +719,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 <ScrollView
                     style={styles.content}
                     showsVerticalScrollIndicator={false}
-                    bounces={false}
+                    bounces={true}
+                    scrollEnabled={!isGraphInteracting}
                 >
-
                     {/* Price Information */}
                     <View style={styles.priceContainer}>
-                        <AnimatedPrice value={displayPrice} style={styles.price} />
+                        <AnimatedPrice 
+                            value={displayPrice} 
+                            style={styles.price} 
+                        />
                         {hoveredTimestamp ? (
                             <View style={styles.timestampContainer}>
                                 <Text style={styles.timestampText}>
@@ -536,8 +754,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
                     {/* Chart Section */}
                     <View style={styles.chartSection}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.priceChart')}</Text>
                         <View style={styles.chartContainer}>
+
                             <View style={styles.graphWrapper}>
                                 {/* Chart Skeleton - Always rendered but with opacity animation */}
                                 <Animated.View style={{
@@ -547,11 +765,11 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     opacity: skeletonFadeAnim,
                                     zIndex: loading ? 2 : 1
                                 }}>
-                                    <ChartSkeleton width={width - 72} height={220} />
+                                    <ChartSkeleton width={width} height={220} />
                                 </Animated.View>
 
                                 {/* Actual Chart - Always rendered but with opacity animation */}
-                                {priceHistory.length > 0 ? (
+                                {chartValues.length > 0 ? (
                                     <Animated.View style={{
                                         position: 'absolute',
                                         width: '100%',
@@ -560,10 +778,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                         zIndex: loading ? 1 : 2
                                     }}>
                                         <LineGraph
-                                            data={getGraphData(priceHistory.map(item => item.value))}
-                                            width={width - 72}
-                                            timestamps={getTimestamps()}
+                                            data={chartValues}
+                                            width={width}
+                                            timestamps={chartTimestamps}
                                             onPriceHover={handlePriceHover}
+                                            isLive={realtimeData?.isLive || false}
+                                            key={`chart-${chartValues.length}-${chartValues[chartValues.length - 1]}`}
                                         />
                                     </Animated.View>
                                 ) : !loading ? (
@@ -609,15 +829,21 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
 
                     {/* Risk Analysis Section */}
-                    <View style={styles.section}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                    <View style={styles.firstSection}>
+                        <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
                         <RiskAnalysisSection tokenAddress={token.address} />
                     </View>
 
                     {/* Info Section */}
-                    <View style={styles.infoSection}>
+                    <Animated.View style={[
+                        styles.infoSection,
+                        {
+                            opacity: sectionsOpacity,
+                            transform: [{ translateY: sectionsTranslateY }],
+                        }
+                    ]}>
                         <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
-                        <View style={styles.infoGrid}>
+                        <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
                             <View style={styles.infoItem}>
                                 <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
                                 <Text style={styles.infoValue}>
@@ -668,12 +894,18 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </View>
                             )}
                         </View>
-                    </View>
+                    </Animated.View>
 
                     {/* 24h Performance Section */}
-                    <View style={styles.performanceSection}>
+                    <Animated.View style={[
+                        styles.performanceSection,
+                        {
+                            opacity: sectionsOpacity,
+                            transform: [{ translateY: sectionsTranslateY }],
+                        }
+                    ]}>
                         <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
-                        <View style={styles.performanceGrid}>
+                        <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
                             <View style={styles.performanceItem}>
                                 <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
                                 <Text style={styles.performanceValue}>
@@ -718,7 +950,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 </Text>
                             </View>
                         </View>
-                    </View>
+                    </Animated.View>
                 </ScrollView>
             </Animated.View>
         </Modal>

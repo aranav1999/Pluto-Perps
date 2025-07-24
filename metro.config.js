@@ -29,6 +29,18 @@ config.resolver = {
     // Add path polyfill for Node.js path module
     'path': require.resolve('path-browserify'),
   },
+  // Add resolveRequest to handle React Native Skia properly
+  resolveRequest: (context, moduleName, platform) => {
+    // Ensure React Native Skia is resolved correctly
+    if (moduleName === '@shopify/react-native-skia') {
+      try {
+        return context.resolveRequest(context, moduleName, platform);
+      } catch (e) {
+        console.error('Error resolving React Native Skia:', e);
+      }
+    }
+    return context.resolveRequest(context, moduleName, platform);
+  },
 };
 
 module.exports = config;

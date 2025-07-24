@@ -1164,7 +1164,7 @@ export class DriftService {
         timeout: 10000, // 10 second timeout
         headers: {
           'Accept': 'application/json',
-          'User-Agent': 'PlutoWallet/1.0',
+          'User-Agent': 'PlutoMobile/1.0',
         }
       });
       console.log('✅ Auction params response:', response.data);
@@ -2913,6 +2913,85 @@ export class DriftService {
         `Error calculating liquidation price for market ${marketIndex}:`,
         error,
       );
+      return null;
+    }
+  }
+
+  /**
+   * Calculate estimated liquidation price for a NEW position using real Drift SDK liquidationPrice() method
+   * @param marketIndex - The market index for the position
+   * @param baseAssetAmountChange - The change in base asset amount (positive for long, negative for short)  
+   * @param entryPrice - The entry price for the position
+   * @returns Promise with estimated liquidation price in USD, or null if calculation fails
+   */
+  public async getEstimatedLiquidationPriceForNewPosition(
+    marketIndex: number,
+    baseAssetAmountChange: number,
+    entryPrice: number,
+  ): Promise<number | null> {
+    if (!this.isInitialized) {
+      throw new Error('DriftService is not initialized');
+    }
+
+    try {
+      const user = this.getUser();
+      
+      // Check if user exists
+      if (!(await user.exists())) {
+        console.log('📊 DriftService: User account does not exist, cannot calculate liquidation price');
+        return null;
+      }
+
+      console.log('🔍 DriftService: Using Drift SDK liquidationPrice() method:', {
+        marketIndex,
+        baseAssetAmountChange,
+        entryPrice,
+        isLong: baseAssetAmountChange > 0
+      });
+
+      // Get oracle data for validation
+      const oracleInfo = await this.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      if (!oracleInfo?.price) {
+        console.warn('Could not get oracle data');
+        return null;
+      }
+
+      const isLong = baseAssetAmountChange > 0;
+
+      // Convert to BN for SDK method
+      const baseAssetAmountChangeBN = new BN(Math.abs(baseAssetAmountChange * 1e9)); // Convert to 9 decimal precision
+      if (!isLong) {
+        baseAssetAmountChangeBN.ineg(); // Make negative for short
+      }
+      const estimatedEntryPriceBN = new BN(entryPrice * 1e6); // PRICE_PRECISION is 1e6
+
+      // 🎯 Use the REAL Drift SDK liquidationPrice method
+      const liquidationPriceBN = user.liquidationPrice(
+        marketIndex,
+        baseAssetAmountChangeBN,
+        estimatedEntryPriceBN,
+        'Maintenance', // marginCategory
+        false,         // includeOpenOrders
+        new BN(0),     // offsetCollateral  
+        false          // enteringHighLeverage
+      );
+
+      // Convert BN result back to number
+      const liquidationPriceNumber = liquidationPriceBN.toNumber() / 1e6; // Convert from PRICE_PRECISION
+
+      console.log(`✅ DriftService: SDK liquidationPrice result: $${liquidationPriceNumber.toFixed(4)}`);
+
+      // Validate result
+      if (liquidationPriceBN.gt(new BN(0)) && isFinite(liquidationPriceNumber) && liquidationPriceNumber > 0) {
+        console.log(`🎯 DriftService: Valid liquidation price from SDK: $${liquidationPriceNumber.toFixed(4)}`);
+        return liquidationPriceNumber;
+      } else {
+        console.warn(`⚠️ DriftService: Invalid liquidation price from SDK: ${liquidationPriceNumber}`);
+        return null;
+      }
+
+    } catch (error) {
+      console.warn('⚠️ DriftService: Error calling SDK liquidationPrice():', error);
       return null;
     }
   }

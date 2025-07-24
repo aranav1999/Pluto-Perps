@@ -28,6 +28,7 @@ import styles from './styles';
 import { Ionicons } from '@expo/vector-icons';
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '@/shared/hooks';
+import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -167,6 +168,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
     const [loadingText, setLoadingText] = useState('filling orders...');
+    const [realLiquidationPrice, setRealLiquidationPrice] = useState<number | null>(null);
+    const [hasExistingPosition, setHasExistingPosition] = useState(false);
+    const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
 
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
@@ -296,6 +300,100 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         fetchMinOrderSize();
     }, [visible, walletAddress, marketIndex, selectedMarket, currentPrice, selectedMarketSymbol]);
+
+    // Enhanced liquidation price calculation using DriftService
+    useEffect(() => {
+        // Debounce the calculation to prevent excessive calls
+        const timeoutId = setTimeout(async () => {
+            if (!driftService || marketIndex === undefined || !visible) {
+                setRealLiquidationPrice(null);
+                setHasExistingPosition(false);
+                setIsLoadingLiquidationPrice(false);
+                return;
+            }
+
+            setIsLoadingLiquidationPrice(true);
+
+            const calculateAccurateLiquidationPrice = async () => {
+                try {
+                    // First, check if user has an existing position for this market
+                    const position = await driftService.getPerpPosition(marketIndex);
+                    
+                    if (position && !position.baseAssetAmount.isZero()) {
+                        // User has existing position - get real liquidation price
+                        setHasExistingPosition(true);
+                        console.log(`📊 LeverageDrawer: Found existing position for market ${marketIndex}, fetching real liquidation price...`);
+                        
+                        const liqPrice = await driftService.getLiquidationPrice(marketIndex);
+                        if (liqPrice !== null) {
+                            console.log(`✅ LeverageDrawer: Real liquidation price: $${liqPrice.toFixed(4)}`);
+                            setRealLiquidationPrice(liqPrice);
+                        } else {
+                            console.warn('⚠️ LeverageDrawer: DriftService returned null liquidation price');
+                            setRealLiquidationPrice(null);
+                        }
+                    } else {
+                        // No existing position - calculate estimated liquidation price for new position
+                        setHasExistingPosition(false);
+                        console.log(`📊 LeverageDrawer: No existing position for market ${marketIndex}, calculating estimated liquidation price...`);
+                        console.log(`📊 LeverageDrawer: Calculation inputs - orderAmount: $${orderAmount}, leverage: ${leverage}x, currentPrice: $${currentPrice}, isLong: ${isLong}`);
+                        
+                        const user = driftService.getUser();
+                        if (await user.exists()) {
+                            try {
+                                // Calculate position parameters
+                                const notionalValue = orderAmount * leverage;
+                                const entryPrice = currentPrice || 154.54;
+                                const baseAssetAmount = notionalValue / entryPrice;
+                                const baseAssetAmountChange = isLong ? baseAssetAmount : -baseAssetAmount;
+
+                                console.log(`📊 LeverageDrawer: Simulating position - Notional: $${notionalValue}, Base amount: ${baseAssetAmount}, Entry price: $${entryPrice}`);
+
+                                // Use the DriftService method that uses the real SDK liquidationPrice()
+                                const liquidationPrice = await driftService.getEstimatedLiquidationPriceForNewPosition(
+                                    marketIndex,
+                                    baseAssetAmountChange,
+                                    entryPrice
+                                );
+
+                                if (liquidationPrice !== null && liquidationPrice > 0) {
+                                    console.log(`✅ LeverageDrawer: Liquidation price from DriftService: $${liquidationPrice.toFixed(4)}`);
+                                    setRealLiquidationPrice(liquidationPrice);
+                                } else {
+                                    console.warn(`⚠️ LeverageDrawer: DriftService returned invalid liquidation price: ${liquidationPrice}`);
+                                    setRealLiquidationPrice(null);
+                                }
+
+                            } catch (error) {
+                                console.warn('⚠️ LeverageDrawer: Error calling DriftService liquidation calculation:', error);
+                                setRealLiquidationPrice(null);
+                            }
+                        } else {
+                            // User account doesn't exist - can't calculate liquidation price
+                            console.log('📊 LeverageDrawer: User account does not exist, cannot calculate liquidation price');
+                            setRealLiquidationPrice(null);
+                        }
+                    }
+                } catch (error) {
+                    console.error('❌ LeverageDrawer: Error calculating liquidation price:', error);
+                    console.log('📊 LeverageDrawer: Setting realLiquidationPrice to null - fallback will be used');
+                    setRealLiquidationPrice(null);
+                    setHasExistingPosition(false);
+                } finally {
+                    setIsLoadingLiquidationPrice(false);
+                    
+                    // Debug: Log final state
+                    console.log(`📊 LeverageDrawer: Final calculation state - isLoading: false, realLiquidationPrice: ${realLiquidationPrice}`);
+                }
+            };
+
+            await calculateAccurateLiquidationPrice();
+        }, 300); // 300ms debounce
+
+        return () => {
+            clearTimeout(timeoutId);
+        };
+    }, [driftService, marketIndex, leverage, orderAmount, isLong, currentPrice, visible]);
 
     useEffect(() => {
         const initialIndex = leverageValues.findIndex(v => v === 1.1);
@@ -476,12 +574,22 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // This should be calculated from the position size, not the order amount
     const baseAssetAmount = positionSize / price;
 
-    // Liquidation price calculation for perpetual futures
-    // Basic formula: For Long positions, liquidation occurs when price drops by (1/leverage)
-    // For Short positions, liquidation occurs when price rises by (1/leverage)
-    const estimatedLiquidationPrice = isLong
-        ? (price * (1 - 1 / leverage)).toFixed(2)
-        : (price * (1 + 1 / leverage)).toFixed(2);
+    // Enhanced liquidation price calculation
+    // Use real liquidation price if available, otherwise show calculating
+    const getDisplayLiquidationPrice = () => {
+        if (isLoadingLiquidationPrice) {
+            return 'Calculating...';
+        }
+        
+        if (realLiquidationPrice !== null && realLiquidationPrice > 0) {
+            return realLiquidationPrice.toFixed(4);
+        }
+        
+        // If we don't have a calculated price, show that it's still calculating
+        return 'Calculating...';
+    };
+
+    const displayLiquidationPrice = getDisplayLiquidationPrice();
 
     // Minimum order size validation
     const isOrderSizeTooSmall = minOrderSizeUsd !== null && positionSize < minOrderSizeUsd;
@@ -862,8 +970,18 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             </View>
 
                             <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Est. Liquidation Price</Text>
-                                <Text style={styles.summaryValue}>${estimatedLiquidationPrice}</Text>
+                                <Text style={styles.summaryLabel}>
+                                    {hasExistingPosition ? 'Liquidation Price' : 'Est. Liquidation Price'}
+                                </Text>
+                                <Text style={[
+                                    styles.summaryValue,
+                                    { color: isLoadingLiquidationPrice ? 'rgba(255, 255, 255, 0.6)' : 'white' }
+                                ]}>
+                                    {displayLiquidationPrice === 'Calculating...' ? 
+                                        displayLiquidationPrice : 
+                                        `$${displayLiquidationPrice}`
+                                    }
+                                </Text>
                             </View>
 
                             <View style={styles.summaryRow}>

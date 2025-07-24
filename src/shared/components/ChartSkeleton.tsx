@@ -104,36 +104,25 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
       opacity: fadeAnim,
       overflow: 'hidden'
     }}>
-      {/* Shimmer overlay */}
-      <Animated.View
-        style={{
-          position: 'absolute',
-          width: width * 0.3,
-          height: '100%',
-          transform: [{ translateX: shimmerTranslateX }],
-        }}
-      >
-        <LinearGradient
-          colors={['transparent', 'rgba(142, 142, 147, 0.1)', 'transparent']}
-          style={{ flex: 1 }}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-        />
-      </Animated.View>
-
       <Svg width={width} height={height}>
         <Defs>
-          <SvgLinearGradient id="skeletonGradient" x1="0" y1="0" x2="1" y2="0">
+          <SvgLinearGradient 
+            id="shimmerGradient" 
+            x1="0" 
+            y1="0" 
+            x2="1" 
+            y2="0"
+          >
             <Stop offset="0" stopColor="#8E8E93" stopOpacity={0.15} />
-            <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.4} />
+            <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.6} />
             <Stop offset="1" stopColor="#8E8E93" stopOpacity={0.15} />
           </SvgLinearGradient>
         </Defs>
 
-        {/* Main skeleton line */}
+        {/* Main skeleton line with shimmer */}
         <Path
           d={pathData}
-          stroke="url(#skeletonGradient)"
+          stroke="url(#shimmerGradient)"
           strokeWidth={2.5}
           fill="none"
           strokeLinecap="round"
@@ -168,6 +157,28 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
           fillOpacity={0.5}
         />
       </Svg>
+
+      {/* Shimmer overlay using Animated.View instead of SVG */}
+      <Animated.View
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          transform: [{ translateX: shimmerTranslateX }],
+        }}
+      >
+        <LinearGradient
+          colors={['transparent', 'rgba(142, 142, 147, 0.2)', 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{
+            width: width * 0.5,
+            height: '100%',
+          }}
+        />
+      </Animated.View>
     </Animated.View>
   );
 });
