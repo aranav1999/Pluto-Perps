@@ -77,8 +77,8 @@ const TABS: {
   label: string;
   icon: React.FC<any>;
 }[] = [
-  { id: 'Wallet', label: 'Wallet', icon: WalletIcon },
   { id: 'Perps', label: 'Perps', icon: GraphIcon },
+  { id: 'Wallet', label: 'Wallet', icon: WalletIcon },
 ];
 
 // Tab Selector Component
@@ -116,7 +116,7 @@ const TabSelector = ({
 export default function HistoryScreen() {
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<HistoryTab>('Wallet');
+  const [activeTab, setActiveTab] = useState<HistoryTab>('Perps');
 
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { driftService } = useDrift();

@@ -616,6 +616,7 @@ export const convertDriftOrderToBirdeyeTransaction = (driftOrder: any): any => {
       orderDetails: {
         type: getOrderTypeText(orderType),
         status: getStatusDescription(status, fillStatus, explanation),
+        lastActionStatus: driftOrder.lastActionStatus, // Add the original lastActionStatus field
         amount: baseAssetAmount ? Math.abs(parseFloat(baseAssetAmount)) : 0,
         amountFilled: driftOrder.baseAssetAmountFilled ? Math.abs(parseFloat(driftOrder.baseAssetAmountFilled)) : 0,
         quoteAmountFilled: driftOrder.quoteAssetAmountFilled ? Math.abs(parseFloat(driftOrder.quoteAssetAmountFilled)) : 0,

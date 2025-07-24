@@ -334,13 +334,11 @@ const ActionItem: React.FC<{
     // Enhanced PERP order card
     const directionText = driftData.direction?.toLowerCase() === 'long' ? 'LONG' : 'SHORT';
     const directionColor = driftData.direction?.toLowerCase() === 'long' ? COLORS.successGreen : COLORS.errorRed;
-    const statusColor = orderDetails.status === 'FILLED' ? COLORS.successGreen : 
-                       orderDetails.status === 'CANCELLED' ? COLORS.errorRed : COLORS.greyMid;
+    const status = orderDetails.lastActionStatus || orderDetails.status || 'unknown';
+    const statusColor = status === 'filled' ? COLORS.successGreen : 
+                       status === 'cancelled' ? COLORS.errorRed : COLORS.greyMid;
     
-    // Calculate P&L if available
-    const pnl = orderDetails.quoteAmountFilled && orderDetails.price ? 
-      (orderDetails.quoteAmountFilled - (orderDetails.amountFilled * orderDetails.price)) : null;
-    const pnlColor = pnl && pnl > 0 ? COLORS.successGreen : pnl && pnl < 0 ? COLORS.errorRed : COLORS.greyMid;
+    // Remove PnL calculation since we're showing status instead
 
     return (
       <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.perpCard}>
@@ -360,9 +358,6 @@ const ActionItem: React.FC<{
           </View>
           
           <View style={styles.perpCardRight}>
-            <Text style={[styles.perpStatus, { color: statusColor }]}>
-              {orderDetails.status || 'Unknown'}
-            </Text>
             <Text style={styles.perpTimeAgo}>
               {timeAgo}
             </Text>
@@ -397,14 +392,12 @@ const ActionItem: React.FC<{
               </Text>
             </View>
             
-            {pnl !== null && (
-              <View style={styles.perpCardField}>
-                <Text style={styles.perpFieldLabel}>P&L</Text>
-                <Text style={[styles.perpFieldValue, { color: pnlColor }]}>
-                  {pnl > 0 ? `+$${pnl.toFixed(2)}` : `$${pnl.toFixed(2)}`}
-                </Text>
-              </View>
-            )}
+            <View style={styles.perpCardField}>
+              <Text style={styles.perpFieldLabel}>Status</Text>
+              <Text style={[styles.perpFieldValue, { color: statusColor }]}>
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+              </Text>
+            </View>
           </View>
         </View>
 
