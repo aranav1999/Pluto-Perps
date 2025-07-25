@@ -322,7 +322,13 @@ export class PushNotificationService {
     iosTokens: number;
     uniqueUsers: number;
   }> {
-    return await this.pushTokenModel.getTokenStats();
+    const stats = await this.pushTokenModel.getTokenStats();
+    return {
+      totalActiveTokens: stats.total_active,
+      androidTokens: stats.android_tokens,
+      iosTokens: stats.ios_tokens,
+      uniqueUsers: stats.unique_users
+    };
   }
 }
 
