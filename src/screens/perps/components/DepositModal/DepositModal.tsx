@@ -15,6 +15,9 @@ import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { useAppSelector } from '@/shared/hooks';
+import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 interface DepositModalProps {
   visible: boolean;
@@ -114,6 +117,11 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   // Ref to track if component is mounted
   const isMountedRef = useRef(true);
+
+  // Check if drift service is ready
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
 
   // Cleanup when component unmounts or modal closes
   useEffect(() => {
@@ -712,10 +720,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
-                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
+                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
                   ]}
                   onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
+                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
                 >
                   {(isProcessingDeposit || toastShowLoading) ? (
                     <ShimmerText
@@ -725,6 +733,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
                     />
                   ) : isLoadingTokenPrice ? (
                     <Text style={styles.depositActionButtonText}>Loading Price...</Text>
+                  ) : !isDriftServiceReady ? (
+                    <Text style={styles.depositActionButtonText}>Initializing Service...</Text>
                   ) : (
                     <Text style={styles.depositActionButtonText}>
                       {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
