@@ -13,7 +13,31 @@ export interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
-  isClosing?: boolean; // ✅ NEW: Flag to indicate position is being closed
+  // ✅ NEW: Optimistic update support
+  isOptimistic?: boolean;
+  optimisticId?: string;
+  optimisticTimestamp?: number;
+  orderStatus?: 'placing' | 'filling' | 'processing' | 'confirmed';
+}
+
+// ✅ NEW: Optimistic position payload
+export interface OptimisticPositionPayload {
+  walletAddress: string;
+  position: Position;
+}
+
+// ✅ NEW: Confirm optimistic position payload  
+export interface ConfirmOptimisticPositionPayload {
+  walletAddress: string;
+  optimisticId: string;
+  confirmedPosition?: Position;
+}
+
+// ✅ NEW: Update optimistic status payload
+export interface UpdateOptimisticStatusPayload {
+  walletAddress: string;
+  optimisticId: string;
+  status: 'placing' | 'filling' | 'processing' | 'confirmed';
 }
 
 export interface PerpsPositionsState {

@@ -11,6 +11,9 @@ export {
   triggerPositionsRefresh,
   fetchUserPositions,
   closePosition,
+  addOptimisticPosition,
+  confirmOptimisticPosition,
+  updateOptimisticStatus,
 } from './reducer';
 
 // Selectors

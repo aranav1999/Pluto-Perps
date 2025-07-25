@@ -13,7 +13,6 @@ import Icons from '@/assets/svgs';
 import { Shimmer } from '@/shared/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import OrderStatusIndicator from '../OrderStatusIndicator';
 import styles from './styles';
 
 interface Position {
@@ -31,6 +30,7 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
+  isOptimistic?: boolean; // Added for optimistic positions
 }
 
 interface PositionsProps {
@@ -45,18 +45,7 @@ interface PositionsProps {
   fetchPositions?: (forceRefresh: boolean) => Promise<Position[] | undefined>;
   refreshPerpBalance?: () => Promise<void>;
   isWaitingForNewPosition?: boolean;
-  pendingOrderInfo?: {
-    marketSymbol: string;
-    direction: 'LONG' | 'SHORT';
-    amount: number;
-    leverage: number;
-    positionSize: number;
-    estimatedLiquidationPrice: string;
-    estimatedFees: string;
-    currentPrice: number;
-    marketIndex: number;
-    status: 'placing' | 'filling' | 'processing' | 'finalizing';
-  };
+  // ✅ REMOVED: pendingOrderInfo - now handled via optimistic positions in Redux
   closingPositionInfo?: {
     marketIndex: number;
     direction: 'LONG' | 'SHORT';
@@ -85,136 +74,7 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
-// Pending Order Card Component - Styled exactly like confirmed positions
-const PendingOrderCard: React.FC<{
-  pendingOrderInfo: {
-    marketSymbol: string;
-    direction: 'LONG' | 'SHORT';
-    amount: number;
-    leverage: number;
-    positionSize: number;
-    estimatedLiquidationPrice: string;
-    estimatedFees: string;
-    currentPrice: number;
-    marketIndex: number;
-    status: 'placing' | 'filling' | 'processing' | 'finalizing';
-  };
-}> = ({ pendingOrderInfo }) => {
-  const directionColor = pendingOrderInfo.direction === 'LONG' ? COLORS.successGreen : COLORS.errorRed;
-  const ArrowIcon = pendingOrderInfo.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
-  const isLongPosition = pendingOrderInfo.direction === 'LONG';
-
-  // Get token image using same logic as confirmed positions
-  const tokenImageUri = getTokenImageUrl(pendingOrderInfo.marketSymbol);
-
-  // Same gradient colors as confirmed positions
-  const gradientColors: [string, string, ...string[]] = [
-    'transparent',
-    COLORS.brandPrimaryLight,
-    COLORS.brandPrimaryMedium,
-    COLORS.brandPrimaryLight,
-    'transparent'
-  ];
-
-  return (
-    <View style={styles.perpPositionCard}>
-      <BlurView intensity={10} style={styles.buttonBlurView} />
-      <LinearGradient
-        colors={gradientColors}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.perpPositionGradient}
-      >
-        {/* Header Row - Same structure as confirmed positions */}
-        <View style={styles.perpPositionHeader}>
-          <View style={styles.perpPositionHeaderLeft}>
-            <View style={styles.perpPositionSymbolContainer}>
-              {/* Token Image with stripes - Same as confirmed positions */}
-              <View style={styles.perpTokenImageContainer}>
-                {tokenImageUri ? (
-                  <View style={styles.perpTokenImageWrapper}>
-                    <Image
-                      source={{ uri: tokenImageUri }}
-                      style={styles.perpTokenImage}
-                      onError={() => {
-                        console.warn(`Failed to load image for ${pendingOrderInfo.marketSymbol}`);
-                      }}
-                    />
-                    {/* Striped overlay */}
-                    <View style={styles.perpTokenImageStripes}>
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                      <View style={[styles.perpTokenStripe, { backgroundColor: directionColor }]} />
-                    </View>
-                  </View>
-                ) : (
-                  <View style={styles.perpTokenImagePlaceholder}>
-                    <Text style={styles.perpTokenImageText}>
-                      {pendingOrderInfo.marketSymbol.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Position Text - Same as confirmed positions */}
-              <Text style={styles.perpPositionSymbol}>
-                {pendingOrderInfo.marketSymbol} {pendingOrderInfo.direction}
-              </Text>
-
-              {/* Direction Arrow - Same as confirmed positions */}
-              <ArrowIcon width={18} height={18} color={directionColor} />
-            </View>
-          </View>
-
-          {/* Status instead of Close button */}
-          <View style={styles.perpCloseButton}>
-            <Text style={styles.perpCloseButtonText}>
-              {pendingOrderInfo.leverage === 1.1 ? '1.1x' : `${pendingOrderInfo.leverage}x`} Leverage
-            </Text>
-          </View>
-        </View>
-
-        {/* Position Details Grid - Exact same fields as confirmed positions */}
-        <View style={styles.perpPositionGrid}>
-          {/* Row 1 */}
-          <View style={styles.perpPositionRow}>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Collateral</Text>
-              <Text style={styles.perpDetailValue}>${pendingOrderInfo.amount.toFixed(2)}</Text>
-            </View>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Entry Price</Text>
-              <Text style={styles.perpDetailValue}>${pendingOrderInfo.currentPrice.toFixed(2)}</Text>
-            </View>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
-              <Text style={styles.perpDetailValue}>--</Text>
-            </View>
-          </View>
-
-          {/* Row 2 */}
-          <View style={styles.perpPositionRow}>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Take Profit</Text>
-              <Text style={styles.perpDetailValue}>--</Text>
-            </View>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Stop Loss</Text>
-              <Text style={styles.perpDetailValue}>--</Text>
-            </View>
-            <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Liquidation price</Text>
-              <Text style={styles.perpDetailValue}>${pendingOrderInfo.estimatedLiquidationPrice}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Status Indicator at bottom */}
-        <OrderStatusIndicator status={pendingOrderInfo.status} />
-      </LinearGradient>
-    </View>
-  );
-};
+// ✅ REMOVED: PendingOrderCard component - optimistic positions now handled in PerpPositionCard
 
 const Positions: React.FC<PositionsProps> = ({
   positions,
@@ -228,7 +88,7 @@ const Positions: React.FC<PositionsProps> = ({
   fetchPositions,
   refreshPerpBalance,
   isWaitingForNewPosition = false,
-  pendingOrderInfo,
+  // ✅ REMOVED: pendingOrderInfo - now handled via optimistic positions in Redux
   closingPositionInfo,
   onDismissClosingStatus,
   onRefreshClosingStatus,
@@ -246,11 +106,7 @@ const Positions: React.FC<PositionsProps> = ({
       collateral: pos.collateral,
       leverage: pos.leverage
     })),
-    pendingOrderInfo: pendingOrderInfo ? {
-      marketIndex: pendingOrderInfo.marketIndex,
-      direction: pendingOrderInfo.direction,
-      status: pendingOrderInfo.status
-    } : null,
+    // ✅ REMOVED: pendingOrderInfo - now handled via optimistic positions in Redux
     closingPositionInfo: closingPositionInfo ? {
       marketIndex: closingPositionInfo.marketIndex,
       direction: closingPositionInfo.direction,
@@ -275,103 +131,89 @@ const Positions: React.FC<PositionsProps> = ({
   };
 
   const hasPositions = positions.length > 0;
-  const showPendingPosition = isWaitingForNewPosition && pendingOrderInfo;
+  const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
+  const hasOnlyOptimisticPositions = hasPositions && positions.every(pos => pos.isOptimistic);
+  
+  // ✅ FIXED: Only show loading when truly no positions exist - let optimistic positions show immediately
+  const showStableLoading = (isLoadingPositions && !hasPositions) || 
+                           (isWaitingForNewPosition && !hasPositions);
+  // Removed: || hasOnlyOptimisticPositions - this was hiding optimistic positions!
+  
+  console.log('🔍 Positions loading state:', {
+    hasPositions,
+    hasOptimisticPositions,
+    hasOnlyOptimisticPositions,
+    isLoadingPositions,
+    isWaitingForNewPosition,
+    showStableLoading
+  });
 
-  return (
+      return (
     <View style={styles.positionsSection}>
-      <View style={styles.positionsSectionHeader}>
-        <Text style={styles.positionsSectionTitle}>Your Open Positions</Text>
-        <TouchableOpacity
-          style={styles.refreshButton}
-          onPress={onRefresh}
-          disabled={isLoadingPositions}
-        >
-          <Text style={styles.refreshButtonText}>↻</Text>
-        </TouchableOpacity>
-      </View>
-
-      {isLoadingPositions && !hasPositions && !showPendingPosition ? (
-        <View style={styles.positionsLoading}>
-          {/* Skeleton loading card */}
-          <View style={styles.perpPositionCard}>
-            <BlurView intensity={10} style={styles.buttonBlurView} />
-            <LinearGradient
-              colors={[
-                'transparent',
-                COLORS.brandPrimaryLight,
-                COLORS.brandPrimaryMedium,
-                COLORS.brandPrimaryLight,
-                'transparent'
-              ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.perpPositionGradient}
-            >
-              {/* Header skeleton */}
-              <View style={styles.perpPositionHeader}>
-                <View style={styles.perpPositionHeaderLeft}>
-                  <View style={styles.perpPositionSymbolContainer}>
-                    {/* Token image skeleton */}
-                    <View style={styles.perpTokenImageContainer}>
-                      <Shimmer width={40} height={40} borderRadius={20} />
-                    </View>
-                    {/* Symbol text skeleton */}
-                    <Shimmer width={80} height={16} borderRadius={8} style={{ marginLeft: 8 }} />
-                    {/* Arrow skeleton */}
-                    <Shimmer width={18} height={18} borderRadius={9} style={{ marginLeft: 8 }} />
-                  </View>
-                </View>
-                {/* Leverage button skeleton */}
-                <Shimmer width={70} height={28} borderRadius={14} />
-              </View>
-
-              {/* Position details grid skeleton */}
-              <View style={styles.perpPositionGrid}>
-                {/* Row 1 */}
-                <View style={styles.perpPositionRow}>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={50} height={14} borderRadius={7} />
-                  </View>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={55} height={14} borderRadius={7} />
-                  </View>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={45} height={14} borderRadius={7} />
-                  </View>
-                </View>
-
-                {/* Row 2 */}
-                <View style={styles.perpPositionRow}>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={35} height={14} borderRadius={7} />
-                  </View>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={35} height={14} borderRadius={7} />
-                  </View>
-                  <View style={styles.perpPositionDetail}>
-                    <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
-                    <Shimmer width={60} height={14} borderRadius={7} />
+      {showStableLoading ? (
+        // ✅ STABLE LOADING: Show consistent loading state during optimistic lifecycle
+        <View style={styles.perpPositionCard}>
+          <BlurView intensity={10} style={styles.buttonBlurView} />
+          <LinearGradient
+            colors={[
+              'transparent',
+              COLORS.brandPrimaryLight,
+              COLORS.brandPrimaryMedium,
+              COLORS.brandPrimaryLight,
+              'transparent'
+            ]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.perpPositionGradient}
+          >
+            <View style={styles.perpPositionHeader}>
+              <View style={styles.perpPositionHeaderLeft}>
+                <View style={styles.perpPositionSymbolContainer}>
+                  <Shimmer width={40} height={40} borderRadius={20} />
+                  <View style={{ marginLeft: 12 }}>
+                    <Shimmer width={80} height={16} borderRadius={8} style={{ marginBottom: 4 }} />
+                    <Shimmer width={60} height={12} borderRadius={6} />
                   </View>
                 </View>
               </View>
-            </LinearGradient>
-          </View>
+              <Shimmer width={100} height={32} borderRadius={16} />
+            </View>
+
+            <View style={styles.perpPositionGrid}>
+              <View style={styles.perpPositionRow}>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={35} height={14} borderRadius={7} />
+                </View>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={35} height={14} borderRadius={7} />
+                </View>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={35} height={14} borderRadius={7} />
+                </View>
+              </View>
+              <View style={styles.perpPositionRow}>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={35} height={14} borderRadius={7} />
+                </View>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={35} height={14} borderRadius={7} />
+                </View>
+                <View style={styles.perpPositionDetail}>
+                  <Shimmer width={60} height={12} borderRadius={6} style={{ marginBottom: 4 }} />
+                  <Shimmer width={60} height={14} borderRadius={7} />
+                </View>
+              </View>
+            </View>
+          </LinearGradient>
         </View>
       ) : (
         <>
-          {/* Show pending order at the top when waiting for new position */}
-          {showPendingPosition && (
-            <PendingOrderCard
-              pendingOrderInfo={pendingOrderInfo}
-            />
-          )}
-
-          {/* Existing positions */}
+          {/* ✅ SIMPLIFIED: All positions (including optimistic) come from Redux positions array */}
           {hasPositions ? (
             positions.map((position, index) => {
               // Check if this position is being closed
@@ -380,10 +222,10 @@ const Positions: React.FC<PositionsProps> = ({
 
               return (
                 <PerpPositionCard
-                  key={`${position.marketIndex}-${position.direction}`}
+                  key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? '-optimistic' : ''}`}
                   position={position}
                   index={index}
-                  isLast={index === positions.length - 1 && !showPendingPosition}
+                  isLast={index === positions.length - 1}
                   onClosePosition={onClosePosition}
                   formatUsd={formatUsd}
                   getProfitColor={getProfitColor}
@@ -400,11 +242,14 @@ const Positions: React.FC<PositionsProps> = ({
                 />
               );
             })
-          ) : !showPendingPosition ? (
-            <View style={styles.noPositions}>
-              <Text style={styles.noPositionsText}>No open positions</Text>
-            </View>
-          ) : null}
+          ) : (
+            // ✅ STABLE UI: Only show "No positions" when truly no positions and not loading
+            !isLoadingPositions && !isWaitingForNewPosition ? (
+              <View style={styles.noPositions}>
+                <Text style={styles.noPositionsText}>No open positions</Text>
+              </View>
+            ) : null
+          )}
         </>
       )}
     </View>

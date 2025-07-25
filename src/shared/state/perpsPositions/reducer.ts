@@ -3,7 +3,10 @@ import {
   PerpsPositionsState, 
   Position, 
   ClosePositionPayload, 
-  FetchPositionsPayload
+  FetchPositionsPayload,
+  OptimisticPositionPayload,
+  ConfirmOptimisticPositionPayload,
+  UpdateOptimisticStatusPayload
 } from './types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
@@ -520,6 +523,77 @@ const perpsPositionsSlice = createSlice({
       state.isDriftServiceReady = action.payload;
     },
 
+    // ✅ NEW: Add optimistic position immediately
+    addOptimisticPosition: (state, action: PayloadAction<OptimisticPositionPayload>) => {
+      const { walletAddress, position } = action.payload;
+      
+      if (!state.positions[walletAddress]) {
+        state.positions[walletAddress] = [];
+      }
+      
+      // Add optimistic position at the beginning of the array
+      state.positions[walletAddress].unshift({
+        ...position,
+        isOptimistic: true,
+        optimisticId: position.optimisticId || `opt_${Date.now()}_${Math.random()}`,
+        optimisticTimestamp: Date.now(),
+        orderStatus: 'placing'
+      });
+      
+      console.log('✅ Added optimistic position:', {
+        walletAddress,
+        marketIndex: position.marketIndex,
+        direction: position.direction,
+        optimisticId: position.optimisticId
+      });
+    },
+
+    // ✅ NEW: Confirm optimistic position (replace with real data or remove)
+    confirmOptimisticPosition: (state, action: PayloadAction<ConfirmOptimisticPositionPayload>) => {
+      const { walletAddress, optimisticId, confirmedPosition } = action.payload;
+      
+      if (!state.positions[walletAddress]) return;
+      
+      const positions = state.positions[walletAddress];
+      const optimisticIndex = positions.findIndex(
+        pos => pos.isOptimistic && pos.optimisticId === optimisticId
+      );
+      
+      if (optimisticIndex !== -1) {
+        if (confirmedPosition) {
+          // Replace optimistic position with confirmed position
+          state.positions[walletAddress][optimisticIndex] = {
+            ...confirmedPosition,
+            isOptimistic: false,
+            optimisticId: undefined,
+            optimisticTimestamp: undefined,
+            orderStatus: 'confirmed'
+          };
+          console.log('✅ Confirmed optimistic position with real data:', optimisticId);
+        } else {
+          // Remove optimistic position (order failed or cancelled)
+          state.positions[walletAddress].splice(optimisticIndex, 1);
+          console.log('✅ Removed failed optimistic position:', optimisticId);
+        }
+      }
+    },
+
+    // ✅ NEW: Update optimistic position status
+    updateOptimisticStatus: (state, action: PayloadAction<UpdateOptimisticStatusPayload>) => {
+      const { walletAddress, optimisticId, status } = action.payload;
+      
+      if (!state.positions[walletAddress]) return;
+      
+      const position = state.positions[walletAddress].find(
+        pos => pos.isOptimistic && pos.optimisticId === optimisticId
+      );
+      
+      if (position) {
+        position.orderStatus = status;
+        console.log('✅ Updated optimistic position status:', { optimisticId, status });
+      }
+    },
+
     // Clear positions for a wallet
     clearPositions: (state, action: PayloadAction<string>) => {
       const walletAddress = action.payload;
@@ -624,8 +698,56 @@ const perpsPositionsSlice = createSlice({
           dataFlow: 'Drift SDK → Reducer calculations → Redux state storage'
         });
         
-        // ✅ Only update positions if we have new data or explicitly no positions
-        state.positions[walletAddress] = positions;
+        // ✅ CRITICAL FIX: Smart merge to preserve optimistic positions during real data updates
+        // This prevents the race condition where fetchUserPositions() would wipe out optimistic positions
+        // before they could be confirmed by the polling system
+        const existingPositions = state.positions[walletAddress] || [];
+        const optimisticPositions = existingPositions.filter(pos => pos.isOptimistic);
+        const realPositions = positions; // New real positions from API
+        
+        // Merge logic: Replace optimistic positions with real ones when they match, preserve unmatched optimistic
+        const mergedPositions: Position[] = [];
+        const usedOptimisticIndices = new Set<number>();
+        
+        // First, add all real positions (they take priority)
+        realPositions.forEach(realPos => {
+          // Check if this real position matches any optimistic position
+          const matchingOptimisticIndex = optimisticPositions.findIndex(optPos => 
+            optPos.marketIndex === realPos.marketIndex && 
+            optPos.direction === realPos.direction &&
+            Math.abs(optPos.baseAssetAmount) > 0.001 // Ensure meaningful position size
+          );
+          
+          if (matchingOptimisticIndex !== -1) {
+            // Real position matches optimistic - mark optimistic as used and add real position
+            usedOptimisticIndices.add(matchingOptimisticIndex);
+            console.log('✅ Replacing optimistic position with real position:', {
+              optimistic: optimisticPositions[matchingOptimisticIndex].optimisticId,
+              real: { marketIndex: realPos.marketIndex, direction: realPos.direction }
+            });
+          }
+          
+          // Always add the real position
+          mergedPositions.push(realPos);
+        });
+        
+        // Then, add optimistic positions that don't have real counterparts yet
+        optimisticPositions.forEach((optPos, index) => {
+          if (!usedOptimisticIndices.has(index)) {
+            // This optimistic position doesn't have a real counterpart yet
+            mergedPositions.unshift(optPos); // Add at beginning to maintain order
+            console.log('✅ Preserving unmatched optimistic position:', optPos.optimisticId);
+          }
+        });
+        
+        console.log('🔄 Smart merge completed:', {
+          existingOptimistic: optimisticPositions.length,
+          newReal: realPositions.length,
+          merged: mergedPositions.length,
+          preservedOptimistic: optimisticPositions.length
+        });
+        
+        state.positions[walletAddress] = mergedPositions;
         state.hasUserAccount[walletAddress] = hasUserAccount;
         
         if (!fromCache) {
@@ -696,6 +818,9 @@ export const {
   updatePositionPrices,
   triggerPositionsRefresh,
   handleAccountDeletion,
+  addOptimisticPosition,
+  confirmOptimisticPosition,
+  updateOptimisticStatus,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

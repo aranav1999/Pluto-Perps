@@ -24,6 +24,11 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
+  // ✅ NEW: Optimistic update support
+  isOptimistic?: boolean;
+  optimisticId?: string;
+  optimisticTimestamp?: number;
+  orderStatus?: 'placing' | 'filling' | 'processing' | 'confirmed';
 }
 
 interface PerpPositionCardProps {
@@ -64,6 +69,25 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
+// ✅ NEW: Component for showing shimmer on specific values during optimistic updates
+const OptimisticValue: React.FC<{ 
+  children: React.ReactNode; 
+  isOptimistic: boolean; 
+  width?: number;
+  height?: number;
+}> = ({ children, isOptimistic, width = 60, height = 16 }) => {
+  if (isOptimistic) {
+    return (
+      <Shimmer
+        width={width}
+        height={height}
+        style={{ borderRadius: 4 }}
+      />
+    );
+  }
+  return <>{children}</>;
+};
+
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   position,
   index,
@@ -85,6 +109,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
   const { showToast: showGlobalToast } = useToast();
+
+  // ✅ NEW: Extract optimistic state
+  const isOptimistic = position.isOptimistic || false;
+  const orderStatus = position.orderStatus;
 
   // Component for shimmer on auto-refresh
   const ShimmerValue: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 60 }) => {
@@ -284,10 +312,29 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 )}
               </View>
 
-              {/* Position Text */}
-              <Text style={styles.perpPositionSymbol}>
-                {position.market} {position.direction}
-              </Text>
+              {/* Position Text with NEW badge for optimistic positions */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={styles.perpPositionSymbol}>
+                  {position.market} {position.direction}
+                </Text>
+                {/* ✅ NEW: Subtle "NEW" badge for fresh optimistic positions */}
+                {isOptimistic && position.orderStatus === 'placing' && (
+                  <View style={{
+                    backgroundColor: COLORS.brandPrimary,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
+                    borderRadius: 8,
+                  }}>
+                    <Text style={{
+                      color: COLORS.white,
+                      fontSize: 10,
+                      fontWeight: '600',
+                    }}>
+                      NEW
+                    </Text>
+                  </View>
+                )}
+              </View>
 
               {/* Direction Arrow */}
               <ArrowIcon width={18} height={18} color={directionColor} />
@@ -299,16 +346,26 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           <TouchableOpacity
             style={[
               styles.perpCloseButton,
-              (isClosingPosition || closingStatus) && { opacity: 0.7 }
+              (isClosingPosition || closingStatus || isOptimistic) && { opacity: 0.7 }
             ]}
             onPress={handleClosePosition}
-            disabled={isClosingPosition || !!closingStatus}
+            disabled={isClosingPosition || !!closingStatus || isOptimistic}
           >
             {isClosingPosition || closingStatus ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <ActivityIndicator size="small" color={COLORS.brandPrimary} />
                 <Text style={styles.perpCloseButtonText}>
                   {closingStatus ? 'Processing...' : 'Closing...'}
+                </Text>
+              </View>
+            ) : isOptimistic ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                <Text style={[styles.perpCloseButtonText, { color: COLORS.greyMid }]}>
+                  {position.orderStatus === 'placing' ? 'Placing Order...' :
+                   position.orderStatus === 'filling' ? 'Order Filling...' :
+                   position.orderStatus === 'processing' ? 'Processing...' :
+                   'Order Pending'}
                 </Text>
               </View>
             ) : (
@@ -336,28 +393,33 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
               <View style={styles.perpPnlContainer}>
-                <ShimmerValue width={80}>
-                  <Text
-                    style={[
-                      styles.perpDetailValue,
-                      { color: getProfitColor(position.pnlValue) }
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
-                  </Text>
-                </ShimmerValue>
-                <ShimmerValue width={60}>
-                  <Text
-                    style={[
-                      styles.perpPnlPercentage,
-                      { color: getProfitColor(position.pnlValue) }
-                    ]}
-                    numberOfLines={1}
-                  >
-                    ({position.pnlPercentage.toFixed(2)}%)
-                  </Text>
-                </ShimmerValue>
+                {/* ✅ Use OptimisticValue for PnL during optimistic updates */}
+                <OptimisticValue isOptimistic={isOptimistic} width={80}>
+                  <ShimmerValue width={80}>
+                    <Text
+                      style={[
+                        styles.perpDetailValue,
+                        { color: getProfitColor(position.pnlValue) }
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
+                    </Text>
+                  </ShimmerValue>
+                </OptimisticValue>
+                <OptimisticValue isOptimistic={isOptimistic} width={60}>
+                  <ShimmerValue width={60}>
+                    <Text
+                      style={[
+                        styles.perpPnlPercentage,
+                        { color: getProfitColor(position.pnlValue) }
+                      ]}
+                      numberOfLines={1}
+                    >
+                      ({position.pnlPercentage.toFixed(2)}%)
+                    </Text>
+                  </ShimmerValue>
+                </OptimisticValue>
               </View>
             </View>
           </View>
@@ -375,9 +437,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
-                  disabled={!!closingStatus}
+                  disabled={!!closingStatus || isOptimistic}
                 >
-                  <Icons.EditIcon width={12} height={12} color={COLORS.brandPrimary} />
+                  <Icons.EditIcon width={12} height={12} color={isOptimistic ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -392,78 +454,23 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
-                  disabled={!!closingStatus}
+                  disabled={!!closingStatus || isOptimistic}
                 >
-                  <Icons.EditIcon width={12} height={12} color={COLORS.brandPrimary} />
+                  <Icons.EditIcon width={12} height={12} color={isOptimistic ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Liquidation price</Text>
-              <ShimmerValue width={70}>
-                <Text style={styles.perpDetailValue}>{formatUsd(position.liquidationPrice)}</Text>
-              </ShimmerValue>
+              {/* ✅ Use OptimisticValue for liquidation price during optimistic updates */}
+              <OptimisticValue isOptimistic={isOptimistic} width={70}>
+                <ShimmerValue width={70}>
+                  <Text style={styles.perpDetailValue}>{formatUsd(position.liquidationPrice)}</Text>
+                </ShimmerValue>
+              </OptimisticValue>
             </View>
           </View>
         </View>
-
-        {/* Animated Status Section - integrated into card */}
-        <Animated.View
-          style={{
-            height: statusAnimationHeight,
-            opacity: statusAnimationOpacity,
-            overflow: 'hidden',
-          }}
-        >
-          <TouchableOpacity
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.03)',
-              borderTopWidth: 0.5,
-              borderTopColor: 'rgba(255, 255, 255, 0.08)',
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: isUpdating ? 'space-between' : 'center',
-              minHeight: 44,
-            }}
-            onPress={isUpdating ? onRefreshClosingStatus : undefined}
-            disabled={!isUpdating}
-            activeOpacity={isUpdating ? 0.7 : 1}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-              <Text style={{
-                color: COLORS.brandPrimary,
-                fontSize: 13,
-                fontWeight: '500',
-                letterSpacing: 0.2,
-              }}>
-                {getStatusText()}
-              </Text>
-            </View>
-
-            {isUpdating && (
-              <TouchableOpacity
-                onPress={onDismissClosingStatus}
-                style={{
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
-                  borderRadius: 4,
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                }}
-              >
-                <Text style={{
-                  color: 'rgba(255, 255, 255, 0.7)',
-                  fontSize: 11,
-                  fontWeight: '500',
-                }}>
-                  Dismiss
-                </Text>
-              </TouchableOpacity>
-            )}
-          </TouchableOpacity>
-        </Animated.View>
       </LinearGradient>
     </View>
   );

@@ -147,11 +147,26 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // State for auto-refresh
   const [isAutoRefreshing, setIsAutoRefreshing] = useState(false);
 
-  // Prevent automatic refresh if drift service is not ready
+  // ✅ COORDINATED: Prevent automatic refresh if drift service is not ready or during critical optimistic operations
   const handleRefreshPositionsAndBalance = useCallback(async (isAutoRefresh = false) => {
     if (!hasDriftUserAccount || !driftServiceReady || isDriftInitializing) {
       console.log('⏭️ Holdings: Skipping refresh - drift service not ready');
       return;
+    }
+
+    // ✅ OPTIMIZATION: Be more gentle during optimistic position lifecycle
+    const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
+    if (isAutoRefresh && hasOptimisticPositions) {
+      const recentOptimistic = positions.find(pos => 
+        pos.isOptimistic && 
+        pos.optimisticTimestamp && 
+        (Date.now() - pos.optimisticTimestamp) < 10000 // Less than 10 seconds old
+      );
+      
+      if (recentOptimistic) {
+        console.log('⏭️ Holdings: Skipping auto-refresh - recent optimistic position detected');
+        return;
+      }
     }
 
     if (isAutoRefresh) {
@@ -171,7 +186,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         setIsAutoRefreshing(false);
       }
     }
-  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions]);
+  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, positions]);
 
   // Auto-refresh positions every 5 seconds when on perps tab and there are active positions
   useEffect(() => {
@@ -186,9 +201,19 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       return;
     }
 
+    // ✅ OPTIMIZED: Slower refresh when optimistic positions exist to reduce API pressure  
+    const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
+    const refreshInterval = hasOptimisticPositions ? 5000 : 3000; // 5s with optimistic, 3s normally
+    
+    console.log('🔄 Holdings auto-refresh setup:', {
+      hasOptimisticPositions,
+      refreshInterval,
+      positionsCount: positions.length
+    });
+    
     const interval = setInterval(() => {
       handleRefreshPositionsAndBalance(true);
-    }, 2000);
+    }, refreshInterval);
 
     return () => clearInterval(interval);
   }, [activeTab, hasDriftUserAccount, driftServiceReady, isDriftInitializing, positions, handleRefreshPositionsAndBalance]);
