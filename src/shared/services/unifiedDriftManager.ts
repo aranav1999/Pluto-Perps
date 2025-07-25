@@ -1025,6 +1025,11 @@ class UnifiedDriftManager {
       async (walletAddress: string, forceRefresh = false) => {
         console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh})`);
         
+        // ✅ NEW: Add detailed logging for verification states
+        if (forceRefresh) {
+          console.log(`🚀 Force refresh requested - bypassing cache to get fresh position data from blockchain`);
+        }
+        
         // Use Redux thunk to fetch positions
         const resultAction = await store.dispatch(fetchUserPositions({ 
           walletAddress, 
@@ -1044,7 +1049,7 @@ class UnifiedDriftManager {
         }
       },
       {
-        verificationInterval: 1000,   // 1 second for order/close verification
+        verificationInterval: 500,    // ✅ FIXED: Match the 500ms interval from PollingManager
         monitoringInterval: 10000,    // 10 seconds for position monitoring
         verificationTimeoutMs: 30000  // 30 second timeout
       }

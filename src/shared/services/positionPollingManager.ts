@@ -8,6 +8,8 @@ import {
   PollingCallback,
   PositionCountChangeCallback
 } from '@/shared/state/perpsPositions/pollingTypes';
+import { store } from '@/shared/state/store';
+import { updatePollingState, updatePositionCount, updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 
 /**
  * Centralized Position Polling Manager
@@ -24,9 +26,9 @@ export class PositionPollingManager {
   // Configuration
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
-    verificationInterval: 1000, // 1 second for order/close verification
+    verificationInterval: 500, // ✅ FIX: Reduced to 500ms for faster close detection
     monitoringInterval: 10000, // 10 seconds for position monitoring
-    maxVerificationAttempts: 30, // Max 30 seconds of verification attempts
+    maxVerificationAttempts: 60, // ✅ FIX: Increased attempts since we have faster polling
     verificationTimeoutMs: 30000 // 30 second timeout for verification
   };
   
@@ -34,6 +36,10 @@ export class PositionPollingManager {
   private pollingStates: Map<string, PollingStateInfo> = new Map();
   private pollingIntervals: Map<string, NodeJS.Timeout> = new Map();
   private positionCounts: Map<string, number> = new Map();
+  
+  // ✅ NEW: Track consecutive close confirmations to avoid RPC inconsistencies
+  private closeConfirmations: Map<string, number> = new Map();
+  private requiredCloseConfirmations = 3; // Require 3 consecutive confirmations
   
   // Callbacks
   private stateTransitionCallbacks: Set<StateTransitionCallback> = new Set();
@@ -91,19 +97,34 @@ export class PositionPollingManager {
     if (oldCount !== newCount) {
       console.log(`📊 Position count changed for ${walletAddress}: ${oldCount} → ${newCount}`);
       
-      this.positionCounts.set(walletAddress, newCount);
-      
-      // Notify position count change callbacks
-      this.positionCountChangeCallbacks.forEach(callback => {
-        try {
-          callback(walletAddress, oldCount, newCount);
-        } catch (error) {
-          console.error('Error in position count change callback:', error);
+      // ✅ NEW: Handle close confirmation tracking
+      if (newCount < oldCount) {
+        // Position count decreased - track consecutive confirmations
+        const currentConfirmations = this.closeConfirmations.get(walletAddress) || 0;
+        const newConfirmations = currentConfirmations + 1;
+        this.closeConfirmations.set(walletAddress, newConfirmations);
+        
+        console.log(`🔍 Close confirmation ${newConfirmations}/${this.requiredCloseConfirmations} for ${walletAddress}`);
+        
+        if (newConfirmations >= this.requiredCloseConfirmations) {
+          // Confirmed close after multiple checks
+          console.log(`✅ Position close CONFIRMED after ${newConfirmations} consecutive checks`);
+          this.positionCounts.set(walletAddress, newCount);
+          this.closeConfirmations.delete(walletAddress); // Reset confirmations
+          
+          // Proceed with normal close handling
+          this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
+        } else {
+          // Not enough confirmations yet, don't update position count
+          console.log(`⏳ Waiting for more confirmations before confirming close (${newConfirmations}/${this.requiredCloseConfirmations})`);
+          return; // Don't proceed with state changes yet
         }
-      });
-      
-      // Handle state transitions based on count changes
-      this.handlePositionCountChange(walletAddress, oldCount, newCount);
+      } else {
+        // Position count stayed same or increased - reset close confirmations
+        this.closeConfirmations.delete(walletAddress);
+        this.positionCounts.set(walletAddress, newCount);
+        this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
+      }
     }
   }
   
@@ -113,6 +134,23 @@ export class PositionPollingManager {
   public startOrderVerification(walletAddress: string, context: Omit<PollingContext, 'walletAddress'>): void {
     const fullContext: PollingContext = { ...context, walletAddress };
     
+    // ✅ NEW: Sync order timestamp with Redux
+    try {
+      store.dispatch(updateOrderTimestamp({ walletAddress, timestamp: context.timestamp }));
+    } catch (error) {
+      console.error('Error syncing order timestamp with Redux:', error);
+    }
+    
+    // ✅ NEW: Invalidate cache to ensure fresh data during verification
+    try {
+      store.dispatch(invalidatePositionsCache({ 
+        walletAddress, 
+        reason: 'Starting order verification - need fresh data' 
+      }));
+    } catch (error) {
+      console.error('Error invalidating positions cache:', error);
+    }
+    
     this.transitionToState(walletAddress, PollingState.ORDER_VERIFICATION, fullContext);
   }
   
@@ -121,6 +159,16 @@ export class PositionPollingManager {
    */
   public startCloseVerification(walletAddress: string, context: Omit<PollingContext, 'walletAddress'>): void {
     const fullContext: PollingContext = { ...context, walletAddress };
+    
+    // ✅ NEW: Invalidate cache to ensure fresh data during verification
+    try {
+      store.dispatch(invalidatePositionsCache({ 
+        walletAddress, 
+        reason: 'Starting close verification - need fresh data' 
+      }));
+    } catch (error) {
+      console.error('Error invalidating positions cache:', error);
+    }
     
     this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, fullContext);
   }
@@ -145,6 +193,18 @@ export class PositionPollingManager {
     this.clearPollingInterval(walletAddress);
     this.pollingStates.delete(walletAddress);
     this.positionCounts.delete(walletAddress);
+    
+    // ✅ NEW: Clear close confirmation tracking
+    this.closeConfirmations.delete(walletAddress);
+    
+    // ✅ NEW: Sync with Redux state
+    try {
+      store.dispatch(updatePollingState({ walletAddress, state: PollingState.IDLE }));
+      store.dispatch(updatePositionCount({ walletAddress, count: 0 }));
+    } catch (error) {
+      console.error('Error syncing polling stop with Redux:', error);
+    }
+    
     console.log(`🛑 Stopped all polling for wallet: ${walletAddress}`);
   }
   
@@ -152,9 +212,14 @@ export class PositionPollingManager {
    * Stop all polling for all wallets
    */
   public stopAllPolling(): void {
-    for (const walletAddress of this.pollingStates.keys()) {
+    const walletAddresses = Array.from(this.pollingStates.keys());
+    for (const walletAddress of walletAddresses) {
       this.stopPolling(walletAddress);
     }
+    
+    // ✅ NEW: Clear all confirmation tracking
+    this.closeConfirmations.clear();
+    
     console.log('🛑 Stopped all polling for all wallets');
   }
   
@@ -243,6 +308,14 @@ export class PositionPollingManager {
     else if (newCount < oldCount && currentState === PollingState.CLOSE_VERIFICATION) {
       console.log(`✅ Position close detected: ${oldCount} → ${newCount} positions`);
       
+      // ✅ FIX: Force immediate additional verification to ensure position is really gone
+      console.log('🚀 Triggering immediate verification after position close detection');
+      if (this.pollingCallback) {
+        this.pollingCallback(walletAddress, true).catch(error => {
+          console.warn('Failed immediate verification after close detection:', error);
+        });
+      }
+      
       if (newCount > 0) {
         // Still have positions, continue monitoring
         const context: PollingContext = {
@@ -253,6 +326,7 @@ export class PositionPollingManager {
         this.transitionToState(walletAddress, PollingState.POSITION_MONITORING, context);
       } else {
         // No positions left, go idle
+        console.log(`🛑 Position close verified - no positions remaining for ${walletAddress}, stopping polling and going IDLE`);
         this.transitionToState(walletAddress, PollingState.IDLE);
       }
     }
@@ -270,8 +344,33 @@ export class PositionPollingManager {
     
     else if (currentState === PollingState.POSITION_MONITORING && newCount === 0) {
       // All positions gone, go idle
+      console.log(`🛑 All positions closed for ${walletAddress}, stopping polling and going IDLE`);
       this.transitionToState(walletAddress, PollingState.IDLE);
     }
+  }
+
+  /**
+   * Handle confirmed position count changes (after validation)
+   */
+  private handleConfirmedPositionCountChange(walletAddress: string, oldCount: number, newCount: number): void {
+    // ✅ NEW: Sync with Redux state
+    try {
+      store.dispatch(updatePositionCount({ walletAddress, count: newCount }));
+    } catch (error) {
+      console.error('Error syncing position count with Redux:', error);
+    }
+    
+    // Notify position count change callbacks
+    this.positionCountChangeCallbacks.forEach(callback => {
+      try {
+        callback(walletAddress, oldCount, newCount);
+      } catch (error) {
+        console.error('Error in position count change callback:', error);
+      }
+    });
+    
+    // Handle state transitions based on count changes
+    this.handlePositionCountChange(walletAddress, oldCount, newCount);
   }
   
   /**
@@ -307,9 +406,18 @@ export class PositionPollingManager {
     
     this.pollingStates.set(walletAddress, stateInfo);
     
+    // ✅ NEW: Sync polling state with Redux
+    try {
+      store.dispatch(updatePollingState({ walletAddress, state: newState }));
+    } catch (error) {
+      console.error('Error syncing polling state with Redux:', error);
+    }
+    
     // Start new polling if needed
     if (newState !== PollingState.IDLE) {
       this.startPollingInterval(walletAddress, stateInfo);
+    } else {
+      console.log(`⏸️ Entered IDLE state for ${walletAddress} - polling stopped, no active intervals`);
     }
     
     // Notify state transition callbacks
@@ -366,7 +474,16 @@ export class PositionPollingManager {
         
         console.log(`🔄 Polling ${walletAddress} in ${stateInfo.state} state (attempt ${stateInfo.attempts})`);
         
-        await this.pollingCallback(walletAddress, false);
+        if (this.pollingCallback) {
+          // ✅ NEW: Force refresh during verification states to bypass stale cache
+          const shouldForceRefresh = stateInfo.state === PollingState.ORDER_VERIFICATION || 
+                                   stateInfo.state === PollingState.CLOSE_VERIFICATION;
+          
+          await this.pollingCallback(walletAddress, shouldForceRefresh);
+        } else {
+          console.error('No polling callback available during polling interval');
+          return;
+        }
         
         // Check for verification timeout
         if ((stateInfo.state === PollingState.ORDER_VERIFICATION || 

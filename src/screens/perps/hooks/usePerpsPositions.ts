@@ -15,7 +15,9 @@ import {
 import { 
   fetchUserPositions,
   closePosition,
-  updatePositionCount
+  updatePositionCount,
+  cleanupStaleOptimisticPositions,
+  invalidatePositionsCache
 } from '@/shared/state/perpsPositions/reducer';
 import { Position } from '@/shared/state/perpsPositions/types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -183,6 +185,12 @@ export const usePerpsPositions = () => {
     try {
       console.log(`Closing position for market ${marketIndex}...`);
       
+      // ✅ NEW: Invalidate cache before close verification to ensure fresh data
+      dispatch(invalidatePositionsCache({ 
+        walletAddress, 
+        reason: 'Position closing - need fresh verification data' 
+      }));
+      
       // ✅ NEW: Start close verification polling
       positionPollingManager.startCloseVerification(walletAddress, {
         triggeredBy: 'position_close',
@@ -199,7 +207,32 @@ export const usePerpsPositions = () => {
       
       if (result.meta.requestStatus === 'fulfilled') {
         console.log('✅ Position close order placed successfully');
-        // Note: Position polling manager will handle verification automatically
+        
+        // ✅ NEW: Show immediate success feedback with PnL data
+        const positionFeedback = result.payload.positionFeedback;
+        if (positionFeedback) {
+          const { marketSymbol, direction, size, realizedPnl, notionalValue } = positionFeedback;
+          const pnlText = realizedPnl >= 0 ? `+$${realizedPnl.toFixed(2)}` : `-$${Math.abs(realizedPnl).toFixed(2)}`;
+          const pnlColor = realizedPnl >= 0 ? 'profit' : 'loss';
+          
+          const successMessage = `${direction} ${size.toFixed(4)} ${marketSymbol} closed\nRealized P&L: ${pnlText}\nPosition Value: $${notionalValue.toFixed(2)}`;
+          
+          // Show detailed success toast (components will handle this via showToast prop)
+          console.log('🎉 Position closed with details:', successMessage);
+          
+          return { 
+            success: true, 
+            message: 'Position closed successfully',
+            positionFeedback: {
+              ...positionFeedback,
+              pnlText,
+              pnlColor,
+              successMessage
+            }
+          };
+        }
+        
+        // Fallback message if no feedback data
         return { success: true, message: 'Position close order placed successfully' };
       } else {
         const errorMessage = result.payload || 'Failed to close position';
@@ -247,6 +280,19 @@ export const usePerpsPositions = () => {
   const getPositionByMarketIndex = useCallback((marketIndex: number) => {
     return positions.find((p: Position) => p.marketIndex === marketIndex);
   }, [positions]);
+
+  // ✅ NEW: Periodic cleanup of stale optimistic positions
+  useEffect(() => {
+    if (!walletAddress) return;
+
+    const cleanupInterval = setInterval(() => {
+      dispatch(cleanupStaleOptimisticPositions(walletAddress));
+    }, 10000); // Check every 10 seconds
+
+    return () => {
+      clearInterval(cleanupInterval);
+    };
+  }, [walletAddress, dispatch]);
 
   // ✅ NEW: Cleanup polling on unmount
   useEffect(() => {

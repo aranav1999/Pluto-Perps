@@ -8,6 +8,7 @@ import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
 import { useToast } from '@/shared/contexts/ToastContext';
+import { PnLSummaryModal } from './PnLSummaryModal';
 
 interface Position {
   marketIndex: number;
@@ -35,7 +36,23 @@ interface PerpPositionCardProps {
   position: Position;
   index: number;
   isLast: boolean;
-  onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
+  onClosePosition: (marketIndex: number) => Promise<{ 
+    success: boolean; 
+    message?: string;
+    positionFeedback?: {
+      marketSymbol: string;
+      marketIndex: number;
+      direction: string;
+      size: number;
+      notionalValue: number;
+      realizedPnl: number;
+      currentPrice: number;
+      collateral: number;
+      pnlText: string;
+      pnlColor: string;
+      successMessage: string;
+    };
+  }>;
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
@@ -69,22 +86,15 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
-// ✅ NEW: Component for showing shimmer on specific values during optimistic updates
+// ✅ FIXED: Component for showing optimistic values immediately (no shimmer for optimistic data)
 const OptimisticValue: React.FC<{ 
   children: React.ReactNode; 
   isOptimistic: boolean; 
   width?: number;
   height?: number;
 }> = ({ children, isOptimistic, width = 60, height = 16 }) => {
-  if (isOptimistic) {
-    return (
-      <Shimmer
-        width={width}
-        height={height}
-        style={{ borderRadius: 4 }}
-      />
-    );
-  }
+  // ✅ Show optimistic values immediately - don't shimmer them!
+  // Optimistic positions should provide instant visual feedback
   return <>{children}</>;
 };
 
@@ -108,15 +118,84 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 }) => {
   const navigation = useNavigation();
   const [isClosingPosition, setIsClosingPosition] = useState(false);
+  const [showPnLModal, setShowPnLModal] = useState(false);
+  const [closedPositionData, setClosedPositionData] = useState<Position | null>(null);
   const { showToast: showGlobalToast } = useToast();
 
   // ✅ NEW: Extract optimistic state
   const isOptimistic = position.isOptimistic || false;
   const orderStatus = position.orderStatus;
 
-  // Component for shimmer on auto-refresh
+  // ✅ NEW: Check both local and Redux closing states
+  const isPositionClosing = isClosingPosition || (position as any).isClosing || false;
+
+  // ✅ NEW: Monitor for position removal to show delayed celebration
+  useEffect(() => {
+    // Check if we have pending celebration data for this position
+    const pendingData = (window as any).__pendingPnLModal;
+    if (pendingData && pendingData.positionData && closingStatus === 'updating') {
+      // ✅ FIX: Ensure celebration only happens once per position close
+      const celebrationKey = `${pendingData.positionData.marketIndex}-${pendingData.positionData.direction}`;
+      const lastCelebrationTime = (window as any).__lastCelebrationTimes?.[celebrationKey] || 0;
+      const now = Date.now();
+      
+      // Only celebrate if it's been more than 5 seconds since last celebration for this position
+      if (now - lastCelebrationTime < 5000) {
+        console.log('⏭️ PerpPositionCard: Celebration too recent for this position, skipping');
+        return;
+      }
+      
+      // Mark celebration time
+      if (!(window as any).__lastCelebrationTimes) {
+        (window as any).__lastCelebrationTimes = {};
+      }
+      (window as any).__lastCelebrationTimes[celebrationKey] = now;
+      
+      // Position is confirmed closed, show celebration
+      const { positionData, successMessage } = pendingData;
+      
+      // Show PnL modal
+      setClosedPositionData(positionData);
+      setShowPnLModal(true);
+      
+      // Show success toast
+      showToast(successMessage, false, false, true);
+      
+      // Clear pending data but don't auto-clear the modal
+      delete (window as any).__pendingPnLModal;
+      
+      console.log('🎉 Position confirmed closed - showing PnL modal and toast:', successMessage);
+      
+      // ✅ FIX: Force immediate position refresh to ensure UI updates
+      if (fetchPositions) {
+        console.log('🚀 Forcing position refresh to ensure UI updates after close');
+        fetchPositions(true).catch(error => {
+          console.warn('Failed to force refresh after position close:', error);
+        });
+      }
+    }
+  }, [closingStatus, showToast, fetchPositions]);
+
+  // ✅ NEW: Handle PnL modal close - only close when user manually closes it
+  const handlePnLModalClose = () => {
+    setShowPnLModal(false);
+    setClosedPositionData(null);
+    
+    // Clear celebration time tracking when modal is manually closed
+    if (closedPositionData) {
+      const celebrationKey = `${closedPositionData.marketIndex}-${closedPositionData.direction}`;
+      if ((window as any).__lastCelebrationTimes) {
+        delete (window as any).__lastCelebrationTimes[celebrationKey];
+      }
+    }
+    
+    console.log('🎯 PerpPositionCard: PnL modal closed by user');
+  };
+
+  // ✅ IMPROVED: Component for shimmer on auto-refresh (but respect optimistic positions)
   const ShimmerValue: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 60 }) => {
-    if (isAutoRefreshing) {
+    // ✅ Don't shimmer optimistic positions - they should show immediately even during refresh
+    if (isAutoRefreshing && !isOptimistic) {
       return (
         <Shimmer
           width={width}
@@ -239,7 +318,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const handleClosePosition = async () => {
     console.log('🔴 Close button pressed for market:', position.marketIndex);
 
-    if (isClosingPosition) {
+    if (isPositionClosing) {
       console.log('🔴 Already closing position, returning early');
       return; // Prevent multiple clicks
     }
@@ -252,9 +331,34 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       // Call parent close position handler (which manages state and polling)
       const result = await onClosePosition(position.marketIndex);
       console.log('🔴 onClosePosition result:', result);
+      
+      // ✅ FIXED: Only show immediate loading feedback, delay celebration until confirmed
+      if (result.success) {
+        // Store position data for later PnL modal when position is confirmed removed
+        if (result.positionFeedback) {
+          const { realizedPnl } = result.positionFeedback;
+          const positionForModal: Position = {
+            ...position,
+            pnlValue: realizedPnl,
+            pnlPercentage: position.collateral > 0 ? (realizedPnl / position.collateral) * 100 : 0,
+          };
+          
+          // Store for when position is actually removed from state
+          (window as any).__pendingPnLModal = {
+            positionData: positionForModal,
+            successMessage: result.positionFeedback.successMessage
+          };
+        }
+        
+        // Don't show PnL modal or success toast yet - wait for confirmation
+        console.log('🔄 Position close initiated, waiting for confirmation...');
+      } else {
+        // Show error immediately
+        showToast(result.message || 'Failed to close position', true);
+      }
     } catch (error) {
       console.error('❌ Error closing position:', error);
-      showGlobalToast(error instanceof Error ? error.message : 'Failed to close position', true);
+      showToast(error instanceof Error ? error.message : 'Failed to close position', true);
     } finally {
       console.log('🔴 Setting closing position state to false');
       setIsClosingPosition(false);
@@ -317,23 +421,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <Text style={styles.perpPositionSymbol}>
                   {position.market} {position.direction}
                 </Text>
-                {/* ✅ NEW: Subtle "NEW" badge for fresh optimistic positions */}
-                {isOptimistic && position.orderStatus === 'placing' && (
-                  <View style={{
-                    backgroundColor: COLORS.brandPrimary,
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                    borderRadius: 8,
-                  }}>
-                    <Text style={{
-                      color: COLORS.white,
-                      fontSize: 10,
-                      fontWeight: '600',
-                    }}>
-                      NEW
-                    </Text>
-                  </View>
-                )}
               </View>
 
               {/* Direction Arrow */}
@@ -346,26 +433,23 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           <TouchableOpacity
             style={[
               styles.perpCloseButton,
-              (isClosingPosition || closingStatus || isOptimistic) && { opacity: 0.7 }
+              (isPositionClosing || isOptimistic) && { opacity: 0.7 }
             ]}
             onPress={handleClosePosition}
-            disabled={isClosingPosition || !!closingStatus || isOptimistic}
+            disabled={isPositionClosing || isOptimistic}
           >
-            {isClosingPosition || closingStatus ? (
+            {isPositionClosing || isOptimistic ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <ActivityIndicator size="small" color={COLORS.brandPrimary} />
                 <Text style={styles.perpCloseButtonText}>
-                  {closingStatus ? 'Processing...' : 'Closing...'}
-                </Text>
-              </View>
-            ) : isOptimistic ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-                <Text style={[styles.perpCloseButtonText, { color: COLORS.greyMid }]}>
-                  {position.orderStatus === 'placing' ? 'Placing Order...' :
-                   position.orderStatus === 'filling' ? 'Order Filling...' :
-                   position.orderStatus === 'processing' ? 'Processing...' :
-                   'Order Pending'}
+                  {isOptimistic ? (
+                    position.orderStatus === 'placing' ? 'Placing Order...' :
+                    position.orderStatus === 'filling' ? 'Order Filling...' :
+                    position.orderStatus === 'processing' ? 'Processing...' :
+                    'Order Pending'
+                  ) : (
+                    closingStatus ? 'Processing...' : 'Closing...'
+                  )}
                 </Text>
               </View>
             ) : (
@@ -435,7 +519,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
-                  disabled={!!closingStatus || isOptimistic}
+                  disabled={isPositionClosing || isOptimistic}
                 >
                   <Icons.EditIcon width={12} height={12} color={isOptimistic ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
@@ -452,7 +536,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 <TouchableOpacity
                   style={styles.perpEditButton}
                   onPress={handleEditPrices}
-                  disabled={!!closingStatus || isOptimistic}
+                  disabled={isPositionClosing || isOptimistic}
                 >
                   <Icons.EditIcon width={12} height={12} color={isOptimistic ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
@@ -470,6 +554,16 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           </View>
         </View>
       </LinearGradient>
+
+      {/* ✅ NEW: PnL Summary Modal for position close celebration */}
+      <PnLSummaryModal
+        isVisible={showPnLModal}
+        position={closedPositionData}
+        onClose={handlePnLModalClose}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+      />
     </View>
   );
 }; 

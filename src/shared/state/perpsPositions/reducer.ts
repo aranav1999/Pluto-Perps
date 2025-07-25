@@ -190,14 +190,23 @@ export const fetchUserPositions = createAsyncThunk(
           });
 
           // CRITICAL: Filter out positions with zero or very small base asset amounts
+          // ✅ FIX: Don't filter positions during closing process - they might have zero base but existing quote
           if (Math.abs(baseAssetAmount) < 0.0001) {
-            console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
-            return null;
+            // Check if this position is being closed - if so, keep it for proper close detection
+            const isBeingClosed = Math.abs(quoteAssetAmount) > 0.01; // Has remaining quote amount
+            
+            if (isBeingClosed) {
+              console.log(`⚠️ Position ${marketIndex} has zero base but existing quote (${quoteAssetAmount}) - likely being closed, keeping for verification`);
+              // Don't filter out - let the closing logic handle this position
+            } else {
+              console.log(`❌ Skipping position ${marketIndex} - base asset amount too small: ${baseAssetAmount}`);
+              return null;
+            }
           }
 
-          // Also check for positions that are effectively closed
-          if (Math.abs(quoteAssetAmount) < 0.01) {
-            console.log(`❌ Skipping position ${marketIndex} - quote asset amount too small: ${quoteAssetAmount}`);
+          // Also check for positions that are effectively closed (both base and quote are minimal)
+          if (Math.abs(baseAssetAmount) < 0.0001 && Math.abs(quoteAssetAmount) < 0.01) {
+            console.log(`❌ Skipping position ${marketIndex} - both base (${baseAssetAmount}) and quote (${quoteAssetAmount}) amounts too small`);
             return null;
           }
 
@@ -438,6 +447,39 @@ export const closePosition = createAsyncThunk(
 
       console.log(`Closing position for market index: ${marketIndex}`);
 
+      // Get position data before closing for immediate feedback
+      const positionBeforeClose = await driftService.getPerpPosition(marketIndex);
+      const perpMarket = driftService.getPerpMarketAccount(marketIndex);
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      
+      // Calculate position details for feedback
+      let positionFeedback = null;
+      if (positionBeforeClose && perpMarket && oracleInfo) {
+        const baseAssetAmount = positionBeforeClose.baseAssetAmount.toNumber() / 1e9;
+        const quoteAssetAmount = positionBeforeClose.quoteAssetAmount.toNumber() / 1e6;
+        const currentPrice = oracleInfo.price.toNumber() / 1e6;
+        const isLong = positionBeforeClose.baseAssetAmount.gt(new BN(0));
+        const notionalValue = Math.abs(baseAssetAmount) * currentPrice;
+        
+        // Get unrealized PnL before closing
+        const unrealizedPnlBN = await driftService.getUnrealizedPerpPnl(marketIndex);
+        const unrealizedPnl = unrealizedPnlBN.toNumber() / 1e6;
+        
+        // Get market symbol for display
+        const marketSymbol = getMarketSymbol(marketIndex, driftService);
+        
+        positionFeedback = {
+          marketSymbol,
+          marketIndex,
+          direction: isLong ? 'LONG' : 'SHORT',
+          size: Math.abs(baseAssetAmount),
+          notionalValue,
+          realizedPnl: unrealizedPnl, // This becomes realized PnL when position closes
+          currentPrice,
+          collateral: Math.abs(quoteAssetAmount),
+        };
+      }
+
       const result = await driftService.closePosition(marketIndex);
       console.log('Position closed successfully:', result);
 
@@ -445,6 +487,7 @@ export const closePosition = createAsyncThunk(
         walletAddress,
         marketIndex,
         result,
+        positionFeedback, // ✅ NEW: Include position data for immediate feedback
       };
 
     } catch (error: any) {
@@ -604,6 +647,17 @@ const perpsPositionsSlice = createSlice({
       }
     },
 
+    // ✅ NEW: Invalidate positions cache to force fresh fetch
+    invalidatePositionsCache: (state, action: PayloadAction<{ walletAddress: string; reason?: string }>) => {
+      const { walletAddress, reason = 'Manual invalidation' } = action.payload;
+      
+      // Clear the lastFetched timestamp to bypass cache on next fetch
+      if (state.lastFetched[walletAddress]) {
+        console.log(`🗑️ Invalidating positions cache for ${walletAddress} - Reason: ${reason}`);
+        delete state.lastFetched[walletAddress];
+      }
+    },
+
     // Clear positions for a wallet
     clearPositions: (state, action: PayloadAction<string>) => {
       const walletAddress = action.payload;
@@ -629,6 +683,39 @@ const perpsPositionsSlice = createSlice({
       state.positionCounts = {};
       state.pollingStates = {};
       state.lastOrderTimestamp = {};
+    },
+
+    // ✅ NEW: Clean up stale optimistic positions
+    cleanupStaleOptimisticPositions: (state, action: PayloadAction<string>) => {
+      const walletAddress = action.payload;
+      const positions = state.positions[walletAddress];
+      
+      if (positions) {
+        const now = Date.now();
+        const OPTIMISTIC_TIMEOUT = 30000; // 30 seconds
+        
+        // Remove optimistic positions older than timeout
+        const filteredPositions = positions.filter(position => {
+          if (position.isOptimistic && position.optimisticTimestamp) {
+            const age = now - position.optimisticTimestamp;
+            if (age > OPTIMISTIC_TIMEOUT) {
+              console.log(`🧹 Removing stale optimistic position: ${position.optimisticId} (${age}ms old)`);
+              return false;
+            }
+          }
+          return true;
+        });
+        
+        if (filteredPositions.length !== positions.length) {
+          state.positions[walletAddress] = filteredPositions;
+          
+          // Update position count
+          const realPositionCount = filteredPositions.filter(pos => !pos.isOptimistic).length;
+          state.positionCounts[walletAddress] = realPositionCount;
+          
+          console.log(`🧹 Cleaned up stale optimistic positions for ${walletAddress}, ${filteredPositions.length} remaining`);
+        }
+      }
     },
 
     // Update position prices (for when stop loss/take profit are updated)
@@ -746,7 +833,69 @@ const perpsPositionsSlice = createSlice({
         // before they could be confirmed by the polling system
         const existingPositions = state.positions[walletAddress] || [];
         const optimisticPositions = existingPositions.filter(pos => pos.isOptimistic);
+        const closingPositions = existingPositions.filter(pos => (pos as any).isClosing);
         const realPositions = positions; // New real positions from API
+        
+        // ✅ NEW: Check for successfully closed positions (marked as closing but not in blockchain response)
+        const successfullyClosedPositions: Position[] = [];
+        closingPositions.forEach(closingPos => {
+          const stillExists = realPositions.some(realPos => 
+            realPos.marketIndex === closingPos.marketIndex && 
+            realPos.direction === closingPos.direction &&
+            Math.abs(realPos.baseAssetAmount) > 0.001 // More than 0.001 tokens
+          );
+          
+          // ✅ NEW: More robust closure detection - require position to be completely absent
+          // Don't just check baseAssetAmount, require the position to not exist at all in the response
+          const positionExistsInResponse = realPositions.some(realPos => 
+            realPos.marketIndex === closingPos.marketIndex
+          );
+          
+          if (!positionExistsInResponse) {
+            // Only consider it closed if the market position doesn't exist at all
+            successfullyClosedPositions.push(closingPos);
+            console.log('✅ Position successfully closed - market completely absent from blockchain:', {
+              marketIndex: closingPos.marketIndex,
+              direction: closingPos.direction,
+              market: closingPos.market
+            });
+          } else {
+            // ✅ FIX: Position still exists in response - check if it's actually meaningful
+            const remainingPosition = realPositions.find(realPos => 
+              realPos.marketIndex === closingPos.marketIndex && 
+              realPos.direction === closingPos.direction
+            );
+            
+            if (remainingPosition && Math.abs(remainingPosition.baseAssetAmount) < 0.001) {
+              // Very small position size - might be dust or temporary state, keep as closing for now
+              console.log('⚠️ Position shows very small size, keeping as closing for additional verification:', {
+                marketIndex: closingPos.marketIndex,
+                direction: closingPos.direction,
+                baseAssetAmount: remainingPosition.baseAssetAmount
+              });
+            } else if (!stillExists) {
+              // Position direction doesn't match but market exists - this is likely a new position
+              console.log('ℹ️ Different position direction detected, not a close:', {
+                marketIndex: closingPos.marketIndex,
+                closingDirection: closingPos.direction,
+                newPositions: realPositions.filter(p => p.marketIndex === closingPos.marketIndex)
+              });
+            }
+          }
+        });
+        
+        // ✅ NEW: Filter out successfully closed positions from the existing positions
+        const remainingExistingPositions = existingPositions.filter(pos => {
+          const wasSuccessfullyClosed = successfullyClosedPositions.some(closedPos =>
+            closedPos.marketIndex === pos.marketIndex && 
+            closedPos.direction === pos.direction
+          );
+          return !wasSuccessfullyClosed;
+        });
+        
+        // Update the position arrays to exclude successfully closed positions
+        const remainingOptimisticPositions = remainingExistingPositions.filter(pos => pos.isOptimistic);
+        const remainingClosingPositions = remainingExistingPositions.filter(pos => (pos as any).isClosing);
         
         // Merge logic: Replace optimistic positions with real ones when they match, preserve unmatched optimistic
         const mergedPositions: Position[] = [];
@@ -755,7 +904,7 @@ const perpsPositionsSlice = createSlice({
         // First, add all real positions (they take priority)
         realPositions.forEach(realPos => {
           // Check if this real position matches any optimistic position
-          const matchingOptimisticIndex = optimisticPositions.findIndex(optPos => 
+          const matchingOptimisticIndex = remainingOptimisticPositions.findIndex(optPos => 
             optPos.marketIndex === realPos.marketIndex && 
             optPos.direction === realPos.direction &&
             Math.abs(optPos.baseAssetAmount) > 0.001 // Ensure meaningful position size
@@ -765,17 +914,38 @@ const perpsPositionsSlice = createSlice({
             // Real position matches optimistic - mark optimistic as used and add real position
             usedOptimisticIndices.add(matchingOptimisticIndex);
             console.log('✅ Replacing optimistic position with real position:', {
-              optimistic: optimisticPositions[matchingOptimisticIndex].optimisticId,
+              optimistic: remainingOptimisticPositions[matchingOptimisticIndex].optimisticId,
               real: { marketIndex: realPos.marketIndex, direction: realPos.direction }
             });
           }
           
-          // Always add the real position
-          mergedPositions.push(realPos);
+          // ✅ NEW: Don't add positions that are marked as closing and still exist
+          const isMarkedAsClosing = remainingClosingPositions.some(closingPos =>
+            closingPos.marketIndex === realPos.marketIndex && 
+            closingPos.direction === realPos.direction
+          );
+          
+          if (!isMarkedAsClosing) {
+            // Only add positions that aren't in the process of being closed
+            mergedPositions.push(realPos);
+          } else {
+            // Keep the closing position (with isClosing flag) instead of the fresh real position
+            const closingPosition = remainingClosingPositions.find(closingPos =>
+              closingPos.marketIndex === realPos.marketIndex && 
+              closingPos.direction === realPos.direction
+            );
+            if (closingPosition) {
+              mergedPositions.push(closingPosition);
+              console.log('🔄 Keeping closing position in state for UI feedback:', {
+                marketIndex: closingPosition.marketIndex,
+                direction: closingPosition.direction
+              });
+            }
+          }
         });
         
         // Then, add optimistic positions that don't have real counterparts yet
-        optimisticPositions.forEach((optPos, index) => {
+        remainingOptimisticPositions.forEach((optPos, index) => {
           if (!usedOptimisticIndices.has(index)) {
             // This optimistic position doesn't have a real counterpart yet
             mergedPositions.unshift(optPos); // Add at beginning to maintain order
@@ -784,10 +954,12 @@ const perpsPositionsSlice = createSlice({
         });
         
         console.log('🔄 Smart merge completed:', {
-          existingOptimistic: optimisticPositions.length,
+          existingOptimistic: remainingOptimisticPositions.length,
+          existingClosing: remainingClosingPositions.length,
+          successfullyClosed: successfullyClosedPositions.length,
           newReal: realPositions.length,
           merged: mergedPositions.length,
-          preservedOptimistic: optimisticPositions.length
+          preservedOptimistic: remainingOptimisticPositions.length
         });
         
         state.positions[walletAddress] = mergedPositions;
@@ -795,7 +967,26 @@ const perpsPositionsSlice = createSlice({
         
         // ✅ NEW: Update position count for polling logic
         const nonOptimisticPositions = mergedPositions.filter(pos => !pos.isOptimistic);
-        state.positionCounts[walletAddress] = nonOptimisticPositions.length;
+        const oldCount = state.positionCounts[walletAddress] || 0;
+        const newCount = nonOptimisticPositions.length;
+        state.positionCounts[walletAddress] = newCount;
+        
+        // ✅ NEW: Notify PollingManager of position count changes for successfully closed positions
+        if (successfullyClosedPositions.length > 0 && oldCount !== newCount) {
+          console.log(`📊 Position count changed due to successful closes: ${oldCount} → ${newCount}`);
+          
+          // ✅ FIX: Defer PollingManager sync to avoid Redux state errors
+          setTimeout(() => {
+            try {
+              // Import at the top level would cause circular dependency, so we import here
+              const { positionPollingManager } = require('@/shared/services/positionPollingManager');
+              positionPollingManager.updatePositionCount(walletAddress, newCount);
+              console.log(`✅ Synced position count with PollingManager: ${walletAddress} count=${newCount}`);
+            } catch (error) {
+              console.error('Error syncing position count with PollingManager:', error);
+            }
+          }, 0);
+        }
         
         if (!fromCache) {
           state.lastFetched[walletAddress] = Date.now();
@@ -831,14 +1022,23 @@ const perpsPositionsSlice = createSlice({
       .addCase(closePosition.fulfilled, (state, action) => {
         const { walletAddress, marketIndex } = action.payload;
         
-        // Remove the closed position from state
+        // ✅ FIX: Don't immediately remove position - mark as closing instead
         const positions = state.positions[walletAddress];
         if (positions) {
-          state.positions[walletAddress] = positions.filter(p => p.marketIndex !== marketIndex);
+          const position = positions.find(p => p.marketIndex === marketIndex);
+          if (position) {
+            // Mark position as closing but keep it in state for polling to detect
+            (position as any).isClosing = true;
+            console.log(`📊 Position marked as closing for market ${marketIndex}, keeping in state for polling verification`);
+          }
         }
         
-        // Mark cache as stale to force refresh
+        // ✅ FIX: Don't update position count yet - let PollingManager detect the real change
+        // state.positionCounts[walletAddress] = newCount;
+        
+        // Force cache invalidation to ensure fresh polling data
         state.lastFetched[walletAddress] = 0;
+        console.log(`🚀 Marked position as closing and invalidated cache for fresh polling verification`);
       })
       .addCase(closePosition.rejected, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
@@ -868,10 +1068,12 @@ export const {
   addOptimisticPosition,
   confirmOptimisticPosition,
   updateOptimisticStatus,
+  cleanupStaleOptimisticPositions,
   // ✅ NEW: Polling-related actions
   updatePositionCount,
   updatePollingState,
   updateOrderTimestamp,
+  invalidatePositionsCache,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

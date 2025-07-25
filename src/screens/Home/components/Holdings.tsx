@@ -46,7 +46,7 @@ interface HoldingsProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean) => void;
+  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
   hideToast: () => void;
   // BalanceSection props
   spotBalance: number;
@@ -210,10 +210,34 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       driftServiceReady
     });
 
+    // ✅ FIX: Reduce force refresh frequency to prevent excessive re-renders
+    // Only force refresh once per close verification session, not on every state change
+    if (pollingState === PollingState.CLOSE_VERIFICATION) {
+      const lastRefreshTime = (window as any).__lastCloseVerificationRefresh || 0;
+      const now = Date.now();
+      
+      // Only refresh if it's been more than 2 seconds since last refresh
+      if (now - lastRefreshTime > 2000) {
+        console.log('🚀 Holdings: Close verification in progress, ensuring fresh data (debounced)');
+        (window as any).__lastCloseVerificationRefresh = now;
+        
+        handleRefreshPositionsAndBalance(true).catch(error => {
+          console.warn('Failed to refresh during close verification:', error);
+        });
+      } else {
+        console.log('⏭️ Holdings: Skipping refresh - too recent (debounced)');
+      }
+    }
+
+    // Clear debounce when not in close verification
+    if (pollingState !== PollingState.CLOSE_VERIFICATION) {
+      delete (window as any).__lastCloseVerificationRefresh;
+    }
+
     // The polling is now handled by PositionPollingManager automatically
     // This component just monitors the state for UI feedback
     
-  }, [activeTab, pollingState, realPositionCount, positions?.length, hasDriftUserAccount, driftServiceReady]);
+  }, [activeTab, pollingState, realPositionCount, positions?.length, hasDriftUserAccount, driftServiceReady, handleRefreshPositionsAndBalance]);
 
   // ✅ NEW: Get polling status message for UI feedback
   const getPollingStatusMessage = useCallback(() => {
@@ -372,7 +396,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
-    // Show shimmer when positions are loading and no cached data (but not during auto-refresh)
+    // ✅ FIXED: Don't show shimmer when we have positions (optimistic or real) - let them show immediately  
+    // Only show shimmer when truly loading with no position data at all
     if (isLoadingPositions && (!positions || positions.length === 0) && !isAutoRefreshing) {
       return <HoldingsListShimmer />;
     }
@@ -382,7 +407,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         <View style={styles.tokensContainer}>
           {positions.map((position: any, index: number) => (
             <PerpPositionCard
-              key={`${position.marketIndex}-${position.direction}`}
+              key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
               position={position}
               index={index}
               isLast={index === positions.length - 1}

@@ -10,7 +10,7 @@ import {
 } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
-import { updateOrderTimestamp } from '@/shared/state/perpsPositions/reducer';
+import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 
 interface OrderDetails {
@@ -438,6 +438,12 @@ export const usePerpsOrders = (
           dispatch(updateOrderTimestamp({ 
             walletAddress, 
             timestamp: Date.now() 
+          }));
+
+          // ✅ NEW: Invalidate positions cache to ensure fresh data during verification
+          dispatch(invalidatePositionsCache({ 
+            walletAddress, 
+            reason: 'Order placed - need fresh verification data' 
           }));
           
           // Start order verification polling with 1-second intervals

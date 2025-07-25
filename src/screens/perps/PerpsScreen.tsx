@@ -239,6 +239,107 @@ const PerpsScreen = () => {
     };
   }, []);
 
+  // ✅ NEW: Monitor for position removal to show delayed celebration (same as HomeScreen)
+  useEffect(() => {
+    // Check if we have pending celebration data and position is confirmed closed
+    const pendingData = (window as any).__pendingPnLModal;
+    if (pendingData && pendingData.positionData && closingPositionInfo?.status === 'updating') {
+      // ✅ FIX: Ensure celebration only happens once per position close
+      const celebrationKey = `${pendingData.positionData.marketIndex}-${pendingData.positionData.direction}`;
+      const lastCelebrationTime = (window as any).__lastCelebrationTimes?.[celebrationKey] || 0;
+      const now = Date.now();
+      
+      // Only celebrate if it's been more than 5 seconds since last celebration for this position
+      if (now - lastCelebrationTime < 5000) {
+        console.log('⏭️ PerpsScreen: Celebration too recent for this position, skipping');
+        return;
+      }
+      
+      // Mark celebration time
+      if (!(window as any).__lastCelebrationTimes) {
+        (window as any).__lastCelebrationTimes = {};
+      }
+      (window as any).__lastCelebrationTimes[celebrationKey] = now;
+      
+      // Position is confirmed closed, show celebration
+      const { positionData, successMessage } = pendingData;
+      
+      console.log('🎉 PerpsScreen: Position confirmed closed - showing PnL modal and toast:', successMessage);
+      
+      // Show PnL modal
+      setClosedPositionData(positionData);
+      setPnlModalVisible(true);
+      
+      // Show success toast
+      showToast(successMessage, false, false, true);
+      
+      // Clear pending data
+      delete (window as any).__pendingPnLModal;
+    }
+  }, [closingPositionInfo?.status, showToast]);
+
+  // ✅ NEW: Clear closing status when PnL modal is manually closed by user
+  const handlePnLModalClose = () => {
+    setPnlModalVisible(false);
+    setClosedPositionData(null);
+    
+    // ✅ FIX: Clear closing status when user manually closes the celebration modal
+    setClosingPositionInfo(undefined);
+    
+    // Clear celebration time tracking when modal is manually closed
+    if (closedPositionData) {
+      const celebrationKey = `${closedPositionData.marketIndex}-${closedPositionData.direction}`;
+      if ((window as any).__lastCelebrationTimes) {
+        delete (window as any).__lastCelebrationTimes[celebrationKey];
+      }
+    }
+    
+    console.log('🎯 PnL modal closed by user - clearing closing status');
+  };
+
+  // ✅ NEW: Monitor position removal and update closing status
+  useEffect(() => {
+    if (closingPositionInfo && (closingPositionInfo.status === 'processing' || closingPositionInfo.status === 'finalizing')) {
+      // ✅ FIXED: Check if position is marked as successfully closed in Redux
+      const targetPosition = positions.find(p => 
+        p.marketIndex === closingPositionInfo.marketIndex && 
+        p.direction === closingPositionInfo.direction
+      );
+      
+      // Position is considered closed if:
+      // 1. It's completely gone from the array, OR
+      // 2. It's marked as closing but the PollingManager detected it's gone from blockchain
+      const isPositionClosed = !targetPosition || 
+        (targetPosition && (targetPosition as any).isClosing);
+      
+      if (isPositionClosed) {
+        console.log('✅ PerpsScreen: Position confirmed closed, updating status to "updating"');
+        setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
+      }
+    }
+  }, [positions, closingPositionInfo]);
+
+  // ✅ NEW: Monitor for positions that transition from closing to completely removed
+  useEffect(() => {
+    if (closingPositionInfo) {
+      const targetPosition = positions.find(p => 
+        p.marketIndex === closingPositionInfo.marketIndex && 
+        p.direction === closingPositionInfo.direction
+      );
+      
+      // ✅ FIX: Only trigger final updates when position is actually gone AND status is updating
+      if (!targetPosition && closingPositionInfo.status === 'updating') {
+        console.log('✅ PerpsScreen: Position completely removed from state - clearing closing status after celebration');
+        
+        // Give the celebration effect time to trigger, then clear the status
+        setTimeout(() => {
+          setClosingPositionInfo(undefined);
+          console.log('🧹 PerpsScreen: Cleared closing status after celebration');
+        }, 1000); // 1 second delay to allow celebration to complete
+      }
+    }
+  }, [positions.length, closingPositionInfo]);
+
   // Auto-fetch perp balance data on component mount and wallet change
   useEffect(() => {
     if (walletAddress) {
@@ -483,6 +584,25 @@ const PerpsScreen = () => {
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
+        // ✅ FIXED: Generate position feedback from captured position data
+        if (positionDataForModal) {
+          // Calculate realized PnL from current position data
+          const realizedPnl = positionDataForModal.pnlValue; // Use current PnL as realized PnL
+          const successMessage = `${positionDataForModal.market} ${positionDataForModal.direction} position closed successfully!`;
+          
+          const positionForModal = {
+            ...positionDataForModal,
+            pnlValue: realizedPnl,
+            pnlPercentage: positionDataForModal.collateral > 0 ? (realizedPnl / positionDataForModal.collateral) * 100 : 0,
+          };
+          
+          // Store for when position is actually removed from state
+          (window as any).__pendingPnLModal = {
+            positionData: positionForModal,
+            successMessage
+          };
+        }
+        
         // ✅ NEW: PositionPollingManager handles close verification automatically
         console.log('✅ Position close verification handled by PositionPollingManager');
         
@@ -1134,10 +1254,7 @@ const PerpsScreen = () => {
       <PnLSummaryModal
         isVisible={pnlModalVisible}
         position={closedPositionData}
-        onClose={() => {
-          setPnlModalVisible(false);
-          setClosedPositionData(null);
-        }}
+        onClose={handlePnLModalClose}
         formatUsd={formatUsd}
         getProfitColor={getProfitColor}
         getProfitPrefix={getProfitPrefix}

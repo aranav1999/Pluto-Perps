@@ -30,7 +30,11 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
-  isOptimistic?: boolean; // Added for optimistic positions
+  // ✅ Enhanced optimistic position support
+  isOptimistic?: boolean;
+  optimisticId?: string;
+  optimisticTimestamp?: number;
+  orderStatus?: 'placing' | 'filling' | 'processing' | 'confirmed';
 }
 
 interface PositionsProps {
@@ -40,7 +44,7 @@ interface PositionsProps {
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean) => void;
+  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
   hideToast: () => void;
   fetchPositions?: (forceRefresh: boolean) => Promise<Position[] | undefined>;
   refreshPerpBalance?: () => Promise<void>;
@@ -98,6 +102,8 @@ const Positions: React.FC<PositionsProps> = ({
     positionsCount: positions.length,
     isLoadingPositions,
     isWaitingForNewPosition,
+    showToastType: typeof showToast,
+    showToastDefined: !!showToast,
     positions: positions.map(pos => ({
       marketIndex: pos.marketIndex,
       market: pos.market,
@@ -238,7 +244,7 @@ const Positions: React.FC<PositionsProps> = ({
 
               return (
                 <PerpPositionCard
-                  key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? '-optimistic' : ''}`}
+                  key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
                   position={position}
                   index={index}
                   isLast={index === positions.length - 1}

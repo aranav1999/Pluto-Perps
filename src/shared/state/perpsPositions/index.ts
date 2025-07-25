@@ -15,6 +15,7 @@ export {
   addOptimisticPosition,
   confirmOptimisticPosition,
   updateOptimisticStatus,
+  cleanupStaleOptimisticPositions,
   // ✅ NEW: Polling-related actions
   updatePositionCount,
   updatePollingState,
