@@ -419,7 +419,7 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
             {/* Shine container like HeaderActions */}
             <View style={styles.modalShineContainer}>
               <LinearGradient
-                colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                colors={['rgba(120, 120, 120, 0.3)', 'rgba(80, 80, 80, 0.2)', 'rgba(40, 40, 40, 0.1)', 'transparent']}
                 locations={[0, 0.3, 0.6, 1]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0.7, y: 0.7 }}

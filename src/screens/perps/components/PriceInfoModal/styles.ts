@@ -7,9 +7,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(6, 16, 23, 0.75)', // Using COLORS.darkerBackground with transparency
     justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 110,
-    paddingRight: 20,
+    alignItems: 'center',
+    paddingTop: 120,
   },
   modalContent: {
     borderRadius: 16,

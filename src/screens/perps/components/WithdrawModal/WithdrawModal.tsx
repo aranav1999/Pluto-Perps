@@ -442,9 +442,51 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   };
 
   const handlePercentageAmount = (percentage: number) => {
-    if (operationInProgressRef.current) return;
-    const amount = balance * percentage;
-    setWithdrawAmount(amount.toString());
+    if (operationInProgressRef.current) return; // Prevent changes during operation
+
+    const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const percentageOfBalance = balance * percentage;
+
+    if (selectedWithdrawToken.address === USDC_ADDRESS) {
+      // For USDC, percentage amount is simply the percentage of USDC balance
+      setWithdrawAmount(percentageOfBalance.toString());
+    } else {
+      // For other tokens (like SEND/SOL), calculate token amount that can be obtained
+      // with the percentage of available USDC balance
+      if (tokenPrice > 0) {
+        const tokenAmountFromPercentage = percentageOfBalance / tokenPrice;
+        // Round down slightly to account for potential price fluctuations during withdrawal
+        const adjustedAmount = tokenAmountFromPercentage * 0.995; // 0.5% buffer for better safety
+
+        // Format the amount appropriately based on size
+        let formattedAmount: string;
+        if (adjustedAmount < 0.001) {
+          formattedAmount = adjustedAmount.toFixed(8); // Very small amounts need more precision
+        } else if (adjustedAmount < 1) {
+          formattedAmount = adjustedAmount.toFixed(6); // Small amounts
+        } else if (adjustedAmount < 100) {
+          formattedAmount = adjustedAmount.toFixed(4); // Medium amounts
+        } else if (adjustedAmount < 1000) {
+          formattedAmount = adjustedAmount.toFixed(2); // Large amounts
+        } else {
+          formattedAmount = Math.floor(adjustedAmount).toString(); // Very large amounts, no decimals
+        }
+
+        setWithdrawAmount(formattedAmount);
+      } else {
+        // If no price available and not currently fetching, try to fetch it
+        if (!fetchingPrice) {
+          console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
+          fetchTokenPriceIfNeeded(selectedWithdrawToken);
+        }
+        
+        // For now, fallback to showing USDC amount (existing behavior)
+        console.warn(
+          `No token price available for ${percentage * 100}% calculation, using USDC amount`,
+        );
+        setWithdrawAmount(percentageOfBalance.toString());
+      }
+    }
   };
 
   const handleClearAmount = () => {
