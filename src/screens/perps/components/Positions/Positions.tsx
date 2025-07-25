@@ -150,6 +150,22 @@ const Positions: React.FC<PositionsProps> = ({
 
       return (
     <View style={styles.positionsSection}>
+      {/* Positions Header */}
+      <View style={styles.positionsSectionHeader}>
+        <Text style={styles.positionsSectionTitle}>Positions</Text>
+        <TouchableOpacity
+          style={styles.refreshButton}
+          onPress={onRefresh}
+          disabled={isLoadingPositions}
+        >
+          {isLoadingPositions ? (
+            <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+          ) : (
+            <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+
       {showStableLoading ? (
         // ✅ STABLE LOADING: Show consistent loading state during optimistic lifecycle
         <View style={styles.perpPositionCard}>

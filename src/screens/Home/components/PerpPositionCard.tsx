@@ -394,30 +394,28 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <Text style={styles.perpDetailLabel}>Est. Net PnL</Text>
               <View style={styles.perpPnlContainer}>
                 {/* ✅ Use OptimisticValue for PnL during optimistic updates */}
-                <OptimisticValue isOptimistic={isOptimistic} width={80}>
-                  <ShimmerValue width={80}>
-                    <Text
-                      style={[
-                        styles.perpDetailValue,
-                        { color: getProfitColor(position.pnlValue) }
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
-                    </Text>
-                  </ShimmerValue>
-                </OptimisticValue>
-                <OptimisticValue isOptimistic={isOptimistic} width={60}>
-                  <ShimmerValue width={60}>
-                    <Text
-                      style={[
-                        styles.perpPnlPercentage,
-                        { color: getProfitColor(position.pnlValue) }
-                      ]}
-                      numberOfLines={1}
-                    >
-                      ({position.pnlPercentage.toFixed(2)}%)
-                    </Text>
+                <OptimisticValue isOptimistic={isOptimistic} width={140}>
+                  <ShimmerValue width={140}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text
+                        style={[
+                          styles.perpDetailValue,
+                          { color: getProfitColor(position.pnlValue) }
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {getProfitPrefix(position.pnlValue)}{formatUsd(Math.abs(position.pnlValue))}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.perpPnlPercentage,
+                          { color: getProfitColor(position.pnlValue), marginLeft: 4 }
+                        ]}
+                        numberOfLines={1}
+                      >
+                        ({position.pnlPercentage.toFixed(2)}%)
+                      </Text>
+                    </View>
                   </ShimmerValue>
                 </OptimisticValue>
               </View>

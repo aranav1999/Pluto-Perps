@@ -634,129 +634,129 @@ const PerpsScreen = () => {
     }
   };
 
-  // ✅ NEW: Smart polling for optimistic position confirmation
-  const startOptimisticPositionPolling = (optimisticId: string, marketIndex: number, direction: 'LONG' | 'SHORT') => {
-    let pollCount = 0;
-    const maxPolls = 15; // Max 30 seconds with exponential backoff
+  // ✅ NEW: Simple position fetching with 1s → 10s interval pattern
+  const startSimplePositionFetching = (marketIndex: number, direction: 'LONG' | 'SHORT') => {
+    if (!walletAddress) return;
     
-    const poll = async () => {
+    // Get initial position count
+    const state = store.getState();
+    const initialPositions = state.perpsPositions?.positions?.[walletAddress] || [];
+    const initialCount = initialPositions.filter(pos => 
+      pos.marketIndex === marketIndex && 
+      pos.direction === direction && 
+      !pos.isOptimistic &&
+      Math.abs(pos.baseAssetAmount) > 0.001
+    ).length;
+    
+    console.log(`🔄 Starting position fetching - Initial count: ${initialCount} for ${direction} on market ${marketIndex}`);
+    
+    let hasDetectedNewPosition = false;
+    let fetchCount = 0;
+    let intervalRef: NodeJS.Timeout | null = null;
+    let isActive = true; // Flag to prevent overlapping calls
+    
+    const scheduleNextFetch = (delay: number) => {
+      // Clear any existing timeout first
+      if (intervalRef) {
+        clearTimeout(intervalRef);
+        intervalRef = null;
+      }
+      
+      // Only schedule if still active
+      if (isActive) {
+        intervalRef = setTimeout(fetchAndCheck, delay);
+      }
+    };
+    
+    const fetchAndCheck = async () => {
+      // Prevent overlapping calls
+      if (!isActive) return;
+      
       try {
-        pollCount++;
-        console.log(`🔄 Optimistic polling attempt ${pollCount}/${maxPolls} for ${optimisticId}`);
+        fetchCount++;
+        console.log(`🔄 Position fetch #${fetchCount} - Looking for new ${direction} position on market ${marketIndex} (${hasDetectedNewPosition ? '10s mode' : '1s mode'})`);
         
-        // Update optimistic status based on poll count
-        if (walletAddress) {
-          const status = pollCount < 3 ? 'filling' : 'processing';
-          dispatch(updateOptimisticStatus({
-            walletAddress,
-            optimisticId,
-            status
-          }));
-        }
+        // Immediate fetch
+        await fetchUserPositions();
         
-        // ✅ OPTIMIZED: Check existing state first, only fetch if needed
-        const state = store.getState();
-        let currentPositions = state.perpsPositions?.positions?.[walletAddress || ''] || [];
+        // Brief wait for state update
+        await new Promise(resolve => setTimeout(resolve, 250));
         
-        // Only trigger fetch if we don't have a confirmed position yet and it's not too early
-        const hasConfirmedPosition = currentPositions.some((pos: Position) => 
+        // Check current position count
+        const currentState = store.getState();
+        const currentPositions = currentState.perpsPositions?.positions?.[walletAddress] || [];
+        const currentCount = currentPositions.filter(pos => 
+          pos.marketIndex === marketIndex && 
+          pos.direction === direction && 
           !pos.isOptimistic &&
-          pos.marketIndex === marketIndex &&
-          pos.direction === direction &&
           Math.abs(pos.baseAssetAmount) > 0.001
-        );
+        ).length;
         
-        if (!hasConfirmedPosition && pollCount >= 3) {
-          // Only fetch after a few polling attempts to reduce API load
-          console.log(`🔄 Fetching positions (poll #${pollCount}) to check for confirmation`);
-          await fetchUserPositions();
+        console.log(`📊 Position count check: Initial=${initialCount}, Current=${currentCount}, Mode=${hasDetectedNewPosition ? '10s' : '1s'}`);
+        
+        if (currentCount > initialCount && !hasDetectedNewPosition) {
+          // ✅ NEW POSITION DETECTED!
+          hasDetectedNewPosition = true;
+          console.log(`✅ NEW POSITION DETECTED! Switching to 10-second intervals`);
           
-          // Brief wait for state update
-          await new Promise(resolve => setTimeout(resolve, 250));
+          // Show success toast
+          const newPosition = currentPositions.find(pos => 
+            pos.marketIndex === marketIndex && 
+            pos.direction === direction && 
+            !pos.isOptimistic &&
+            Math.abs(pos.baseAssetAmount) > 0.001
+          );
           
-          // Get updated state
-          const updatedState = store.getState();
-          currentPositions = updatedState.perpsPositions?.positions?.[walletAddress || ''] || [];
-        }
-        
-        // Look for a confirmed (non-optimistic) position that matches our order
-        const confirmedPosition = currentPositions.find((pos: Position) => 
-          !pos.isOptimistic &&
-          pos.marketIndex === marketIndex &&
-          pos.direction === direction &&
-          Math.abs(pos.baseAssetAmount) > 0.001
-        );
-        
-        // Also check if the optimistic position no longer exists (already replaced by smart merge)
-        const optimisticStillExists = currentPositions.some((pos: Position) => 
-          pos.isOptimistic && pos.optimisticId === optimisticId
-        );
-        
-        if (confirmedPosition || !optimisticStillExists) {
-          // Found confirmed position OR optimistic was already replaced by smart merge
-          console.log('✅ Position confirmed - stopping polling:', {
-            optimisticId,
-            confirmedPosition: !!confirmedPosition,
-            optimisticStillExists
-          });
-          
-          if (confirmedPosition && walletAddress) {
-            // Only dispatch confirmOptimisticPosition if optimistic still exists
-            if (optimisticStillExists) {
-              dispatch(confirmOptimisticPosition({
-                walletAddress,
-                optimisticId,
-                confirmedPosition
-              }));
-            }
-            
-            // Show success toast
+          if (newPosition) {
             const marketSymbol = selectedMarket?.base_currency || 'Unknown';
             const directionText = direction === 'LONG' ? 'Longed' : 'Shorted';
-            showToast(`${directionText} ${marketSymbol}-PERP at $${confirmedPosition.entryPrice.toFixed(2)}`, false, false, true);
+            showToast(`${directionText} ${marketSymbol}-PERP at $${newPosition.entryPrice.toFixed(2)}`, false, false, true);
             setTimeout(() => hideToast(), 2000);
           }
           
-          return; // Stop polling
-        }
-        
-        // If we've reached max polls, remove optimistic position
-        if (pollCount >= maxPolls) {
-          console.warn('⚠️ Optimistic position polling timeout, removing optimistic position');
-          
-          if (walletAddress) {
-            dispatch(confirmOptimisticPosition({
-              walletAddress,
-              optimisticId,
-              confirmedPosition: undefined // Remove optimistic position
-            }));
-          }
-          
-          showToast('Order may still be processing. Check your positions later.', false, false);
-          setTimeout(() => hideToast(), 3000);
+          // Schedule next fetch in 10 seconds
+          scheduleNextFetch(10000);
           return;
         }
         
-        // Schedule next poll with exponential backoff
-        const delay = Math.min(2000 * Math.pow(1.5, pollCount - 1), 8000); // 2s, 3s, 4.5s, 6.75s, 8s max
-        setTimeout(poll, delay);
+        if (hasDetectedNewPosition) {
+          // Continue 10-second intervals for ongoing position monitoring
+          console.log(`🔄 Continuing 10-second monitoring for ${direction} on market ${marketIndex}`);
+          scheduleNextFetch(10000);
+        } else {
+          // Continue 1-second intervals until position detected (max 30 attempts)
+          if (fetchCount < 30) {
+            scheduleNextFetch(1000);
+          } else {
+            console.warn('⚠️ Position detection timeout after 30 seconds');
+            showToast('Order may still be processing. Check your positions later.', false, false);
+            setTimeout(() => hideToast(), 3000);
+            isActive = false; // Stop the polling
+          }
+        }
         
       } catch (error) {
-        console.error('❌ Error in optimistic position polling:', error);
-        
-        // Remove optimistic position on error
-        if (walletAddress) {
-          dispatch(confirmOptimisticPosition({
-            walletAddress,
-            optimisticId,
-            confirmedPosition: undefined
-          }));
+        console.error('❌ Error in position fetching:', error);
+        // Retry on error (up to 30 attempts)
+        if (fetchCount < 30) {
+          scheduleNextFetch(hasDetectedNewPosition ? 10000 : 1000);
+        } else {
+          isActive = false; // Stop on max retries
         }
       }
     };
     
-    // Start polling
-    poll();
+    // Start immediately
+    fetchAndCheck();
+    
+    // Return cleanup function
+    return () => {
+      isActive = false;
+      if (intervalRef) {
+        clearTimeout(intervalRef);
+        intervalRef = null;
+      }
+    };
   };
 
   // ✅ NEW: Wrapper function for refreshClosingStatus
@@ -865,8 +865,8 @@ const PerpsScreen = () => {
       if (result.success) {
         console.log('✅ Order placement successful, starting position confirmation polling');
         
-        // ✅ NEW: Start smart polling to confirm optimistic position
-        startOptimisticPositionPolling(optimisticId, selectedMarket?.contract_index || 0, leverageDrawerIsLong ? 'LONG' : 'SHORT');
+        // ✅ NEW: Start simple position fetching with 1s → 10s interval pattern
+        startSimplePositionFetching(selectedMarket?.contract_index || 0, leverageDrawerIsLong ? 'LONG' : 'SHORT');
         
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
         setTimeout(() => {
