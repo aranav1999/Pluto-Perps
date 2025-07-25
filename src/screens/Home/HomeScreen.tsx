@@ -23,7 +23,7 @@ import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
-import { fetchUserPositions } from '@/shared/state/perpsPositions';
+import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
@@ -109,9 +109,11 @@ export default function HomeScreen() {
   } | null>(null);
   const closingPositionPollingRef = useRef<NodeJS.Timeout | null>(null);
 
-  // PnL Summary Modal state - completely independent of existing logic
-  const [pnlModalVisible, setPnlModalVisible] = useState(false);
-  const [closedPositionData, setClosedPositionData] = useState<any>(null);
+  // ✅ NEW: Redux-based PnL modal state
+  const pnlModalState = useAppSelector(selectPnLModalState);
+  const shouldShowPnLModal = useAppSelector(state => 
+    walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
+  );
 
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
@@ -128,7 +130,15 @@ export default function HomeScreen() {
   const { driftService, isInitializing: isDriftInitializing } = useDrift();
 
   // Perps positions hook for closing positions
-  const { handleClosePosition: handleClosePositionHook, positions } = usePerpsPositions();
+  const { 
+    handleClosePosition: handleClosePositionHook, 
+    positions,
+    pollingState,
+    positionCount,
+    realPositionCount
+  } = usePerpsPositions();
+
+  // ✅ REMOVED: Old polling state tracking - now using Redux for PnL modal
 
   // Get portfolio data from Redux state with memoized selectors
   const portfolioState = useAppSelector((state) => state.portfolio);
@@ -606,6 +616,8 @@ export default function HomeScreen() {
     setIsCashDrawerVisible(true);
   };
 
+  // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
+
   const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
     console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit });
     // Refresh positions to show updated prices with a small delay to allow API to update
@@ -660,141 +672,72 @@ export default function HomeScreen() {
         status: 'closing'
       });
 
-      // Call the actual close position function
+      // Call the actual close position function (which now uses PositionPollingManager)
       console.log('🟡 Calling handleClosePositionHook with marketIndex:', marketIndex);
       const result = await handleClosePositionHook(marketIndex);
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
-        // Update status to processing
+        // ✅ NEW: Use Redux action to store PnL modal data for confirmed close
+        if (walletAddress && positionToClose) {
+          if ((result as any).positionFeedback) {
+            const { realizedPnl } = (result as any).positionFeedback;
+            const positionForModal = {
+              ...positionToClose,
+              pnlValue: realizedPnl,
+              pnlPercentage: positionToClose.collateral > 0 ? (realizedPnl / positionToClose.collateral) * 100 : 0,
+            };
+            
+            // ✅ Dispatch Redux action instead of global variable
+            dispatch(showPnLModal({
+              walletAddress,
+              positionData: positionForModal,
+              successMessage: (result as any).positionFeedback.successMessage,
+              sourceComponent: 'HomeScreen'
+            }));
+            
+            console.log('🎉 HomeScreen: Dispatched showPnLModal with feedback:', {
+              realizedPnl,
+              successMessage: (result as any).positionFeedback.successMessage,
+              sourceComponent: 'HomeScreen'
+            });
+          } else {
+            // Fallback: use current position data for PnL modal
+            const positionForModal = {
+              ...positionToClose,
+              // Keep existing PnL values as fallback
+            };
+            
+            // ✅ Dispatch Redux action instead of global variable
+            dispatch(showPnLModal({
+              walletAddress,
+              positionData: positionForModal,
+              successMessage: `${positionToClose.market} position closed successfully!`,
+              sourceComponent: 'HomeScreen'
+            }));
+            
+            console.log('🎉 HomeScreen: Dispatched showPnLModal (fallback):', {
+              fallbackPnL: positionToClose.pnlValue,
+              market: positionToClose.market,
+              sourceComponent: 'HomeScreen'
+            });
+          }
+        }
+
+        // ✅ NEW: PositionPollingManager handles close verification automatically
+        console.log('✅ HomeScreen: Position close verification handled by PositionPollingManager');
+        
+        // Set simple closing status - PositionPollingManager will handle position detection
         setClosingPositionInfo({
           marketIndex,
           status: 'processing'
         });
 
-        // Start polling to check for position removal
-        let pollAttempts = 0;
-        const maxPollAttempts = 40; // 120 seconds total (40 * 3 second intervals)
-
-        const pollForPositionRemoval = async () => {
-          pollAttempts++;
-          console.log(`🔍 HomeScreen: Polling attempt ${pollAttempts} for position removal...`);
-
-          try {
-            // Update status based on polling progress (3-second intervals)
-            if (pollAttempts <= 5) {
-              setClosingPositionInfo({
-                marketIndex,
-                status: 'processing'
-              });
-            } else if (pollAttempts <= 20) {
-              setClosingPositionInfo({
-                marketIndex,
-                status: 'finalizing'
-              });
-            } else {
-              setClosingPositionInfo({
-                marketIndex,
-                status: 'updating'
-              });
-            }
-
-            // Check positions from Redux state with proper async handling
-            if (walletAddress) {
-              try {
-                // Use force refresh to ensure we get fresh data
-                console.log(`🔍 HomeScreen: Fetching fresh positions (attempt ${pollAttempts})...`);
-                const result = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
-
-                // Add a small delay to ensure state has updated
-                await new Promise(resolve => setTimeout(resolve, 500));
-
-                // Get current state to check if position is removed
-                const currentState = store.getState();
-                const currentPositions = currentState.perpsPositions.positions[walletAddress] || [];
-
-                console.log(`🔍 HomeScreen: Current positions count: ${currentPositions.length}`);
-                console.log(`🔍 HomeScreen: Looking for marketIndex: ${marketIndex}`);
-                console.log(`🔍 HomeScreen: Current positions:`, currentPositions.map(p => ({ marketIndex: p.marketIndex, direction: p.direction })));
-
-                // Check if position is no longer in the list
-                const positionStillExists = currentPositions.some(
-                  (pos: any) => pos.marketIndex === marketIndex
-                );
-
-                console.log(`🔍 HomeScreen: Position still exists: ${positionStillExists}`);
-
-                if (!positionStillExists) {
-                  console.log('✅ HomeScreen: Position successfully removed from state, refreshing balance');
-                  setClosingPositionInfo(null);
-
-                  // Clear polling timeout
-                  if (closingPositionPollingRef.current) {
-                    clearTimeout(closingPositionPollingRef.current);
-                    closingPositionPollingRef.current = null;
-                  }
-
-                  // ✅ CRITICAL: Refresh balance after position closure is confirmed
-                  try {
-                    console.log('💰 Refreshing balance after confirmed position closure');
-                    await refreshAllData(); // This will refresh all balances including perp balance
-                    console.log('✅ Balance refreshed after position closure');
-                  } catch (error) {
-                    console.warn('⚠️ Balance refresh failed after position closure:', error);
-                    // Don't fail the whole flow if balance refresh fails
-                  }
-
-                  // 🎯 ZERO-DISRUPTION: Show PnL modal if position data was captured
-                  try {
-                    if (positionToClose) {
-                      console.log('🎉 Showing PnL summary modal for closed position:', {
-                        market: positionToClose.market,
-                        pnlValue: positionToClose.pnlValue,
-                        pnlPercentage: positionToClose.pnlPercentage
-                      });
-                      setClosedPositionData(positionToClose);
-                      setPnlModalVisible(true);
-                    } else {
-                      console.warn('⚠️ No position data available for PnL modal');
-                    }
-                  } catch (error) {
-                    console.warn('⚠️ Failed to show PnL modal (non-critical):', error);
-                  }
-
-                  showToast('Position closed successfully', false, false, true);
-                  return;
-                }
-              } catch (error) {
-                console.error('❌ HomeScreen: Error fetching positions during polling:', error);
-                // Don't return on error, continue polling
-              }
-            }
-
-            // Continue polling if position still exists and we haven't exceeded max attempts
-            if (pollAttempts < maxPollAttempts) {
-              closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 3000); // 3 second intervals
-            } else {
-              console.log('⚠️ HomeScreen: Polling timeout reached, but position may still be closing');
-              setClosingPositionInfo(null);
-              showToast('Position closing status timeout - check your positions', false, false, false);
-            }
-          } catch (error) {
-            console.error('❌ HomeScreen: Error during position removal polling:', error);
-
-            // Continue polling on error unless we've exceeded max attempts
-            if (pollAttempts < maxPollAttempts) {
-              console.log(`⚠️ HomeScreen: Retrying after error (attempt ${pollAttempts}/${maxPollAttempts})`);
-              closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 3000);
-            } else {
-              console.log('❌ HomeScreen: Max polling attempts reached with errors');
-              setClosingPositionInfo(null);
-              showToast('Error checking position status - please check manually', true, false, false);
-            }
-          }
-        };
-
-        // Start polling after a short delay
-        closingPositionPollingRef.current = setTimeout(pollForPositionRemoval, 2000);
+        // Clear any existing old polling (cleanup)
+        if (closingPositionPollingRef.current) {
+          clearTimeout(closingPositionPollingRef.current);
+          closingPositionPollingRef.current = null;
+        }
 
         return { success: true, message: 'Position closing initiated' };
       } else {
@@ -1069,13 +1012,15 @@ export default function HomeScreen() {
         autoHide={!toastShowLoading} // Don't auto-hide when loading
       />
 
-      {/* 🎯 ZERO-DISRUPTION: PnL Summary Modal - completely independent */}
+      {/* ✅ NEW: Redux-based PnL Summary Modal */}
       <PnLSummaryModal
-        isVisible={pnlModalVisible}
-        position={closedPositionData}
+        isVisible={shouldShowPnLModal}
+        position={pnlModalState.positionData}
         onClose={() => {
-          setPnlModalVisible(false);
-          setClosedPositionData(null);
+          if (walletAddress) {
+            dispatch(hidePnLModal({ walletAddress }));
+            console.log('🎯 HomeScreen: PnL modal closed by user via Redux action');
+          }
         }}
         formatUsd={formatUsd}
         getProfitColor={getProfitColor}

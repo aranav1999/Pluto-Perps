@@ -9,7 +9,10 @@ import {
   UpdateOptimisticStatusPayload,
   UpdatePositionCountPayload,
   UpdatePollingStatePayload,
-  UpdateOrderTimestampPayload
+  UpdateOrderTimestampPayload,
+  PnLModalState,
+  ShowPnLModalPayload,
+  HidePnLModalPayload
 } from './types';
 import { PollingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -36,6 +39,15 @@ const initialState: PerpsPositionsState = {
   positionCounts: {},
   pollingStates: {},
   lastOrderTimestamp: {},
+  // ✅ NEW: PnL Modal State
+  pnlModal: {
+    isVisible: false,
+    positionData: null,
+    successMessage: null,
+    sourceComponent: null,
+    timestamp: null,
+    walletAddress: null,
+  },
 };
 
 // Cache duration (2 minutes)
@@ -683,6 +695,15 @@ const perpsPositionsSlice = createSlice({
       state.positionCounts = {};
       state.pollingStates = {};
       state.lastOrderTimestamp = {};
+      // ✅ Clear PnL modal state
+      state.pnlModal = {
+        isVisible: false,
+        positionData: null,
+        successMessage: null,
+        sourceComponent: null,
+        timestamp: null,
+        walletAddress: null,
+      };
     },
 
     // ✅ NEW: Clean up stale optimistic positions
@@ -765,6 +786,18 @@ const perpsPositionsSlice = createSlice({
       delete state.pollingStates[walletAddress];
       delete state.lastOrderTimestamp[walletAddress];
       
+      // ✅ Clear PnL modal if it belongs to this wallet
+      if (state.pnlModal.walletAddress === walletAddress) {
+        state.pnlModal = {
+          isVisible: false,
+          positionData: null,
+          successMessage: null,
+          sourceComponent: null,
+          timestamp: null,
+          walletAddress: null,
+        };
+      }
+      
       console.log('🗑️ Redux PerpsPositions: Account deletion state cleared', {
         deletedSubAccountId,
         walletAddress,
@@ -792,6 +825,64 @@ const perpsPositionsSlice = createSlice({
       const { walletAddress, timestamp } = action.payload;
       state.lastOrderTimestamp[walletAddress] = timestamp;
       console.log(`📝 Updated order timestamp for ${walletAddress}: ${new Date(timestamp).toISOString()}`);
+    },
+
+    // ✅ NEW: PnL Modal Actions
+    showPnLModal: (state, action: PayloadAction<ShowPnLModalPayload>) => {
+      const { walletAddress, positionData, successMessage, sourceComponent } = action.payload;
+      
+      state.pnlModal = {
+        isVisible: true,
+        positionData,
+        successMessage,
+        sourceComponent,
+        timestamp: Date.now(),
+        walletAddress,
+      };
+      
+      console.log('🎉 Redux: PnL modal shown for position close:', {
+        market: positionData.market,
+        direction: positionData.direction,
+        pnlValue: positionData.pnlValue,
+        sourceComponent,
+        walletAddress,
+      });
+    },
+
+    hidePnLModal: (state, action: PayloadAction<HidePnLModalPayload>) => {
+      const { walletAddress } = action.payload;
+      
+      // Log the closure for debugging
+      console.log('🎯 Redux: PnL modal hidden by user action:', {
+        wasVisible: state.pnlModal.isVisible,
+        walletAddress: walletAddress || 'any',
+        previousData: state.pnlModal.positionData ? {
+          market: state.pnlModal.positionData.market,
+          direction: state.pnlModal.positionData.direction
+        } : null
+      });
+      
+      state.pnlModal = {
+        isVisible: false,
+        positionData: null,
+        successMessage: null,
+        sourceComponent: null,
+        timestamp: null,
+        walletAddress: null,
+      };
+    },
+
+    clearPnLModal: (state) => {
+      console.log('🧹 Redux: PnL modal cleared (cleanup action)');
+      
+      state.pnlModal = {
+        isVisible: false,
+        positionData: null,
+        successMessage: null,
+        sourceComponent: null,
+        timestamp: null,
+        walletAddress: null,
+      };
     },
   },
   extraReducers: (builder) => {
@@ -1074,6 +1165,10 @@ export const {
   updatePollingState,
   updateOrderTimestamp,
   invalidatePositionsCache,
+  // ✅ NEW: PnL Modal actions
+  showPnLModal,
+  hidePnLModal,
+  clearPnLModal,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

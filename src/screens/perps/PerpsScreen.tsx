@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 
@@ -23,7 +23,7 @@ import COLORS from '@/assets/colors';
 
 // Import Redux hooks
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { selectPositionsByWallet, addOptimisticPosition, confirmOptimisticPosition, updateOptimisticStatus } from '@/shared/state/perpsPositions';
+import { selectPositionsByWallet, addOptimisticPosition, confirmOptimisticPosition, updateOptimisticStatus, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { Position } from '@/shared/state/perpsPositions/types';
 import { store } from '@/shared/state/store';
 
@@ -87,6 +87,7 @@ const PerpsScreen = () => {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
+  const isFocused = useIsFocused();
 
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
@@ -173,7 +174,15 @@ const PerpsScreen = () => {
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
-  const { positions, isLoadingPositions, fetchUserPositions, handleClosePosition: handleClosePositionHook } = usePerpsPositions();
+  const { 
+    positions, 
+    isLoadingPositions, 
+    fetchUserPositions, 
+    handleClosePosition: handleClosePositionHook,
+    pollingState,
+    positionCount,
+    realPositionCount
+  } = usePerpsPositions();
 
   // ✅ NEW: Wrapper function for fetchPositions with correct signature
   const fetchPositionsWrapper = async (forceRefresh: boolean): Promise<Position[] | undefined> => {
@@ -208,9 +217,11 @@ const PerpsScreen = () => {
     status: 'closing' | 'processing' | 'finalizing' | 'updating';
   } | undefined>(undefined);
 
-  // PnL Summary Modal state - completely independent
-  const [pnlModalVisible, setPnlModalVisible] = useState(false);
-  const [closedPositionData, setClosedPositionData] = useState<any>(null);
+  // ✅ NEW: Redux-based PnL modal state
+  const pnlModalState = useAppSelector(selectPnLModalState);
+  const shouldShowPnLModal = useAppSelector(state => 
+    walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
+  );
 
   // Helper functions for PnL modal
   const formatUsd = (value: number): string => {
@@ -239,62 +250,17 @@ const PerpsScreen = () => {
     };
   }, []);
 
-  // ✅ NEW: Monitor for position removal to show delayed celebration (same as HomeScreen)
-  useEffect(() => {
-    // Check if we have pending celebration data and position is confirmed closed
-    const pendingData = (window as any).__pendingPnLModal;
-    if (pendingData && pendingData.positionData && closingPositionInfo?.status === 'updating') {
-      // ✅ FIX: Ensure celebration only happens once per position close
-      const celebrationKey = `${pendingData.positionData.marketIndex}-${pendingData.positionData.direction}`;
-      const lastCelebrationTime = (window as any).__lastCelebrationTimes?.[celebrationKey] || 0;
-      const now = Date.now();
-      
-      // Only celebrate if it's been more than 5 seconds since last celebration for this position
-      if (now - lastCelebrationTime < 5000) {
-        console.log('⏭️ PerpsScreen: Celebration too recent for this position, skipping');
-        return;
-      }
-      
-      // Mark celebration time
-      if (!(window as any).__lastCelebrationTimes) {
-        (window as any).__lastCelebrationTimes = {};
-      }
-      (window as any).__lastCelebrationTimes[celebrationKey] = now;
-      
-      // Position is confirmed closed, show celebration
-      const { positionData, successMessage } = pendingData;
-      
-      console.log('🎉 PerpsScreen: Position confirmed closed - showing PnL modal and toast:', successMessage);
-      
-      // Show PnL modal
-      setClosedPositionData(positionData);
-      setPnlModalVisible(true);
-      
-      // Show success toast
-      showToast(successMessage, false, false, true);
-      
-      // Clear pending data
-      delete (window as any).__pendingPnLModal;
-    }
-  }, [closingPositionInfo?.status, showToast]);
+  // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
-  // ✅ NEW: Clear closing status when PnL modal is manually closed by user
+  // ✅ NEW: Redux-based modal close handler
   const handlePnLModalClose = () => {
-    setPnlModalVisible(false);
-    setClosedPositionData(null);
-    
-    // ✅ FIX: Clear closing status when user manually closes the celebration modal
-    setClosingPositionInfo(undefined);
-    
-    // Clear celebration time tracking when modal is manually closed
-    if (closedPositionData) {
-      const celebrationKey = `${closedPositionData.marketIndex}-${closedPositionData.direction}`;
-      if ((window as any).__lastCelebrationTimes) {
-        delete (window as any).__lastCelebrationTimes[celebrationKey];
-      }
+    if (walletAddress) {
+      dispatch(hidePnLModal({ walletAddress }));
+      console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
     }
     
-    console.log('🎯 PnL modal closed by user - clearing closing status');
+    // ✅ Clear closing status when user manually closes the celebration modal
+    setClosingPositionInfo(undefined);
   };
 
   // ✅ NEW: Monitor position removal and update closing status
@@ -584,8 +550,8 @@ const PerpsScreen = () => {
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
-        // ✅ FIXED: Generate position feedback from captured position data
-        if (positionDataForModal) {
+        // ✅ NEW: Use Redux action to store PnL modal data for confirmed close
+        if (walletAddress && positionDataForModal) {
           // Calculate realized PnL from current position data
           const realizedPnl = positionDataForModal.pnlValue; // Use current PnL as realized PnL
           const successMessage = `${positionDataForModal.market} ${positionDataForModal.direction} position closed successfully!`;
@@ -596,11 +562,21 @@ const PerpsScreen = () => {
             pnlPercentage: positionDataForModal.collateral > 0 ? (realizedPnl / positionDataForModal.collateral) * 100 : 0,
           };
           
-          // Store for when position is actually removed from state
-          (window as any).__pendingPnLModal = {
+          // ✅ Dispatch Redux action instead of global variable
+          dispatch(showPnLModal({
+            walletAddress,
             positionData: positionForModal,
-            successMessage
-          };
+            successMessage,
+            sourceComponent: 'PerpsScreen'
+          }));
+          
+          console.log('🎉 PerpsScreen: Dispatched showPnLModal:', {
+            market: positionDataForModal.market,
+            direction: positionDataForModal.direction,
+            realizedPnl,
+            successMessage,
+            sourceComponent: 'PerpsScreen'
+          });
         }
         
         // ✅ NEW: PositionPollingManager handles close verification automatically
@@ -1234,6 +1210,13 @@ const PerpsScreen = () => {
                 closingPositionInfo={closingPositionInfo}
                 onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
                 onRefreshClosingStatus={handleRefreshClosingStatus}
+                // ✅ NEW: Polling state and format functions for PnL modal
+                pollingState={pollingState}
+                formatUsd={formatUsd}
+                getProfitColor={getProfitColor}
+                getProfitPrefix={getProfitPrefix}
+                // ✅ NEW: Screen focus detection to prevent cross-modal contamination
+                isScreenFocused={isFocused}
               />
             </View>
           </ScrollView>
@@ -1250,10 +1233,10 @@ const PerpsScreen = () => {
 
       {/* Toast removed - now handled globally in App.tsx */}
 
-      {/* 🎯 PnL Summary Modal - completely independent */}
+      {/* ✅ NEW: Redux-based PnL Summary Modal */}
       <PnLSummaryModal
-        isVisible={pnlModalVisible}
-        position={closedPositionData}
+        isVisible={shouldShowPnLModal}
+        position={pnlModalState.positionData}
         onClose={handlePnLModalClose}
         formatUsd={formatUsd}
         getProfitColor={getProfitColor}

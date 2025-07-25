@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
 import { BalanceSection } from './BalanceSection';
 import { PerpPositionCard } from './PerpPositionCard';
+import { PnLSummaryModal } from './PnLSummaryModal';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
@@ -17,7 +18,8 @@ import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 import { CashSection } from './CashSection';
-import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
@@ -91,9 +93,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   onRefreshClosingStatus,
 }) => {
   const { t } = useTranslation();
+  const dispatch = useAppDispatch();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
+
+  // ✅ NEW: Get wallet address and PnL modal state from Redux
+  const walletAddress = useAppSelector(state => state.auth.address);
+  const pnlModalState = useAppSelector(selectPnLModalState);
+  const shouldShowPnLModal = useAppSelector(state => 
+    walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
+  );
 
   // Get drift service state from Redux to determine if drift is initializing
   const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
@@ -129,6 +139,23 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     realPositionCount,
     pollingState 
   } = usePerpsPositions();
+
+  // ✅ NEW: Simple Redux-based PnL modal with automatic toast
+  useEffect(() => {
+    if (shouldShowPnLModal && activeTab === 'perps' && pnlModalState.successMessage) {
+      // Show success toast when modal becomes visible
+      showToast(pnlModalState.successMessage, false, false, true);
+      console.log('🎉 Holdings: PnL modal visible via Redux, showing success toast:', pnlModalState.successMessage);
+    }
+  }, [shouldShowPnLModal, activeTab, pnlModalState.successMessage, showToast]);
+
+  // ✅ NEW: Simple Redux-based modal close handler
+  const handlePnLModalClose = () => {
+    if (walletAddress) {
+      dispatch(hidePnLModal({ walletAddress }));
+      console.log('🎯 Holdings: PnL modal closed by user via Redux action');
+    }
+  };
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
@@ -566,6 +593,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       {/* Perps Tab Content */}
       {activeTab === 'perps' && perpsTabContent}
 
+      {/* ✅ NEW: Redux-based PnL Summary Modal */}
+      <PnLSummaryModal
+        isVisible={shouldShowPnLModal && activeTab === 'perps'}
+        position={pnlModalState.positionData}
+        onClose={handlePnLModalClose}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+      />
     </View>
   );
 });

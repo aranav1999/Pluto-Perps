@@ -9,11 +9,14 @@ import {
 } from 'react-native';
 import COLORS from '@/assets/colors';
 import { PerpPositionCard } from '@/screens/Home/components/PerpPositionCard';
+import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import Icons from '@/assets/svgs';
 import { Shimmer } from '@/shared/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 
 interface Position {
   marketIndex: number;
@@ -58,6 +61,13 @@ interface PositionsProps {
   };
   onDismissClosingStatus?: () => void;
   onRefreshClosingStatus?: () => Promise<void>;
+  // ✅ NEW: Polling state for PnL modal timing
+  pollingState?: string;
+  formatUsd: (value: number) => string;
+  getProfitColor: (value: number) => string;
+  getProfitPrefix: (value: number) => string;
+  // ✅ NEW: Screen focus detection
+  isScreenFocused?: boolean;
 }
 
 // Get token image URL - same as PerpPositionCard
@@ -96,7 +106,39 @@ const Positions: React.FC<PositionsProps> = ({
   closingPositionInfo,
   onDismissClosingStatus,
   onRefreshClosingStatus,
+  // ✅ NEW: Polling state and modal props
+  pollingState = 'idle',
+  formatUsd,
+  getProfitColor,
+  getProfitPrefix,
+  // ✅ NEW: Screen focus detection
+  isScreenFocused = true,
 }) => {
+  // ✅ NEW: Get wallet address and PnL modal state from Redux
+  const dispatch = useAppDispatch();
+  const walletAddress = useAppSelector(state => state.auth.address);
+  const pnlModalState = useAppSelector(selectPnLModalState);
+  const shouldShowPnLModal = useAppSelector(state => 
+    walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
+  );
+
+  // ✅ NEW: Simple Redux-based PnL modal with automatic toast
+  React.useEffect(() => {
+    if (shouldShowPnLModal && isScreenFocused && pnlModalState.successMessage) {
+      // Show success toast when modal becomes visible
+      showToast(pnlModalState.successMessage, false, false, true);
+      console.log('🎉 Positions: PnL modal visible via Redux, showing success toast:', pnlModalState.successMessage);
+    }
+  }, [shouldShowPnLModal, isScreenFocused, pnlModalState.successMessage, showToast]);
+
+  // ✅ NEW: Simple Redux-based modal close handler
+  const handlePnLModalClose = () => {
+    if (walletAddress) {
+      dispatch(hidePnLModal({ walletAddress }));
+      console.log('🎯 Positions: PnL modal closed by user via Redux action');
+    }
+  };
+
   // 🔍 LOG: Positions data in Positions component
   console.log(`🔍 Positions.render - Positions data for UI:`, {
     positionsCount: positions.length,
@@ -121,20 +163,7 @@ const Positions: React.FC<PositionsProps> = ({
     dataFlow: 'Redux state → Positions component → PerpPositionCard'
   });
 
-  // Helper functions for PerpPositionCard
-  const formatUsd = (value: number): string => {
-    return `$${value.toFixed(2)}`;
-  };
-
-  const getProfitColor = (value: number): string => {
-    if (value > 0) return COLORS.successGreen;
-    if (value < 0) return COLORS.errorRed;
-    return COLORS.greyMid;
-  };
-
-  const getProfitPrefix = (value: number): string => {
-    return value >= 0 ? '+' : '';
-  };
+  // ✅ REMOVED: Helper functions now received as props
 
   const hasPositions = positions.length > 0;
   const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
@@ -274,6 +303,16 @@ const Positions: React.FC<PositionsProps> = ({
           )}
         </>
       )}
+
+      {/* ✅ NEW: Redux-based PnL Summary Modal */}
+      <PnLSummaryModal
+        isVisible={shouldShowPnLModal && isScreenFocused}
+        position={pnlModalState.positionData}
+        onClose={handlePnLModalClose}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+      />
     </View>
   );
 };

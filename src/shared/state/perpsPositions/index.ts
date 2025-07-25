@@ -20,6 +20,10 @@ export {
   updatePositionCount,
   updatePollingState,
   updateOrderTimestamp,
+  // ✅ NEW: PnL Modal actions
+  showPnLModal,
+  hidePnLModal,
+  clearPnLModal,
 } from './reducer';
 
 // Selectors

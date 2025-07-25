@@ -9,6 +9,8 @@ import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { PnLSummaryModal } from './PnLSummaryModal';
+import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { showPnLModal } from '@/shared/state/perpsPositions';
 
 interface Position {
   marketIndex: number;
@@ -117,9 +119,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   isAutoRefreshing = false,
 }) => {
   const navigation = useNavigation();
+  const dispatch = useAppDispatch();
+  const walletAddress = useAppSelector((state) => state.auth.address);
   const [isClosingPosition, setIsClosingPosition] = useState(false);
-  const [showPnLModal, setShowPnLModal] = useState(false);
-  const [closedPositionData, setClosedPositionData] = useState<Position | null>(null);
   const { showToast: showGlobalToast } = useToast();
 
   // ✅ NEW: Extract optimistic state
@@ -129,68 +131,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   // ✅ NEW: Check both local and Redux closing states
   const isPositionClosing = isClosingPosition || (position as any).isClosing || false;
 
-  // ✅ NEW: Monitor for position removal to show delayed celebration
-  useEffect(() => {
-    // Check if we have pending celebration data for this position
-    const pendingData = (window as any).__pendingPnLModal;
-    if (pendingData && pendingData.positionData && closingStatus === 'updating') {
-      // ✅ FIX: Ensure celebration only happens once per position close
-      const celebrationKey = `${pendingData.positionData.marketIndex}-${pendingData.positionData.direction}`;
-      const lastCelebrationTime = (window as any).__lastCelebrationTimes?.[celebrationKey] || 0;
-      const now = Date.now();
-      
-      // Only celebrate if it's been more than 5 seconds since last celebration for this position
-      if (now - lastCelebrationTime < 5000) {
-        console.log('⏭️ PerpPositionCard: Celebration too recent for this position, skipping');
-        return;
-      }
-      
-      // Mark celebration time
-      if (!(window as any).__lastCelebrationTimes) {
-        (window as any).__lastCelebrationTimes = {};
-      }
-      (window as any).__lastCelebrationTimes[celebrationKey] = now;
-      
-      // Position is confirmed closed, show celebration
-      const { positionData, successMessage } = pendingData;
-      
-      // Show PnL modal
-      setClosedPositionData(positionData);
-      setShowPnLModal(true);
-      
-      // Show success toast
-      showToast(successMessage, false, false, true);
-      
-      // Clear pending data but don't auto-clear the modal
-      delete (window as any).__pendingPnLModal;
-      
-      console.log('🎉 Position confirmed closed - showing PnL modal and toast:', successMessage);
-      
-      // ✅ FIX: Force immediate position refresh to ensure UI updates
-      if (fetchPositions) {
-        console.log('🚀 Forcing position refresh to ensure UI updates after close');
-        fetchPositions(true).catch(error => {
-          console.warn('Failed to force refresh after position close:', error);
-        });
-      }
-    }
-  }, [closingStatus, showToast, fetchPositions]);
+  // ✅ REMOVED: PnL modal trigger moved to parent components (HomeScreen/PerpsScreen) 
+  // where polling state is available. This component now only handles the close action
+  // and stores pending data for parent components to handle based on polling confirmation.
 
-  // ✅ NEW: Handle PnL modal close - only close when user manually closes it
-  const handlePnLModalClose = () => {
-    setShowPnLModal(false);
-    setClosedPositionData(null);
-    
-    // Clear celebration time tracking when modal is manually closed
-    if (closedPositionData) {
-      const celebrationKey = `${closedPositionData.marketIndex}-${closedPositionData.direction}`;
-      if ((window as any).__lastCelebrationTimes) {
-        delete (window as any).__lastCelebrationTimes[celebrationKey];
-      }
-    }
-    
-    console.log('🎯 PerpPositionCard: PnL modal closed by user');
-  };
+  // ✅ REMOVED: PnL modal handling moved to parent components
 
   // ✅ IMPROVED: Component for shimmer on auto-refresh (but respect optimistic positions)
   const ShimmerValue: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 60 }) => {
@@ -334,24 +279,62 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       
       // ✅ FIXED: Only show immediate loading feedback, delay celebration until confirmed
       if (result.success) {
-        // Store position data for later PnL modal when position is confirmed removed
-        if (result.positionFeedback) {
-          const { realizedPnl } = result.positionFeedback;
-          const positionForModal: Position = {
-            ...position,
-            pnlValue: realizedPnl,
-            pnlPercentage: position.collateral > 0 ? (realizedPnl / position.collateral) * 100 : 0,
-          };
-          
-          // Store for when position is actually removed from state
-          (window as any).__pendingPnLModal = {
-            positionData: positionForModal,
-            successMessage: result.positionFeedback.successMessage
-          };
+        console.log('🎯 PerpPositionCard: Position close success, storing pending data:', {
+          hasPositionFeedback: !!(result as any).positionFeedback,
+          positionMarket: position.market,
+          positionDirection: position.direction,
+          positionPnL: position.pnlValue
+        });
+        
+        // ✅ NEW: Use Redux action to store PnL modal data for confirmed close
+        if (walletAddress) {
+          if ((result as any).positionFeedback) {
+            const { realizedPnl } = (result as any).positionFeedback;
+            const positionForModal: Position = {
+              ...position,
+              pnlValue: realizedPnl,
+              pnlPercentage: position.collateral > 0 ? (realizedPnl / position.collateral) * 100 : 0,
+            };
+            
+            // ✅ Dispatch Redux action instead of global variable
+            dispatch(showPnLModal({
+              walletAddress,
+              positionData: positionForModal,
+              successMessage: (result as any).positionFeedback.successMessage,
+              sourceComponent: 'PerpPositionCard'
+            }));
+            
+            console.log('🎉 PerpPositionCard: Dispatched showPnLModal with feedback:', {
+              realizedPnl,
+              successMessage: (result as any).positionFeedback.successMessage,
+              sourceComponent: 'PerpPositionCard'
+            });
+          } else {
+            // Fallback: use current position data for PnL modal
+            const positionForModal: Position = {
+              ...position,
+              // Keep existing PnL values as fallback
+            };
+            
+            // ✅ Dispatch Redux action instead of global variable
+            dispatch(showPnLModal({
+              walletAddress,
+              positionData: positionForModal,
+              successMessage: `${position.market} ${position.direction} position closed successfully!`,
+              sourceComponent: 'PerpPositionCard'
+            }));
+            
+            console.log('🎉 PerpPositionCard: Dispatched showPnLModal (fallback):', {
+              fallbackPnL: position.pnlValue,
+              market: position.market,
+              direction: position.direction,
+              sourceComponent: 'PerpPositionCard'
+            });
+          }
         }
         
         // Don't show PnL modal or success toast yet - wait for confirmation
-        console.log('🔄 Position close initiated, waiting for confirmation...');
+        console.log('🔄 PerpPositionCard: Position close initiated, waiting for polling confirmation...');
       } else {
         // Show error immediately
         showToast(result.message || 'Failed to close position', true);
@@ -555,15 +538,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         </View>
       </LinearGradient>
 
-      {/* ✅ NEW: PnL Summary Modal for position close celebration */}
-      <PnLSummaryModal
-        isVisible={showPnLModal}
-        position={closedPositionData}
-        onClose={handlePnLModalClose}
-        formatUsd={formatUsd}
-        getProfitColor={getProfitColor}
-        getProfitPrefix={getProfitPrefix}
-      />
+      {/* ✅ REMOVED: PnL Summary Modal handled by parent components */}
     </View>
   );
 }; 

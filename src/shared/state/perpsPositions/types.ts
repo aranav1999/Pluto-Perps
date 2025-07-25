@@ -22,6 +22,28 @@ export interface Position {
   orderStatus?: 'placing' | 'filling' | 'processing' | 'confirmed';
 }
 
+// ✅ NEW: PnL Modal State Management
+export interface PnLModalState {
+  isVisible: boolean;
+  positionData: Position | null;
+  successMessage: string | null;
+  sourceComponent: string | null;
+  timestamp: number | null;
+  walletAddress: string | null;
+}
+
+// ✅ NEW: PnL Modal Action Payloads
+export interface ShowPnLModalPayload {
+  walletAddress: string;
+  positionData: Position;
+  successMessage: string;
+  sourceComponent: string;
+}
+
+export interface HidePnLModalPayload {
+  walletAddress?: string; // Optional for cleanup purposes
+}
+
 // ✅ NEW: Optimistic position payload
 export interface OptimisticPositionPayload {
   walletAddress: string;
@@ -70,6 +92,9 @@ export interface PerpsPositionsState {
   
   // Last order timestamp indexed by wallet address (for tracking recent orders)
   lastOrderTimestamp: Record<string, number>;
+
+  // ✅ NEW: PnL Modal State Management
+  pnlModal: PnLModalState;
 }
 
 export interface ClosePositionPayload {

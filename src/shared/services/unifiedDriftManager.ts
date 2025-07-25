@@ -932,6 +932,10 @@ class UnifiedDriftManager {
     store.dispatch(setDriftServiceReady(false)); // perpsPositions slice
     store.dispatch(forceSetReady(false)); // driftService slice
     store.dispatch(updateUserAccountStatus({ hasUserAccount: false, hasSwiftAccount: false }));
+    
+    // ✅ NEW: Clear all positions and PnL modal state on logout
+    const { clearAllPositions } = require('@/shared/state/perpsPositions');
+    store.dispatch(clearAllPositions());
   }
 
   /**
