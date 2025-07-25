@@ -7,8 +7,10 @@ import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefe
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData } from '@/shared/state/portfolio/reducer';
-import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion } from '@/shared/state/perpsPositions/reducer';
+import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
+import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 
 interface DriftWalletAdapter {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
@@ -440,6 +442,12 @@ class UnifiedDriftManager {
           console.log('✅ Initial positions fetched');
         }, 200);
 
+        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
+        this.initializePositionPollingManager();
+      } else {
+        // No user account - initialize polling manager for potential order placement
+        this.initializePositionPollingManager();
+
         // Start max leverage prefetching in background for smooth UX
         setTimeout(async () => {
           try {
@@ -461,8 +469,10 @@ class UnifiedDriftManager {
             console.warn('⚠️ Min order size prefetching failed (non-critical):', error);
           }
         }, 700); // Start after max leverage prefetching
-        
-      } else {
+      }
+      
+      // ✅ FIXED: Consolidated no-account handling (removed duplicate else)
+      if (!hasUserAccount) {
         console.log('ℹ️ No perp user account found');
         
         // Schedule coordinated state update
@@ -877,6 +887,11 @@ class UnifiedDriftManager {
   clear(): void {
     console.log('🧹 Clearing unified drift manager...');
     
+    // ✅ NEW: Stop polling for the current wallet
+    if (this.walletAddress) {
+      positionPollingManager.stopPolling(this.walletAddress);
+    }
+    
     // Clear any pending state updates
     if (this.stateUpdateTimeout) {
       clearTimeout(this.stateUpdateTimeout);
@@ -983,6 +998,56 @@ class UnifiedDriftManager {
         message: `Account deletion failed: ${errorMessage}`
       };
     }
+  }
+
+  /**
+   * ✅ NEW: Initialize PositionPollingManager with drift integration
+   */
+  private initializePositionPollingManager(): void {
+    if (!this.walletAddress) {
+      console.warn('Cannot initialize PositionPollingManager: no wallet address');
+      return;
+    }
+
+    console.log('🏗️ Initializing PositionPollingManager for wallet:', this.walletAddress);
+
+    // Initialize the polling manager with the fetch callback
+    positionPollingManager.initialize(
+      async (walletAddress: string, forceRefresh = false) => {
+        console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh})`);
+        
+        // Use Redux thunk to fetch positions
+        const resultAction = await store.dispatch(fetchUserPositions({ 
+          walletAddress, 
+          forceRefresh 
+        }));
+        
+        // Update position count in polling manager
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          
+          console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount}`);
+          positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
+          
+          // Update Redux state for consistency
+          store.dispatch(updatePositionCount({ walletAddress, count: realPositionCount }));
+        }
+      },
+      {
+        verificationInterval: 1000,   // 1 second for order/close verification
+        monitoringInterval: 10000,    // 10 seconds for position monitoring
+        verificationTimeoutMs: 30000  // 30 second timeout
+      }
+    );
+
+    // Set up state transition callbacks for debugging
+    positionPollingManager.onStateTransition((transition) => {
+      console.log(`🔄 Polling state transition for ${transition.context.walletAddress}: ${transition.from} → ${transition.to}`);
+      console.log(`📝 Reason: ${transition.reason}, Triggered by: ${transition.context.triggeredBy}`);
+    });
+
+    console.log('✅ PositionPollingManager initialized successfully');
   }
 
   /**

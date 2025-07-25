@@ -1,5 +1,6 @@
 // Types
 export * from './types';
+export * from './pollingTypes';
 
 // Reducer and actions
 export { default as perpsPositionsReducer } from './reducer';
@@ -14,6 +15,10 @@ export {
   addOptimisticPosition,
   confirmOptimisticPosition,
   updateOptimisticStatus,
+  // ✅ NEW: Polling-related actions
+  updatePositionCount,
+  updatePollingState,
+  updateOrderTimestamp,
 } from './reducer';
 
 // Selectors

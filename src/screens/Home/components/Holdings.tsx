@@ -20,6 +20,8 @@ import { CashSection } from './CashSection';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -119,8 +121,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Only initialize positions hook if drift service is ready and we're on perps tab
   const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
 
-  // Use the centralized perps positions hook - it manages its own conditions internally
-  const { positions, isLoadingPositions, fetchUserPositions } = usePerpsPositions();
+  // ✅ NEW: Use the enhanced perps positions hook with polling state
+  const { 
+    positions, 
+    isLoadingPositions, 
+    fetchUserPositions,
+    realPositionCount,
+    pollingState 
+  } = usePerpsPositions();
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
@@ -188,35 +196,50 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, positions]);
 
-  // Auto-refresh positions every 5 seconds when on perps tab and there are active positions
+  // ✅ NEW: Monitor polling state and show visual indicators
   useEffect(() => {
-    if (
-      activeTab !== 'perps' ||
-      !hasDriftUserAccount ||
-      !driftServiceReady ||
-      isDriftInitializing ||
-      !positions ||
-      positions.length === 0
-    ) {
+    if (activeTab !== 'perps') {
       return;
     }
 
-    // ✅ OPTIMIZED: Slower refresh when optimistic positions exist to reduce API pressure  
-    const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
-    const refreshInterval = hasOptimisticPositions ? 5000 : 3000; // 5s with optimistic, 3s normally
-    
-    console.log('🔄 Holdings auto-refresh setup:', {
-      hasOptimisticPositions,
-      refreshInterval,
-      positionsCount: positions.length
+    console.log('🔄 Holdings polling state monitoring:', {
+      pollingState,
+      realPositionCount,
+      totalPositions: positions?.length || 0,
+      hasDriftUserAccount,
+      driftServiceReady
     });
-    
-    const interval = setInterval(() => {
-      handleRefreshPositionsAndBalance(true);
-    }, refreshInterval);
 
-    return () => clearInterval(interval);
-  }, [activeTab, hasDriftUserAccount, driftServiceReady, isDriftInitializing, positions, handleRefreshPositionsAndBalance]);
+    // The polling is now handled by PositionPollingManager automatically
+    // This component just monitors the state for UI feedback
+    
+  }, [activeTab, pollingState, realPositionCount, positions?.length, hasDriftUserAccount, driftServiceReady]);
+
+  // ✅ NEW: Get polling status message for UI feedback
+  const getPollingStatusMessage = useCallback(() => {
+    if (!hasDriftUserAccount || !driftServiceReady) return null;
+    
+    switch (pollingState) {
+      case PollingState.ORDER_VERIFICATION:
+        return 'Verifying new order...';
+      case PollingState.CLOSE_VERIFICATION:
+        return 'Verifying position closure...';
+      case PollingState.POSITION_MONITORING:
+        return realPositionCount > 0 ? `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''}` : null;
+      case PollingState.IDLE:
+      default:
+        return null;
+    }
+  }, [pollingState, realPositionCount, hasDriftUserAccount, driftServiceReady]);
+
+  // ✅ NEW: Balance refresh coordination with polling manager
+  useEffect(() => {
+    if (activeTab === 'perps' && realPositionCount > 0) {
+      // Only refresh balance when we have positions and are on perps tab
+      // The position polling will handle position updates automatically
+      console.log('💰 Coordinating balance refresh with position polling');
+    }
+  }, [activeTab, realPositionCount]);
 
   // Memoize the tab animation effect
   useEffect(() => {

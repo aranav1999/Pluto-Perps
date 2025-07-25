@@ -1,3 +1,5 @@
+import { PollingState } from './pollingTypes';
+
 export interface Position {
   marketIndex: number;
   market: string;
@@ -58,6 +60,16 @@ export interface PerpsPositionsState {
   
   // Track if user has account
   hasUserAccount: Record<string, boolean>;
+  
+  // ✅ NEW: Enhanced polling support
+  // Position count tracking indexed by wallet address
+  positionCounts: Record<string, number>;
+  
+  // Polling state tracking indexed by wallet address
+  pollingStates: Record<string, PollingState>;
+  
+  // Last order timestamp indexed by wallet address (for tracking recent orders)
+  lastOrderTimestamp: Record<string, number>;
 }
 
 export interface ClosePositionPayload {
@@ -72,4 +84,22 @@ export interface EditStopLossPayload {
 export interface FetchPositionsPayload {
   walletAddress: string;
   forceRefresh?: boolean;
+}
+
+// ✅ NEW: Position count update payload
+export interface UpdatePositionCountPayload {
+  walletAddress: string;
+  count: number;
+}
+
+// ✅ NEW: Polling state update payload
+export interface UpdatePollingStatePayload {
+  walletAddress: string;
+  state: PollingState;
+}
+
+// ✅ NEW: Order tracking payload
+export interface UpdateOrderTimestampPayload {
+  walletAddress: string;
+  timestamp: number;
 } 

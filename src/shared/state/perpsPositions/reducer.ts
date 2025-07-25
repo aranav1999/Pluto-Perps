@@ -6,8 +6,12 @@ import {
   FetchPositionsPayload,
   OptimisticPositionPayload,
   ConfirmOptimisticPositionPayload,
-  UpdateOptimisticStatusPayload
+  UpdateOptimisticStatusPayload,
+  UpdatePositionCountPayload,
+  UpdatePollingStatePayload,
+  UpdateOrderTimestampPayload
 } from './types';
+import { PollingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
@@ -28,6 +32,10 @@ const initialState: PerpsPositionsState = {
   lastFetched: {},
   isDriftServiceReady: false,
   hasUserAccount: {},
+  // ✅ NEW: Enhanced polling support
+  positionCounts: {},
+  pollingStates: {},
+  lastOrderTimestamp: {},
 };
 
 // Cache duration (2 minutes)
@@ -207,8 +215,8 @@ export const fetchUserPositions = createAsyncThunk(
           const entryPriceBN = calculateEntryPrice(position);
           const entryPrice = convertToNumber(entryPriceBN, PRICE_PRECISION);
 
-          // Get accurate unrealized PnL from Drift SDK
-          const unrealizedPnlBN = user.getUnrealizedPNL(false, marketIndex); // false = exclude funding
+          // ✅ CENTRALIZED: Get accurate unrealized PnL from DriftService (includes funding)
+          const unrealizedPnlBN = await driftService.getUnrealizedPerpPnl(marketIndex);
           const pnlValue = convertToNumber(unrealizedPnlBN, QUOTE_PRECISION);
 
           // Get accurate position value and leverage from Drift SDK
@@ -222,15 +230,15 @@ export const fetchUserPositions = createAsyncThunk(
           const usedCollateral = Math.abs(notionalValue) / leverage;
           const pnlPercentage = usedCollateral > 0 ? (pnlValue / usedCollateral) * 100 : 0;
           
-          // 🔍 LOG: Drift SDK calculations performed in reducer
-          console.log(`🔍 PerpsPositions.fetchUserPositions - Drift SDK calculations:`, {
+          // 🔍 LOG: Centralized calculations with funding PnL included
+          console.log(`🔍 PerpsPositions.fetchUserPositions - CENTRALIZED calculations with FUNDING:`, {
             marketIndex,
             entryPriceFromSDK: entryPrice,
             entryPriceMethod: 'calculateEntryPrice(position)',
             direction: direction,
             directionLogic: 'baseAssetAmount > 0 ? LONG : SHORT',
-            pnlValueFromSDK: pnlValue,
-            pnlMethod: 'user.getUnrealizedPNL(false, marketIndex)',
+            pnlValueFromService: pnlValue,
+            pnlMethod: 'driftService.getUnrealizedPerpPnl(marketIndex) [INCLUDES FUNDING]',
             pnlPercentageCalculated: pnlPercentage,
             pnlPercentageFormula: '(pnlValue / usedCollateral) * 100',
             usedCollateral: usedCollateral,
@@ -240,7 +248,8 @@ export const fetchUserPositions = createAsyncThunk(
             notionalValueFromSDK: notionalValue,
             notionalMethod: 'user.getPerpPositionValue(marketIndex, oracleInfo)',
             currentPriceFromOracle: currentPrice,
-            usingSDKMethods: true
+            centralized: true,
+            includesFunding: true
           });
 
           // Get actual stop loss and take profit orders for this position
@@ -378,7 +387,8 @@ export const fetchUserPositions = createAsyncThunk(
           console.log(`🔍 PerpsPositions.fetchUserPositions - Final position object for Redux:`, {
             marketIndex,
             finalPosition,
-            dataFlow: 'Raw Drift SDK → Manual calculations → Redux state'
+            dataFlow: 'Centralized DriftService (with funding) → Position calculations → Redux state',
+            includesFunding: true
           });
           
           return finalPosition;
@@ -602,6 +612,10 @@ const perpsPositionsSlice = createSlice({
       delete state.error[walletAddress];
       delete state.lastFetched[walletAddress];
       delete state.hasUserAccount[walletAddress];
+      // ✅ Clear new polling-related state
+      delete state.positionCounts[walletAddress];
+      delete state.pollingStates[walletAddress];
+      delete state.lastOrderTimestamp[walletAddress];
     },
 
     // Clear all positions data
@@ -611,6 +625,10 @@ const perpsPositionsSlice = createSlice({
       state.error = {};
       state.lastFetched = {};
       state.hasUserAccount = {};
+      // ✅ Clear new polling-related state
+      state.positionCounts = {};
+      state.pollingStates = {};
+      state.lastOrderTimestamp = {};
     },
 
     // Update position prices (for when stop loss/take profit are updated)
@@ -655,6 +673,10 @@ const perpsPositionsSlice = createSlice({
       delete state.error[walletAddress];
       delete state.lastFetched[walletAddress];
       state.hasUserAccount[walletAddress] = false;
+      // ✅ Clear new polling-related state
+      delete state.positionCounts[walletAddress];
+      delete state.pollingStates[walletAddress];
+      delete state.lastOrderTimestamp[walletAddress];
       
       console.log('🗑️ Redux PerpsPositions: Account deletion state cleared', {
         deletedSubAccountId,
@@ -662,6 +684,27 @@ const perpsPositionsSlice = createSlice({
         hasUserAccount: state.hasUserAccount[walletAddress],
         txSignature
       });
+    },
+
+    // ✅ NEW: Update position count for polling logic
+    updatePositionCount: (state, action: PayloadAction<UpdatePositionCountPayload>) => {
+      const { walletAddress, count } = action.payload;
+      state.positionCounts[walletAddress] = count;
+      console.log(`📊 Updated position count for ${walletAddress}: ${count}`);
+    },
+
+    // ✅ NEW: Update polling state
+    updatePollingState: (state, action: PayloadAction<UpdatePollingStatePayload>) => {
+      const { walletAddress, state: pollingState } = action.payload;
+      state.pollingStates[walletAddress] = pollingState;
+      console.log(`🔄 Updated polling state for ${walletAddress}: ${pollingState}`);
+    },
+
+    // ✅ NEW: Update order timestamp
+    updateOrderTimestamp: (state, action: PayloadAction<UpdateOrderTimestampPayload>) => {
+      const { walletAddress, timestamp } = action.payload;
+      state.lastOrderTimestamp[walletAddress] = timestamp;
+      console.log(`📝 Updated order timestamp for ${walletAddress}: ${new Date(timestamp).toISOString()}`);
     },
   },
   extraReducers: (builder) => {
@@ -750,6 +793,10 @@ const perpsPositionsSlice = createSlice({
         state.positions[walletAddress] = mergedPositions;
         state.hasUserAccount[walletAddress] = hasUserAccount;
         
+        // ✅ NEW: Update position count for polling logic
+        const nonOptimisticPositions = mergedPositions.filter(pos => !pos.isOptimistic);
+        state.positionCounts[walletAddress] = nonOptimisticPositions.length;
+        
         if (!fromCache) {
           state.lastFetched[walletAddress] = Date.now();
         }
@@ -821,6 +868,10 @@ export const {
   addOptimisticPosition,
   confirmOptimisticPosition,
   updateOptimisticStatus,
+  // ✅ NEW: Polling-related actions
+  updatePositionCount,
+  updatePollingState,
+  updateOrderTimestamp,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

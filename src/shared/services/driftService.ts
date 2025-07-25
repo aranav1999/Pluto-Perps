@@ -2621,7 +2621,7 @@ export class DriftService {
     }
   }
 
-  public async getUnrealizedPerpPnl(marketIndex?: number): Promise<BN> {
+  public async getUnrealizedPerpPnl(marketIndex?: number, includeFunding: boolean = true): Promise<BN> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
@@ -2629,14 +2629,16 @@ export class DriftService {
     if (!(await user.exists())) {
       throw new Error("User account doesn't exist.");
     }
-    // false to exclude funding PNL
-    const unrealizedPnl = user.getUnrealizedPNL(false, marketIndex);
+    // ✅ CENTRALIZED: Single source of truth for PnL calculations with configurable funding inclusion
+    const unrealizedPnl = user.getUnrealizedPNL(includeFunding, marketIndex);
     
-    // 🔍 LOG: Raw unrealized PnL from Drift SDK
-    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}):`, {
+    // 🔍 LOG: Raw unrealized PnL from Drift SDK (centralized)
+    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}) - CENTRALIZED:`, {
       rawBN: unrealizedPnl.toString(),
       humanReadableUSD: (unrealizedPnl.toNumber() / 1e6).toFixed(6),
-      marketIndex
+      marketIndex,
+      includesFunding: includeFunding,
+      context: includeFunding ? 'UI Display (with funding)' : 'Liquidation Calc (position only)'
     });
     
     return unrealizedPnl;
@@ -2793,7 +2795,7 @@ export class DriftService {
         user.getTotalCollateral(),
         user.getMaintenanceMarginRequirement(), // Use maintenance margin for liquidation
         user.getFreeCollateral(),
-        user.getUnrealizedPNL(false, marketIndex), // Get PnL for this specific position
+        this.getUnrealizedPerpPnl(marketIndex, false), // ✅ CENTRALIZED: position-only PnL for liquidation
       ]);
 
       const totalCollateralUsd = totalCollateral.toNumber() / 1e6;

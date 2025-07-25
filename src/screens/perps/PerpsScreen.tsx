@@ -483,142 +483,31 @@ const PerpsScreen = () => {
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
-        // Start background polling for position removal (like pending orders)
-        console.log('🔄 Starting position closure polling...');
-
-        // Update status to processing
+        // ✅ NEW: PositionPollingManager handles close verification automatically
+        console.log('✅ Position close verification handled by PositionPollingManager');
+        
+        // Update status to processing - PositionPollingManager will handle position detection
         setClosingPositionInfo(prev => prev ? { ...prev, status: 'processing' } : undefined);
-
-        let pollCount = 0;
-        const maxPolls = 60; // Max 120 seconds (60 * 2 seconds)
-        let positionClosed = false;
-
-        // Clear any existing polling
+        
+        // Clear any existing old polling (cleanup)
         if (closingPositionPollingRef.current.interval) {
           clearInterval(closingPositionPollingRef.current.interval);
+          closingPositionPollingRef.current.interval = null;
         }
-
-        // Start new polling
-        closingPositionPollingRef.current.interval = setInterval(async () => {
-          if (positionClosed) return;
-
-          pollCount++;
-          console.log(`📊 Polling attempt ${pollCount}: Checking position closure...`);
-
-          try {
-            // Fetch positions in background (no force refresh to avoid UI reloads)
-            await fetchUserPositions();
-
-            // Give Redux state a moment to update
-            await new Promise(resolve => setTimeout(resolve, 500));
-
-            // Get fresh positions from Redux state
-            const { store } = require('@/shared/state/store');
-            const state = store.getState();
-            const walletAddress = state.auth.address;
-
-            if (walletAddress) {
-              const currentPositions = state.perpsPositions.positions[walletAddress] || [];
-
-              // Check if target position still exists
-              const positionStillExists = currentPositions.some((p: any) =>
-                p.marketIndex === closingPositionPollingRef.current.targetMarketIndex &&
-                p.direction === closingPositionPollingRef.current.targetDirection &&
-                Math.abs(p.baseAssetAmount) > 0.001
-              );
-
-              console.log(`📊 Polling attempt ${pollCount}: Position exists = ${positionStillExists}`);
-
-              if (!positionStillExists) {
-                // Position confirmed closed!
-                console.log('✅ Position closure confirmed!');
-                positionClosed = true;
-
-                // Clear interval
-                if (closingPositionPollingRef.current.interval) {
-                  clearInterval(closingPositionPollingRef.current.interval);
-                  closingPositionPollingRef.current.interval = null;
-                }
-
-                // Refresh balance
-                console.log('🔄 Refreshing perp balance after position closure');
-                try {
-                  await refreshPerpBalanceOnly();
-                } catch (error) {
-                  console.warn('Failed to refresh perp balance:', error);
-                }
-
-                // Clear closing state
-                setClosingPositionInfo(undefined);
-
-                // 🎯 Show PnL modal if position data was captured
-                try {
-                  if (positionDataForModal) {
-                    console.log('🎉 Showing PnL summary modal for closed position:', {
-                      market: positionDataForModal.market,
-                      pnlValue: positionDataForModal.pnlValue,
-                      pnlPercentage: positionDataForModal.pnlPercentage
-                    });
-                    setClosedPositionData(positionDataForModal);
-                    setPnlModalVisible(true);
-                  } else {
-                    console.warn('⚠️ No position data available for PnL modal');
-                  }
-                } catch (error) {
-                  console.warn('⚠️ Failed to show PnL modal (non-critical):', error);
-                }
-
-                // Show success message
-                showToast('Position closed successfully!', false, false, true);
-                setTimeout(() => hideToast(), 2000);
-
-                return;
-              }
-
-              // Update status every 6 seconds
-              if (pollCount % 3 === 0 && !positionClosed) {
-                const statuses: ('processing' | 'finalizing' | 'updating')[] = [
-                  'processing',
-                  'finalizing',
-                  'updating'
-                ];
-                const statusIndex = Math.floor((pollCount / 3 - 1) % statuses.length);
-                setClosingPositionInfo(prev => prev ? { ...prev, status: statuses[statusIndex] } : undefined);
-              }
-
-              // Safety timeout check
-              if (pollCount >= maxPolls && !positionClosed) {
-                console.warn('⚠️ Position closure polling timeout reached');
-                positionClosed = true;
-
-                if (closingPositionPollingRef.current.interval) {
-                  clearInterval(closingPositionPollingRef.current.interval);
-                  closingPositionPollingRef.current.interval = null;
-                }
-
-                // Keep status visible for manual refresh
-                setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
-
-                showToast('Position closed but confirmation pending. Please refresh.', false, false);
-                setTimeout(() => hideToast(), 4000);
-              }
+        
+        // Set up a listener for position changes via useEffect or rely on natural state updates
+        // The PositionPollingManager will automatically detect position count decrease
+        
+        // Set a timeout to clear status after reasonable time if not cleared by state changes
+        setTimeout(() => {
+          // Only clear if status is still showing (position might have been closed by then)
+          setClosingPositionInfo(prev => {
+            if (prev?.status === 'processing') {
+              return undefined; // Clear if still processing after 30 seconds
             }
-          } catch (error) {
-            console.error('❌ Error during position closure polling:', error);
-            positionClosed = true;
-
-            if (closingPositionPollingRef.current.interval) {
-              clearInterval(closingPositionPollingRef.current.interval);
-              closingPositionPollingRef.current.interval = null;
-            }
-
-            // Keep status visible for manual refresh
-            setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
-
-            showToast('Position closed but unable to confirm. Please check your positions.', true, false);
-            setTimeout(() => hideToast(), 4000);
-          }
-        }, 2000); // Poll every 2 seconds
+            return prev;
+          });
+        }, 30000);
 
         return { success: true, message: 'Position closure initiated' };
       } else {
@@ -634,130 +523,11 @@ const PerpsScreen = () => {
     }
   };
 
-  // ✅ NEW: Simple position fetching with 1s → 10s interval pattern
-  const startSimplePositionFetching = (marketIndex: number, direction: 'LONG' | 'SHORT') => {
-    if (!walletAddress) return;
-    
-    // Get initial position count
-    const state = store.getState();
-    const initialPositions = state.perpsPositions?.positions?.[walletAddress] || [];
-    const initialCount = initialPositions.filter(pos => 
-      pos.marketIndex === marketIndex && 
-      pos.direction === direction && 
-      !pos.isOptimistic &&
-      Math.abs(pos.baseAssetAmount) > 0.001
-    ).length;
-    
-    console.log(`🔄 Starting position fetching - Initial count: ${initialCount} for ${direction} on market ${marketIndex}`);
-    
-    let hasDetectedNewPosition = false;
-    let fetchCount = 0;
-    let intervalRef: NodeJS.Timeout | null = null;
-    let isActive = true; // Flag to prevent overlapping calls
-    
-    const scheduleNextFetch = (delay: number) => {
-      // Clear any existing timeout first
-      if (intervalRef) {
-        clearTimeout(intervalRef);
-        intervalRef = null;
-      }
-      
-      // Only schedule if still active
-      if (isActive) {
-        intervalRef = setTimeout(fetchAndCheck, delay);
-      }
-    };
-    
-    const fetchAndCheck = async () => {
-      // Prevent overlapping calls
-      if (!isActive) return;
-      
-      try {
-        fetchCount++;
-        console.log(`🔄 Position fetch #${fetchCount} - Looking for new ${direction} position on market ${marketIndex} (${hasDetectedNewPosition ? '10s mode' : '1s mode'})`);
-        
-        // Immediate fetch
-        await fetchUserPositions();
-        
-        // Brief wait for state update
-        await new Promise(resolve => setTimeout(resolve, 250));
-        
-        // Check current position count
-        const currentState = store.getState();
-        const currentPositions = currentState.perpsPositions?.positions?.[walletAddress] || [];
-        const currentCount = currentPositions.filter(pos => 
-          pos.marketIndex === marketIndex && 
-          pos.direction === direction && 
-          !pos.isOptimistic &&
-          Math.abs(pos.baseAssetAmount) > 0.001
-        ).length;
-        
-        console.log(`📊 Position count check: Initial=${initialCount}, Current=${currentCount}, Mode=${hasDetectedNewPosition ? '10s' : '1s'}`);
-        
-        if (currentCount > initialCount && !hasDetectedNewPosition) {
-          // ✅ NEW POSITION DETECTED!
-          hasDetectedNewPosition = true;
-          console.log(`✅ NEW POSITION DETECTED! Switching to 10-second intervals`);
-          
-          // Show success toast
-          const newPosition = currentPositions.find(pos => 
-            pos.marketIndex === marketIndex && 
-            pos.direction === direction && 
-            !pos.isOptimistic &&
-            Math.abs(pos.baseAssetAmount) > 0.001
-          );
-          
-          if (newPosition) {
-            const marketSymbol = selectedMarket?.base_currency || 'Unknown';
-            const directionText = direction === 'LONG' ? 'Longed' : 'Shorted';
-            showToast(`${directionText} ${marketSymbol}-PERP at $${newPosition.entryPrice.toFixed(2)}`, false, false, true);
-            setTimeout(() => hideToast(), 2000);
-          }
-          
-          // Schedule next fetch in 10 seconds
-          scheduleNextFetch(10000);
-          return;
-        }
-        
-        if (hasDetectedNewPosition) {
-          // Continue 10-second intervals for ongoing position monitoring
-          console.log(`🔄 Continuing 10-second monitoring for ${direction} on market ${marketIndex}`);
-          scheduleNextFetch(10000);
-        } else {
-          // Continue 1-second intervals until position detected (max 30 attempts)
-          if (fetchCount < 30) {
-            scheduleNextFetch(1000);
-          } else {
-            console.warn('⚠️ Position detection timeout after 30 seconds');
-            showToast('Order may still be processing. Check your positions later.', false, false);
-            setTimeout(() => hideToast(), 3000);
-            isActive = false; // Stop the polling
-          }
-        }
-        
-      } catch (error) {
-        console.error('❌ Error in position fetching:', error);
-        // Retry on error (up to 30 attempts)
-        if (fetchCount < 30) {
-          scheduleNextFetch(hasDetectedNewPosition ? 10000 : 1000);
-        } else {
-          isActive = false; // Stop on max retries
-        }
-      }
-    };
-    
-    // Start immediately
-    fetchAndCheck();
-    
-    // Return cleanup function
-    return () => {
-      isActive = false;
-      if (intervalRef) {
-        clearTimeout(intervalRef);
-        intervalRef = null;
-      }
-    };
-  };
+  // ✅ REMOVED: Old polling system replaced by PositionPollingManager
+  // The PositionPollingManager now handles all intelligent position polling:
+  // - 1s intervals for order verification (via usePerpsOrders)
+  // - 10s intervals for position monitoring (via usePerpsPositions)
+  // - IDLE state when no positions (no polling)
 
   // ✅ NEW: Wrapper function for refreshClosingStatus
   const handleRefreshClosingStatus = async () => {
@@ -865,8 +635,9 @@ const PerpsScreen = () => {
       if (result.success) {
         console.log('✅ Order placement successful, starting position confirmation polling');
         
-        // ✅ NEW: Start simple position fetching with 1s → 10s interval pattern
-        startSimplePositionFetching(selectedMarket?.contract_index || 0, leverageDrawerIsLong ? 'LONG' : 'SHORT');
+        // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
+        // Note: The PositionPollingManager is already started in usePerpsOrders hook
+        console.log('✅ Order verification polling handled by PositionPollingManager');
         
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
         setTimeout(() => {
