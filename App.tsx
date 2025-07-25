@@ -21,6 +21,7 @@ import { PostHogProvider } from 'posthog-react-native';
 
 import TransactionNotification from './src/core/shared-ui/TransactionNotification';
 import CustomToast from './src/shared/components/CustomToast';
+import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -224,6 +225,7 @@ export default function App() {
                 }}>
                 <PortfolioInitializer />
                 <SwapCacheManager />
+                <NotificationTokenManager />
                 <DataPrefetchProvider>
                   <DriftServiceProvider showLoadingState={false}>
                     <NavigationContainer ref={navigationRef}>

@@ -88,11 +88,11 @@ class NotificationService {
     try {
       console.log('📤 Registering push token with server...');
       
-      const requestData: RegisterTokenRequest = {
+      const requestData = {
         userId,
-        expoPushToken: this.expoPushToken,
+        pushToken: this.expoPushToken,
+        devicePlatform: Platform.OS as 'ios' | 'android',
         deviceId: Constants.deviceId || undefined,
-        platform: Platform.OS as 'ios' | 'android',
         appVersion: Constants.expoConfig?.version || undefined,
       };
 
@@ -132,13 +132,13 @@ class NotificationService {
       console.log('📤 Unregistering push token from server...');
       
       const response = await fetch(`${this.serverBaseUrl}/api/notifications/remove-token`, {
-        method: 'DELETE',
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           userId,
-          expoPushToken: this.expoPushToken,
+          pushToken: this.expoPushToken,
         }),
       });
 

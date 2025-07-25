@@ -1,0 +1,9 @@
+{
+  "title": "🚀 Pluto Push Test",
+  "body": "Testing notification system from file",
+  "data": {
+    "test": true,
+    "source": "test-file",
+    "timestamp": "2025-01-25"
+  }
+}

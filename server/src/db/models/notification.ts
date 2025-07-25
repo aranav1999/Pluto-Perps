@@ -331,12 +331,12 @@ export class NotificationModel {
 
   // Analytics
   async getNotificationStats(userId?: string): Promise<{
-    totalSent: number;
-    totalRead: number;
-    totalClicked: number;
-    readRate: number;
-    clickRate: number;
-    categoryBreakdown: { [category: string]: number };
+    total_sent: number;
+    total_read: number;
+    total_clicked: number;
+    read_rate: number;
+    click_rate: number;
+    categories: { [category: string]: { sent: number; read: number; clicked: number } };
   }> {
     let query = this.supabase
       .from('notifications')
@@ -357,22 +357,29 @@ export class NotificationModel {
     const totalRead = data.filter(n => n.read).length;
     const totalClicked = data.filter(n => n.clicked).length;
 
-    const categoryBreakdown: { [category: string]: number } = {};
+    const categories: { [category: string]: { sent: number; read: number; clicked: number } } = {};
     data.forEach(notification => {
       const notificationType = Array.isArray(notification.notification_types) 
         ? notification.notification_types[0] 
         : notification.notification_types;
       const category = notificationType?.category || 'unknown';
-      categoryBreakdown[category] = (categoryBreakdown[category] || 0) + 1;
+      
+      if (!categories[category]) {
+        categories[category] = { sent: 0, read: 0, clicked: 0 };
+      }
+      
+      categories[category].sent += 1;
+      if (notification.read) categories[category].read += 1;
+      if (notification.clicked) categories[category].clicked += 1;
     });
 
     return {
-      totalSent,
-      totalRead,
-      totalClicked,
-      readRate: totalSent > 0 ? (totalRead / totalSent) * 100 : 0,
-      clickRate: totalSent > 0 ? (totalClicked / totalSent) * 100 : 0,
-      categoryBreakdown
+      total_sent: totalSent,
+      total_read: totalRead,
+      total_clicked: totalClicked,
+      read_rate: totalSent > 0 ? (totalRead / totalSent) : 0,
+      click_rate: totalSent > 0 ? (totalClicked / totalSent) : 0,
+      categories
     };
   }
 }
