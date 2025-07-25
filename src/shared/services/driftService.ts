@@ -61,9 +61,10 @@ export class DriftService {
 
   // ✅ Add callback for perp operation completion
   public onPerpOperationCompleted?: (
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed',
     amount: number,
     txSignature: string,
+    marketIndex?: number
   ) => void;
 
   // ✅ NEW: Add comprehensive callback system for account lifecycle events
@@ -3173,15 +3174,34 @@ export class DriftService {
         exactBaseAssetAmountForAPI,
       );
 
-      console.log(`✅ Position closed successfully! Processing TP/SL cleanup...`);
+      console.log(`✅ Position closed successfully! Triggering balance refresh...`);
 
-      // STEP 2: Cancel TP/SL orders in background (non-blocking)
+      // STEP 2: Trigger balance refresh callback immediately after successful closure
+      // This ensures the user sees updated balance without delay
+      try {
+        if (this.onPerpOperationCompleted) {
+          console.log(`💰 Triggering balance refresh for position closure on market ${marketIndex}`);
+          this.onPerpOperationCompleted(
+            'position_closed',
+            notionalValueUsd,
+            result.signature || result.orderId || 'position-closed',
+            marketIndex
+          );
+        } else {
+          console.log('⚠️ No balance refresh callback available for position closure');
+        }
+      } catch (callbackError) {
+        console.warn('⚠️ Balance refresh callback error (non-critical):', callbackError);
+        // Don't fail position closure if balance refresh fails
+      }
+
+      // STEP 3: Cancel TP/SL orders in background (non-blocking)
       // This runs asynchronously without blocking the user
       this.cancelTPSLOrdersInBackground(marketIndex).catch(error => {
         console.warn(`Background TP/SL cancellation error:`, error);
       });
 
-      // Return immediately with success - user doesn't wait for TP/SL cancellation
+      // Return immediately with success - user doesn't wait for balance refresh or TP/SL cancellation
       return result;
     } catch (error) {
       console.error(`❌ Error closing position for market ${marketIndex}:`, error);

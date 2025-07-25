@@ -270,8 +270,11 @@ class UnifiedDriftManager {
       this.setupAccountLifecycleHandlers(walletAddress);
 
       // Set up callback for perp operations (legacy - will be replaced by lifecycle handler)
-      this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+      this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature, marketIndex) => {
         console.log(`🔄 Perp ${operationType} completed, triggering balance refresh`);
+        if (operationType === 'position_closed' && marketIndex !== undefined) {
+          console.log(`💰 Position closed on market ${marketIndex}, triggering balance refresh`);
+        }
         this.refreshBalances();
       };
 
@@ -652,9 +655,9 @@ class UnifiedDriftManager {
     };
 
     // Also set up perp operation callback for balance refresh
-    this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+    this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature, marketIndex) => {
       console.log(`🔔 Perp operation completed: ${operationType} ${amount}, triggering balance refresh...`);
-      this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress);
+      this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress, marketIndex);
     };
   }
 
@@ -864,16 +867,22 @@ class UnifiedDriftManager {
    * ✅ NEW: Handle perp operation completion with balance refresh
    */
   private async handlePerpOperationCompleted(
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed',
     amount: number,
     txSignature: string,
-    walletAddress: string
+    walletAddress: string,
+    marketIndex?: number
   ): Promise<void> {
     console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion, refreshing balances...`);
 
     try {
-      // Dispatch perp balance refresh
+      // Dispatch perp balance refresh - this only refreshes balance, not positions
       store.dispatch(refreshPerpBalance(walletAddress));
+      
+      // For position closures, log additional context
+      if (operationType === 'position_closed' && marketIndex !== undefined) {
+        console.log(`💰 Position closed on market ${marketIndex}, balance refresh triggered`);
+      }
       
       console.log(`✅ ${operationType} handling completed`);
     } catch (error) {

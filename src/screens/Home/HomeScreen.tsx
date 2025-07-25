@@ -725,13 +725,23 @@ export default function HomeScreen() {
                 console.log(`🔍 HomeScreen: Position still exists: ${positionStillExists}`);
 
                 if (!positionStillExists) {
-                  console.log('✅ HomeScreen: Position successfully removed from state');
+                  console.log('✅ HomeScreen: Position successfully removed from state, refreshing balance');
                   setClosingPositionInfo(null);
 
                   // Clear polling timeout
                   if (closingPositionPollingRef.current) {
                     clearTimeout(closingPositionPollingRef.current);
                     closingPositionPollingRef.current = null;
+                  }
+
+                  // ✅ CRITICAL: Refresh balance after position closure is confirmed
+                  try {
+                    console.log('💰 Refreshing balance after confirmed position closure');
+                    await refreshAllData(); // This will refresh all balances including perp balance
+                    console.log('✅ Balance refreshed after position closure');
+                  } catch (error) {
+                    console.warn('⚠️ Balance refresh failed after position closure:', error);
+                    // Don't fail the whole flow if balance refresh fails
                   }
 
                   // 🎯 ZERO-DISRUPTION: Show PnL modal if position data was captured
