@@ -69,4 +69,89 @@ export const selectTotalPnlByWallet = createSelector(
 export const selectTotalCollateralByWallet = createSelector(
   [selectPositionsByWallet],
   (positions) => positions.reduce((total: number, position: Position) => total + position.collateral, 0)
+);
+
+// ✅ NEW: Polling-related selectors
+
+// Get position count for a specific wallet
+export const selectPositionCountByWallet = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsPositions, walletAddress) => perpsPositions.positionCounts[walletAddress] || 0
+);
+
+// Get polling state for a specific wallet
+export const selectPollingStateByWallet = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsPositions, walletAddress) => perpsPositions.pollingStates[walletAddress] || 'idle'
+);
+
+// Get last order timestamp for a specific wallet
+export const selectLastOrderTimestampByWallet = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsPositions, walletAddress) => perpsPositions.lastOrderTimestamp[walletAddress] || 0
+);
+
+// Get if position count has changed recently (within last 5 seconds)
+export const selectHasRecentPositionChange = createSelector(
+  [selectLastOrderTimestampByWallet],
+  (lastOrderTimestamp) => {
+    if (!lastOrderTimestamp) return false;
+    return Date.now() - lastOrderTimestamp < 5000; // 5 seconds
+  }
+);
+
+// Get non-optimistic position count for accurate polling logic
+export const selectRealPositionCountByWallet = createSelector(
+  [selectPositionsByWallet],
+  (positions) => positions.filter(pos => !pos.isOptimistic).length
+);
+
+// Get optimistic position count
+export const selectOptimisticPositionCountByWallet = createSelector(
+  [selectPositionsByWallet],
+  (positions) => positions.filter(pos => pos.isOptimistic).length
+);
+
+// ✅ NEW: PnL Modal Selectors
+
+// Get PnL modal state
+export const selectPnLModalState = createSelector(
+  [selectPerpsPositionsState],
+  (perpsPositions) => perpsPositions.pnlModal
+);
+
+// Get if PnL modal is visible
+export const selectIsPnLModalVisible = createSelector(
+  [selectPnLModalState],
+  (pnlModal) => pnlModal.isVisible
+);
+
+// Get PnL modal position data
+export const selectPnLModalPositionData = createSelector(
+  [selectPnLModalState],
+  (pnlModal) => pnlModal.positionData
+);
+
+// Get PnL modal success message
+export const selectPnLModalSuccessMessage = createSelector(
+  [selectPnLModalState],
+  (pnlModal) => pnlModal.successMessage
+);
+
+// Get PnL modal source component
+export const selectPnLModalSourceComponent = createSelector(
+  [selectPnLModalState],
+  (pnlModal) => pnlModal.sourceComponent
+);
+
+// Get PnL modal wallet address
+export const selectPnLModalWalletAddress = createSelector(
+  [selectPnLModalState],
+  (pnlModal) => pnlModal.walletAddress
+);
+
+// Get if PnL modal should be shown for specific wallet
+export const selectShouldShowPnLModalForWallet = createSelector(
+  [selectPnLModalState, (state: RootState, walletAddress: string) => walletAddress],
+  (pnlModal, walletAddress) => pnlModal.isVisible && pnlModal.walletAddress === walletAddress
 ); 

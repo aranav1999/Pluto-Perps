@@ -853,6 +853,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 console.log('🟢 LeverageDrawer: Order successful, closing drawer immediately');
                 // Close drawer immediately on success - no setTimeout needed
                 onClose();
+                
+                // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
+                // The optimistic position will be visible immediately and the screen will auto-scroll
+                console.log('🟢 LeverageDrawer: Order successful, parent will handle navigation');
             } else {
                 console.log('🟢 LeverageDrawer: Order failed, keeping drawer open');
                 // Keep drawer open on failure so user can retry

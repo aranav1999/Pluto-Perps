@@ -1377,4 +1377,26 @@ export const styles = StyleSheet.create({
     fontWeight: '500',
     flex: 1,
   },
+  // ✅ NEW: Optimistic position status indicator styles
+  optimisticStatusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+  },
+  optimisticStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  optimisticStatusText: {
+    fontSize: 8,
+    fontWeight: '400',
+    opacity: 0.7,
+  },
 }); 
