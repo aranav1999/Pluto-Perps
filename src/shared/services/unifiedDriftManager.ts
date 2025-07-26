@@ -435,11 +435,27 @@ class UnifiedDriftManager {
         // Fetch positions after a short delay to let state settle
         setTimeout(async () => {
           console.log('📊 Fetching initial positions...');
-          store.dispatch(fetchUserPositions({ 
+          const resultAction = await store.dispatch(fetchUserPositions({ 
             walletAddress: this.walletAddress!, 
             forceRefresh: true 
           }));
           console.log('✅ Initial positions fetched');
+          
+          // ✅ NEW: Start polling if we have positions after initial fetch
+          if (fetchUserPositions.fulfilled.match(resultAction)) {
+            const positions = resultAction.payload.positions || [];
+            const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+            
+            if (realPositionCount > 0) {
+              console.log(`🚀 Initial polling setup: ${realPositionCount} positions found, starting monitoring`);
+              // Small delay to ensure polling manager is fully initialized
+              setTimeout(() => {
+                positionPollingManager.ensurePollingActive(this.walletAddress!, realPositionCount);
+              }, 500);
+            } else {
+              console.log('💤 No positions found during initial fetch, staying idle');
+            }
+          }
         }, 200);
 
         // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
@@ -1023,10 +1039,22 @@ class UnifiedDriftManager {
 
     console.log('🏗️ Initializing PositionPollingManager for wallet:', this.walletAddress);
 
+    // ✅ DEBUG: Track callback invocation timing
+    let lastCallbackTime = 0;
+    
     // Initialize the polling manager with the fetch callback
     positionPollingManager.initialize(
       async (walletAddress: string, forceRefresh = false) => {
-        console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh})`);
+        const currentTime = Date.now();
+        const timeSinceLastCallback = lastCallbackTime ? currentTime - lastCallbackTime : 0;
+        lastCallbackTime = currentTime;
+        
+        console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh}) - time since last callback: ${timeSinceLastCallback}ms`);
+        
+        // ✅ SAFETY: Alert if callback is being called too frequently
+        if (timeSinceLastCallback > 0 && timeSinceLastCallback < 4000) {
+          console.warn(`⚠️ Position polling callback called too frequently! ${timeSinceLastCallback}ms since last call - this may indicate multiple polling sources`);
+        }
         
         // ✅ NEW: Add detailed logging for verification states
         if (forceRefresh) {
@@ -1049,11 +1077,17 @@ class UnifiedDriftManager {
           
           // Update Redux state for consistency
           store.dispatch(updatePositionCount({ walletAddress, count: realPositionCount }));
+          
+          // ✅ NEW: Ensure polling starts if we have positions
+          if (realPositionCount > 0) {
+            console.log(`🚀 Auto-starting position monitoring for ${realPositionCount} positions`);
+            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          }
         }
       },
       {
         verificationInterval: 500,    // ✅ FIXED: Match the 500ms interval from PollingManager
-        monitoringInterval: 10000,    // 10 seconds for position monitoring
+        monitoringInterval: 5000,     // ✅ FIXED: 5 seconds for position monitoring (as requested)
         verificationTimeoutMs: 30000  // 30 second timeout
       }
     );

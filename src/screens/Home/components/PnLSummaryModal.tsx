@@ -67,7 +67,7 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   return tokenImages[tokenSymbol] || tokenImages['SOL'];
 };
 
-export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
+const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
   isVisible,
   position,
   onClose,
@@ -113,76 +113,87 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
   // Handle modal animations
   useEffect(() => {
     if (isVisible && position) {
-      setShowContent(true);
+      // ✅ NEW: Add delay to ensure DOM is ready and other modals are dismissed
+      const showTimer = setTimeout(() => {
+        setShowContent(true);
 
-      // Entrance animation
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-      ]).start();
+        // Entrance animation
+        Animated.parallel([
+          Animated.timing(fadeAnim, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.spring(scaleAnim, {
+            toValue: 1,
+            tension: 80,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+          Animated.spring(slideAnim, {
+            toValue: 0,
+            tension: 80,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]).start();
 
-      // Trigger haptic feedback
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        // Trigger haptic feedback
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-      // Trigger confetti animation for positive PnL
-      if (position.pnlValue > 0) {
-        setTimeout(() => {
-          confettiRef.current?.play();
-          // Also add the scale effect for extra celebration
-          Animated.sequence([
-            Animated.timing(confettiScale, {
-              toValue: 1.1,
-              duration: 200,
-              useNativeDriver: true,
-            }),
-            Animated.timing(confettiScale, {
-              toValue: 1,
-              duration: 200,
-              useNativeDriver: true,
-            }),
-          ]).start();
-        }, 500);
-      }
+        // ✅ IMPROVED: Trigger confetti animation for positive PnL with better timing
+        if (position.pnlValue > 0) {
+          const confettiTimer = setTimeout(() => {
+            if (confettiRef.current && isVisible) { // ✅ Check if still visible
+              confettiRef.current.play();
+              // Also add the scale effect for extra celebration
+              Animated.sequence([
+                Animated.timing(confettiScale, {
+                  toValue: 1.1,
+                  duration: 200,
+                  useNativeDriver: true,
+                }),
+                Animated.timing(confettiScale, {
+                  toValue: 1,
+                  duration: 200,
+                  useNativeDriver: true,
+                }),
+              ]).start();
+            }
+          }, 600); // ✅ Increased delay to ensure modal is fully visible
 
+          // ✅ NEW: Clear timer on cleanup
+          return () => {
+            clearTimeout(confettiTimer);
+          };
+        }
+      }, 100); // ✅ Small delay to ensure other UI elements are settled
 
+      // ✅ NEW: Clear show timer on cleanup
+      return () => {
+        clearTimeout(showTimer);
+      };
     } else {
       setShowContent(false);
     }
-
-    return () => { };
-  }, [isVisible, position]);
+  }, [isVisible, position?.marketIndex, position?.pnlValue]); // ✅ OPTIMIZED: Only depend on essential position values
 
   const handleClose = () => {
-
+    // ✅ IMPROVED: Faster close animation
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
-        duration: 200,
+        duration: 250,
         useNativeDriver: true,
       }),
       Animated.timing(scaleAnim, {
-        toValue: 0.8,
-        duration: 200,
+        toValue: 0.9,
+        duration: 250,
         useNativeDriver: true,
       }),
       Animated.timing(slideAnim, {
         toValue: SCREEN_HEIGHT,
-        duration: 200,
+        duration: 250,
         useNativeDriver: true,
       }),
     ]).start(() => {
@@ -223,15 +234,7 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
     return null;
   }
 
-  // Debug logging for PnL values
-  console.log('🔍 PnL Modal Debug:', {
-    pnlValue: position.pnlValue,
-    pnlPercentage: position.pnlPercentage,
-    typeofPnlValue: typeof position.pnlValue,
-    typeofPnlPercentage: typeof position.pnlPercentage,
-    isNaN_pnlValue: isNaN(position.pnlValue),
-    isNaN_pnlPercentage: isNaN(position.pnlPercentage),
-  });
+  // ✅ REMOVED: Debug logging that was causing excessive re-render logs
 
   const isPositivePnL = position.pnlValue > 0;
   const tokenImageUri = getTokenImageUrl(position.market);
@@ -413,3 +416,16 @@ export const PnLSummaryModal: React.FC<PnLSummaryModalProps> = ({
     </Modal>
   );
 };
+
+// ✅ OPTIMIZED: Memoized to prevent unnecessary re-renders
+export const PnLSummaryModal = React.memo(PnLSummaryModalComponent, (prevProps, nextProps) => {
+  // Only re-render if visibility or position data actually changed
+  return (
+    prevProps.isVisible === nextProps.isVisible &&
+    prevProps.position?.marketIndex === nextProps.position?.marketIndex &&
+    prevProps.position?.pnlValue === nextProps.position?.pnlValue &&
+    prevProps.position?.pnlPercentage === nextProps.position?.pnlPercentage &&
+    prevProps.position?.market === nextProps.position?.market &&
+    prevProps.position?.direction === nextProps.position?.direction
+  );
+});

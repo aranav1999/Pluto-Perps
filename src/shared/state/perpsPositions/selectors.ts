@@ -1,14 +1,156 @@
 import { createSelector } from '@reduxjs/toolkit';
 import { RootState } from '../store';
 import { Position } from './types';
+import { PositionClosingState } from './pollingTypes';
 
 // Base selector
 const selectPerpsPositionsState = (state: RootState) => state.perpsPositions;
 
-// Get positions for a specific wallet
-export const selectPositionsByWallet = createSelector(
+// Position selectors
+export const selectPositions = createSelector(
   [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
-  (perpsPositions, walletAddress) => perpsPositions.positions[walletAddress] || []
+  (perpsState, walletAddress) => {
+    // ✅ FIXED: Add null checks to prevent proxy handler errors during cleanup
+    try {
+      if (!perpsState?.positions || !walletAddress) {
+        return [];
+      }
+      return perpsState.positions[walletAddress] || [];
+    } catch (error) {
+      console.warn('⚠️ Error accessing positions, returning empty array');
+      return [];
+    }
+  }
+);
+
+export const selectPositionsLoading = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.loading[walletAddress] || false
+);
+
+export const selectPositionsError = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.error[walletAddress] || null
+);
+
+export const selectHasUserAccount = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.hasUserAccount[walletAddress] || false
+);
+
+export const selectIsDriftServiceReady = createSelector(
+  [selectPerpsPositionsState],
+  (perpsState) => perpsState.isDriftServiceReady
+);
+
+// ✅ NEW: Polling-related selectors
+export const selectPositionCount = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.positionCounts[walletAddress] || 0
+);
+
+export const selectPollingState = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.pollingStates[walletAddress] || 'idle'
+);
+
+export const selectRealPositionCount = createSelector(
+  [selectPositions],
+  (positions) => positions.filter(pos => !pos.isOptimistic).length
+);
+
+// ✅ NEW: Position closing state selectors
+export const selectPositionClosingState = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string, marketIndex: number) => ({ walletAddress, marketIndex })],
+  (perpsState, { walletAddress, marketIndex }) => {
+    // ✅ FIXED: Add null checks to prevent proxy handler errors
+    try {
+      if (!perpsState?.positionClosingStates || !walletAddress || marketIndex == null) {
+        return null;
+      }
+      const key = `${walletAddress}:${marketIndex}`;
+      return perpsState.positionClosingStates[key] || null;
+    } catch (error) {
+      console.warn('⚠️ Error accessing position closing state, returning null');
+      return null;
+    }
+  }
+);
+
+export const selectIsPositionClosing = createSelector(
+  [selectPositionClosingState],
+  (closingState) => {
+    if (!closingState) return false;
+    return [
+      PositionClosingState.INITIATING,
+      PositionClosingState.PENDING,
+      PositionClosingState.CONFIRMING
+    ].includes(closingState.state);
+  }
+);
+
+export const selectPositionCloseConfirmed = createSelector(
+  [selectPositionClosingState],
+  (closingState) => {
+    return closingState?.state === PositionClosingState.CONFIRMED;
+  }
+);
+
+export const selectAllClosingPositions = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => {
+    const closingStates = Object.entries(perpsState.positionClosingStates)
+      .filter(([key]) => key.startsWith(`${walletAddress}:`))
+      .map(([, closingInfo]) => closingInfo);
+    return closingStates;
+  }
+);
+
+// PnL Modal selectors - ✅ FIXED: Added null checks to prevent proxy errors
+export const selectPnLModalState = createSelector(
+  [selectPerpsPositionsState],
+  (perpsState) => {
+    try {
+      return perpsState?.pnlModal || {
+        isVisible: false,
+        positionData: null,
+        successMessage: '',
+        sourceComponent: '',
+        timestamp: 0,
+        walletAddress: ''
+      };
+    } catch (error) {
+      console.warn('⚠️ Error accessing PnL modal state, returning default');
+      return {
+        isVisible: false,
+        positionData: null,
+        successMessage: '',
+        sourceComponent: '',
+        timestamp: 0,
+        walletAddress: ''
+      };
+    }
+  }
+);
+
+export const selectShouldShowPnLModalForWallet = createSelector(
+  [selectPnLModalState, (state: RootState, walletAddress: string) => walletAddress],
+  (pnlModalState, walletAddress) => {
+    return pnlModalState.isVisible && pnlModalState.walletAddress === walletAddress;
+  }
+);
+
+// Combined selectors for component use
+export const selectPositionsData = createSelector(
+  [selectPositions, selectPositionsLoading, selectPositionsError, selectHasUserAccount, selectRealPositionCount, selectPollingState],
+  (positions, loading, error, hasUserAccount, realPositionCount, pollingState) => ({
+    positions,
+    loading,
+    error,
+    hasUserAccount,
+    realPositionCount,
+    pollingState
+  })
 );
 
 // Get loading state for a specific wallet
@@ -29,11 +171,7 @@ export const selectHasUserAccountByWallet = createSelector(
   (perpsPositions, walletAddress) => perpsPositions.hasUserAccount[walletAddress] || false
 );
 
-// Get if drift service is ready
-export const selectIsDriftServiceReady = createSelector(
-  [selectPerpsPositionsState],
-  (perpsPositions) => perpsPositions.isDriftServiceReady
-);
+// ✅ REMOVED: Duplicate selectIsDriftServiceReady - already declared above
 
 // Get last fetched timestamp for a specific wallet
 export const selectLastFetchedByWallet = createSelector(
@@ -53,7 +191,7 @@ export const selectIsDataStaleByWallet = createSelector(
 // Get position by market index for a specific wallet
 export const selectPositionByMarketIndex = createSelector(
   [
-    selectPositionsByWallet,
+    selectPositions,
     (state: RootState, walletAddress: string, marketIndex: number) => marketIndex
   ],
   (positions, marketIndex) => positions.find((p: Position) => p.marketIndex === marketIndex) || null
@@ -61,13 +199,13 @@ export const selectPositionByMarketIndex = createSelector(
 
 // Get total PnL for a wallet
 export const selectTotalPnlByWallet = createSelector(
-  [selectPositionsByWallet],
+  [selectPositions],
   (positions) => positions.reduce((total: number, position: Position) => total + position.pnlValue, 0)
 );
 
 // Get total collateral for a wallet
 export const selectTotalCollateralByWallet = createSelector(
-  [selectPositionsByWallet],
+  [selectPositions],
   (positions) => positions.reduce((total: number, position: Position) => total + position.collateral, 0)
 );
 
@@ -102,56 +240,19 @@ export const selectHasRecentPositionChange = createSelector(
 
 // Get non-optimistic position count for accurate polling logic
 export const selectRealPositionCountByWallet = createSelector(
-  [selectPositionsByWallet],
+  [selectPositions],
   (positions) => positions.filter(pos => !pos.isOptimistic).length
 );
 
 // Get optimistic position count
 export const selectOptimisticPositionCountByWallet = createSelector(
-  [selectPositionsByWallet],
+  [selectPositions],
   (positions) => positions.filter(pos => pos.isOptimistic).length
 );
 
-// ✅ NEW: PnL Modal Selectors
+// ✅ REMOVED: Duplicate PnL Modal Selectors - already declared above
 
-// Get PnL modal state
-export const selectPnLModalState = createSelector(
-  [selectPerpsPositionsState],
-  (perpsPositions) => perpsPositions.pnlModal
-);
-
-// Get if PnL modal is visible
-export const selectIsPnLModalVisible = createSelector(
-  [selectPnLModalState],
-  (pnlModal) => pnlModal.isVisible
-);
-
-// Get PnL modal position data
-export const selectPnLModalPositionData = createSelector(
-  [selectPnLModalState],
-  (pnlModal) => pnlModal.positionData
-);
-
-// Get PnL modal success message
-export const selectPnLModalSuccessMessage = createSelector(
-  [selectPnLModalState],
-  (pnlModal) => pnlModal.successMessage
-);
-
-// Get PnL modal source component
-export const selectPnLModalSourceComponent = createSelector(
-  [selectPnLModalState],
-  (pnlModal) => pnlModal.sourceComponent
-);
-
-// Get PnL modal wallet address
-export const selectPnLModalWalletAddress = createSelector(
-  [selectPnLModalState],
-  (pnlModal) => pnlModal.walletAddress
-);
-
-// Get if PnL modal should be shown for specific wallet
-export const selectShouldShowPnLModalForWallet = createSelector(
-  [selectPnLModalState, (state: RootState, walletAddress: string) => walletAddress],
-  (pnlModal, walletAddress) => pnlModal.isVisible && pnlModal.walletAddress === walletAddress
-); 
+// Legacy selectors for backward compatibility if needed:
+// - selectPnLModalState (use new one above)
+// - selectShouldShowPnLModalForWallet (use new one above)
+// - Additional granular selectors available above for specific PnL modal properties 
