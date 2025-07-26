@@ -137,9 +137,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     
     if (positionClosingState) {
       switch (positionClosingState.state) {
-        case PositionClosingState.INITIATING: return 'Initiating Close...';
-        case PositionClosingState.PENDING: return 'Waiting for Confirmation...';
-        case PositionClosingState.CONFIRMING: return 'Confirming Close...';
+        case PositionClosingState.INITIATING: return 'Closing...';
+        case PositionClosingState.PENDING: return 'Processing...';
+        case PositionClosingState.CONFIRMING: return 'Confirming...';
         default: return 'Processing...';
       }
     }
