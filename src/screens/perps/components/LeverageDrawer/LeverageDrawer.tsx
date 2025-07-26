@@ -850,9 +850,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
-                console.log('🟢 LeverageDrawer: Order successful, closing drawer immediately');
-                // Close drawer immediately on success - no setTimeout needed
-                onClose();
+                console.log('🟢 LeverageDrawer: Order successful, closing drawer with small delay to allow toast');
+                // Add small delay to allow toast to appear before drawer closes
+                setTimeout(() => {
+                    onClose();
+                }, 100);
                 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
                 // The optimistic position will be visible immediately and the screen will auto-scroll

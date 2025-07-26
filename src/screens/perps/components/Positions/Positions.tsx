@@ -9,14 +9,12 @@ import {
 } from 'react-native';
 import COLORS from '@/assets/colors';
 import { PerpPositionCard } from '@/screens/Home/components/PerpPositionCard';
-import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import Icons from '@/assets/svgs';
 import { Shimmer } from '@/shared/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
-import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
+import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 
 interface Position {
   marketIndex: number;
@@ -114,29 +112,13 @@ const Positions: React.FC<PositionsProps> = ({
   // ✅ NEW: Screen focus detection
   isScreenFocused = true,
 }) => {
-  // ✅ NEW: Get wallet address and PnL modal state from Redux
-  const dispatch = useAppDispatch();
-  const walletAddress = useAppSelector(state => state.auth.address);
-  const pnlModalState = useAppSelector(selectPnLModalState);
-  const shouldShowPnLModal = useAppSelector(state => 
-    walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
-  );
+  // ✅ REMOVED: PnL modal state and handlers - only HomeScreen manages the modal now
 
-  // ✅ NEW: Simple Redux-based PnL modal with automatic toast
-  React.useEffect(() => {
-    if (shouldShowPnLModal && isScreenFocused && pnlModalState.successMessage) {
-      // Show success toast when modal becomes visible
-      showToast(pnlModalState.successMessage, false, false, true);
-      console.log('🎉 Positions: PnL modal visible via Redux, showing success toast:', pnlModalState.successMessage);
-    }
-  }, [shouldShowPnLModal, isScreenFocused, pnlModalState.successMessage, showToast]);
-
-  // ✅ NEW: Simple Redux-based modal close handler
-  const handlePnLModalClose = () => {
-    if (walletAddress) {
-      dispatch(hidePnLModal({ walletAddress }));
-      console.log('🎯 Positions: PnL modal closed by user via Redux action');
-    }
+  // ✅ REMOVED: Dual refresh monitoring - now handled by PositionPollingManager only
+  // ✅ SIMPLIFIED: Manual refresh button behavior
+  const handleManualRefresh = () => {
+    console.log('🔄 Positions: Manual refresh requested');
+    onRefresh(); // Just call the parent refresh function
   };
 
   // 🔍 LOG: Positions data in Positions component
@@ -190,7 +172,7 @@ const Positions: React.FC<PositionsProps> = ({
         <Text style={styles.positionsSectionTitle}>Positions</Text>
         <TouchableOpacity
           style={styles.refreshButton}
-          onPress={onRefresh}
+          onPress={handleManualRefresh}
           disabled={isLoadingPositions}
         >
           {isLoadingPositions ? (
@@ -290,6 +272,7 @@ const Positions: React.FC<PositionsProps> = ({
                   closingStatus={isPositionClosing ? closingPositionInfo?.status : undefined}
                   onDismissClosingStatus={onDismissClosingStatus}
                   onRefreshClosingStatus={onRefreshClosingStatus}
+                  isAutoRefreshing={false} // No longer managed here
                 />
               );
             })
@@ -304,15 +287,7 @@ const Positions: React.FC<PositionsProps> = ({
         </>
       )}
 
-      {/* ✅ NEW: Redux-based PnL Summary Modal */}
-      <PnLSummaryModal
-        isVisible={shouldShowPnLModal && isScreenFocused}
-        position={pnlModalState.positionData}
-        onClose={handlePnLModalClose}
-        formatUsd={formatUsd}
-        getProfitColor={getProfitColor}
-        getProfitPrefix={getProfitPrefix}
-      />
+      {/* ✅ REMOVED: Duplicate PnL Modal - only HomeScreen should render it to prevent conflicts */}
     </View>
   );
 };

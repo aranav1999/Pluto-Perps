@@ -139,7 +139,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       if (autoHide && !showLoading) {
         const timer = setTimeout(() => {
           onHide?.();
-        }, 10000); // Increased to 10 seconds
+        }, 5000); // Increased to 10 seconds
 
         return () => clearTimeout(timer);
       }

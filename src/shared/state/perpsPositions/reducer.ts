@@ -12,9 +12,12 @@ import {
   UpdateOrderTimestampPayload,
   PnLModalState,
   ShowPnLModalPayload,
-  HidePnLModalPayload
+  HidePnLModalPayload,
+  InitiatePositionClosePayload,
+  UpdatePositionClosingStatePayload,
+  ConfirmPositionClosePayload
 } from './types';
-import { PollingState } from './pollingTypes';
+import { PollingState, PositionClosingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
@@ -39,6 +42,8 @@ const initialState: PerpsPositionsState = {
   positionCounts: {},
   pollingStates: {},
   lastOrderTimestamp: {},
+  // ✅ NEW: Position Closing State Management
+  positionClosingStates: {},
   // ✅ NEW: PnL Modal State
   pnlModal: {
     isVisible: false,
@@ -48,6 +53,11 @@ const initialState: PerpsPositionsState = {
     timestamp: null,
     walletAddress: null,
   },
+};
+
+// Helper to create closing state key
+const createClosingStateKey = (walletAddress: string, marketIndex: number): string => {
+  return `${walletAddress}:${marketIndex}`;
 };
 
 // Cache duration (2 minutes)
@@ -682,6 +692,13 @@ const perpsPositionsSlice = createSlice({
       delete state.positionCounts[walletAddress];
       delete state.pollingStates[walletAddress];
       delete state.lastOrderTimestamp[walletAddress];
+      
+      // ✅ Clear position closing states for this wallet
+      Object.keys(state.positionClosingStates).forEach(key => {
+        if (key.startsWith(`${walletAddress}:`)) {
+          delete state.positionClosingStates[key];
+        }
+      });
     },
 
     // Clear all positions data
@@ -695,6 +712,8 @@ const perpsPositionsSlice = createSlice({
       state.positionCounts = {};
       state.pollingStates = {};
       state.lastOrderTimestamp = {};
+      // ✅ Clear position closing states
+      state.positionClosingStates = {};
       // ✅ Clear PnL modal state
       state.pnlModal = {
         isVisible: false,
@@ -785,6 +804,13 @@ const perpsPositionsSlice = createSlice({
       delete state.positionCounts[walletAddress];
       delete state.pollingStates[walletAddress];
       delete state.lastOrderTimestamp[walletAddress];
+      
+      // ✅ Clear position closing states for this wallet
+      Object.keys(state.positionClosingStates).forEach(key => {
+        if (key.startsWith(`${walletAddress}:`)) {
+          delete state.positionClosingStates[key];
+        }
+      });
       
       // ✅ Clear PnL modal if it belongs to this wallet
       if (state.pnlModal.walletAddress === walletAddress) {
@@ -884,6 +910,80 @@ const perpsPositionsSlice = createSlice({
         walletAddress: null,
       };
     },
+
+          // ✅ NEW: Initiate position close
+      initiatePositionClose: (state, action: PayloadAction<InitiatePositionClosePayload>) => {
+        const { walletAddress, marketIndex, positionData } = action.payload;
+        const key = createClosingStateKey(walletAddress, marketIndex);
+        
+        state.positionClosingStates[key] = {
+          state: PositionClosingState.INITIATING,
+          marketIndex,
+          direction: positionData.direction,
+          market: positionData.market,
+          startTime: Date.now(),
+          positionData: {
+            marketIndex: positionData.marketIndex,
+            market: positionData.market,
+            direction: positionData.direction,
+            leverage: positionData.leverage,
+            collateral: positionData.collateral,
+            entryPrice: positionData.entryPrice,
+            currentPrice: positionData.currentPrice,
+            pnlValue: positionData.pnlValue,
+            pnlPercentage: positionData.pnlPercentage,
+            takeProfitPrice: positionData.takeProfitPrice,
+            stopLossPrice: positionData.stopLossPrice,
+            liquidationPrice: positionData.liquidationPrice,
+            baseAssetAmount: positionData.baseAssetAmount,
+            notionalValue: positionData.notionalValue,
+          },
+          confirmationAttempts: 0,
+        };
+        console.log(`🔄 Initiating position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`);
+      },
+
+      // ✅ NEW: Update position closing state
+      updatePositionClosingState: (state, action: PayloadAction<UpdatePositionClosingStatePayload>) => {
+        const { walletAddress, marketIndex, state: newState, errorMessage } = action.payload;
+        const key = createClosingStateKey(walletAddress, marketIndex);
+        
+        if (state.positionClosingStates[key]) {
+          state.positionClosingStates[key].state = newState;
+          if (errorMessage) {
+            state.positionClosingStates[key].errorMessage = errorMessage;
+          }
+          if (newState === PositionClosingState.CONFIRMING) {
+            state.positionClosingStates[key].confirmationAttempts = (state.positionClosingStates[key].confirmationAttempts || 0) + 1;
+            state.positionClosingStates[key].lastConfirmationTime = Date.now();
+          }
+        }
+        console.log(`🔄 Updated position closing state for market ${marketIndex}: ${newState}`);
+      },
+
+      // ✅ FIXED: Confirm position close with error handling
+      confirmPositionClose: (state, action: PayloadAction<ConfirmPositionClosePayload>) => {
+        try {
+          const { walletAddress, marketIndex } = action.payload;
+          
+          if (!walletAddress || marketIndex == null) {
+            console.warn('⚠️ Invalid payload for confirmPositionClose');
+            return;
+          }
+          
+          const key = createClosingStateKey(walletAddress, marketIndex);
+          
+          // ✅ FIXED: Immediate cleanup instead of setTimeout (which doesn't work in Redux)
+          if (state.positionClosingStates && state.positionClosingStates[key]) {
+            delete state.positionClosingStates[key];
+            console.log(`✅ Confirmed position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}...`);
+          } else {
+            console.log(`⚠️ No closing state found for market ${marketIndex} during confirmation`);
+          }
+        } catch (error) {
+          console.error('❌ Error in confirmPositionClose reducer:', error);
+        }
+      },
   },
   extraReducers: (builder) => {
     // Fetch positions
@@ -1169,6 +1269,10 @@ export const {
   showPnLModal,
   hidePnLModal,
   clearPnLModal,
+  // ✅ NEW: Position closing state actions
+  initiatePositionClose,
+  updatePositionClosingState,
+  confirmPositionClose,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 
