@@ -371,7 +371,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // Check if the current amount meets the $10 minimum requirement
   const meetsMinimumRequirement = () => {
     const usdValue = calculateUsdValue();
-    return usdValue >= 10;
+    return usdValue >= getMinimumUsdRequired();
+  };
+
+  // Get the minimum USD required (with buffer for non-USDC tokens)
+  const getMinimumUsdRequired = () => {
+    if (selectedToken.symbol !== 'USDC') {
+      return 10.80; // 8% buffer ensures ~$10+ after swap
+    }
+    return 10;
   };
 
   // Check if user has sufficient balance for the deposit amount
@@ -412,8 +420,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     // Check minimum USD value requirement for all tokens
     if (!meetsMinimumRequirement()) {
-      console.log('❌ Validation failed: Amount below $10 minimum');
-      showToast('Minimum deposit amount is $10 USD', true, false, false);
+      const requiredAmount = getMinimumUsdRequired();
+      const currentAmount = calculateUsdValue();
+      console.log('❌ Validation failed: Amount below minimum requirement');
+      
+      if (selectedToken.symbol === 'USDC') {
+        showToast('Minimum deposit amount is $10.00 USD', true, false, false);
+      } else {
+        showToast(`Minimum $${requiredAmount.toFixed(2)} required (includes fees). You have $${currentAmount.toFixed(2)}`, true, false, false);
+      }
       return;
     }
 
@@ -704,16 +719,20 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 <TouchableOpacity
                   style={styles.minimumButton}
                   onPress={() => {
-                    // Set amount that equals $10 for the selected token
+                    // Set amount that meets the minimum requirement
                     const price = getCurrentTokenPrice(selectedToken);
                     if (price > 0) {
-                      const amountFor10Usd = (10 / price).toFixed(6);
-                      setDepositAmount(amountFor10Usd);
+                      const targetUsd = getMinimumUsdRequired();
+                      const amountForTargetUsd = (targetUsd / price).toFixed(6);
+                      setDepositAmount(amountForTargetUsd);
                     }
                   }}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Minimum $10 ({formatUsdValue(calculateUsdValue())})
+                    {selectedToken.symbol === 'USDC' 
+                      ? `Minimum $10.00 (you have ${formatUsdValue(calculateUsdValue())})`
+                      : `Minimum $${getMinimumUsdRequired().toFixed(2)} required (you have ${formatUsdValue(calculateUsdValue())})`
+                    }
                   </Text>
                 </TouchableOpacity>
               ) : (
