@@ -30,6 +30,7 @@ export {
   fetchWalletTransactionHistory,
   processTransactionHistory,
   convertDriftOrderToBirdeyeTransaction,
+  convertDriftPositionToBirdeyeTransaction,
 } from './service';
 
 // Types

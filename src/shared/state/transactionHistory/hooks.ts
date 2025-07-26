@@ -12,7 +12,7 @@ import {
 /**
  * Custom hook for managing transaction history
  */
-export const useTransactionHistory = (walletAddress?: string) => {
+export const useTransactionHistory = (walletAddress?: string, accountId?: string) => {
   const dispatch = useAppDispatch();
   
   // Get transaction history state
@@ -33,9 +33,10 @@ export const useTransactionHistory = (walletAddress?: string) => {
       walletAddress, 
       forceRefresh, 
       limit,
-      dataSource
+      dataSource,
+      accountId
     }));
-  }, [dispatch, walletAddress]);
+  }, [dispatch, walletAddress, accountId]);
 
   const autoFetch = useCallback(() => {
     if (!walletAddress) return;
@@ -91,7 +92,8 @@ export const useTransactionHistory = (walletAddress?: string) => {
  */
 export const useFilteredTransactionHistory = (
   walletAddress?: string, 
-  filterType: 'wallet' | 'perps' = 'wallet'
+  filterType: 'wallet' | 'perps' = 'wallet',
+  accountId?: string
 ) => {
   const dispatch = useAppDispatch();
   
@@ -116,9 +118,10 @@ export const useFilteredTransactionHistory = (
       walletAddress: cacheKey, // Use the cache key that includes filter type
       forceRefresh, 
       limit,
-      dataSource: filterType
+      dataSource: filterType,
+      accountId
     }));
-  }, [dispatch, cacheKey, filterType]);
+  }, [dispatch, cacheKey, filterType, accountId]);
 
   const autoFetch = useCallback(() => {
     if (!walletAddress) return;

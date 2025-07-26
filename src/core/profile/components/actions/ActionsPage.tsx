@@ -325,6 +325,98 @@ const ActionItem: React.FC<{
   const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
     !isGroupedTransaction && direction === 'OUT' ? '- ' : '';
 
+  // Special handling for PERP orders
+  const isPerpOrder = action.enrichedType === 'PERP_ORDER';
+  const orderDetails = isPerpOrder ? (action.enrichedData as any)?.orderDetails : null;
+  const driftData = isPerpOrder ? (action as any)?.drift_data : null;
+
+  if (isPerpOrder && orderDetails && driftData) {
+    // Enhanced PERP order card
+    const directionText = driftData.direction?.toLowerCase() === 'long' ? 'LONG' : 'SHORT';
+    const directionColor = driftData.direction?.toLowerCase() === 'long' ? COLORS.successGreen : COLORS.errorRed;
+    const status = orderDetails.lastActionStatus || orderDetails.status || 'unknown';
+    const statusColor = status === 'filled' ? COLORS.successGreen : 
+                       status === 'cancelled' ? COLORS.errorRed : COLORS.greyMid;
+    
+    // Remove PnL calculation since we're showing status instead
+
+    return (
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.perpCard}>
+        <View style={styles.perpCardHeader}>
+          <View style={styles.perpCardLeft}>
+            <View style={styles.perpOrderTypeContainer}>
+              <Text style={[styles.perpOrderDirection, { color: directionColor }]}>
+                {directionText}
+              </Text>
+              <Text style={styles.perpOrderType}>
+                {orderDetails.type || 'Market'}
+              </Text>
+            </View>
+            <Text style={styles.perpMarketSymbol}>
+              {orderDetails.marketSymbol || 'Unknown'}
+            </Text>
+          </View>
+          
+          <View style={styles.perpCardRight}>
+            <Text style={styles.perpTimeAgo}>
+              {timeAgo}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.perpCardContent}>
+          <View style={styles.perpCardRow}>
+            <View style={styles.perpCardField}>
+              <Text style={styles.perpFieldLabel}>Size</Text>
+              <Text style={styles.perpFieldValue}>
+                {orderDetails.amountFilled > 0 ? 
+                  `${orderDetails.amountFilled.toFixed(4)} ${symbol}` : 
+                  `${orderDetails.amount.toFixed(4)} ${symbol}`
+                }
+              </Text>
+            </View>
+            
+            <View style={styles.perpCardField}>
+              <Text style={styles.perpFieldLabel}>Price</Text>
+              <Text style={styles.perpFieldValue}>
+                {orderDetails.price ? `$${orderDetails.price.toFixed(2)}` : '-'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.perpCardRow}>
+            <View style={styles.perpCardField}>
+              <Text style={styles.perpFieldLabel}>Value</Text>
+              <Text style={styles.perpFieldValue}>
+                {usdValue || (orderDetails.quoteAmountFilled ? `$${orderDetails.quoteAmountFilled.toFixed(2)}` : '-')}
+              </Text>
+            </View>
+            
+            <View style={styles.perpCardField}>
+              <Text style={styles.perpFieldLabel}>Status</Text>
+              <Text style={[styles.perpFieldValue, { color: statusColor }]}>
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Token Image */}
+        <View style={styles.perpTokenImage}>
+          {showTokenImage && (
+            <TokenImage
+              tokenAddress={tokenAddress}
+              symbol={tokenSymbol}
+              size={24}
+              style={styles.tokenImageSmall}
+            />
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
+  // Regular transaction card (improved design)
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.card}>
       <View style={styles.cardContent}>
@@ -388,7 +480,7 @@ const ActionItem: React.FC<{
         {/* Amount */}
         <View style={styles.amountContainer}>
           <Text style={[styles.amount, { color: amountColor }]}>
-            {directionPrefix}{amount}
+            {`${directionPrefix}${amount}`}
           </Text>
           <Text style={styles.symbol}>{symbol}</Text>
           {usdValue && (
