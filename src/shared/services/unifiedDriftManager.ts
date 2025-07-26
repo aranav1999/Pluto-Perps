@@ -7,8 +7,10 @@ import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefe
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData } from '@/shared/state/portfolio/reducer';
-import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion } from '@/shared/state/perpsPositions/reducer';
+import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
+import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 
 interface DriftWalletAdapter {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
@@ -267,10 +269,10 @@ class UnifiedDriftManager {
       // ✅ NEW: Set up account lifecycle event handlers
       this.setupAccountLifecycleHandlers(walletAddress);
 
-      // Set up callback for perp operations (legacy - will be replaced by lifecycle handler)
-      this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+      // Set up callback for perp operations (including order placement)
+      this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature, marketIndex) => {
         console.log(`🔄 Perp ${operationType} completed, triggering balance refresh`);
-        this.refreshBalances();
+        this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress, marketIndex);
       };
 
       console.log('🔄 Initializing DriftClient (this may take a few seconds)...');
@@ -440,6 +442,12 @@ class UnifiedDriftManager {
           console.log('✅ Initial positions fetched');
         }, 200);
 
+        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
+        this.initializePositionPollingManager();
+      } else {
+        // No user account - initialize polling manager for potential order placement
+        this.initializePositionPollingManager();
+
         // Start max leverage prefetching in background for smooth UX
         setTimeout(async () => {
           try {
@@ -461,8 +469,10 @@ class UnifiedDriftManager {
             console.warn('⚠️ Min order size prefetching failed (non-critical):', error);
           }
         }, 700); // Start after max leverage prefetching
-        
-      } else {
+      }
+      
+      // ✅ FIXED: Consolidated no-account handling (removed duplicate else)
+      if (!hasUserAccount) {
         console.log('ℹ️ No perp user account found');
         
         // Schedule coordinated state update
@@ -642,9 +652,9 @@ class UnifiedDriftManager {
     };
 
     // Also set up perp operation callback for balance refresh
-    this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature) => {
+    this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature, marketIndex) => {
       console.log(`🔔 Perp operation completed: ${operationType} ${amount}, triggering balance refresh...`);
-      this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress);
+      this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress, marketIndex);
     };
   }
 
@@ -854,16 +864,24 @@ class UnifiedDriftManager {
    * ✅ NEW: Handle perp operation completion with balance refresh
    */
   private async handlePerpOperationCompleted(
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
     amount: number,
     txSignature: string,
-    walletAddress: string
+    walletAddress: string,
+    marketIndex?: number
   ): Promise<void> {
     console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion, refreshing balances...`);
 
     try {
-      // Dispatch perp balance refresh
+      // Dispatch perp balance refresh - this only refreshes balance, not positions
       store.dispatch(refreshPerpBalance(walletAddress));
+      
+      // Log additional context for specific operations
+      if (operationType === 'position_closed' && marketIndex !== undefined) {
+        console.log(`💰 Position closed on market ${marketIndex}, balance refresh triggered`);
+      } else if (operationType === 'order_placed' && marketIndex !== undefined) {
+        console.log(`💰 Order placed on market ${marketIndex}, available collateral refresh triggered`);
+      }
       
       console.log(`✅ ${operationType} handling completed`);
     } catch (error) {
@@ -876,6 +894,11 @@ class UnifiedDriftManager {
    */
   clear(): void {
     console.log('🧹 Clearing unified drift manager...');
+    
+    // ✅ NEW: Stop polling for the current wallet
+    if (this.walletAddress) {
+      positionPollingManager.stopPolling(this.walletAddress);
+    }
     
     // Clear any pending state updates
     if (this.stateUpdateTimeout) {
@@ -908,6 +931,10 @@ class UnifiedDriftManager {
     store.dispatch(setDriftServiceReady(false)); // perpsPositions slice
     store.dispatch(forceSetReady(false)); // driftService slice
     store.dispatch(updateUserAccountStatus({ hasUserAccount: false, hasSwiftAccount: false }));
+    
+    // ✅ NEW: Clear all positions and PnL modal state on logout
+    const { clearAllPositions } = require('@/shared/state/perpsPositions');
+    store.dispatch(clearAllPositions());
   }
 
   /**
@@ -983,6 +1010,61 @@ class UnifiedDriftManager {
         message: `Account deletion failed: ${errorMessage}`
       };
     }
+  }
+
+  /**
+   * ✅ NEW: Initialize PositionPollingManager with drift integration
+   */
+  private initializePositionPollingManager(): void {
+    if (!this.walletAddress) {
+      console.warn('Cannot initialize PositionPollingManager: no wallet address');
+      return;
+    }
+
+    console.log('🏗️ Initializing PositionPollingManager for wallet:', this.walletAddress);
+
+    // Initialize the polling manager with the fetch callback
+    positionPollingManager.initialize(
+      async (walletAddress: string, forceRefresh = false) => {
+        console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh})`);
+        
+        // ✅ NEW: Add detailed logging for verification states
+        if (forceRefresh) {
+          console.log(`🚀 Force refresh requested - bypassing cache to get fresh position data from blockchain`);
+        }
+        
+        // Use Redux thunk to fetch positions
+        const resultAction = await store.dispatch(fetchUserPositions({ 
+          walletAddress, 
+          forceRefresh 
+        }));
+        
+        // Update position count in polling manager
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          
+          console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount}`);
+          positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
+          
+          // Update Redux state for consistency
+          store.dispatch(updatePositionCount({ walletAddress, count: realPositionCount }));
+        }
+      },
+      {
+        verificationInterval: 500,    // ✅ FIXED: Match the 500ms interval from PollingManager
+        monitoringInterval: 10000,    // 10 seconds for position monitoring
+        verificationTimeoutMs: 30000  // 30 second timeout
+      }
+    );
+
+    // Set up state transition callbacks for debugging
+    positionPollingManager.onStateTransition((transition) => {
+      console.log(`🔄 Polling state transition for ${transition.context.walletAddress}: ${transition.from} → ${transition.to}`);
+      console.log(`📝 Reason: ${transition.reason}, Triggered by: ${transition.context.triggeredBy}`);
+    });
+
+    console.log('✅ PositionPollingManager initialized successfully');
   }
 
   /**

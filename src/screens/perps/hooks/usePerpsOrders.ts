@@ -9,6 +9,9 @@ import {
   selectHasUserAccountByWallet
 } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 
 interface OrderDetails {
   feeTier: string;
@@ -28,6 +31,7 @@ export const usePerpsOrders = (
 ) => {
   const { driftService, isInitializing } = useDrift();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const dispatch = useAppDispatch();
   
   // Get drift service state from Redux using perpsPositions selectors
   const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
@@ -426,6 +430,31 @@ export const usePerpsOrders = (
       if (orderResult) {
         console.log('✅ Order placed successfully via Swift API');
         
+        // ✅ NEW: Start order verification polling to detect when position is created
+        if (walletAddress) {
+          console.log('🔄 Starting order verification polling...');
+          
+          // Update order timestamp in Redux for tracking
+          dispatch(updateOrderTimestamp({ 
+            walletAddress, 
+            timestamp: Date.now() 
+          }));
+
+          // ✅ NEW: Invalidate positions cache to ensure fresh data during verification
+          dispatch(invalidatePositionsCache({ 
+            walletAddress, 
+            reason: 'Order placed - need fresh verification data' 
+          }));
+          
+          // Start order verification polling with 1-second intervals
+          positionPollingManager.startOrderVerification(walletAddress, {
+            triggeredBy: 'order_placement',
+            marketIndex,
+            expectedChange: 'increase',
+            timestamp: Date.now()
+          });
+        }
+        
         // Optionally refresh orders in background (non-blocking)
         fetchUserOrders().catch(error => {
           console.warn('Failed to refresh orders after placement:', error);
@@ -474,6 +503,7 @@ export const usePerpsOrders = (
     isLongOrder,
     currentPrice,
     walletAddress,
+    dispatch,
     fetchUserOrders
   ]);
 

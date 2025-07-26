@@ -81,7 +81,7 @@ export const useBalanceRefresh = () => {
    * @returns Promise that resolves when balance change is verified
    */
   const verifyBalanceChange = useCallback(async (
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed',
     expectedAmount: number,
     maxAttempts: number = 5 // Reduced from 10 to 5 attempts
   ): Promise<boolean> => {
@@ -123,7 +123,7 @@ export const useBalanceRefresh = () => {
    * @returns Promise that resolves when the entire refresh flow is complete
    */
   const refreshAfterPerpOperation = useCallback(async (
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed',
     amount: number,
     txSignature?: string
   ): Promise<void> => {

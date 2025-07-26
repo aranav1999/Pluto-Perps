@@ -15,6 +15,9 @@ import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { useAppSelector } from '@/shared/hooks';
+import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 interface DepositModalProps {
   visible: boolean;
@@ -115,6 +118,11 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // Ref to track if component is mounted
   const isMountedRef = useRef(true);
 
+  // Check if drift service is ready
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
+
   // Cleanup when component unmounts or modal closes
   useEffect(() => {
     isMountedRef.current = true;
@@ -184,6 +192,130 @@ const DepositModal: React.FC<DepositModalProps> = ({
     setDepositAmount('10');
   };
 
+  // Function to format the deposit amount for better UI display
+  const formatDepositAmount = useCallback((amount: string): string => {
+    if (!amount || amount === '0') return '0';
+
+    const numericAmount = parseFloat(amount);
+    if (isNaN(numericAmount)) return '0';
+
+    // For very small amounts (< 0.001), show more decimals
+    if (numericAmount < 0.001) {
+      return numericAmount.toFixed(6);
+    }
+    // For small amounts (< 1), show 4 decimals
+    else if (numericAmount < 1) {
+      return numericAmount.toFixed(4);
+    }
+    // For medium amounts (< 100), show 2 decimals
+    else if (numericAmount < 100) {
+      return numericAmount.toFixed(2);
+    }
+    // For large amounts (< 1000), show 1 decimal
+    else if (numericAmount < 1000) {
+      return numericAmount.toFixed(1);
+    }
+    // For very large amounts, show no decimals
+    else {
+      return Math.floor(numericAmount).toLocaleString();
+    }
+  }, []);
+
+  // Function to get dynamic font size based on amount length
+  const getAmountFontSize = useCallback(
+    (amount: string): number => {
+      const formattedAmount = formatDepositAmount(amount);
+      const length = formattedAmount.length;
+
+      if (length <= 6) return 72; // Normal size for short numbers
+      else if (length <= 8) return 60; // Smaller for medium numbers
+      else if (length <= 10) return 48; // Even smaller for longer numbers
+      else return 36; // Very small for very long numbers
+    },
+    [formatDepositAmount],
+  );
+
+  const handleMaxAmount = () => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    
+    // For deposits, we set the maximum available balance minus gas fee buffer
+    const balance = getCurrentBalance();
+    if (balance > 0) {
+      let adjustedBalance = balance;
+      
+      // Leave a buffer for gas fees
+      if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
+        // For SOL, leave 0.01 SOL buffer for transaction fees
+        adjustedBalance = Math.max(0, balance - 0.001);
+      } else {
+        // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
+        const bufferAmount = Math.max(balance * 0.01, 0.001);
+        adjustedBalance = Math.max(0, balance - bufferAmount);
+      }
+      
+      // Only proceed if we have a positive adjusted balance
+      if (adjustedBalance > 0) {
+        // Format the amount appropriately based on size
+        let formattedAmount: string;
+        if (adjustedBalance < 0.001) {
+          formattedAmount = adjustedBalance.toFixed(8); // Very small amounts need more precision
+        } else if (adjustedBalance < 1) {
+          formattedAmount = adjustedBalance.toFixed(6); // Small amounts
+        } else if (adjustedBalance < 100) {
+          formattedAmount = adjustedBalance.toFixed(4); // Medium amounts
+        } else if (adjustedBalance < 1000) {
+          formattedAmount = adjustedBalance.toFixed(2); // Large amounts
+        } else {
+          formattedAmount = Math.floor(adjustedBalance).toString(); // Very large amounts, no decimals
+        }
+        
+        setDepositAmount(formattedAmount);
+      }
+    }
+  };
+
+  const handlePercentageAmount = (percentage: number) => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    
+    const balance = getCurrentBalance();
+    let adjustedBalance = balance;
+    
+    // Leave a buffer for gas fees (same logic as MAX button)
+    if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
+      // For SOL, leave 0.01 SOL buffer for transaction fees
+      adjustedBalance = Math.max(0, balance - 0.01);
+    } else {
+      // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
+      const bufferAmount = Math.max(balance * 0.01, 0.001);
+      adjustedBalance = Math.max(0, balance - bufferAmount);
+    }
+    
+    const percentageAmount = adjustedBalance * percentage;
+    
+    if (percentageAmount > 0) {
+      // Format the amount appropriately based on size
+      let formattedAmount: string;
+      if (percentageAmount < 0.001) {
+        formattedAmount = percentageAmount.toFixed(8); // Very small amounts need more precision
+      } else if (percentageAmount < 1) {
+        formattedAmount = percentageAmount.toFixed(6); // Small amounts
+      } else if (percentageAmount < 100) {
+        formattedAmount = percentageAmount.toFixed(4); // Medium amounts
+      } else if (percentageAmount < 1000) {
+        formattedAmount = percentageAmount.toFixed(2); // Large amounts
+      } else {
+        formattedAmount = Math.floor(percentageAmount).toString(); // Very large amounts, no decimals
+      }
+      
+      setDepositAmount(formattedAmount);
+    }
+  };
+
+  const handleClearAmount = () => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+    setDepositAmount('');
+  };
+
   // Fetch token price if not available in tokenPrices prop
   const fetchTokenPriceIfNeeded = useCallback(async (token: TokenInfo) => {
     // If price is already available in props or dynamic state, don't fetch
@@ -239,7 +371,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // Check if the current amount meets the $10 minimum requirement
   const meetsMinimumRequirement = () => {
     const usdValue = calculateUsdValue();
-    return usdValue >= 10;
+    return usdValue >= getMinimumUsdRequired();
+  };
+
+  // Get the minimum USD required (with buffer for non-USDC tokens)
+  const getMinimumUsdRequired = () => {
+    if (selectedToken.symbol !== 'USDC') {
+      return 10.80; // 8% buffer ensures ~$10+ after swap
+    }
+    return 10;
   };
 
   // Check if user has sufficient balance for the deposit amount
@@ -280,8 +420,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     // Check minimum USD value requirement for all tokens
     if (!meetsMinimumRequirement()) {
-      console.log('❌ Validation failed: Amount below $10 minimum');
-      showToast('Minimum deposit amount is $10 USD', true, false, false);
+      const requiredAmount = getMinimumUsdRequired();
+      const currentAmount = calculateUsdValue();
+      console.log('❌ Validation failed: Amount below minimum requirement');
+      
+      if (selectedToken.symbol === 'USDC') {
+        showToast('Minimum deposit amount is $10.00 USD', true, false, false);
+      } else {
+        showToast(`Minimum $${requiredAmount.toFixed(2)} required (includes fees). You have $${currentAmount.toFixed(2)}`, true, false, false);
+      }
       return;
     }
 
@@ -414,8 +561,12 @@ const DepositModal: React.FC<DepositModalProps> = ({
           {/* Amount and Token Display */}
           <View style={styles.amountSection}>
             <View style={styles.amountContainer}>
-              <Text style={styles.amountNumber}>
-                {depositAmount || '0'}
+              <Text
+                style={[
+                  styles.amountNumber,
+                  { fontSize: getAmountFontSize(depositAmount) },
+                ]}>
+                {formatDepositAmount(depositAmount)}
               </Text>
               <Text style={styles.tokenSymbol}>
                 {selectedToken.symbol}
@@ -454,58 +605,93 @@ const DepositModal: React.FC<DepositModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Numeric Keypad */}
+          {/* Enhanced Numeric Keypad */}
           <View style={styles.keypad}>
             <View style={styles.keypadRow}>
-              {['1', '2', '3'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.keypadRow}>
-              {['4', '5', '6'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.keypadRow}>
-              {['7', '8', '9'].map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={styles.keypadButton}
-                  onPress={() => handleKeypadPress(key)}
-                >
-                  <Text style={styles.keypadText}>{key}</Text>
-                </TouchableOpacity>
-              ))}
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={handleMaxAmount}>
+                <Text style={styles.keypadUtilityButtonText}>MAX</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('1')}>
+                <Text style={styles.keypadText}>1</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('2')}>
+                <Text style={styles.keypadText}>2</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('3')}>
+                <Text style={styles.keypadText}>3</Text>
+              </TouchableOpacity>
             </View>
             <View style={styles.keypadRow}>
               <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={() => handlePercentageAmount(0.75)}>
+                <Text style={styles.keypadUtilityButtonText}>75%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('.')}
-              >
+                onPress={() => handleKeypadPress('4')}>
+                <Text style={styles.keypadText}>4</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('5')}>
+                <Text style={styles.keypadText}>5</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('6')}>
+                <Text style={styles.keypadText}>6</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.keypadRow}>
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={() => handlePercentageAmount(0.5)}>
+                <Text style={styles.keypadUtilityButtonText}>50%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('7')}>
+                <Text style={styles.keypadText}>7</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('8')}>
+                <Text style={styles.keypadText}>8</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('9')}>
+                <Text style={styles.keypadText}>9</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.keypadRow}>
+              <TouchableOpacity
+                style={styles.keypadUtilityButton}
+                onPress={handleClearAmount}>
+                <Text style={styles.keypadUtilityButtonText}>CLR</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.keypadButton}
+                onPress={() => handleKeypadPress('.')}>
                 <Text style={styles.keypadText}>.</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('0')}
-              >
+                onPress={() => handleKeypadPress('0')}>
                 <Text style={styles.keypadText}>0</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.keypadButton}
-                onPress={() => handleKeypadPress('backspace')}
-              >
+                onPress={() => handleKeypadPress('backspace')}>
                 <Text style={styles.keypadText}>←</Text>
               </TouchableOpacity>
             </View>
@@ -533,26 +719,30 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 <TouchableOpacity
                   style={styles.minimumButton}
                   onPress={() => {
-                    // Set amount that equals $10 for the selected token
+                    // Set amount that meets the minimum requirement
                     const price = getCurrentTokenPrice(selectedToken);
                     if (price > 0) {
-                      const amountFor10Usd = (10 / price).toFixed(6);
-                      setDepositAmount(amountFor10Usd);
+                      const targetUsd = getMinimumUsdRequired();
+                      const amountForTargetUsd = (targetUsd / price).toFixed(6);
+                      setDepositAmount(amountForTargetUsd);
                     }
                   }}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Minimum $10 ({formatUsdValue(calculateUsdValue())})
+                    {selectedToken.symbol === 'USDC' 
+                      ? `Minimum $10.00 (you have ${formatUsdValue(calculateUsdValue())})`
+                      : `Minimum $${getMinimumUsdRequired().toFixed(2)} required (you have ${formatUsdValue(calculateUsdValue())})`
+                    }
                   </Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
                   style={[
                     styles.depositActionButton,
-                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
+                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
                   ]}
                   onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
+                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
                 >
                   {(isProcessingDeposit || toastShowLoading) ? (
                     <ShimmerText
@@ -562,6 +752,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
                     />
                   ) : isLoadingTokenPrice ? (
                     <Text style={styles.depositActionButtonText}>Loading Price...</Text>
+                  ) : !isDriftServiceReady ? (
+                    <Text style={styles.depositActionButtonText}>Initializing Service...</Text>
                   ) : (
                     <Text style={styles.depositActionButtonText}>
                       {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}

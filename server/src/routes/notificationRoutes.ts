@@ -9,7 +9,14 @@ import {
   updatePreference,
   getNotificationTypes,
   createNotification,
-  getNotificationAnalytics
+  getAnalytics,
+  registerToken,
+  removeToken,
+  getPushTokenStats,
+  sendNotificationToUser,
+  broadcastNotification,
+  sendNotificationToUsers,
+  checkDeliveryReceipts
 } from '../controllers/notificationController';
 
 const router = express.Router();
@@ -28,8 +35,19 @@ router.put('/user/:userId/preferences/:typeName', updatePreference as unknown as
 // Notification types
 router.get('/types', getNotificationTypes as unknown as RequestHandler);
 
+// Push token endpoints
+router.post('/register-token', registerToken as unknown as RequestHandler);
+router.post('/remove-token', removeToken as unknown as RequestHandler);
+
+// Push notification endpoints
+router.post('/send/:userId', sendNotificationToUser as unknown as RequestHandler);
+router.post('/send-to-users', sendNotificationToUsers as unknown as RequestHandler);
+router.post('/broadcast', broadcastNotification as unknown as RequestHandler);
+router.post('/check-receipts', checkDeliveryReceipts as unknown as RequestHandler);
+
 // Admin endpoints
 router.post('/create', createNotification as unknown as RequestHandler);
-router.get('/analytics', getNotificationAnalytics as unknown as RequestHandler);
+router.get('/analytics', getAnalytics as unknown as RequestHandler);
+router.get('/push-token-stats', getPushTokenStats as unknown as RequestHandler);
 
 export default router; 

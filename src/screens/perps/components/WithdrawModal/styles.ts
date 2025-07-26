@@ -96,12 +96,12 @@ export default StyleSheet.create({
   },
   keypad: {
     justifyContent: 'center',
-    marginBottom: 5, // Small margin for visual separation while keeping close to button
+    marginBottom: 10, // Small margin for visual separation while keeping close to button
   },
   keypadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 15,
+    marginBottom: 28,
   },
   keypadButton: {
     width: 80,

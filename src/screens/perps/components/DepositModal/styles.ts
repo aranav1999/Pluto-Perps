@@ -85,27 +85,37 @@ const newDepositModalStyles = StyleSheet.create({
         fontSize: 12,
     },
     keypad: {
-        height: 320,
         justifyContent: 'center',
-        marginBottom: 20,
-        paddingHorizontal: 20,
+        marginBottom: 10, // Small margin for visual separation while keeping close to button
     },
     keypadRow: {
         flexDirection: 'row',
-        justifyContent: 'space-around',
-        marginBottom: 20,
+        justifyContent: 'space-between',
+        marginBottom: 40,
     },
     keypadButton: {
         width: 80,
-        height: 80,
+        height: 50,
         justifyContent: 'center',
         alignItems: 'center',
-        borderRadius: 40,
     },
     keypadText: {
         color: COLORS.white,
-        fontSize: 32,
-        fontWeight: '300',
+        fontSize: 24,
+        fontWeight: '400',
+    },
+    keypadUtilityButton: {
+        width: 80,
+        height: 50,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: 10,
+        backgroundColor: COLORS.lighterBackground,
+    },
+    keypadUtilityButtonText: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '600',
     },
     feeNotice: {
         color: COLORS.greyMid,

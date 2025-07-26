@@ -59,11 +59,12 @@ export class DriftService {
   private standardWallet: StandardWallet;
   private isInitialized = false;
 
-  // ✅ Add callback for perp operation completion
+  // ✅ Add callback for perp operation completion (including order placement)
   public onPerpOperationCompleted?: (
-    operationType: 'deposit' | 'withdraw',
+    operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
     amount: number,
     txSignature: string,
+    marketIndex?: number
   ) => void;
 
   // ✅ NEW: Add comprehensive callback system for account lifecycle events
@@ -1164,7 +1165,7 @@ export class DriftService {
         timeout: 10000, // 10 second timeout
         headers: {
           'Accept': 'application/json',
-          'User-Agent': 'PlutoWallet/1.0',
+          'User-Agent': 'PlutoMobile/1.0',
         }
       });
       console.log('✅ Auction params response:', response.data);
@@ -2106,6 +2107,23 @@ export class DriftService {
           }
         }
 
+        // ✅ NEW: Trigger balance refresh callback after successful order placement
+        // This ensures available collateral is updated immediately after the order
+        try {
+          if (this.onPerpOperationCompleted && !isClosePosition) {
+            console.log(`💰 Triggering balance refresh for order placement on market ${marketIndex}`);
+            this.onPerpOperationCompleted(
+              'order_placed',
+              notionalValueUsd,
+              response.data?.orderId || response.data?.id || 'order-placed',
+              marketIndex
+            );
+          }
+        } catch (callbackError) {
+          console.warn('⚠️ Balance refresh callback error after order placement (non-critical):', callbackError);
+          // Don't fail order placement if balance refresh fails
+        }
+
         return response.data;
       } catch (error) {
         console.error('Error placing swift market order:', error);
@@ -2641,7 +2659,7 @@ export class DriftService {
     }
   }
 
-  public async getUnrealizedPerpPnl(marketIndex?: number): Promise<BN> {
+  public async getUnrealizedPerpPnl(marketIndex?: number, includeFunding: boolean = true): Promise<BN> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
@@ -2649,14 +2667,16 @@ export class DriftService {
     if (!(await user.exists())) {
       throw new Error("User account doesn't exist.");
     }
-    // false to exclude funding PNL
-    const unrealizedPnl = user.getUnrealizedPNL(false, marketIndex);
+    // ✅ CENTRALIZED: Single source of truth for PnL calculations with configurable funding inclusion
+    const unrealizedPnl = user.getUnrealizedPNL(includeFunding, marketIndex);
     
-    // 🔍 LOG: Raw unrealized PnL from Drift SDK
-    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}):`, {
+    // 🔍 LOG: Raw unrealized PnL from Drift SDK (centralized)
+    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}) - CENTRALIZED:`, {
       rawBN: unrealizedPnl.toString(),
       humanReadableUSD: (unrealizedPnl.toNumber() / 1e6).toFixed(6),
-      marketIndex
+      marketIndex,
+      includesFunding: includeFunding,
+      context: includeFunding ? 'UI Display (with funding)' : 'Liquidation Calc (position only)'
     });
     
     return unrealizedPnl;
@@ -2813,7 +2833,7 @@ export class DriftService {
         user.getTotalCollateral(),
         user.getMaintenanceMarginRequirement(), // Use maintenance margin for liquidation
         user.getFreeCollateral(),
-        user.getUnrealizedPNL(false, marketIndex), // Get PnL for this specific position
+        this.getUnrealizedPerpPnl(marketIndex, false), // ✅ CENTRALIZED: position-only PnL for liquidation
       ]);
 
       const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
@@ -3191,15 +3211,34 @@ export class DriftService {
         exactBaseAssetAmountForAPI,
       );
 
-      console.log(`✅ Position closed successfully! Processing TP/SL cleanup...`);
+      console.log(`✅ Position closed successfully! Triggering balance refresh...`);
 
-      // STEP 2: Cancel TP/SL orders in background (non-blocking)
+      // STEP 2: Trigger balance refresh callback immediately after successful closure
+      // This ensures the user sees updated balance without delay
+      try {
+        if (this.onPerpOperationCompleted) {
+          console.log(`💰 Triggering balance refresh for position closure on market ${marketIndex}`);
+          this.onPerpOperationCompleted(
+            'position_closed',
+            notionalValueUsd,
+            result.signature || result.orderId || 'position-closed',
+            marketIndex
+          );
+        } else {
+          console.log('⚠️ No balance refresh callback available for position closure');
+        }
+      } catch (callbackError) {
+        console.warn('⚠️ Balance refresh callback error (non-critical):', callbackError);
+        // Don't fail position closure if balance refresh fails
+      }
+
+      // STEP 3: Cancel TP/SL orders in background (non-blocking)
       // This runs asynchronously without blocking the user
       this.cancelTPSLOrdersInBackground(marketIndex).catch(error => {
         console.warn(`Background TP/SL cancellation error:`, error);
       });
 
-      // Return immediately with success - user doesn't wait for TP/SL cancellation
+      // Return immediately with success - user doesn't wait for balance refresh or TP/SL cancellation
       return result;
     } catch (error) {
       console.error(`❌ Error closing position for market ${marketIndex}:`, error);
