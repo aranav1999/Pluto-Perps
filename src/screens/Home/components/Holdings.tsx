@@ -116,9 +116,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // This prevents the "Create Account" button from disappearing incorrectly
   // when drift service is available but user doesn't actually have an account
 
-  // Determine if we should show skeleton for perps tab
-  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
-
   // Get balance refresh functions
   const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
@@ -139,6 +136,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     realPositionCount,
     pollingState 
   } = usePerpsPositions();
+
+  // Determine if we should show skeleton for perps tab
+  // ✅ FIXED: Don't show skeleton during close verification - let position cards show their own shimmers
+  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady) && pollingState !== PollingState.CLOSE_VERIFICATION;
 
   // ✅ NEW: Simple Redux-based PnL modal with automatic toast
   useEffect(() => {
@@ -217,11 +218,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     } catch (error) {
       console.error(`❌ Holdings: Error during ${isAutoRefresh ? 'auto-' : 'manual '}refresh:`, error);
     } finally {
-      if (isAutoRefresh) {
+      // ✅ FIXED: Don't reset auto-refresh immediately - let polling state control it
+      // The auto-refresh state will be reset when polling transitions away from CLOSE_VERIFICATION
+      if (isAutoRefresh && pollingState !== PollingState.CLOSE_VERIFICATION) {
         setIsAutoRefreshing(false);
       }
     }
-  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, positions]);
+  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, positions, pollingState]);
 
   // ✅ NEW: Monitor polling state and show visual indicators
   useEffect(() => {
@@ -259,6 +262,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     // Clear debounce when not in close verification
     if (pollingState !== PollingState.CLOSE_VERIFICATION) {
       delete (window as any).__lastCloseVerificationRefresh;
+      // ✅ FIXED: Reset auto-refresh when polling ends, not immediately after fetch
+      setIsAutoRefreshing(false);
     }
 
     // The polling is now handled by PositionPollingManager automatically

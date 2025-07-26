@@ -462,7 +462,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <View style={styles.perpPnlContainer}>
                 {/* ✅ Use OptimisticValue for PnL during optimistic updates */}
                 <OptimisticValue isOptimistic={isOptimistic} width={140}>
-                  <ShimmerValue width={140}>
+                  <ShimmerValue width={60}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                       <Text
                         style={[

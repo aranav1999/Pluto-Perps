@@ -17,6 +17,7 @@ import { BlurView } from 'expo-blur';
 import styles from './styles';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
+import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 
 interface Position {
   marketIndex: number;
@@ -117,6 +118,9 @@ const Positions: React.FC<PositionsProps> = ({
   // ✅ NEW: Get wallet address and PnL modal state from Redux
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector(state => state.auth.address);
+  
+  // ✅ NEW: State for auto-refresh to match Holdings component behavior
+  const [isAutoRefreshing, setIsAutoRefreshing] = React.useState(false);
   const pnlModalState = useAppSelector(selectPnLModalState);
   const shouldShowPnLModal = useAppSelector(state => 
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
@@ -138,6 +142,40 @@ const Positions: React.FC<PositionsProps> = ({
       console.log('🎯 Positions: PnL modal closed by user via Redux action');
     }
   };
+
+  // ✅ NEW: Monitor polling state and trigger auto-refresh to match Holdings behavior
+  React.useEffect(() => {
+    console.log('🔄 Positions polling state monitoring:', {
+      pollingState,
+      totalPositions: positions?.length || 0
+    });
+
+    // ✅ Match Holdings behavior: trigger auto-refresh during close verification
+    if (pollingState === PollingState.CLOSE_VERIFICATION) {
+      const lastRefreshTime = (window as any).__lastCloseVerificationRefreshPositions || 0;
+      const now = Date.now();
+      
+      // Only refresh if it's been more than 2 seconds since last refresh
+      if (now - lastRefreshTime > 2000) {
+        console.log('🚀 Positions: Close verification in progress, ensuring fresh data (debounced)');
+        (window as any).__lastCloseVerificationRefreshPositions = now;
+        
+        setIsAutoRefreshing(true);
+        
+        // Trigger refresh similar to Holdings
+        onRefresh();
+      } else {
+        console.log('⏭️ Positions: Skipping refresh - too recent (debounced)');
+      }
+    }
+
+    // Clear debounce when not in close verification
+    if (pollingState !== PollingState.CLOSE_VERIFICATION) {
+      delete (window as any).__lastCloseVerificationRefreshPositions;
+      // ✅ FIXED: Reset auto-refresh when polling ends, not on a timer
+      setIsAutoRefreshing(false);
+    }
+  }, [pollingState, positions?.length, onRefresh]);
 
   // 🔍 LOG: Positions data in Positions component
   console.log(`🔍 Positions.render - Positions data for UI:`, {
@@ -290,6 +328,7 @@ const Positions: React.FC<PositionsProps> = ({
                   closingStatus={isPositionClosing ? closingPositionInfo?.status : undefined}
                   onDismissClosingStatus={onDismissClosingStatus}
                   onRefreshClosingStatus={onRefreshClosingStatus}
+                  isAutoRefreshing={isAutoRefreshing}
                 />
               );
             })
