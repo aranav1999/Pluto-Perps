@@ -386,7 +386,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         onGestureEvent={onTokenOptionsGestureEvent}
         onHandlerStateChange={onTokenOptionsHandlerStateChange}
         onLaunchViaPumpFun={() => {
-          console.log('Main component: onLaunchViaPumpFun called');
+          console.log('Main component: onLaunchToken called');
           handleLaunchViaPumpFun();
         }}
         onViewMyTokens={() => {

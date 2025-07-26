@@ -6,6 +6,7 @@ dotenv.config();
 
 import express, { Request, Response, RequestHandler } from 'express';
 import { launchRouter } from './routes/pumpfun/pumpfunLaunch';
+import { sendshotRouter } from './routes/sendshot/sendshotRoutes';
 // import { buildCompressedNftListingTx } from './utils/compressedNftListing';
 import http from 'http';
 import cors from 'cors';
@@ -47,6 +48,7 @@ const server = http.createServer(app);
 
 // Use the routes
 app.use('/api/pumpfun', launchRouter);
+app.use('/api/sendshot', sendshotRouter);
 app.use('/api/raydium/launchpad', raydiumLaunchpadRoutes);
 app.use('/api/jupiter', jupiterSwapRouter);
 // Specific routes should come before general routes

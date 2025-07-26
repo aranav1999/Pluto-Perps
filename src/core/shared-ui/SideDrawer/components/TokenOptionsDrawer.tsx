@@ -69,11 +69,11 @@ const TokenOptionsDrawer: React.FC<TokenOptionsDrawerProps> = ({
               {t('sideDrawer.tokenOptions.subtitle')}
             </Text>
 
-            {/* Launch via PumpFun Option */}
+            {/* Launch Token Option */}
             <TouchableOpacity
               style={styles.tokenOption}
               onPress={() => {
-                console.log('PumpFun option pressed');
+                console.log('Launch token option pressed');
                 onLaunchViaPumpFun?.();
               }}
               activeOpacity={0.6}>

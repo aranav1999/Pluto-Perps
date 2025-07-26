@@ -1,0 +1,23 @@
+// server/src/routes/sendshot/sendshotRoutes.ts
+
+import { Router } from 'express';
+import {
+  launchTokenController,
+  launchTokenFrontendSignedController,
+  claimKeypairController,
+  getPendingFeesController,
+  claimCreatorFeesController,
+} from '../../controllers/sendshotController';
+
+const sendshotRouter = Router();
+
+// Token launch endpoints
+sendshotRouter.post('/launch', launchTokenController);
+sendshotRouter.post('/launch-frontend-signed', launchTokenFrontendSignedController);
+sendshotRouter.post('/claim-keypair', claimKeypairController);
+
+// Fee management endpoints
+sendshotRouter.post('/pending-fees', getPendingFeesController);
+sendshotRouter.post('/claim-fees', claimCreatorFeesController);
+
+export { sendshotRouter }; 

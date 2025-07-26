@@ -118,17 +118,17 @@ export const useDrawerHandlers = (
   }, [onClose]);
 
   const handleLaunchViaPumpFun = useCallback(() => {
-    console.log('handleLaunchViaPumpFun called - navigating to Pumpfun');
+    console.log('handleLaunchToken called - navigating to token launch screen');
     
     // Close the token options drawer first
     animateTokenOptionsDrawerClose();
     
     // Small delay to ensure drawer closes, then close main drawer and navigate
     setTimeout(() => {
-      console.log('Closing main drawer and navigating to Pumpfun');
+      console.log('Closing main drawer and navigating to token launch screen');
       onClose();
       // @ts-ignore - Navigation type is generic
-      navigation.navigate('Pumpfun');
+      navigation.navigate('Pumpfun'); // Routes to Sendshot implementation
     }, 300); // Slightly longer delay to ensure smooth animation
   }, [animateTokenOptionsDrawerClose, onClose, navigation]);
 
