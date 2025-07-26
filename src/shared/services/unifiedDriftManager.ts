@@ -269,13 +269,10 @@ class UnifiedDriftManager {
       // ✅ NEW: Set up account lifecycle event handlers
       this.setupAccountLifecycleHandlers(walletAddress);
 
-      // Set up callback for perp operations (legacy - will be replaced by lifecycle handler)
+      // Set up callback for perp operations (including order placement)
       this.driftService.onPerpOperationCompleted = (operationType, amount, txSignature, marketIndex) => {
         console.log(`🔄 Perp ${operationType} completed, triggering balance refresh`);
-        if (operationType === 'position_closed' && marketIndex !== undefined) {
-          console.log(`💰 Position closed on market ${marketIndex}, triggering balance refresh`);
-        }
-        this.refreshBalances();
+        this.handlePerpOperationCompleted(operationType, amount, txSignature, walletAddress, marketIndex);
       };
 
       console.log('🔄 Initializing DriftClient (this may take a few seconds)...');
@@ -867,7 +864,7 @@ class UnifiedDriftManager {
    * ✅ NEW: Handle perp operation completion with balance refresh
    */
   private async handlePerpOperationCompleted(
-    operationType: 'deposit' | 'withdraw' | 'position_closed',
+    operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
     amount: number,
     txSignature: string,
     walletAddress: string,
@@ -879,9 +876,11 @@ class UnifiedDriftManager {
       // Dispatch perp balance refresh - this only refreshes balance, not positions
       store.dispatch(refreshPerpBalance(walletAddress));
       
-      // For position closures, log additional context
+      // Log additional context for specific operations
       if (operationType === 'position_closed' && marketIndex !== undefined) {
         console.log(`💰 Position closed on market ${marketIndex}, balance refresh triggered`);
+      } else if (operationType === 'order_placed' && marketIndex !== undefined) {
+        console.log(`💰 Order placed on market ${marketIndex}, available collateral refresh triggered`);
       }
       
       console.log(`✅ ${operationType} handling completed`);

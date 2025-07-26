@@ -10,6 +10,7 @@ import {
 } from '@/shared/state/perpsPositions/pollingTypes';
 import { store } from '@/shared/state/store';
 import { updatePollingState, updatePositionCount, updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
+import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 
 /**
  * Centralized Position Polling Manager
@@ -290,6 +291,14 @@ export class PositionPollingManager {
     if (newCount > oldCount && currentState === PollingState.ORDER_VERIFICATION) {
       console.log(`✅ Order filled detected: ${oldCount} → ${newCount} positions`);
       
+      // ✅ NEW: Trigger balance refresh when order fills to update available collateral
+      try {
+        console.log('💰 Order filled - triggering balance refresh to update available collateral');
+        store.dispatch(refreshPerpBalance(walletAddress));
+      } catch (error) {
+        console.warn('⚠️ Failed to trigger balance refresh after order fill (non-critical):', error);
+      }
+      
       if (newCount > 0) {
         // Switch to position monitoring
         const context: PollingContext = {
@@ -307,6 +316,14 @@ export class PositionPollingManager {
     // Handle position count decrease (position closed)
     else if (newCount < oldCount && currentState === PollingState.CLOSE_VERIFICATION) {
       console.log(`✅ Position close detected: ${oldCount} → ${newCount} positions`);
+      
+      // ✅ NEW: Trigger balance refresh when position closes to update available collateral
+      try {
+        console.log('💰 Position closed - triggering balance refresh to update available collateral');
+        store.dispatch(refreshPerpBalance(walletAddress));
+      } catch (error) {
+        console.warn('⚠️ Failed to trigger balance refresh after position close (non-critical):', error);
+      }
       
       // ✅ FIX: Force immediate additional verification to ensure position is really gone
       console.log('🚀 Triggering immediate verification after position close detection');

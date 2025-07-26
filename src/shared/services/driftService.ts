@@ -59,9 +59,9 @@ export class DriftService {
   private standardWallet: StandardWallet;
   private isInitialized = false;
 
-  // ✅ Add callback for perp operation completion
+  // ✅ Add callback for perp operation completion (including order placement)
   public onPerpOperationCompleted?: (
-    operationType: 'deposit' | 'withdraw' | 'position_closed',
+    operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
     amount: number,
     txSignature: string,
     marketIndex?: number
@@ -2105,6 +2105,23 @@ export class DriftService {
           if (response.data.error) {
             console.log('Response Error:', response.data.error);
           }
+        }
+
+        // ✅ NEW: Trigger balance refresh callback after successful order placement
+        // This ensures available collateral is updated immediately after the order
+        try {
+          if (this.onPerpOperationCompleted && !isClosePosition) {
+            console.log(`💰 Triggering balance refresh for order placement on market ${marketIndex}`);
+            this.onPerpOperationCompleted(
+              'order_placed',
+              notionalValueUsd,
+              response.data?.orderId || response.data?.id || 'order-placed',
+              marketIndex
+            );
+          }
+        } catch (callbackError) {
+          console.warn('⚠️ Balance refresh callback error after order placement (non-critical):', callbackError);
+          // Don't fail order placement if balance refresh fails
         }
 
         return response.data;
