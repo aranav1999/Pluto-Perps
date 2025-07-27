@@ -296,20 +296,26 @@ export const fetchUserPositions = createAsyncThunk(
             
             console.log(`🔍 Checking ${apiOrders.length} API orders for position ${marketIndex}`);
             
-            // Filter for open trigger orders for this market, excluding any that have been cancelled.
-            const relevantOrders = apiOrders.filter((order: any) => 
-              order.marketIndex === marketIndex && 
-              order.status === 'open' && 
-              order.orderType === 'triggerMarket' &&
-              order.reduceOnly === true &&
-              order.lastActionStatus !== 'cancelled' // Explicitly exclude cancelled orders
-            );
+            // ✅ FIXED: Unified filter logic matching driftService.cancelTPSLOrdersForMarket
+            // Filter for truly active TPSL orders using comprehensive criteria
+            const relevantOrders = apiOrders.filter((order: any) => {
+              const isCorrectMarket = order.marketIndex === marketIndex;
+              const isActiveStatus = order.status === 'open' || order.status === 'init' || order.status === 'pending';
+              const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
+              const isReduceOnly = order.reduceOnly === true;
+              const isNotCancelled = order.lastActionStatus !== 'cancelled' && order.lastActionStatus !== 'filled';
+              
+              return isCorrectMarket && isActiveStatus && isTriggerOrder && isReduceOnly && isNotCancelled;
+            });
 
             console.log(`📊 Found ${relevantOrders.length} relevant trigger orders:`, relevantOrders.map((o: any) => ({
               orderId: o.orderId,
               direction: o.direction,
               triggerPrice: o.triggerPrice,
               triggerCondition: o.triggerCondition,
+              orderType: o.orderType,
+              status: o.status,
+              lastActionStatus: o.lastActionStatus,
               reduceOnly: o.reduceOnly
             })));
 
@@ -502,13 +508,19 @@ export const closePosition = createAsyncThunk(
         };
       }
 
-      const result = await driftService.closePosition(marketIndex);
-      console.log('Position closed successfully:', result);
+      // ✅ OPTIMIZED: Use parallel TPSL cancellation for balanced performance
+      const closeResult = await driftService.closePosition(marketIndex, 'parallel');
+      console.log('✅ Position closed with optimized TPSL cancellation:', {
+        positionClosed: !!closeResult.positionResult,
+        tpslCancelled: closeResult.tpslCancellation.cancelledCount,
+        tpslSuccess: closeResult.tpslCancellation.success
+      });
 
       return {
         walletAddress,
         marketIndex,
-        result,
+        result: closeResult.positionResult, // Extract position result for backward compatibility
+        tpslCancellation: closeResult.tpslCancellation, // Include TPSL cancellation info
         positionFeedback, // ✅ NEW: Include position data for immediate feedback
       };
 
