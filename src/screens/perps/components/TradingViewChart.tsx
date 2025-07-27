@@ -57,6 +57,8 @@ interface PositionData {
     realPnlPercent?: number;
     // ✅ FIXED: Add pnlPercentage from Redux to match PerpPositionCard
     pnlPercentage?: number;
+    // ✅ NEW: Include color information for real-time updates
+    pnlColor?: string;
 }
 
 interface TradingViewChartProps {
@@ -156,6 +158,17 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     // Get position data from Redux
     const { positions: reduxPositions } = usePerpsPositions();
 
+    // ✅ NEW: Track previous PnL values for real-time updates
+    const previousPnLRef = useRef<Record<string, { pnl: number; pnlPercentage: number }>>({});
+
+    // ✅ NEW: Color logic matching PerpPositionCard exactly
+    const getProfitColor = useCallback((value: number): string => {
+        if (isNaN(value) || value === null || value === undefined) return '#8E8E93'; // grey
+        if (value > 0) return '#34C759'; // green - matches HomeScreen.tsx
+        if (value < 0) return '#FF453A'; // red - matches HomeScreen.tsx  
+        return '#8E8E93'; // grey
+    }, []);
+
     // 🎯 VERIFICATION: This chart now uses the EXACT same position data as PerpPositionCard!
     // Both components call usePerpsPositions() and get data from the same Redux state.
     // Any position changes in PerpPositionCard will automatically reflect in chart position lines.
@@ -167,13 +180,14 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     // 4. TIMING FIXES: Send position data immediately and with delay after chart ready
     // 5. ERROR HANDLING: Detailed error logging and graceful failure handling
     // 6. API TESTING: testChartAPI() method to verify TradingView API functionality
+    // 7. REAL-TIME PNL: Efficient PnL-only updates with color coding
     //
     // If position lines still don't appear, check the console logs for:
     // - Position data filtering results
     // - Symbol matching analysis 
     // - WebView message sending confirmations
     // - Web chart API errors
-    // ✅ NEW: Convert Redux Position to PositionData format
+    // ✅ NEW: Convert Redux Position to PositionData format with color information
     const convertReduxPositionToPositionData = useCallback((reduxPosition: Position): PositionData => {
         return {
             id: `position-${reduxPosition.marketIndex}`,
@@ -185,18 +199,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             unrealizedPnl: reduxPosition.pnlValue,
             symbol: reduxPosition.market,
             // ✅ FIXED: Include pnlPercentage from Redux for consistent display with PerpPositionCard
-            pnlPercentage: reduxPosition.pnlPercentage
+            pnlPercentage: reduxPosition.pnlPercentage,
+            // ✅ NEW: Include color information for real-time updates
+            pnlColor: getProfitColor(reduxPosition.pnlValue)
         };
-    }, []);
+    }, [getProfitColor]);
 
-    // ✅ FIXED: Include PnL in position reference to update chart when PnL changes
-    // This ensures chart PnL matches PerpPositionCard display
+    // ✅ ENHANCED: Include PnL in position reference and detect PnL-only changes
     const stablePositionReference = React.useMemo(() => {
         const stableKey = reduxPositions.map(pos => 
             `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}-${pos.pnlValue}-${pos.pnlPercentage}`
         ).join('|');
         
-        console.log('🔒 TradingViewChart: Creating position reference with PnL:', {
+        console.log('🔒 TradingViewChart: Creating position reference with real-time PnL tracking:', {
             stableKey,
             positionCount: reduxPositions.length,
             positionsStructure: reduxPositions.map(p => ({
@@ -215,10 +230,122 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         reduxPositions.map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}-${p.pnlValue}-${p.pnlPercentage}`).join('|')
     ]);
 
-    // ✅ IMPROVED: Filter positions only when structure changes (not price/PnL)
+    // ✅ NEW: Detect and send PnL-only updates efficiently
+    const sendPnLUpdates = useCallback((positions: PositionData[]) => {
+        if (!isChartReady || !webViewRef.current) {
+            console.log('⏳ TradingViewChart: PnL updates skipped - chart not ready');
+            return;
+        }
+
+        let pnlUpdatesCount = 0;
+        let initialValuesSet = 0;
+
+        positions.forEach(position => {
+            const positionKey = position.id;
+            const currentPnL = {
+                pnl: position.pnl || 0,
+                pnlPercentage: (position as any).pnlPercentage || 0
+            };
+            
+            const previousPnL = previousPnLRef.current[positionKey];
+            
+            // ✅ FIXED: Handle initial PnL values and detect changes
+            if (!previousPnL) {
+                // First time seeing this position - store initial values
+                previousPnLRef.current[positionKey] = currentPnL;
+                initialValuesSet++;
+                console.log('📝 TradingViewChart: Stored initial PnL for position:', {
+                    positionId: position.id,
+                    initialPnL: currentPnL.pnl,
+                    initialPercentage: currentPnL.pnlPercentage
+                });
+            } else if (Math.abs(previousPnL.pnl - currentPnL.pnl) > 0.001 || 
+                       Math.abs(previousPnL.pnlPercentage - currentPnL.pnlPercentage) > 0.001) {
+                
+                // PnL changed - send real-time update
+                console.log('💰 TradingViewChart: Detected PnL change, sending real-time update:', {
+                    positionId: position.id,
+                    previousPnL: previousPnL.pnl,
+                    currentPnL: currentPnL.pnl,
+                    pnlChange: currentPnL.pnl - previousPnL.pnl,
+                    previousPercentage: previousPnL.pnlPercentage,
+                    currentPercentage: currentPnL.pnlPercentage,
+                    color: getProfitColor(currentPnL.pnl)
+                });
+
+                // ✅ FIXED: Add null check for webViewRef.current
+                if (webViewRef.current) {
+                    // Send efficient PnL-only update
+                    webViewRef.current.postMessage(JSON.stringify({
+                        type: 'UPDATE_POSITION_PNL',
+                        payload: {
+                            positionId: position.id,
+                            pnlValue: currentPnL.pnl,
+                            pnlPercentage: currentPnL.pnlPercentage,
+                            color: getProfitColor(currentPnL.pnl)
+                        }
+                    }));
+
+                    pnlUpdatesCount++;
+                }
+
+                // Update stored PnL values
+                previousPnLRef.current[positionKey] = currentPnL;
+            }
+        });
+
+        if (initialValuesSet > 0) {
+            console.log(`📝 TradingViewChart: Set initial PnL values for ${initialValuesSet} positions`);
+        }
+        
+        if (pnlUpdatesCount > 0) {
+            console.log(`💰 TradingViewChart: Sent ${pnlUpdatesCount} real-time PnL updates`);
+        }
+    }, [isChartReady, getProfitColor]);
+
+    // ✅ ENHANCED: Separate position reference for structural changes (without PnL)
+    const structuralPositionReference = React.useMemo(() => {
+        const structuralKey = reduxPositions.map(pos => 
+            `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}`
+        ).join('|');
+        
+        console.log('🏗️ TradingViewChart: Creating structural position reference (without PnL):', {
+            structuralKey,
+            positionCount: reduxPositions.length
+        });
+        
+        return structuralKey;
+    }, [
+        reduxPositions.length,
+        reduxPositions.map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}`).join('|')
+    ]);
+
+    // ✅ ENHANCED: Separate PnL reference for PnL-only changes
+    const pnlOnlyReference = React.useMemo(() => {
+        const pnlKey = reduxPositions.map(pos => 
+            `${pos.marketIndex}-${pos.pnlValue}-${pos.pnlPercentage}`
+        ).join('|');
+        
+        console.log('💰 TradingViewChart: Creating PnL-only reference for real-time updates:', {
+            pnlKey,
+            positionCount: reduxPositions.length,
+            pnlData: reduxPositions.map(p => ({
+                marketIndex: p.marketIndex,
+                pnlValue: p.pnlValue,
+                pnlPercentage: p.pnlPercentage
+            }))
+        });
+        
+        return pnlKey;
+    }, [
+        reduxPositions.length,
+        reduxPositions.map(p => `${p.marketIndex}-${p.pnlValue}-${p.pnlPercentage}`).join('|')
+    ]);
+
+    // ✅ IMPROVED: Filter positions based on structural reference
     const currentSymbolPositions = React.useMemo(() => {
-        console.log('🔍 TradingViewChart: Filtering positions (triggered by stable reference):', {
-            stableReference: stablePositionReference,
+        console.log('🔍 TradingViewChart: Filtering positions (structural changes only):', {
+            structuralReference: structuralPositionReference,
             symbol,
             totalReduxPositions: reduxPositions.length
         });
@@ -270,7 +397,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             return isMatch;
         });
         
-        console.log('📊 TradingViewChart: Position filtering results:', {
+        console.log('📊 TradingViewChart: Position filtering results (structural only):', {
             symbol,
             allReduxPositions: reduxPositions.length,
             matchingPositionsCount: matchingReduxPositions.length,
@@ -282,18 +409,18 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             }))
         });
 
-        // ✅ Convert to PositionData format 
+        // ✅ Convert to PositionData format with color information
         const convertedPositions = matchingReduxPositions.map(reduxPosition => {
             return convertReduxPositionToPositionData(reduxPosition);
         });
 
-        console.log('✅ TradingViewChart: Final converted positions:', {
+        console.log('✅ TradingViewChart: Final converted positions (structural):', {
             count: convertedPositions.length,
-            triggeredBy: 'stableReference'
+            triggeredBy: 'structuralReference'
         });
 
         return convertedPositions;
-    }, [stablePositionReference, symbol, convertReduxPositionToPositionData]);
+    }, [structuralPositionReference, symbol, convertReduxPositionToPositionData, reduxPositions]);
 
     // ✅ NEW: Combine prop positions with Redux positions (Redux takes priority)
     const allPositions = React.useMemo(() => {
@@ -749,7 +876,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
     }, [isChartReady]);
 
-    const addPositionLines = useCallback(async (position: PositionData) => {
+    const addPositionLines = useCallback((position: PositionData) => {
         if (webViewRef.current && isChartReady) {
             console.log('TradingViewChart: Adding position lines using createPositionLine API:', position);
             
@@ -847,23 +974,37 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         [isChartReady]
     );
 
-    // ✅ SURGICAL FIX: Single effect for position sending (replaces multiple effects)
+    // ✅ ENHANCED: Single effect for structural position sending (without PnL interference)
     React.useEffect(() => {
-        console.log('🔄 TradingViewChart: Consolidated position sending effect triggered:', {
-            stableReference: stablePositionReference,
+        console.log('🔄 TradingViewChart: Structural position sending effect triggered:', {
+            structuralReference: structuralPositionReference,
             isChartReady,
             positionsCount: allPositions.length,
             ordersCount: orders.length
         });
 
-        // Use debounced sender to prevent cascading updates
+        // Use debounced sender for structural changes only
         debouncedSendPositions(allPositions, orders);
 
         return () => {
             // Cleanup debounced function on unmount
             debouncedSendPositions.cancel();
         };
-    }, [stablePositionReference, isChartReady, debouncedSendPositions, allPositions, orders]);
+    }, [structuralPositionReference, isChartReady, debouncedSendPositions, allPositions, orders]);
+
+    // ✅ ENHANCED: Separate effect for real-time PnL updates only
+    React.useEffect(() => {
+        console.log('💰 TradingViewChart: Real-time PnL update effect triggered:', {
+            pnlOnlyReference: pnlOnlyReference,
+            isChartReady,
+            positionsCount: allPositions.length
+        });
+
+        // Send PnL updates when ready and PnL data changes
+        if (isChartReady && allPositions.length > 0) {
+            sendPnLUpdates(allPositions);
+        }
+    }, [pnlOnlyReference, isChartReady, sendPnLUpdates, allPositions]);
 
     // Expose methods via ref
     useImperativeHandle(ref, () => ({
