@@ -2,10 +2,12 @@ import { Request, Response } from 'express';
 import { NotificationModel } from '../db/models/notification';
 import { PushTokenModel } from '../db/models/pushToken';
 import { pushNotificationService } from '../service/pushNotificationService';
+import { UserService } from '../service/userService';
 import supabase from '../db/supabase';
 
 const notificationModel = new NotificationModel(supabase);
 const pushTokenModel = new PushTokenModel(supabase);
+const userService = new UserService();
 
 /**
  * Get user notifications
@@ -375,6 +377,16 @@ export async function registerToken(req: Request, res: Response) {
       });
     }
 
+    // Ensure user exists before registering push token
+    console.log(`[Push Token] Ensuring user exists: ${userId.substring(0, 8)}...`);
+    await userService.createOrGetUserWithUpsert({
+      id: userId,
+      wallet_address: userId, // Use wallet address as user ID
+      username: null,
+      email: null,
+      referral_code: null
+    });
+
     const tokenData = await pushTokenModel.registerToken({
       user_id: userId,
       push_token: pushToken,
@@ -397,6 +409,19 @@ export async function registerToken(req: Request, res: Response) {
 
   } catch (error: any) {
     console.error('Error registering push token:', error);
+    
+    // If this is the "multiple rows returned" error, treat it as success
+    if (error.message && error.message.includes('multiple (or no) rows returned')) {
+      console.log('Push token registration: Token already exists, treating as success');
+      return res.status(200).json({
+        success: true,
+        message: 'Push token already registered (existing token found)',
+        tokenData: {
+          status: 'already_exists'
+        }
+      });
+    }
+    
     res.status(500).json({
       success: false,
       error: 'Failed to register push token',

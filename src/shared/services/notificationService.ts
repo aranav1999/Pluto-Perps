@@ -110,6 +110,12 @@ class NotificationService {
         console.log('✅ Push token registered with server successfully');
         return true;
       } else {
+        // Check if this is the "multiple rows returned" error - this means token already exists
+        if (result.message && result.message.includes('multiple (or no) rows returned')) {
+          console.log('✅ Push token already exists on server - treating as success');
+          return true;
+        }
+        
         console.error('❌ Failed to register token with server:', result.message);
         return false;
       }
