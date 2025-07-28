@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { View, ScrollView, Dimensions } from 'react-native';
-import TradingViewChart, { CandleData } from '@/screens/perps/components/TradingViewChart';
+import TradingViewChart, { CandleData, PositionData } from '@/screens/perps/components/TradingViewChart';
 import ChartSkeleton from '@/shared/components/ChartSkeleton';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
@@ -11,6 +11,7 @@ interface PerpsChartProps {
   onPriceChange: (candle: CandleData) => void;
   onVolumeChange: (volume: number) => void;
   onReady: () => void;
+  onPositionClose?: (marketIndex: number, positionData?: PositionData) => Promise<{ success: boolean; message?: string }>; // ✅ NEW: Position close callback
 }
 
 const PerpsChart: React.FC<PerpsChartProps> = React.memo(({
@@ -19,6 +20,7 @@ const PerpsChart: React.FC<PerpsChartProps> = React.memo(({
   onPriceChange,
   onVolumeChange,
   onReady,
+  onPositionClose, // ✅ NEW: Position close callback prop
 }) => {
   const scrollRef = useRef<ScrollView>(null);
 
@@ -55,6 +57,7 @@ const PerpsChart: React.FC<PerpsChartProps> = React.memo(({
             onPriceChange={onPriceChange}
             onVolumeChange={onVolumeChange}
             onReady={onReady}
+            onPositionClose={onPositionClose} // ✅ NEW: Pass position close callback to chart
           />
         ) : (
           <ChartSkeleton

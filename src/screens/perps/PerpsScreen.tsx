@@ -1192,6 +1192,7 @@ const PerpsScreen = () => {
               onPriceChange={handlePriceChangeWithPercent}
               onVolumeChange={handleVolumeChange}
               onReady={handleChartReady}
+              onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
             />
 
             <TradeControls
