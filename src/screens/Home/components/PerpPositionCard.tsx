@@ -227,6 +227,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle the rest');
+        
+        // Show success toast for position close
+        const closeMessage = `Closed ${position.direction.toLowerCase()} ${position.market}-perp position`;
+        showToast(closeMessage, false, false, true);
+        
         // ✅ No immediate success feedback - wait for polling confirmation
         // The PositionPollingManager will handle showing the PnL modal when confirmed
       } else {
@@ -333,7 +338,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           {/* Row 1 */}
           <View style={styles.perpPositionRow}>
             <View style={styles.perpPositionDetail}>
-              <Text style={styles.perpDetailLabel}>Collateral</Text>
+              <Text style={styles.perpDetailLabel}>Position Size</Text>
               <ShimmerValue width={70}>
                 <Text style={styles.perpDetailValue}>{formatUsd(position.collateral)}</Text>
               </ShimmerValue>

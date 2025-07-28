@@ -712,7 +712,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   disabled={true}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Insufficient Balance (Have: {getCurrentBalance().toFixed(6)} {selectedToken.symbol})
+                    Insufficient Balance 
                   </Text>
                 </TouchableOpacity>
               ) : !meetsMinimumRequirement() && depositAmount ? (
