@@ -28,6 +28,7 @@ import styles from './styles';
 import { Ionicons } from '@expo/vector-icons';
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '@/shared/hooks';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
 
 interface LeverageDrawerProps {
@@ -174,6 +175,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
+    
+    // Add toast functionality
+    const { showToast } = useToast();
 
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
@@ -850,11 +854,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
-                console.log('🟢 LeverageDrawer: Order successful, closing drawer with small delay to allow toast');
-                // Add small delay to allow toast to appear before drawer closes
+                console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');
+                
+                // Close drawer immediately
+                onClose();
+                
+                // Show success toast with order details after drawer closes to avoid conflicts
                 setTimeout(() => {
-                    onClose();
-                }, 100);
+                    const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp at ~${currentPrice?.toFixed(1) || '0.0'}`;
+                    showToast(orderMessage, false, false, true);
+                }, 300); // 300ms delay to ensure drawer closing animation completes
                 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
                 // The optimistic position will be visible immediately and the screen will auto-scroll

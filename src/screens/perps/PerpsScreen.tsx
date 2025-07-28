@@ -743,10 +743,8 @@ const PerpsScreen = () => {
       if (result.success) {
         console.log('✅ Order placement successful, starting position confirmation polling');
         
-        // ✅ Show success toast with debug logging
-        console.log('🎯 About to call showToast with success message');
-        showToast('Order placed successfully!', false, false, true);
-        console.log('🎯 showToast called successfully');
+        // ✅ Toast will be shown by LeverageDrawer with detailed order info
+        console.log('🎯 Success toast will be handled by LeverageDrawer component');
         
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
         // Note: The PositionPollingManager is already started in usePerpsOrders hook
