@@ -380,11 +380,11 @@ export async function registerToken(req: Request, res: Response) {
     // Ensure user exists before registering push token
     console.log(`[Push Token] Ensuring user exists: ${userId.substring(0, 8)}...`);
     await userService.createOrGetUserWithUpsert({
-      id: userId,
-      wallet_address: userId, // Use wallet address as user ID
-      username: null,
-      email: null,
-      referral_code: null
+      userId: userId,
+      provider: 'privy', // Default provider for push token registration
+      username: undefined, // Use undefined instead of null
+      profilePicUrl: undefined,
+      description: undefined
     });
 
     const tokenData = await pushTokenModel.registerToken({
