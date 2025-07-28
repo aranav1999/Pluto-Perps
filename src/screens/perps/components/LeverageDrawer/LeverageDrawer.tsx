@@ -168,7 +168,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
-    const [loadingText, setLoadingText] = useState('filling orders...');
+    const [loadingText, setLoadingText] = useState('Filling Orders...');
     const [realLiquidationPrice, setRealLiquidationPrice] = useState<number | null>(null);
     const [hasExistingPosition, setHasExistingPosition] = useState(false);
     const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
@@ -417,17 +417,17 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         if (isProcessingOrder) {
             // Reset to first text when processing starts
-            setLoadingText('filling orders...');
+            setLoadingText('Filling Orders...');
 
             // Set up alternating text every 2 seconds
             intervalId = setInterval(() => {
                 setLoadingText(prev =>
-                    prev === 'filling orders...' ? 'check your positions...' : 'filling orders...'
+                    prev === 'Filling Orders...' ? 'Check Your Positions...' : 'Filling Orders...'
                 );
             }, 2000);
         } else {
             // Reset text when processing stops
-            setLoadingText('filling orders...');
+            setLoadingText('Filling Orders...');
         }
 
         // Cleanup interval on unmount or when isProcessingOrder changes

@@ -364,11 +364,11 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
             <View style={styles.priceDetails}>
               <View style={styles.priceColumn}>
                 <Text style={styles.priceLabel}>Entry Price</Text>
-                <Text style={styles.priceValue}>${Math.round(position.entryPrice)}</Text>
+                <Text style={styles.priceValue}>${position.entryPrice.toFixed(2)}</Text>
               </View>
               <View style={styles.priceColumn}>
                 <Text style={styles.priceLabel}>Current Price</Text>
-                <Text style={styles.priceValue}>${Math.round(position.currentPrice)}</Text>
+                <Text style={styles.priceValue}>${position.currentPrice.toFixed(2)}</Text>
               </View>
             </View>
 

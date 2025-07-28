@@ -1130,7 +1130,7 @@ const PerpsScreen = () => {
           SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
         }}
         tokenImages={tokenImages}
-        title="Select Token to Withdraw"
+        title="Select Preferred Token"
         isWithdraw={true}
         availableBalance={balance}
         tokenOptions={DEPOSIT_TOKENS}
