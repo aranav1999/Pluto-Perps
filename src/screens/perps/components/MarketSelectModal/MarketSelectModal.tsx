@@ -188,6 +188,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
     const tokenAddress = tokenAddresses[item.base_currency] || '';
     const priceChangePercent = parseFloat(item.price_change_percent_24h || '0');
     const isPositive = priceChangePercent >= 0;
+    const displaySymbol = item.base_currency.replace(/^(1M|1K|1000)/, '');
     
     const formatPriceChange = (change: number) => {
       const sign = change > 0 ? '+' : '';
@@ -207,7 +208,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
         <View style={styles.itemLeft}>
           <View style={styles.tokenImageContainer}>
             <TokenImage
-              symbol={item.base_currency}
+              symbol={displaySymbol}
               size={32}
               tokenAddress={tokenAddress}
             />
