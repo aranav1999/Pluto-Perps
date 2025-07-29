@@ -154,6 +154,23 @@ export const styles = StyleSheet.create({
     borderColor: COLORS.brandPrimary + '40',
     transform: [{ scale: 0.98 }],
   },
+  tokenItemDisabled: {
+    backgroundColor: COLORS.greyMid + '20',
+    borderColor: COLORS.errorRed + '60',
+    borderWidth: 2,
+    opacity: 0.7,
+  },
+  disabledOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   // Enhanced token logo
   tokenLogo: {
     width: 48,

@@ -57,12 +57,14 @@ const TokenItem = memo(({
   item,
   portfolioToken,
   onSelect,
-  isSelecting
+  isSelecting,
+  disabledToken
 }: {
   item: TokenInfo;
   portfolioToken?: BirdeyeToken;
   onSelect: (token: TokenInfo) => void;
   isSelecting: boolean;
+  disabledToken?: TokenInfo | null;
 }) => {
   const [isPressed, setIsPressed] = useState(false);
 
@@ -125,6 +127,8 @@ const TokenItem = memo(({
     }
   }, [item?.symbol]);
 
+  const isDisabled = disabledToken?.address === item.address;
+
   return (
     <TouchableOpacity
       style={styles.tokenItem}
@@ -132,11 +136,12 @@ const TokenItem = memo(({
       onPressIn={() => setIsPressed(true)}
       onPressOut={() => setIsPressed(false)}
       activeOpacity={0.6}
-      disabled={isSelecting}
+      disabled={isSelecting || isDisabled}
     >
       <Animated.View style={[
         styles.tokenItemContent,
-        isPressed && styles.tokenItemPressed
+        isPressed && styles.tokenItemPressed,
+        isDisabled && styles.tokenItemDisabled
       ]}>
         {item?.logoURI ? (
           <Image
@@ -154,23 +159,35 @@ const TokenItem = memo(({
 
         <View style={styles.tokenTextContainer}>
           <View style={styles.tokenMainRow}>
-            <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[
+              styles.tokenSymbol,
+              isDisabled && { color: COLORS.errorRed + '80' }
+            ]} numberOfLines={1} ellipsizeMode="tail">
               {tokenSymbol}
             </Text>
             {tokenPrice && (
-              <Text style={styles.tokenPrice}>
+              <Text style={[
+                styles.tokenPrice,
+                isDisabled && { color: COLORS.errorRed + '60' }
+              ]}>
                 ${tokenPrice}
               </Text>
             )}
           </View>
 
           <View style={styles.tokenSecondRow}>
-            <Text style={styles.tokenName} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[
+              styles.tokenName,
+              isDisabled && { color: COLORS.errorRed + '60' }
+            ]} numberOfLines={1} ellipsizeMode="tail">
               {tokenName}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {tokenBalance && (
-                <Text style={[{ fontSize: 12, color: COLORS.greyMid, fontWeight: '500' }]}>
+                <Text style={[
+                  { fontSize: 12, color: COLORS.greyMid, fontWeight: '500' },
+                  isDisabled && { color: COLORS.errorRed + '60' }
+                ]}>
                   {tokenBalance}
                 </Text>
               )}
@@ -181,7 +198,8 @@ const TokenItem = memo(({
                     {
                       backgroundColor: priceChange.positive ? 'rgba(52, 199, 89, 0.2)' : 'rgba(255, 59, 48, 0.2)',
                       color: priceChange.positive ? '#34C759' : '#FF3B30'
-                    }
+                    },
+                    isDisabled && { opacity: 0.5 }
                   ]}
                 >
                   {priceChange.text}
@@ -190,6 +208,11 @@ const TokenItem = memo(({
             </View>
           </View>
         </View>
+
+        {/* Disabled token indicator */}
+        {isDisabled && (
+          <View style={styles.disabledOverlay} />
+        )}
       </Animated.View>
     </TouchableOpacity>
   );
@@ -204,6 +227,8 @@ interface SelectPortfolioTokenModalProps {
   onTokenSelected: (token: TokenInfo) => void;
   /** Portfolio tokens to search within */
   portfolioTokens: BirdeyeToken[];
+  /** Token that should be disabled (already selected in other field) */
+  disabledToken?: TokenInfo | null;
 }
 
 const SelectPortfolioTokenModal = memo(({
@@ -211,6 +236,7 @@ const SelectPortfolioTokenModal = memo(({
   onClose,
   onTokenSelected,
   portfolioTokens = [],
+  disabledToken
 }: SelectPortfolioTokenModalProps) => {
   // Use the portfolio-based token search hook
   const {
@@ -411,9 +437,10 @@ const SelectPortfolioTokenModal = memo(({
         portfolioToken={portfolioToken}
         onSelect={handleTokenSelection}
         isSelecting={selecting}
+        disabledToken={disabledToken}
       />
     );
-  }, [handleTokenSelection, selecting, portfolioTokens]);
+  }, [handleTokenSelection, selecting, portfolioTokens, disabledToken]);
 
   /**
    * Renders a loading indicator at the bottom when loading more tokens

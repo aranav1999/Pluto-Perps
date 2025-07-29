@@ -12,6 +12,7 @@ import {
   ScrollView,
   Image,
   Animated,
+  Alert,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -196,9 +197,38 @@ export default function SwapScreen() {
     setShowPortfolioTokenModal(false);
     setShowSelectTokenModal(false);
 
-    // Call the original handler
+    // Check if the selected token is the same as the other field
+    const isSelectingInput = selectingWhichSide === 'input';
+    const otherToken = isSelectingInput ? outputToken : inputToken;
+
+    console.log('[SwapScreen] Token selection validation:', {
+      selectingSide: selectingWhichSide,
+      selectedToken: token.symbol,
+      otherToken: otherToken?.symbol,
+      selectedAddress: token.address,
+      otherAddress: otherToken?.address,
+      isSameToken: otherToken && token.address === otherToken.address
+    });
+
+    if (otherToken && token.address === otherToken.address) {
+      // Show error message for same token selection
+      const errorMessage = `Cannot select ${token.symbol} for both input and output tokens. Please select a different token.`;
+      console.log('[SwapScreen] Same token selection prevented:', errorMessage);
+
+      // Show error alert
+      Alert.alert(
+        'Invalid Token Selection',
+        errorMessage,
+        [{ text: 'OK', style: 'default' }]
+      );
+
+      return; // Don't proceed with token selection
+    }
+
+    console.log('[SwapScreen] Token selection validated, proceeding with selection');
+    // Call the original handler if validation passes
     handleTokenSelected(token);
-  }, [handleTokenSelected, setShowSelectTokenModal]);
+  }, [handleTokenSelected, setShowSelectTokenModal, selectingWhichSide, inputToken, outputToken]);
 
   // Reset slider when swap completes successfully
   useEffect(() => {
@@ -494,6 +524,7 @@ export default function SwapScreen() {
             visible={showSelectTokenModal}
             onClose={() => setShowSelectTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
+            disabledToken={selectingWhichSide === 'output' ? inputToken : outputToken}
           />
 
           {/* Portfolio Token Selection Modal */}
@@ -502,6 +533,7 @@ export default function SwapScreen() {
             onClose={() => setShowPortfolioTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
             portfolioTokens={portfolio.tokens}
+            disabledToken={selectingWhichSide === 'output' ? inputToken : outputToken}
           />
 
           {/* Swap Details Drawer */}

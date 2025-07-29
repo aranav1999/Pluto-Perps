@@ -42,11 +42,13 @@ const TokenItemSkeleton = memo(() => (
 const TokenItem = memo(({
   item,
   onSelect,
-  isSelecting
+  isSelecting,
+  disabledToken
 }: {
   item: TokenInfo;
   onSelect: (token: TokenInfo) => void;
   isSelecting: boolean;
+  disabledToken?: TokenInfo | null;
 }) => {
   const [isPressed, setIsPressed] = useState(false);
 
@@ -98,6 +100,8 @@ const TokenItem = memo(({
     }
   }, [item?.symbol]);
 
+  const isDisabled = disabledToken?.address === item.address;
+
   return (
     <TouchableOpacity
       style={styles.tokenItem}
@@ -105,11 +109,12 @@ const TokenItem = memo(({
       onPressIn={() => setIsPressed(true)}
       onPressOut={() => setIsPressed(false)}
       activeOpacity={0.6}
-      disabled={isSelecting}
+      disabled={isSelecting || isDisabled}
     >
       <Animated.View style={[
         styles.tokenItemContent,
-        isPressed && styles.tokenItemPressed
+        isPressed && styles.tokenItemPressed,
+        isDisabled && styles.tokenItemDisabled
       ]}>
         {item?.logoURI ? (
           <Image
@@ -127,18 +132,27 @@ const TokenItem = memo(({
 
         <View style={styles.tokenTextContainer}>
           <View style={styles.tokenMainRow}>
-            <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[
+              styles.tokenSymbol,
+              isDisabled && { color: COLORS.errorRed + '80' }
+            ]} numberOfLines={1} ellipsizeMode="tail">
               {tokenSymbol}
             </Text>
             {tokenPrice && (
-              <Text style={styles.tokenPrice}>
+              <Text style={[
+                styles.tokenPrice,
+                isDisabled && { color: COLORS.errorRed + '60' }
+              ]}>
                 ${tokenPrice}
               </Text>
             )}
           </View>
 
           <View style={styles.tokenSecondRow}>
-            <Text style={styles.tokenName} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[
+              styles.tokenName,
+              isDisabled && { color: COLORS.errorRed + '60' }
+            ]} numberOfLines={1} ellipsizeMode="tail">
               {tokenName}
             </Text>
             {priceChange && (
@@ -148,7 +162,8 @@ const TokenItem = memo(({
                   {
                     backgroundColor: priceChange.positive ? 'rgba(52, 199, 89, 0.2)' : 'rgba(255, 59, 48, 0.2)',
                     color: priceChange.positive ? '#34C759' : '#FF3B30'
-                  }
+                  },
+                  isDisabled && { opacity: 0.5 }
                 ]}
               >
                 {priceChange.text}
@@ -156,6 +171,11 @@ const TokenItem = memo(({
             )}
           </View>
         </View>
+
+        {/* Disabled token indicator */}
+        {isDisabled && (
+          <View style={styles.disabledOverlay} />
+        )}
       </Animated.View>
     </TouchableOpacity>
   );
@@ -168,12 +188,15 @@ interface SelectTokenModalProps {
   onClose: () => void;
   /** Callback fired when a token is selected */
   onTokenSelected: (token: TokenInfo) => void;
+  /** Token that should be disabled (already selected in other field) */
+  disabledToken?: TokenInfo | null;
 }
 
 const SelectTokenModal = memo(({
   visible,
   onClose,
   onTokenSelected,
+  disabledToken
 }: SelectTokenModalProps) => {
   // Use the enhanced token search hook with debounce
   const {
@@ -370,8 +393,9 @@ const SelectTokenModal = memo(({
       item={item}
       onSelect={handleTokenSelection}
       isSelecting={selecting}
+      disabledToken={disabledToken}
     />
-  ), [handleTokenSelection, selecting]);
+  ), [handleTokenSelection, selecting, disabledToken]);
 
   /**
    * Renders a loading indicator at the bottom when loading more tokens
@@ -516,7 +540,7 @@ const SelectTokenModal = memo(({
           ]}
         />
       </TouchableWithoutFeedback>
-      
+
       <View style={styles.keyboardAvoidingView}>
         {/* Bottom Sheet Container with PanGestureHandler */}
         <PanGestureHandler
