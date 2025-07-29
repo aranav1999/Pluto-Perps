@@ -76,8 +76,6 @@ export default function SendshotScreen() {
       <ScrollView
         style={styles.scrollContainer}
         contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.sectionTitle}>Launch Your Token with Sendshot</Text>
-
         <SendshotLaunchSection
           containerStyle={styles.cardContainer}
           inputStyle={styles.input}
@@ -98,8 +96,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
+    paddingTop: 40, // Add padding to move content down
+    paddingBottom: 20,
   },
   centeredMessageContainer: {
     flex: 1,
@@ -108,11 +106,9 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   warnText: {
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    color: COLORS.textDark,
+    color: '#FFD700', // Gold color for warning
     textAlign: 'center',
-    lineHeight: TYPOGRAPHY.lineHeight.lg,
+    fontSize: 16,
   },
   sectionTitle: {
     fontSize: TYPOGRAPHY.size.xxl,
@@ -122,20 +118,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   cardContainer: {
-    backgroundColor: COLORS.lightBackground,
+    margin: 16,
     borderRadius: 12,
-    padding: 20,
-    marginBottom: 16,
+    backgroundColor: COLORS.lightBackground, // Use theme color
     borderWidth: 1,
-    borderColor: COLORS.greyBorder,
+    borderColor: COLORS.borderDarkColor, // Use theme color
   },
   input: {
-    backgroundColor: COLORS.lighterBackground,
-    borderColor: COLORS.greyBorderdark,
-    color: COLORS.textDark,
+    backgroundColor: COLORS.lighterBackground, // Use theme color
+    color: COLORS.white,
+    borderColor: COLORS.borderDarkColor, // Use theme color
   },
   button: {
-    backgroundColor: COLORS.brandPrimary,
-    borderRadius: 10,
+    backgroundColor: COLORS.brandBlue, // Use theme color
   },
 }); 

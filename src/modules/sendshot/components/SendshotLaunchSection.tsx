@@ -1,6 +1,6 @@
 // src/modules/sendshot/components/SendshotLaunchSection.tsx
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,14 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useTranslation } from 'react-i18next';
+import { SERVER_URL } from '@env';
 
 import { useSendshot } from '../hooks/useSendshot';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import { useUpload } from "pinata-expo-hooks";
 
 export interface SendshotLaunchSectionProps {
   containerStyle?: any;
@@ -38,7 +40,8 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const { t } = useTranslation();
   const { solanaWallet } = useAuth();
   const analytics = useAnalytics();
-  const { launchToken } = useSendshot();
+  const { launchTokenFrontendSigned } = useSendshot();
+  const launchInProgressRef = useRef(false);
 
   // Form state
   const [tokenName, setTokenName] = useState('');
@@ -48,9 +51,34 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const [telegram, setTelegram] = useState('');
   const [website, setWebsite] = useState('');
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageUrlInput, setImageUrlInput] = useState('');
   const [solAmount, setSolAmount] = useState('1');
   const [platform, setPlatform] = useState<'pumpfun' | 'meteora'>('pumpfun');
+
+  const SENDSHOT_API_BASE_URL = 'https://sendhsot-minter-peand.ondigitalocean.app';
+
+  const {
+    upload, // Method to upload a file using a presigned URL
+    progress, // Progress state as integer
+    loading, // Boolean uploading state
+    uploadResponse, // File ID used to fetch the file info server side
+    error, // Error state
+    pause, // Pause upload method
+    resume, // Resume upload method
+    cancel, // Cancel current upload method
+  } = useUpload();
   
+  const [launchPayload, setLaunchPayload] = useState<{
+    tokenName: string;
+    tokenSymbol: string;
+    description: string;
+    twitter: string;
+    telegram: string;
+    website: string;
+    solAmount: number;
+    platform: 'pumpfun' | 'meteora';
+  } | null>(null);
+
   // Loading and status
   const [isLaunching, setIsLaunching] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -69,6 +97,61 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       }
     })();
   }, []);
+
+  useEffect(() => {
+    const launch = async () => {
+      if (!launchPayload || !uploadResponse || launchInProgressRef.current) {
+        return;
+      }
+
+      launchInProgressRef.current = true;
+
+      try {
+        const result = await launchTokenFrontendSigned({
+          ...launchPayload,
+          imageUri: `https://ipfs.io/ipfs/${uploadResponse}`,
+          onStatusUpdate: setStatus,
+        });
+
+        if (result?.success) {
+          Alert.alert(
+            'Success!',
+            `Token launched successfully!\n\nMint: ${result.mintAddress}\nTransaction: ${result.transactionId}`,
+            [
+              {
+                text: 'OK',
+                onPress: () => {
+                  // Reset form
+                  setTokenName('');
+                  setTokenSymbol('');
+                  setDescription('');
+                  setTwitter('');
+                  setTelegram('');
+                  setWebsite('');
+                  setImageUri(null);
+                  setImageUrlInput('');
+                  setSolAmount('1');
+                  setStatus(null);
+                },
+              },
+            ],
+          );
+        } else {
+          Alert.alert('Launch Failed', result?.error || 'Unknown error occurred');
+        }
+      } catch (error: any) {
+        console.error('[SendshotLaunchSection] Launch error:', error);
+        Alert.alert('Error', error.message || 'Failed to launch token');
+      } finally {
+        setIsLaunching(false);
+        setLaunchPayload(null);
+        launchInProgressRef.current = false;
+      }
+    };
+    if (uploadResponse && launchPayload) {
+      launch();
+    }
+  }, [uploadResponse, launchPayload]);
 
   const handleImagePicker = async () => {
     try {
@@ -93,9 +176,11 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
     }
   };
 
+  const effectiveImageUri = imageUrlInput.trim() || imageUri;
+
   const handleLaunch = async () => {
-    if (!tokenName.trim() || !tokenSymbol.trim() || !description.trim() || !imageUri) {
-      Alert.alert('Error', 'Please fill in all required fields and select an image.');
+    if (!tokenName.trim() || !tokenSymbol.trim() || !description.trim() || !effectiveImageUri) {
+      Alert.alert('Error', 'Please fill in all required fields and provide an image.');
       return;
     }
 
@@ -121,48 +206,36 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
         sol_amount: solAmountNum,
       });
 
-      const result = await launchToken({
+      console.log('[SendshotLaunchSection] Uploading image to Pinata...');
+
+      const presignedUrl = await fetch(`${SERVER_URL}/api/sendshot/get-presigned-pinata-url`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('[SendshotLaunchSection] Presigned URL');
+
+      const presignedUrlData = await presignedUrl.json();
+
+      console.log('[SendshotLaunchSection] Presigned URL data:', presignedUrlData);
+
+      setLaunchPayload({
         tokenName: tokenName.trim(),
         tokenSymbol: tokenSymbol.trim().toUpperCase(),
         description: description.trim(),
         twitter: twitter.trim(),
         telegram: telegram.trim(),
         website: website.trim(),
-        imageUri: imageUri,
         solAmount: solAmountNum,
-        platform: platform,
-        onStatusUpdate: setStatus,
+        platform,
       });
 
-      if (result?.success) {
-        Alert.alert(
-          'Success!',
-          `Token launched successfully!\n\nMint: ${result.mintAddress}\nTransaction: ${result.transactionId}`,
-          [
-            {
-              text: 'OK',
-              onPress: () => {
-                // Reset form
-                setTokenName('');
-                setTokenSymbol('');
-                setDescription('');
-                setTwitter('');
-                setTelegram('');
-                setWebsite('');
-                setImageUri(null);
-                setSolAmount('1');
-                setStatus(null);
-              },
-            },
-          ]
-        );
-      } else {
-        Alert.alert('Launch Failed', result?.error || 'Unknown error occurred');
-      }
+      await upload(imageUri!, 'public', presignedUrlData.data);
     } catch (error: any) {
-      console.error('[SendshotLaunchSection] Launch error:', error);
-      Alert.alert('Error', error.message || 'Failed to launch token');
-    } finally {
+      console.error('[SendshotLaunchSection] Launch preparation error:', error);
+      Alert.alert('Error', error.message || 'Failed to prepare for launch');
       setIsLaunching(false);
     }
   };
@@ -319,6 +392,20 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
         </TouchableOpacity>
       </View>
 
+      {/* Image URL Input */}
+      <View style={styles.inputContainer}>
+        <Text style={styles.label}>Image URL (Optional)</Text>
+        <TextInput
+          style={[styles.input, inputStyle]}
+          value={imageUrlInput}
+          onChangeText={setImageUrlInput}
+          placeholder="https://example.com/image.png"
+          placeholderTextColor={COLORS.textHint}
+          autoCapitalize="none"
+          keyboardType="url"
+        />
+      </View>
+
       {/* Status */}
       {status && (
         <View style={styles.statusContainer}>
@@ -345,81 +432,85 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
 const styles = StyleSheet.create({
   container: {
     padding: 16,
+    backgroundColor: COLORS.background, // Use theme background
   },
   title: {
     fontSize: TYPOGRAPHY.size.xxl,
     fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.textDark,
-    marginBottom: 20,
+    color: COLORS.white,
+    marginBottom: 24,
     textAlign: 'center',
   },
   platformContainer: {
-    marginBottom: 16,
+    marginBottom: 20,
   },
   platformButtons: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
+    backgroundColor: COLORS.lighterBackground, // Use theme color
+    borderRadius: 10,
+    padding: 4,
   },
   platformButton: {
     flex: 1,
-    padding: 12,
+    paddingVertical: 10,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.greyBorder,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   platformButtonActive: {
-    backgroundColor: COLORS.brandPrimary,
-    borderColor: COLORS.brandPrimary,
+    backgroundColor: COLORS.brandBlue,
   },
   platformButtonText: {
     fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    color: COLORS.textHint,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.greyLight,
   },
   platformButtonTextActive: {
     color: COLORS.white,
-    fontWeight: TYPOGRAPHY.weights.bold,
   },
   inputContainer: {
     marginBottom: 16,
   },
   label: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.textDark,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    color: COLORS.greyLight,
     marginBottom: 8,
   },
   input: {
     fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.regular,
-    color: COLORS.textDark,
-    backgroundColor: COLORS.lightBackground,
+    color: COLORS.white,
+    backgroundColor: COLORS.lightBackground, // Use theme color
     borderWidth: 1,
-    borderColor: COLORS.greyBorder,
-    borderRadius: 8,
-    padding: 12,
-    minHeight: 48,
+    borderColor: COLORS.borderDarkColor, // Use theme border color
+    borderRadius: 10,
+    padding: 14,
+    minHeight: 50,
   },
   textArea: {
-    minHeight: 80,
+    minHeight: 100,
     textAlignVertical: 'top',
   },
   imagePicker: {
     borderWidth: 1,
-    borderColor: COLORS.greyBorder,
-    borderRadius: 8,
+    borderColor: COLORS.borderDarkColor, // Use theme border color
+    borderRadius: 10,
     padding: 16,
     alignItems: 'center',
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.lightBackground, // Use theme color
+    marginBottom: 12,
   },
   imagePickerPlaceholder: {
     padding: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   imagePickerText: {
     fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.regular,
-    color: COLORS.textHint,
+    color: COLORS.greyMid,
   },
   selectedImage: {
     width: 100,
@@ -429,25 +520,31 @@ const styles = StyleSheet.create({
   statusContainer: {
     marginBottom: 16,
     padding: 12,
-    backgroundColor: COLORS.lightBackground,
-    borderRadius: 8,
+    backgroundColor: COLORS.lightBackground, // Use theme color
+    borderRadius: 10,
   },
   statusText: {
     fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.regular,
-    color: COLORS.textHint,
+    color: COLORS.greyLight,
     textAlign: 'center',
   },
   launchButton: {
-    backgroundColor: COLORS.brandPrimary,
-    borderRadius: 8,
+    backgroundColor: COLORS.brandBlue,
+    borderRadius: 10,
     padding: 16,
     alignItems: 'center',
     minHeight: 52,
     justifyContent: 'center',
+    shadowColor: COLORS.brandBlue,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 8,
   },
   launchButtonDisabled: {
-    opacity: 0.6,
+    backgroundColor: COLORS.brandPurple, // Use a theme color for disabled state
+    opacity: 0.8,
   },
   launchButtonText: {
     fontSize: TYPOGRAPHY.size.lg,
