@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux';
 import { RootState } from '../state/store';
 import MainTabs from './MainTabs';
 import { PumpfunScreen, PumpSwapScreen } from '@/modules/pump-fun';
+import { SendshotScreen } from '@/modules/sendshot';
 import LaunchedTokensScreen from '@/modules/pump-fun/screens/LaunchedTokensScreen';
 import { TokenMillScreen } from '@/modules/token-mill';
 import { NftScreen } from '@/modules/nft';
@@ -34,6 +35,7 @@ export type RootStackParamList = {
   CoinDetailPage: undefined;
   Blink: undefined;
   Pumpfun: undefined;
+  Sendshot: undefined;
   LaunchedTokens: undefined;
   TokenMill: undefined;
   NftScreen: undefined;
@@ -236,7 +238,8 @@ export default function RootNavigator() {
               gestureEnabled: false, // Disable swipe back gesture
             }}
           />
-          <Stack.Screen name="Pumpfun" component={PumpfunScreen} />
+          <Stack.Screen name="Pumpfun" component={SendshotScreen} />
+          <Stack.Screen name="Sendshot" component={SendshotScreen} />
           <Stack.Screen name="LaunchedTokens" component={LaunchedTokensScreen} />
           <Stack.Screen name="TokenMill" component={TokenMillScreen} />
           <Stack.Screen name="NftScreen" component={NftScreen} />

@@ -317,8 +317,8 @@
       "title": "代币选项",
       "subtitle": "选择一个选项继续",
       "launchViaPumpFun": {
-        "title": "通过 PumpFun 发布",
-        "description": "在 Pump.fun 上创建并发布新代币"
+        "title": "发布代币",
+        "description": "在 Pump.fun 或 Meteora 上创建并发布新代币"
       },
       "myLaunchedTokens": {
         "title": "我发布的代币",
