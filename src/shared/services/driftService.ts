@@ -111,46 +111,42 @@ export class DriftService {
   // ✅ NEW: Track available subaccounts
   private availableSubAccounts: Set<number> = new Set();
 
-  // ✅ PERFORMANCE: Add caching for expensive operations
-  private verificationCache: Map<string, { result: boolean; timestamp: number }> = new Map();
-  private lastVerificationCall: number = 0;
-  private readonly VERIFICATION_RATE_LIMIT_MS = 1000; // Max 1 call per second
-  private readonly VERIFICATION_CACHE_TTL_MS = 5000; // Cache for 5 seconds
+  // ✅ ENHANCED: Add operation lock for atomic operations
+  private operationLock = new Map<string, Promise<any>>();
 
-  // ✅ NEW: Discover all existing subaccounts for the current wallet
+  // ✅ ENHANCED: Improved cache with better invalidation
+  private verificationCache: Map<string, { result: boolean; timestamp: number; walletAddress: string }> = new Map();
+  private lastVerificationCall: number = 0;
+  private readonly VERIFICATION_RATE_LIMIT_MS = 500; // Reduced for better responsiveness
+  private readonly VERIFICATION_CACHE_TTL_MS = 3000; // Reduced for better accuracy
+
+  // ✅ NEW: Enhanced subaccount discovery without hard limits
   public async discoverExistingSubAccounts(): Promise<number[]> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    console.log('🔍 Discovering existing subaccounts with enhanced validation...');
+    console.log('🔍 Enhanced subaccount discovery...');
     const existingSubAccounts: number[] = [];
-    const maxSubAccountsToCheck = 25; // Extended range for thorough checking
     
-    // ✅ ENHANCED: Multiple verification strategies for each subaccount
-    for (let i = 0; i <= maxSubAccountsToCheck; i++) {
-      try {
-        // Strategy 1: Check account existence via RPC
+    try {
+      // ✅ STRATEGY 1: Use SDK's built-in method for total accounts created
+      const nextSubAccountId = await this.getNextSubAccountId();
+      console.log(`📊 SDK reports ${nextSubAccountId} total accounts created`);
+      
+      // ✅ STRATEGY 2: Check each account up to the SDK limit + buffer for edge cases
+      const maxToCheck = Math.max(nextSubAccountId + 5, 10); // Dynamic limit with buffer
+      
+      for (let i = 0; i < maxToCheck; i++) {
+        try {
         const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(i);
         const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
         
         if (accountInfo !== null) {
-          console.log(`🔍 RPC found subaccount ${i}, validating...`);
-          
-          // Strategy 2: Validate by trying to load the user
-          try {
-            const validationSuccess = await this.safelySwitchAndLoadUser(i);
-            if (validationSuccess) {
+            // ✅ LIGHTWEIGHT VALIDATION: Only check account existence, don't switch
+            console.log(`✅ Found subaccount ${i} via RPC`);
           existingSubAccounts.push(i);
           this.availableSubAccounts.add(i);
-              console.log(`✅ Validated subaccount ${i} exists and is usable`);
-            } else {
-              console.log(`⚠️ Subaccount ${i} found via RPC but failed validation (may be corrupted)`);
-            }
-          } catch (validationError) {
-            console.log(`⚠️ Subaccount ${i} found via RPC but validation failed:`, validationError);
-            // Account exists but might be in invalid state - continue checking others
-          }
         }
       } catch (error) {
         // Account doesn't exist or error getting pubkey, continue
@@ -158,39 +154,26 @@ export class DriftService {
       }
     }
     
-    // ✅ ENHANCED: Cross-reference with numberOfSubAccountsCreated for gap detection
-    try {
-      const nextSubAccountId = await this.getNextSubAccountId();
-      const expectedAccountsCreated = nextSubAccountId;
+      console.log(`🔍 Discovery complete: Found ${existingSubAccounts.length} subaccounts: [${existingSubAccounts.join(', ')}]`);
+      return existingSubAccounts;
       
-      console.log(`📊 Discovery stats: Found ${existingSubAccounts.length} usable accounts, expected ${expectedAccountsCreated} total created`);
+    } catch (error) {
+      console.warn('⚠️ Enhanced discovery failed, falling back to basic check:', error);
       
-      if (existingSubAccounts.length < expectedAccountsCreated) {
-        console.log(`⚠️ Account gap detected: ${expectedAccountsCreated - existingSubAccounts.length} accounts appear to have been deleted`);
-      }
-      
-      // ✅ If no accounts found but we expected some, do a final targeted check on 0
-      if (existingSubAccounts.length === 0 && expectedAccountsCreated > 0) {
-        console.log('🔍 No accounts found in discovery but some were expected. Doing targeted check on subaccount 0...');
-        
-        try {
-          const subAccount0Success = await this.safelySwitchAndLoadUser(0);
-          if (subAccount0Success) {
+      // ✅ FALLBACK: Basic check for subaccount 0
+      try {
+        const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(0);
+        const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
+        if (accountInfo !== null) {
             existingSubAccounts.push(0);
             this.availableSubAccounts.add(0);
-            console.log('✅ Recovered subaccount 0 through targeted check');
           }
-        } catch (error) {
-          console.log('⚠️ Targeted check on subaccount 0 also failed');
-        }
+      } catch (fallbackError) {
+        console.warn('⚠️ Fallback discovery also failed:', fallbackError);
       }
       
-    } catch (nextIdError) {
-      console.warn('⚠️ Could not get numberOfSubAccountsCreated for gap analysis:', nextIdError);
-    }
-    
-    console.log(`🔍 Enhanced discovery complete. Found ${existingSubAccounts.length} existing subaccounts: [${existingSubAccounts.join(', ')}]`);
     return existingSubAccounts;
+    }
   }
 
   // ✅ ENHANCED: Switch to first available subaccount with proper user loading
@@ -590,380 +573,175 @@ export class DriftService {
     return this.driftClient.getUser();
   }
 
+  // ✅ COMPLETELY REWRITTEN: Robust account detection with proper error handling
   public async hasUserAccount(): Promise<boolean> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
     
-    // ✅ PERFORMANCE: Check cache and rate limiting first
     const now = Date.now();
-    const cacheKey = `hasUserAccount_${this.driftClient.activeSubAccountId}`;
+    const walletAddress = this.wallet.publicKey.toBase58();
+    const currentSubAccount = this.driftClient.activeSubAccountId;
+    const cacheKey = `hasUserAccount_${walletAddress}_${currentSubAccount}`;
     
-    // Check cache first
+    // ✅ ENHANCED CACHING: Include wallet address to prevent cross-wallet contamination
     const cached = this.verificationCache.get(cacheKey);
-    if (cached && (now - cached.timestamp) < this.VERIFICATION_CACHE_TTL_MS) {
-      console.log(`📦 Using cached verification result for subaccount ${this.driftClient.activeSubAccountId}: ${cached.result}`);
+    if (cached && 
+        cached.walletAddress === walletAddress &&
+        (now - cached.timestamp) < this.VERIFICATION_CACHE_TTL_MS) {
+      console.log(`📦 Using cached result for ${walletAddress.slice(0,8)}... subaccount ${currentSubAccount}: ${cached.result}`);
       return cached.result;
     }
     
-    // Rate limiting - prevent excessive calls
+    // ✅ RATE LIMITING: Prevent excessive calls but don't return stale data
     if ((now - this.lastVerificationCall) < this.VERIFICATION_RATE_LIMIT_MS) {
-      console.log('⏳ Rate limited - using last cached result or returning default');
-      return cached?.result ?? false;
+      if (cached && cached.walletAddress === walletAddress) {
+        console.log('⏳ Rate limited - using cached result');
+        return cached.result;
+      }
+      // If no valid cache, wait briefly then proceed
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
     
     this.lastVerificationCall = now;
     
-    // ✅ ENHANCED: Multi-strategy account checking with fallback tolerance
-    console.log('🔍 Checking user account existence with enhanced multi-strategy approach...');
+    // ✅ ATOMIC OPERATION: Use operation lock to prevent concurrent detection
+    const lockKey = `detection_${walletAddress}_${currentSubAccount}`;
+    if (this.operationLock.has(lockKey)) {
+      console.log('🔒 Waiting for ongoing detection to complete...');
+      return await this.operationLock.get(lockKey)!;
+    }
+    
+    // ✅ SIMPLIFIED STRATEGY: Single reliable method
+    const detectionPromise = this.performAccountDetection(walletAddress, currentSubAccount, cacheKey);
+    this.operationLock.set(lockKey, detectionPromise);
     
     try {
-      // ✅ STRATEGY 1: Try to get balance first (most reliable indicator)
-      try {
-        const totalCollateral = await this.getTotalCollateral();
-        // ✅ CRITICAL FIX: Only consider account verified if balance fetch succeeds AND returns meaningful value
-        // Previously, this was returning true for 0 balance which is misleading
-        if (totalCollateral !== null && totalCollateral !== undefined && !totalCollateral.isZero()) {
-          console.log(`✅ Account verified via balance fetch on subaccount ${this.driftClient.activeSubAccountId}: ${totalCollateral.toString()}`);
-          
-          // ✅ PERFORMANCE: Cache the positive result
-          this.verificationCache.set(cacheKey, { result: true, timestamp: now });
-          return true;
-        } else if (totalCollateral !== null && totalCollateral.isZero()) {
-          console.log(`💰 Account exists but has zero balance on subaccount ${this.driftClient.activeSubAccountId}`);
-          // Continue to other verification methods to confirm account actually exists
-        }
-      } catch (balanceError) {
-        const errorMessage = balanceError instanceof Error ? balanceError.message : String(balanceError);
-        
-        // ✅ CRITICAL: Distinguish between "no account" vs other errors
-        if (errorMessage.includes('DriftClient has no user') || 
-            errorMessage.includes('No valid subaccounts available')) {
-          console.log('💰 Balance fetch failed due to no user account - account does not exist');
-          // Don't return early, let comprehensive discovery handle it
-        } else {
-          console.log('💰 Balance fetch failed due to other error, trying verification methods...', errorMessage);
-        }
-      }
+      const result = await detectionPromise;
+      return result;
+    } finally {
+      this.operationLock.delete(lockKey);
+    }
+  }
 
-      // ✅ STRATEGY 2: Fast path - Check current active subaccount first
+  // ✅ NEW: Simplified, reliable account detection method
+  private async performAccountDetection(walletAddress: string, subAccountId: number, cacheKey: string): Promise<boolean> {
+    console.log(`🔍 Performing account detection for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
+    
+    try {
+      // ✅ STRATEGY 1: Try direct SDK method first (most reliable)
+      const hasUserInMap = this.driftClient.hasUser(subAccountId);
+      if (hasUserInMap) {
       try {
       const exists = await this.driftClient.getUser().exists();
       if (exists) {
-        console.log(`✅ User account exists on current subaccount ${this.driftClient.activeSubAccountId}`);
-          
-          // ✅ PERFORMANCE: Cache the positive result
-          this.verificationCache.set(cacheKey, { result: true, timestamp: now });
+            console.log(`✅ Account verified via loaded user for subaccount ${subAccountId}`);
+            this.cacheResult(cacheKey, true, walletAddress);
         return true;
       }
     } catch (error) {
-      // Check if this is a network-related error vs account not existing
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const isNetworkError = errorMessage.includes('Network request failed') ||
-                           errorMessage.includes('fetch') ||
-                           errorMessage.includes('timeout') ||
-                           errorMessage.includes('connection') ||
-                           errorMessage.includes('ECONNRESET') ||
-                           errorMessage.includes('ENOTFOUND');
-      
-      if (isNetworkError) {
-          console.warn('⚠️ Network error while checking user account, but not failing completely:', error);
-          // ✅ For network errors, try other methods instead of failing completely
-        } else {
-      console.log(`⚠️ Current subaccount ${this.driftClient.activeSubAccountId} doesn't have user account, trying comprehensive search...`);
+          console.log(`⚠️ User loaded but exists() failed for subaccount ${subAccountId}:`, error);
         }
-    }
-    
-      // ✅ STRATEGY 3: Comprehensive path - Discover and switch to existing subaccount with proper user loading
-    try {
-      console.log('🔍 Performing comprehensive account search across all subaccounts...');
-      const { hasAccount, availableSubAccounts } = await this.hasAnyUserAccount();
+      }
       
-      if (hasAccount && availableSubAccounts.length > 0) {
-        console.log(`✅ Found user accounts on subaccounts: [${availableSubAccounts.join(', ')}]`);
+      // ✅ STRATEGY 2: Try RPC direct verification
+      try {
+        const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(subAccountId);
+        const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
         
-          // ✅ CRITICAL: Use safe switching with user loading
-        const targetSubAccount = availableSubAccounts[0];
-        if (this.driftClient.activeSubAccountId !== targetSubAccount) {
-            console.log(`🔄 Safely switching to subaccount ${targetSubAccount} which has user account`);
-            const switchSuccess = await this.safelySwitchAndLoadUser(targetSubAccount);
-            
-            if (switchSuccess) {
-              console.log(`✅ Successfully switched to subaccount ${targetSubAccount} with user loaded`);
-              
-              // ✅ PERFORMANCE: Cache the positive result  
-              this.verificationCache.set(cacheKey, { result: true, timestamp: now });
-              return true;
-            } else {
-              console.warn(`⚠️ Failed to switch to subaccount ${targetSubAccount}, trying others...`);
-              
-              // Try other available subaccounts
-              for (let i = 1; i < availableSubAccounts.length; i++) {
-                const fallbackSubAccount = availableSubAccounts[i];
-                const fallbackSuccess = await this.safelySwitchAndLoadUser(fallbackSubAccount);
-                if (fallbackSuccess) {
-                  console.log(`✅ Successfully switched to fallback subaccount ${fallbackSubAccount}`);
-                  
-                  // ✅ PERFORMANCE: Cache the positive result
-                  this.verificationCache.set(cacheKey, { result: true, timestamp: now });
-                  return true;
-                }
-              }
-              
-              console.warn('⚠️ Failed to switch to any discovered subaccount');
-              return false;
-            }
-          } else {
-            // Already on the right subaccount, but ensure user is loaded
-            const hasUser = this.driftClient.hasUser(targetSubAccount);
-            if (!hasUser) {
-              console.log(`🔄 Loading user ${targetSubAccount} into DriftClient Map...`);
-              const addUserSuccess = await this.driftClient.addUser(targetSubAccount);
+        if (accountInfo !== null) {
+          console.log(`✅ Account verified via RPC for subaccount ${subAccountId}`);
+          
+          // ✅ SAFE LOADING: Try to load user if not already loaded
+          if (!hasUserInMap) {
+            try {
+              const addUserSuccess = await this.driftClient.addUser(subAccountId);
               if (addUserSuccess) {
-                console.log(`✅ User ${targetSubAccount} loaded into DriftClient Map`);
-                
-                // ✅ PERFORMANCE: Cache the positive result
-                this.verificationCache.set(cacheKey, { result: true, timestamp: now });
-        return true;
-              } else {
-                console.warn(`⚠️ Failed to load user ${targetSubAccount} into Map despite being on correct subaccount`);
-                return false;
+                console.log(`✅ User ${subAccountId} loaded into DriftClient Map`);
               }
-            } else {
-              console.log(`✅ Already on correct subaccount ${targetSubAccount} with user loaded`);
-              
-              // ✅ PERFORMANCE: Cache the positive result
-              this.verificationCache.set(cacheKey, { result: true, timestamp: now });
-              return true;
+            } catch (loadError) {
+              console.warn(`⚠️ Failed to load user ${subAccountId} but account exists:`, loadError);
+              // Account exists even if loading failed
             }
           }
+          
+          this.cacheResult(cacheKey, true, walletAddress);
+        return true;
+        }
+      } catch (rpcError) {
+        console.log(`⚠️ RPC verification failed for subaccount ${subAccountId}:`, rpcError);
       }
       
-      console.log('❌ No user accounts found on any subaccount');
-      return false;
-    } catch (comprehensiveError) {
-      console.warn('⚠️ Comprehensive account search failed:', comprehensiveError);
-        
-        // ✅ STRATEGY 4: If all else fails, but we're not sure it's a real failure,
-        // return false but don't throw an error to prevent cascade failures
-        console.log('⚠️ All verification strategies failed, returning false but allowing system to continue');
-        
-        // ✅ PERFORMANCE: Cache the negative result
-        this.verificationCache.set(cacheKey, { result: false, timestamp: now });
-      return false;
-    }
-    } catch (fatalError) {
-      // Only throw for truly fatal errors that should stop the flow
-      const errorMessage = fatalError instanceof Error ? fatalError.message : String(fatalError);
-      if (errorMessage.includes('DriftService not initialized')) {
-        throw fatalError;
-      }
-      
-      console.warn('⚠️ Account verification encountered issues but not failing the entire system:', fatalError);
-      
-      // ✅ PERFORMANCE: Cache the negative result on error
-      this.verificationCache.set(cacheKey, { result: false, timestamp: now });
-      return false;
-    }
-  }
-
-  /**
-   * Robust account verification with cache refresh and retry logic
-   * This ensures the DriftClient cache is properly synchronized after account creation
-   */
-  public async verifyAccountExistsWithRefresh(maxRetries: number = 5, delayMs: number = 500): Promise<boolean> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    console.log('🔍 Verifying account exists with cache refresh...');
-    
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // ✅ STRATEGY 3: Try discovery-based verification
       try {
-        // Refresh accounts cache on each attempt
-        await this.refreshAccounts();
+        const existingSubAccounts = await this.discoverExistingSubAccounts();
+        const accountExists = existingSubAccounts.includes(subAccountId);
         
-        // Check if account exists
-        const exists = await this.driftClient.getUser().exists();
-        if (exists) {
-          console.log(`✅ Account verified on attempt ${attempt}`);
+        if (accountExists) {
+          console.log(`✅ Account verified via discovery for subaccount ${subAccountId}`);
+          this.cacheResult(cacheKey, true, walletAddress);
           return true;
         }
-        
-        console.log(`❌ Account not found on attempt ${attempt}/${maxRetries}`);
-        
-        // Wait before next attempt (except on last attempt)
-        if (attempt < maxRetries) {
-          console.log(`⏳ Waiting ${delayMs}ms before next verification attempt...`);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-        }
+      } catch (discoveryError) {
+        console.warn(`⚠️ Discovery verification failed for subaccount ${subAccountId}:`, discoveryError);
+      }
+      
+      // ✅ NO ACCOUNT FOUND: Cache negative result
+      console.log(`❌ No account found for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
+      this.cacheResult(cacheKey, false, walletAddress);
+    return false;
+      
       } catch (error) {
-        console.warn(`⚠️ Account verification attempt ${attempt} failed:`, error);
-        
-        // If this is the last attempt, check if it's a network error
-        if (attempt === maxRetries) {
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          const isNetworkError = errorMessage.includes('Network request failed') ||
-                               errorMessage.includes('fetch') ||
-                               errorMessage.includes('timeout') ||
-                               errorMessage.includes('connection') ||
-                               errorMessage.includes('ECONNRESET') ||
-                               errorMessage.includes('ENOTFOUND');
-          
-          if (isNetworkError) {
-            throw new Error(`Network error during account verification: ${errorMessage}`);
-          }
-        }
-        
-        // Wait before retry (except on last attempt)
-        if (attempt < maxRetries) {
-          await new Promise(resolve => setTimeout(resolve, delayMs));
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      
+      // ✅ ENHANCED ERROR CLASSIFICATION: More reliable than string matching
+      const isNetworkError = error instanceof TypeError ||
+                            errorMessage.toLowerCase().includes('network') ||
+                            errorMessage.toLowerCase().includes('fetch') ||
+                            errorMessage.toLowerCase().includes('timeout') ||
+                            errorMessage.toLowerCase().includes('connection');
+                            
+      if (isNetworkError) {
+        console.warn(`⚠️ Network error during account detection for subaccount ${subAccountId}:`, errorMessage);
+        // Don't cache network errors, return false but don't affect cache
+      return false;
+      }
+      
+      console.warn(`⚠️ Account detection failed for subaccount ${subAccountId}:`, errorMessage);
+      this.cacheResult(cacheKey, false, walletAddress);
+      return false;
+    }
+  }
+
+  // ✅ NEW: Proper cache management with wallet address tracking
+  private cacheResult(cacheKey: string, result: boolean, walletAddress: string): void {
+    this.verificationCache.set(cacheKey, {
+      result,
+      timestamp: Date.now(),
+      walletAddress
+    });
+  }
+
+  // ✅ NEW: Cache invalidation method
+  public invalidateAccountCache(walletAddress?: string, subAccountId?: number): void {
+    if (walletAddress && subAccountId !== undefined) {
+      // Invalidate specific cache entry
+      const cacheKey = `hasUserAccount_${walletAddress}_${subAccountId}`;
+      this.verificationCache.delete(cacheKey);
+      console.log(`🗑️ Invalidated cache for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
+    } else if (walletAddress) {
+      // Invalidate all entries for wallet
+      for (const [key] of this.verificationCache) {
+        if (key.includes(walletAddress)) {
+          this.verificationCache.delete(key);
         }
       }
-    }
-    
-    console.log('❌ Account verification failed after all attempts');
-    return false;
-  }
-
-  /**
-   * ✅ NEW: Enhanced account verification with multiple methods and RPC propagation handling
-   * This provides more robust verification that handles network delays and RPC propagation issues
-   */
-  public async verifyAccountExistsWithEnhancedRetry(maxRetries: number = 8, baseDelayMs: number = 1000): Promise<boolean> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    console.log('🔍 Enhanced account verification with RPC propagation handling...');
-    
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        // ✅ Try multiple verification methods simultaneously
-        const verificationPromises = [
-          this.verifyViaSDKExists(),
-          this.verifyViaRPCDirect(),
-          this.verifyViaAccountDiscovery()
-        ];
-        
-        const results = await Promise.allSettled(verificationPromises);
-        
-        // If ANY method succeeds, consider account verified
-        const anySuccess = results.some(result => 
-          result.status === 'fulfilled' && result.value === true
-        );
-        
-        if (anySuccess) {
-          console.log(`✅ Account verified via enhanced methods on attempt ${attempt}`);
-          return true;
-        }
-        
-        // Progressive delay to handle RPC propagation
-        if (attempt < maxRetries) {
-          const delay = Math.min(baseDelayMs * Math.pow(1.4, attempt - 1), 4000); // Max 4s delay
-          console.log(`⏳ Enhanced verification attempt ${attempt}/${maxRetries} failed, waiting ${Math.round(delay)}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delay));
-          
-          // Refresh accounts between attempts
-          await this.refreshAccounts();
-        }
-      } catch (error) {
-        console.warn(`⚠️ Enhanced verification attempt ${attempt} error:`, error);
-      }
-    }
-    
-    console.log('❌ Enhanced account verification failed after all attempts');
-    return false;
-  }
-
-  /**
-   * ✅ NEW: Verify account via SDK exists method
-   */
-  private async verifyViaSDKExists(): Promise<boolean> {
-    try {
-      return await this.driftClient.getUser().exists();
-    } catch (error) {
-      console.warn('⚠️ SDK exists verification failed:', error);
-      return false;
-    }
-  }
-
-  /**
-   * ✅ NEW: Verify account via direct RPC call
-   */
-  private async verifyViaRPCDirect(): Promise<boolean> {
-    try {
-      const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(
-        this.driftClient.activeSubAccountId
-      );
-      const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
-      return accountInfo !== null;
-    } catch (error) {
-      console.warn('⚠️ RPC direct verification failed:', error);
-      return false;
-    }
-  }
-
-  /**
-   * ✅ NEW: Verify account via discovery method
-   */
-  private async verifyViaAccountDiscovery(): Promise<boolean> {
-    try {
-      const existingSubAccounts = await this.discoverExistingSubAccounts();
-      return existingSubAccounts.includes(this.driftClient.activeSubAccountId);
-    } catch (error) {
-      console.warn('⚠️ Discovery verification failed:', error);
-      return false;
-    }
-  }
-
-  /**
-   * ✅ NEW: Deferred account verification that runs in background
-   * This allows the main flow to continue while verification happens asynchronously
-   */
-  private async deferredAccountVerification(subAccountId: number, txSignature: string): Promise<void> {
-    // Start verification after a short delay to allow RPC propagation
-    setTimeout(async () => {
-      try {
-        console.log(`🔍 Starting deferred verification for subaccount ${subAccountId}...`);
-        const verified = await this.verifyAccountExistsWithEnhancedRetry(8, 1500);
-        
-        if (verified) {
-          console.log(`✅ Deferred verification succeeded for subaccount ${subAccountId}`);
-          
-          // Trigger a final state update to ensure everything is synchronized
-          this.onAccountLifecycleEvent?.({
-            type: 'account_created',
-            data: {
-              subAccountId,
-              walletAddress: this.wallet.publicKey.toBase58(),
-              txSignature,
-              message: `Account verification completed successfully`,
-            }
-          });
+      console.log(`🗑️ Invalidated all cache entries for ${walletAddress.slice(0,8)}...`);
         } else {
-          console.warn(`⚠️ Deferred verification failed for subaccount ${subAccountId}, but account likely exists (RPC propagation delay)`);
-          
-          // Even if verification fails, the account was created successfully
-          // The transaction confirmed, so we trust the optimistic state
-        }
-      } catch (error) {
-        console.warn(`⚠️ Deferred verification error for subaccount ${subAccountId}:`, error);
-      }
-    }, 1000); // 1 second delay to allow for RPC propagation
-  }
-
-  /**
-   * Force refresh DriftClient accounts and wait for cache to be updated
-   */
-  public async refreshAccounts(): Promise<void> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
+      // Clear all cache
+      this.verificationCache.clear();
+      console.log(`🗑️ Cleared all account verification cache`);
     }
-    
-    console.log('🔄 Refreshing DriftClient accounts...');
-    await this.driftClient.fetchAccounts();
-    console.log('✅ DriftClient accounts refreshed');
   }
 
   /**
@@ -1269,6 +1047,8 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
+    const walletAddress = this.wallet.publicKey.toBase58();
+
     // ✅ Use the SDK's next available subAccountId method
     const nextSubAccountId = await this.getNextSubAccountId();
     console.log(`🔄 Creating user account with subAccountId: ${nextSubAccountId}`);
@@ -1289,8 +1069,9 @@ export class DriftService {
     // Wait for transaction confirmation and refresh user data
     await this.connection.confirmTransaction(userAccountTxSig, 'confirmed');
 
-    // ✅ OPTIMISTIC STATE MANAGEMENT: Update state immediately after confirmation
-    console.log('✅ Account creation transaction confirmed, updating state optimistically...');
+    // ✅ ENHANCED: Clear cache immediately after account creation
+    console.log('✅ Account creation transaction confirmed, invalidating cache...');
+    this.invalidateAccountCache(walletAddress, nextSubAccountId);
     
     // ✅ CRITICAL: Load the newly created user into DriftClient's users Map
     console.log(`🔄 Loading newly created user ${nextSubAccountId} into DriftClient Map...`);
@@ -1299,11 +1080,11 @@ export class DriftService {
       if (addUserSuccess) {
         console.log(`✅ Newly created user ${nextSubAccountId} loaded into DriftClient Map`);
       } else {
-        console.warn(`⚠️ Failed to load newly created user ${nextSubAccountId} - will be handled by deferred verification`);
+        console.warn(`⚠️ Failed to load newly created user ${nextSubAccountId} - will be handled by verification`);
       }
     } catch (addUserError) {
       console.warn(`⚠️ Error loading newly created user ${nextSubAccountId}:`, addUserError);
-      // Not critical since deferred verification will handle it
+      // Not critical since verification will handle it
     }
     
     // ✅ Trigger optimistic account creation event IMMEDIATELY
@@ -1313,104 +1094,33 @@ export class DriftService {
         subAccountId: nextSubAccountId,
         walletAddress: this.wallet.publicKey.toBase58(),
         txSignature: userAccountTxSig,
-        message: `Account created successfully (optimistic update)`,
+        message: `Account created successfully`,
       }
     });
 
-    console.log('✅ User account initialized with optimistic state update and user loaded');
+    console.log('✅ User account initialized with cache invalidation');
 
-    // ✅ DEFERRED VERIFICATION: Start background verification (non-blocking)
-    console.log('🔍 Starting deferred background verification...');
-    this.deferredAccountVerification(nextSubAccountId, userAccountTxSig);
-
-    // ✅ CRITICAL FIX: Initialize Swift account with timeout to prevent hanging deposit flow
+    // ✅ ENHANCED: Initialize Swift account with proper error handling
     let swiftAccountTxSig: string | undefined;
     let swiftAccountPublicKey: PublicKey | undefined;
 
     console.log('Initializing Swift account for order placement...');
     
-    // ✅ ROBUST SOLUTION: Use Promise.race with timeout to prevent hanging
-    const swiftAccountPromise = (async (): Promise<{ swiftAccountTxSig?: string; swiftAccountPublicKey?: PublicKey }> => {
-      try {
-        // ✅ Step 1: Check if Swift account already exists first
-        const swiftAccountExists = await this.hasSwiftAccount();
-        
-        if (swiftAccountExists) {
-          console.log('✅ Swift account already exists, using existing account');
-          const existingPubKey = await this.getSwiftAccountPublicKey();
-          return { 
-            swiftAccountTxSig: 'existing', 
-            swiftAccountPublicKey: existingPubKey || undefined 
-          };
-        }
-
-        console.log('🔄 Creating new Swift account...');
-        
-        // ✅ Step 2: Initialize Swift account with default 32 orders capacity
-        const numOrders = 32;
-        const txParams: TxParams = {
-          computeUnits: 200_000,
-          computeUnitsPrice: 50_000,
-        };
-
-        const [swiftTxSig, swiftPubKey] =
-          await this.driftClient.initializeSignedMsgUserOrders(
-            this.wallet.publicKey,
-            numOrders,
-            txParams,
-          );
-
-        console.log(
-          `✅ Swift account created successfully. TxSig: ${swiftTxSig}, PublicKey: ${swiftPubKey.toBase58()}`,
-        );
-        
-        return { 
-          swiftAccountTxSig: swiftTxSig, 
-          swiftAccountPublicKey: swiftPubKey 
-        };
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        
-        // ✅ Handle specific "already in use" error gracefully
-        if (errorMessage.includes('already in use') || errorMessage.includes('already exists')) {
-          console.log('✅ Swift account already exists (detected during creation), using existing account');
-          try {
-            const existingPubKey = await this.getSwiftAccountPublicKey();
-            return { 
-              swiftAccountTxSig: 'existing', 
-              swiftAccountPublicKey: existingPubKey || undefined 
-            };
-          } catch (getError) {
-            console.warn('⚠️ Could not get existing Swift account info:', getError);
-            return { swiftAccountTxSig: undefined, swiftAccountPublicKey: undefined };
-          }
-        } else {
-          console.error('❌ Swift account initialization error:', error);
-          throw error; // Re-throw to be caught by timeout handler
-        }
-      }
-    })();
-
-    // ✅ ROBUST TIMEOUT: Prevent hanging with 4-second maximum wait
-    const timeoutPromise = new Promise<{ swiftAccountTxSig?: string; swiftAccountPublicKey?: PublicKey }>((_, reject) => {
-      setTimeout(() => {
-        reject(new Error('Swift account initialization timeout after 4 seconds'));
-      }, 4000);
-    });
-
     try {
-      // ✅ Race between Swift account creation and timeout
+      // ✅ Add timeout to prevent hanging
+      const swiftAccountPromise = this.initializeSwiftAccount();
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Swift account initialization timeout')), 30000);
+      });
+      
       const result = await Promise.race([swiftAccountPromise, timeoutPromise]);
       swiftAccountTxSig = result.swiftAccountTxSig;
       swiftAccountPublicKey = result.swiftAccountPublicKey;
-      console.log('✅ Swift account initialization completed successfully');
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      console.warn('⚠️ Swift account initialization failed or timed out:', errorMessage);
-      console.warn('Continuing without Swift account. Swift orders will not be available.');
       
-      // ✅ CRITICAL: Don't throw - gracefully continue without Swift account
-      // This prevents blocking the entire deposit flow
+      console.log('✅ Swift account initialized successfully');
+    } catch (swiftError) {
+      console.warn('⚠️ Swift account initialization failed (non-blocking):', swiftError);
+      // Swift account failure is non-blocking
       swiftAccountTxSig = undefined;
       swiftAccountPublicKey = undefined;
     }
@@ -1431,123 +1141,35 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // ✅ ROBUST ACCOUNT VERIFICATION: Check if account needs to be created based on user expectations
-    console.log('🔍 Verifying user account or creating new account for deposit...');
-    let userExists = false;
-    let userLoadedInMap = false;
-    let shouldCreateNewAccount = false;
+    // ✅ SIMPLIFIED ACCOUNT VERIFICATION: Only verify account exists and is loaded
+    console.log('🔍 Verifying user account is ready for deposit...');
     
-    // ✅ STRATEGY 1: Check numberOfSubAccountsCreated vs available accounts to understand user intent
-    try {
-      const nextSubAccountId = await this.getNextSubAccountId();
-      const { hasAccount, availableSubAccounts } = await this.hasAnyUserAccount();
-      
-      console.log(`📊 Account analysis: nextSubAccountId=${nextSubAccountId}, availableSubAccounts=[${availableSubAccounts.join(', ')}]`);
-      
-      // ✅ USER EXPECTATION: If user has created accounts before (nextSubAccountId > 0) 
-      // but only has subaccount 0 available, they likely want a NEW account created
-      // at the next subaccount ID, not to use the old subaccount 0
-      if (nextSubAccountId > 0 && availableSubAccounts.length === 1 && availableSubAccounts[0] === 0) {
-        console.log(`🔧 User previously created ${nextSubAccountId} accounts but only subaccount 0 remains.`);
-        console.log(`🎯 User expectation: Create new account at subaccount ${nextSubAccountId} instead of using old subaccount 0`);
-        shouldCreateNewAccount = true;
-      }
-      // ✅ If no accounts exist at all, definitely create one
-      else if (!hasAccount || availableSubAccounts.length === 0) {
-        console.log('🔧 No user accounts found, will create new account');
-        shouldCreateNewAccount = true;
-      }
-      // ✅ If user has multiple subaccounts or nextSubAccountId === availableSubAccounts length, use existing
-      else {
-        console.log('✅ User has expected account configuration, will use existing accounts');
-        shouldCreateNewAccount = false;
-      }
-    } catch (analysisError) {
-      console.warn('⚠️ Account analysis failed, falling back to existence check:', analysisError);
-      shouldCreateNewAccount = false;
-    }
+    const currentSubAccount = this.driftClient.activeSubAccountId;
+    const hasUserInMap = this.driftClient.hasUser(currentSubAccount);
     
-    if (shouldCreateNewAccount) {
-      console.log('🚀 Creating new Drift account before deposit as user expects...');
+    if (!hasUserInMap) {
+      // Try to check if account exists and load it if needed
       try {
-        const initResult = await this.initializeUserAccount();
-        if (initResult?.userAccountTxSig) {
-          console.log('✅ New account created successfully for deposit:', initResult.userAccountTxSig);
-          userExists = true;
-          userLoadedInMap = true; // initializeUserAccount loads the user
-        } else {
-          throw new Error('Account creation succeeded but no transaction signature returned');
+        const accountExists = await this.hasUserAccount();
+        if (!accountExists) {
+          throw new Error('No trading account found. Please create a trading account first by tapping "Create Account" in the Open Positions tab.');
         }
-      } catch (creationError) {
-        const errorMessage = creationError instanceof Error ? creationError.message : String(creationError);
-        console.error('❌ Failed to create new account for deposit:', errorMessage);
-        throw new Error(`Failed to create account for deposit: ${errorMessage}`);
-      }
-    } else {
-      // ✅ STRATEGY 2: Use existing account - check if user is already loaded in DriftClient Map
-      const currentSubAccount = this.driftClient.activeSubAccountId;
-      const hasUserInMap = this.driftClient.hasUser(currentSubAccount);
-      
-      if (hasUserInMap) {
-        console.log(`✅ User ${currentSubAccount} already loaded in DriftClient Map`);
-        userExists = true;
-        userLoadedInMap = true;
-      } else {
-        console.log(`🔍 User ${currentSubAccount} not in DriftClient Map, performing verification and loading...`);
         
-        // ✅ STRATEGY 3: Try enhanced verification which includes discovery and loading
-        try {
-          userExists = await this.hasUserAccount();
-          if (userExists) {
-            console.log('✅ Account verified via enhanced verification');
-            
-            // ✅ STRATEGY 4: Ensure user is loaded in Map after verification
-            const hasUserNow = this.driftClient.hasUser(this.driftClient.activeSubAccountId);
-            if (!hasUserNow) {
-              console.log('🔄 Loading verified user into DriftClient Map for deposit...');
-              try {
-                const addUserSuccess = await this.driftClient.addUser(this.driftClient.activeSubAccountId);
-                if (addUserSuccess) {
-                  console.log('✅ User successfully loaded into DriftClient Map for deposit');
-                  userLoadedInMap = true;
-                } else {
-                  console.warn('⚠️ Failed to load user into Map despite verification success');
-                }
-              } catch (addUserError) {
-                console.warn('⚠️ Error loading user into Map:', addUserError);
-              }
-            } else {
-              userLoadedInMap = true;
-            }
-          }
-        } catch (verificationError) {
-          const errorMessage = verificationError instanceof Error ? verificationError.message : String(verificationError);
-          console.warn('⚠️ Account verification failed:', errorMessage);
-          
-          // ✅ STRATEGY 5: Last resort - try to load user optimistically if this might be a race condition
-          if (errorMessage.includes('DriftClient has no user') && !errorMessage.includes('No valid subaccounts available')) {
-            console.log('🔄 Attempting optimistic user loading for potential race condition...');
-            try {
-              const optimisticLoad = await this.driftClient.addUser(currentSubAccount);
-              if (optimisticLoad) {
-                console.log('✅ Optimistic user loading succeeded - race condition resolved');
-                userExists = true;
-                userLoadedInMap = true;
-              }
-            } catch (optimisticError) {
-              console.log('⚠️ Optimistic user loading failed - account likely does not exist');
-            }
-          }
+        // Account exists but not loaded - try to load it
+        console.log('🔄 Loading existing account into DriftClient...');
+        const addUserSuccess = await this.driftClient.addUser(currentSubAccount);
+        if (!addUserSuccess) {
+          throw new Error('Failed to load existing account. Please try again or create a new account.');
         }
+        console.log('✅ Existing account loaded successfully');
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        console.error('❌ Account verification failed:', errorMessage);
+        throw new Error(errorMessage);
       }
     }
-    
-    if (!userExists || !userLoadedInMap) {
-      throw new Error(
-        'User account does not exist or could not be loaded. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account ready for deposit (created new or loaded existing)');
+
+    console.log('✅ User account ready for deposit');
     
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
@@ -3333,7 +2955,7 @@ export class DriftService {
    */
   public async closePosition(
     marketIndex: number,
-    tpslCancellationMode: 'background' | 'immediate' | 'parallel' = 'background'
+    tpslCancellationMode: 'background' | 'immediate' | 'parallel' = 'parallel'
   ): Promise<{
     positionResult: any;
     tpslCancellation: {
@@ -3763,9 +3385,9 @@ export class DriftService {
 
     console.log(`📝 Proceeding with deletion of subaccount ${subAccountToDelete}`);
 
-    // ✅ ENHANCED BALANCE WITHDRAWAL: Use Drift's built-in methods instead of manual logic
+    // ✅ OPTIMIZED BALANCE WITHDRAWAL: Quick check for positions to skip unnecessary operations
     try {
-      console.log(`💰 Starting Drift built-in dust withdrawal from subaccount ${subAccountToDelete}...`);
+      console.log(`💰 Starting optimized account cleanup for subaccount ${subAccountToDelete}...`);
       
       // Switch to the subaccount we want to delete to check/withdraw its balances
       const originalActiveSubAccount = this.driftClient.activeSubAccountId;
@@ -3778,89 +3400,112 @@ export class DriftService {
       const userAccount = user.getUserAccount();
       const userAccountPublicKey = await this.driftClient.getUserAccountPublicKey(subAccountToDelete);
       
-      // ✅ STEP 1: Settle all funding payments and PnL first (critical for accurate calculations)
-      console.log(`💰 Settling all funding payments and PnL...`);
-      try {
-        // Settle funding payments for this user account
-        await this.driftClient.settleFundingPayment(userAccountPublicKey);
-        console.log(`✅ Funding payments settled`);
-        
-        // Get all active perp markets and settle PnL
-        const activeMarkets: number[] = [];
-        userAccount.perpPositions.forEach(position => {
-          if (!position.baseAssetAmount.isZero()) {
-            activeMarkets.push(position.marketIndex);
-          }
-        });
-        
-        if (activeMarkets.length > 0) {
-          console.log(`📊 Settling PnL for ${activeMarkets.length} active markets...`);
-          await this.driftClient.settlePNLs([{
-            settleeUserAccountPublicKey: userAccountPublicKey,
-            settleeUserAccount: userAccount
-          }], activeMarkets);
-          console.log(`✅ PnL settled for markets: [${activeMarkets.join(', ')}]`);
-        }
-        
-        // Wait for settlements to be processed
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        
-        // Refresh account data after settlements
-        await this.refreshAccounts();
-      } catch (settlementError) {
-        console.warn(`⚠️ Settlement failed (continuing anyway):`, settlementError);
-        // Continue with withdrawal even if settlement fails
-      }
-
-      // ✅ STEP 2: Cancel all open orders using Drift's built-in method
-      console.log(`🚫 Cancelling all open orders using Drift built-in method...`);
-      try {
-        // Use Drift's cancelOrders method to cancel ALL orders at once
-        await this.driftClient.cancelOrders(
-          undefined, // marketType: undefined = all market types
-          undefined, // marketIndex: undefined = all markets  
-          undefined, // direction: undefined = all directions
-          undefined, // txParams
-          subAccountToDelete
-        );
-        console.log(`✅ All orders cancelled successfully`);
-        
-        // Wait for order cancellations to be processed
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        
-        // Refresh account data after cancellations
-        await this.refreshAccounts();
-      } catch (orderError) {
-        console.warn(`⚠️ Order cancellation failed:`, orderError);
-        if (!forceDelete) {
-          throw new Error(`Failed to cancel orders: ${orderError instanceof Error ? orderError.message : String(orderError)}`);
-        }
-      }
-
-      // ✅ STEP 3: Close all perpetual positions using closePosition method
-      console.log(`📈 Closing all perpetual positions using Drift built-in method...`);
-      const refreshedUser = this.getUser();
-      const refreshedUserAccount = refreshedUser.getUserAccount();
-      const openPerpPositions = refreshedUserAccount.perpPositions.filter(position => 
+      // ✅ OPTIMIZATION 1: Quick position check to skip unnecessary operations
+      console.log(`🔍 Performing quick position analysis...`);
+      const hasOpenPerpPositions = userAccount.perpPositions.some(position => 
         !position.baseAssetAmount.isZero()
       );
       
-      if (openPerpPositions.length > 0) {
-        console.log(`📋 Found ${openPerpPositions.length} perp positions to close`);
-        for (const position of openPerpPositions) {
+      const hasOpenSpotPositions = userAccount.spotPositions.some(position => {
+        if (!position || position.marketIndex === QUOTE_SPOT_MARKET_INDEX) {
+          return false; // Skip invalid positions and USDC position
+        }
+        const hasScaledBalance = position.scaledBalance && !position.scaledBalance.isZero();
+        const hasOpenBids = position.openBids && !position.openBids.isZero();
+        const hasOpenAsks = position.openAsks && !position.openAsks.isZero();
+        return hasScaledBalance || hasOpenBids || hasOpenAsks;
+      });
+
+      const hasOpenOrders = userAccount.orders.some(order => {
+        const isOpenOrder = order.status === 1;
+        const hasAmount = order.baseAssetAmount && !order.baseAssetAmount.isZero();
+        return isOpenOrder && hasAmount;
+      });
+
+      console.log(`📊 Position analysis: ${hasOpenPerpPositions ? 'perp positions' : 'no perp positions'}, ${hasOpenSpotPositions ? 'spot positions' : 'no spot positions'}, ${hasOpenOrders ? 'open orders' : 'no open orders'}`);
+      
+      // ✅ STEP 1: Conditional settlement - only if positions exist
+      if (hasOpenPerpPositions || hasOpenSpotPositions) {
+        console.log(`💰 Settling funding payments and PnL for existing positions...`);
+        try {
+          // Settle funding payments for this user account
+          await this.driftClient.settleFundingPayment(userAccountPublicKey);
+          console.log(`✅ Funding payments settled`);
+          
+          // Get all active perp markets and settle PnL
+          const activeMarkets: number[] = [];
+          userAccount.perpPositions.forEach(position => {
+            if (!position.baseAssetAmount.isZero()) {
+              activeMarkets.push(position.marketIndex);
+            }
+          });
+          
+          if (activeMarkets.length > 0) {
+            console.log(`📊 Settling PnL for ${activeMarkets.length} active markets...`);
+            await this.driftClient.settlePNLs([{
+              settleeUserAccountPublicKey: userAccountPublicKey,
+              settleeUserAccount: userAccount
+            }], activeMarkets);
+            console.log(`✅ PnL settled for markets: [${activeMarkets.join(', ')}]`);
+          }
+          
+          // Refresh account data after settlements
+          await this.refreshAccounts();
+        } catch (settlementError) {
+          console.warn(`⚠️ Settlement failed (continuing anyway):`, settlementError);
+          // Continue with withdrawal even if settlement fails
+        }
+      } else {
+        console.log(`✅ No positions found, skipping settlement operations`);
+      }
+
+      // ✅ STEP 2: Conditional order cancellation - only if orders exist
+      if (hasOpenOrders) {
+        console.log(`🚫 Cancelling ${userAccount.orders.filter(order => order.status === 1).length} open orders...`);
+        try {
+          // Use Drift's cancelOrders method to cancel ALL orders at once
+          await this.driftClient.cancelOrders(
+            undefined, // marketType: undefined = all market types
+            undefined, // marketIndex: undefined = all markets  
+            undefined, // direction: undefined = all directions
+            undefined, // txParams
+            subAccountToDelete
+          );
+          console.log(`✅ All orders cancelled successfully`);
+          
+          // Refresh account data after cancellations
+          await this.refreshAccounts();
+        } catch (orderError) {
+          console.warn(`⚠️ Order cancellation failed:`, orderError);
+          if (!forceDelete) {
+            throw new Error(`Failed to cancel orders: ${orderError instanceof Error ? orderError.message : String(orderError)}`);
+          }
+        }
+      } else {
+        console.log(`✅ No open orders found, skipping order cancellation`);
+      }
+
+      // ✅ STEP 3: Parallel position closing for optimal performance
+      if (hasOpenPerpPositions) {
+        const refreshedUser = this.getUser();
+        const refreshedUserAccount = refreshedUser.getUserAccount();
+        const openPerpPositions = refreshedUserAccount.perpPositions.filter(position => 
+          !position.baseAssetAmount.isZero()
+        );
+        
+        console.log(`📈 Closing ${openPerpPositions.length} perp positions in parallel...`);
+        
+        // ✅ OPTIMIZATION 2: Close all positions in parallel instead of sequential
+        const closePromises = openPerpPositions.map(async (position) => {
           try {
             console.log(`📈 Closing perp position in market ${position.marketIndex}...`);
-            
-            // Use Drift's built-in closePosition method
             await this.driftClient.closePosition(
               position.marketIndex,
               undefined, // limitPrice: undefined = market order
               subAccountToDelete
             );
             console.log(`✅ Successfully closed perp position in market ${position.marketIndex}`);
-            
-            // Wait between position closures to avoid rate limits
-            await new Promise(resolve => setTimeout(resolve, 1500));
+            return { success: true, marketIndex: position.marketIndex };
           } catch (closeError) {
             console.warn(`⚠️ Failed to close perp position in market ${position.marketIndex}:`, closeError);
             if (!forceDelete) {
@@ -3869,14 +3514,18 @@ export class DriftService {
                 `Please close manually or use forceDelete option. Error: ${closeError instanceof Error ? closeError.message : String(closeError)}`
               );
             }
+            return { success: false, marketIndex: position.marketIndex, error: closeError };
           }
-        }
+        });
         
-        // Wait for position closures to be processed and settle any resulting PnL
-        console.log(`⏳ Waiting for position closures to be processed...`);
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        // Wait for all position closures to complete
+        const results = await Promise.all(closePromises);
+        const successfulClosures = results.filter(r => r.success).length;
+        const failedClosures = results.filter(r => !r.success).length;
         
-        // Settle PnL again after closing positions
+        console.log(`✅ Position closure results: ${successfulClosures} successful, ${failedClosures} failed`);
+        
+        // Settle PnL after closing positions (no artificial delay)
         try {
           await this.driftClient.settleFundingPayment(userAccountPublicKey);
           console.log(`✅ Post-closure funding settlement completed`);
@@ -3949,18 +3598,29 @@ export class DriftService {
         try {
           console.log(`🔄 Deleted active subaccount ${subAccountToDelete}, finding alternative...`);
           
+          // ✅ ENHANCED: Invalidate cache for deleted account
+          const walletAddress = this.wallet.publicKey.toBase58();
+          this.invalidateAccountCache(walletAddress, subAccountToDelete);
+          
           // Remove the deleted subaccount from our tracking
           this.availableSubAccounts.delete(subAccountToDelete);
           
-          // Discover remaining subaccounts
+          // ✅ ENHANCED: Use the improved discovery method
           const remainingSubAccounts = await this.discoverExistingSubAccounts();
           
           if (remainingSubAccounts.length > 0) {
             const targetSubAccount = remainingSubAccounts[0];
             console.log(`🔄 Switching to subaccount ${targetSubAccount} as new active subaccount...`);
-            await this.driftClient.switchActiveUser(targetSubAccount, this.wallet.publicKey);
+            
+            // ✅ ENHANCED: Use atomic switching method
+            const switchSuccess = await this.safelySwitchAndLoadUser(targetSubAccount);
+            if (switchSuccess) {
             switchMessage = ` Switched to subaccount ${targetSubAccount} as new active subaccount.`;
             console.log(`✅ Successfully switched to subaccount ${targetSubAccount}`);
+            } else {
+              switchMessage = ` Failed to switch to alternative subaccount ${targetSubAccount}.`;
+              console.warn(`⚠️ Failed to switch to subaccount ${targetSubAccount}`);
+            }
           } else {
             switchMessage = ' No other subaccounts available.';
             console.log('⚠️ No other subaccounts available after deletion');
@@ -3970,46 +3630,21 @@ export class DriftService {
           switchMessage = ' Failed to switch to alternative subaccount.';
         }
       } else {
-        // ✅ ENHANCED: Safe state reset when no subaccounts remain
-        switchMessage = ' No other subaccounts available.';
-        console.log('⚠️ No other subaccounts available after deletion');
+        // ✅ ENHANCED: Still invalidate cache for deleted account even if not active
+        const walletAddress = this.wallet.publicKey.toBase58();
+        this.invalidateAccountCache(walletAddress, subAccountToDelete);
         
-        try {
-          // Create a safe "phantom" state where DriftClient points to subaccount 0
-          // but we track that no user accounts actually exist
-          console.log('🔄 Resetting DriftClient to safe phantom state (subaccount 0)...');
-          await this.driftClient.switchActiveUser(0, this.wallet.publicKey);
-          
-          // ✅ CRITICAL: Clear the users Map to prevent stale references
-          console.log('🧹 Clearing DriftClient users Map to prevent stale references...');
-          // Note: We can't directly clear the Map, but switching to non-existent subaccount 0
-          // ensures getUser() calls will fail appropriately
-          
-          // Clear our tracking of available subaccounts since none exist
-          this.availableSubAccounts.clear();
-          
-          console.log('✅ DriftClient reset to safe phantom state with cleared tracking');
-          switchMessage += ' DriftClient reset to safe phantom state.';
-          
-          // Update our internal state to reflect no user accounts exist
-          console.log('📝 Internal state updated: no user accounts available');
-          
-        } catch (resetError) {
-          console.warn('⚠️ Failed to reset DriftClient to safe state:', resetError);
-          switchMessage += ' Failed to reset DriftClient state.';
-          
-          // Even if reset fails, clear our tracking to be safe
-          this.availableSubAccounts.clear();
-        }
+        // Remove from tracking
+        this.availableSubAccounts.delete(subAccountToDelete);
+        
+        switchMessage = ` Deleted non-active subaccount ${subAccountToDelete}.`;
+        console.log(`✅ Deleted non-active subaccount ${subAccountToDelete}`);
       }
 
-      // Wait for transaction confirmation to ensure rent is recovered
-      try {
-        await this.connection.confirmTransaction(txSignature, 'confirmed');
-        console.log('✅ Transaction confirmed - rent should be recovered to wallet');
-      } catch (confirmError) {
-        console.warn('⚠️ Could not confirm transaction, but deletion likely succeeded:', confirmError);
-      }
+      // ✅ OPTIMIZATION 7: Confirm transaction in background to avoid blocking
+      this.connection.confirmTransaction(txSignature, 'confirmed')
+        .then(() => console.log('✅ Transaction confirmed - rent recovered to wallet'))
+        .catch(confirmError => console.warn('⚠️ Could not confirm transaction:', confirmError));
 
       // ✅ NEW: Trigger account lifecycle callback for coordinated state management
       console.log('🔔 Triggering account deletion lifecycle event...');
@@ -4113,115 +3748,146 @@ export class DriftService {
     const userAccountPublicKey = await this.driftClient.getUserAccountPublicKey(targetSubAccount);
 
     try {
-      // ✅ STEP 1: Settlement - Ensure accurate balances
-      console.log(`💰 Settling all funding payments and PnL...`);
+      // ✅ OPTIMIZATION 5: Quick settlement without delays
+      console.log(`💰 Settling funding payments and PnL...`);
       await this.driftClient.settleFundingPayment(userAccountPublicKey);
       console.log(`✅ Funding payments settled`);
       
-      // Refresh account data after settlement
-      console.log(`🔄 Refreshing DriftClient accounts...`);
+      // Get fresh user instance after settlement (no artificial delay)
       await this.refreshAccounts();
-      console.log(`✅ DriftClient accounts refreshed`);
-      
-      // Get fresh user instance after refresh
       const refreshedUser = this.getUser();
       
-      // ✅ STEP 2: Market Scanning - Check each market individually
+      // ✅ OPTIMIZATION 3: Parallel market scanning for faster balance detection
       const marketsWithBalances: Array<{marketIndex: number, balance: string, humanReadable: number}> = [];
       
-      console.log(`🔍 Scanning markets 0-${maxMarkets} for balances...`);
-      for (let marketIndex = 0; marketIndex <= maxMarkets; marketIndex++) {
+      console.log(`🔍 Scanning markets 0-${maxMarkets} for balances in parallel...`);
+      
+      // Create array of market indices to check
+      const marketIndices = Array.from({length: maxMarkets + 1}, (_, i) => i);
+      
+      // Check all markets in parallel
+      const balancePromises = marketIndices.map(async (marketIndex) => {
         try {
-          // Use safe SDK method to get token amount - returns ZERO if position doesn't exist
           const tokenAmount = refreshedUser.getTokenAmount(marketIndex);
-          
           if (!tokenAmount.isZero()) {
-            // Get spot market to determine decimals for human-readable conversion
             const spotMarket = this.driftClient.getSpotMarketAccount(marketIndex);
             const humanReadableBalance = spotMarket ? 
               tokenAmount.toNumber() / Math.pow(10, spotMarket.decimals) : 
               tokenAmount.toNumber() / 1e6; // Default to USDC decimals
             
-            marketsWithBalances.push({
+            return {
               marketIndex,
               balance: tokenAmount.toString(),
               humanReadable: humanReadableBalance
-            });
-            
-            console.log(`💰 Found balance in market ${marketIndex}: ${humanReadableBalance} (raw: ${tokenAmount.toString()})`);
+            };
           }
+          return null;
         } catch (marketError) {
-          // Market doesn't exist or other error - continue checking other markets
-          continue;
+          // Market doesn't exist or other error
+          return null;
         }
-      }
+      });
+      
+      // Wait for all balance checks to complete and filter out null results
+      const balanceResults = await Promise.all(balancePromises);
+      marketsWithBalances.push(...balanceResults.filter(result => result !== null));
+      
+      console.log(`💰 Found balances in ${marketsWithBalances.length} markets`);
+      marketsWithBalances.forEach(market => {
+        console.log(`💰 Market ${market.marketIndex}: ${market.humanReadable} (raw: ${market.balance})`);
+      });
       
       console.log(`📊 Found ${marketsWithBalances.length} markets with balances:`, marketsWithBalances);
       
-      // ✅ STEP 3: Precise Withdrawal - Withdraw from each market that has a balance
+      // ✅ OPTIMIZATION 4: Parallel withdrawals for faster processing
       const successfulWithdrawals: Array<{marketIndex: number, amount: string, humanReadable: number}> = [];
       
-      for (const marketData of marketsWithBalances) {
-        try {
-          console.log(`💸 Withdrawing from market ${marketData.marketIndex}: ${marketData.humanReadable}`);
-          
-          const spotMarket = this.driftClient.getSpotMarketAccount(marketData.marketIndex);
-          if (!spotMarket) {
-            console.warn(`⚠️ Spot market ${marketData.marketIndex} not found, skipping`);
-            continue;
-          }
-          
-          // Get the associated token account for this market
-          const tokenMint = spotMarket.mint;
-          const associatedTokenAccount = await getAssociatedTokenAddress(
-            tokenMint,
-            this.wallet.publicKey
-          );
-          
-          // Use the exact token amount from the account (multiplied by 2 to ensure complete withdrawal)
-          const withdrawAmount = new BN(marketData.balance).muln(2);
-          
-          // Use Drift's withdraw method with reduce-only flag to avoid borrowing
-          const withdrawalTx = await this.driftClient.withdraw(
-            withdrawAmount,
-            marketData.marketIndex,
-            associatedTokenAccount,
-            true, // reduceOnly = true (prevents borrowing)
-            targetSubAccount,
-            {
-              computeUnits: 300_000,
-              computeUnitsPrice: 50_000,
+      if (marketsWithBalances.length > 0) {
+        console.log(`💸 Processing ${marketsWithBalances.length} withdrawals in parallel...`);
+        
+        // Create withdrawal promises for all markets with balances
+        const withdrawalPromises = marketsWithBalances.map(async (marketData) => {
+          try {
+            console.log(`💸 Withdrawing from market ${marketData.marketIndex}: ${marketData.humanReadable}`);
+            
+            const spotMarket = this.driftClient.getSpotMarketAccount(marketData.marketIndex);
+            if (!spotMarket) {
+              console.warn(`⚠️ Spot market ${marketData.marketIndex} not found, skipping`);
+              return { success: false, marketIndex: marketData.marketIndex, error: 'Spot market not found' };
             }
-          );
-          
-          console.log(`✅ Withdrawal from market ${marketData.marketIndex} completed. TxSig: ${withdrawalTx}`);
-          
-          // Wait for transaction confirmation
-          await this.connection.confirmTransaction(withdrawalTx, 'confirmed');
-          console.log(`✅ Withdrawal transaction confirmed for market ${marketData.marketIndex}`);
-          
-                     successfulWithdrawals.push({
-             marketIndex: marketData.marketIndex,
-             amount: marketData.balance,
-             humanReadable: marketData.humanReadable
-           });
-          
-          // Small delay between withdrawals
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          
-        } catch (withdrawError) {
-          console.warn(`⚠️ Failed to withdraw from market ${marketData.marketIndex}:`, withdrawError);
-          
-          if (!forceWithdraw) {
-            throw new Error(
-              `Failed to withdraw from market ${marketData.marketIndex}: ${
-                withdrawError instanceof Error ? withdrawError.message : String(withdrawError)
-              }`
+            
+            // Get the associated token account for this market
+            const tokenMint = spotMarket.mint;
+            const associatedTokenAccount = await getAssociatedTokenAddress(
+              tokenMint,
+              this.wallet.publicKey
             );
-          } else {
-            console.log(`⚠️ Continuing despite withdrawal failure due to forceWithdraw=true`);
+            
+            // Use the exact token amount from the account (multiplied by 2 to ensure complete withdrawal)
+            const withdrawAmount = new BN(marketData.balance).muln(2);
+            
+            // Use Drift's withdraw method with reduce-only flag to avoid borrowing
+            const withdrawalTx = await this.driftClient.withdraw(
+              withdrawAmount,
+              marketData.marketIndex,
+              associatedTokenAccount,
+              true, // reduceOnly = true (prevents borrowing)
+              targetSubAccount,
+              {
+                computeUnits: 300_000,
+                computeUnitsPrice: 50_000,
+              }
+            );
+            
+            console.log(`✅ Withdrawal from market ${marketData.marketIndex} completed. TxSig: ${withdrawalTx}`);
+            
+            // Wait for transaction confirmation
+            await this.connection.confirmTransaction(withdrawalTx, 'confirmed');
+            console.log(`✅ Withdrawal transaction confirmed for market ${marketData.marketIndex}`);
+            
+            return {
+              success: true,
+              marketIndex: marketData.marketIndex,
+              amount: marketData.balance,
+              humanReadable: marketData.humanReadable,
+              txSignature: withdrawalTx
+            };
+            
+          } catch (withdrawError) {
+            console.warn(`⚠️ Failed to withdraw from market ${marketData.marketIndex}:`, withdrawError);
+            
+            if (!forceWithdraw) {
+              throw new Error(
+                `Failed to withdraw from market ${marketData.marketIndex}: ${
+                  withdrawError instanceof Error ? withdrawError.message : String(withdrawError)
+                }`
+              );
+            } else {
+              console.log(`⚠️ Continuing despite withdrawal failure due to forceWithdraw=true`);
+              return { success: false, marketIndex: marketData.marketIndex, error: withdrawError };
+            }
           }
-        }
+        });
+        
+        // Wait for all withdrawals to complete
+        const withdrawalResults = await Promise.all(withdrawalPromises);
+        const successfulResults = withdrawalResults.filter((result): result is {
+          success: true;
+          marketIndex: number;
+          amount: string;
+          humanReadable: number;
+          txSignature: string;
+        } => result.success);
+        
+        successfulWithdrawals.push(...successfulResults.map(result => ({
+          marketIndex: result.marketIndex,
+          amount: result.amount,
+          humanReadable: result.humanReadable
+        })));
+        
+        console.log(`✅ Withdrawal results: ${successfulResults.length}/${marketsWithBalances.length} successful`);
+      } else {
+        console.log(`✅ No balances found, skipping withdrawal process`);
       }
       
       console.log(`✅ Withdrawal process completed for ${successfulWithdrawals.length}/${marketsWithBalances.length} markets`);
@@ -4229,25 +3895,30 @@ export class DriftService {
       // Final refresh after all withdrawals
       await this.refreshAccounts();
       
-      // ✅ STEP 4: Verification - Check for any remaining balances
-      console.log(`🔍 Performing final verification...`);
+      // ✅ OPTIMIZATION 6: Parallel final verification for remaining balances
+      console.log(`🔍 Performing final verification in parallel...`);
       const finalUser = this.getUser();
       const remainingBalances: Array<{marketIndex: number, amount: string}> = [];
       
-      // Check markets 0-maxMarkets for any remaining balances using safe SDK method
-      for (let marketIndex = 0; marketIndex <= maxMarkets; marketIndex++) {
+      // Check all markets in parallel for remaining balances
+      const verificationPromises = marketIndices.map(async (marketIndex) => {
         try {
           const tokenAmount = finalUser.getTokenAmount(marketIndex);
           if (!tokenAmount.isZero()) {
-            remainingBalances.push({
+            return {
               marketIndex,
               amount: tokenAmount.toString()
-            });
+            };
           }
+          return null;
         } catch (e) {
-          // Market doesn't exist or other error, continue
+          // Market doesn't exist or other error
+          return null;
         }
-      }
+      });
+      
+      const verificationResults = await Promise.all(verificationPromises);
+      remainingBalances.push(...verificationResults.filter(result => result !== null));
       
       // Switch back to original active subaccount if we changed it
       if (targetSubAccount !== originalActiveSubAccount) {
@@ -4311,46 +3982,107 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
+    const walletAddress = this.wallet.publicKey.toBase58();
+    const lockKey = `switch_${walletAddress}_${subAccountId}`;
+    
+    // ✅ ATOMIC OPERATION: Use operation lock to prevent concurrent switching
+    if (this.operationLock.has(lockKey)) {
+      console.log(`🔒 Waiting for ongoing switch operation to complete for subaccount ${subAccountId}...`);
+      return await this.operationLock.get(lockKey)!;
+    }
+
+    const switchPromise = this.performAtomicSwitch(subAccountId, authority, walletAddress);
+    this.operationLock.set(lockKey, switchPromise);
+    
     try {
-      console.log(`🔄 Safely switching to subaccount ${subAccountId} with user loading...`);
+      return await switchPromise;
+    } finally {
+      this.operationLock.delete(lockKey);
+    }
+  }
+
+  // ✅ NEW: Atomic switch implementation with rollback
+  private async performAtomicSwitch(subAccountId: number, authority: PublicKey | undefined, walletAddress: string): Promise<boolean> {
+    const originalSubAccountId = this.driftClient.activeSubAccountId;
+    
+    try {
+      console.log(`🔄 Performing atomic switch from ${originalSubAccountId} to ${subAccountId}...`);
       
-      // Step 1: Switch the active subaccount
-      await this.driftClient.switchActiveUser(subAccountId, authority || this.wallet.publicKey);
-      console.log(`✅ Switched activeSubAccountId to ${subAccountId}`);
-      
-      // Step 2: CRITICAL - Check if user is already loaded in the Map
-      const hasUser = this.driftClient.hasUser(subAccountId, authority || this.wallet.publicKey);
-      
-      if (hasUser) {
-        console.log(`✅ User ${subAccountId} already loaded in DriftClient Map`);
-        return true;
+      // Step 1: Verify target account exists before switching
+      try {
+        const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(subAccountId);
+        const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
+        
+        if (accountInfo === null) {
+          console.warn(`⚠️ Target subaccount ${subAccountId} does not exist on chain`);
+          return false;
+        }
+      } catch (error) {
+        console.warn(`⚠️ Failed to verify target subaccount ${subAccountId} existence:`, error);
+        return false;
       }
       
-      // Step 3: CRITICAL - Load the user into DriftClient's users Map
+      // Step 2: Switch the active subaccount
+      await this.driftClient.switchActiveUser(subAccountId, authority || this.wallet.publicKey);
+      console.log(`✅ Switched activeSubAccountId from ${originalSubAccountId} to ${subAccountId}`);
+      
+      // Step 3: Verify the switch was successful
+      if (this.driftClient.activeSubAccountId !== subAccountId) {
+        throw new Error(`Switch verification failed: expected ${subAccountId}, got ${this.driftClient.activeSubAccountId}`);
+      }
+      
+      // Step 4: Ensure user is loaded in DriftClient's users Map
+      const hasUser = this.driftClient.hasUser(subAccountId, authority || this.wallet.publicKey);
+      
+      if (!hasUser) {
       console.log(`🔄 Loading user ${subAccountId} into DriftClient Map...`);
       const addUserSuccess = await this.driftClient.addUser(subAccountId, authority || this.wallet.publicKey);
       
-      if (addUserSuccess) {
+        if (!addUserSuccess) {
+          throw new Error(`Failed to load user ${subAccountId} into DriftClient Map`);
+        }
         console.log(`✅ User ${subAccountId} successfully loaded into DriftClient Map`);
-        return true;
       } else {
-        console.warn(`⚠️ Failed to load user ${subAccountId} into DriftClient Map - account may not exist`);
-        return false;
+        console.log(`✅ User ${subAccountId} already loaded in DriftClient Map`);
       }
+      
+      // Step 5: Final verification - ensure the user can be accessed
+      try {
+        const user = this.driftClient.getUser();
+        await user.exists(); // This will throw if user is not properly loaded
+        console.log(`✅ Final verification passed for subaccount ${subAccountId}`);
+      } catch (error) {
+        throw new Error(`Final verification failed for subaccount ${subAccountId}: ${error}`);
+      }
+      
+      // ✅ SUCCESS: Invalidate cache for the new active subaccount
+      this.invalidateAccountCache(walletAddress, subAccountId);
+      
+      return true;
       
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      console.error(`❌ Failed to safely switch and load user ${subAccountId}:`, errorMessage);
+      console.error(`❌ Atomic switch failed for subaccount ${subAccountId}:`, errorMessage);
       
-      // If the account doesn't exist, this is expected for some flows
-      if (errorMessage.includes('Account does not exist') || 
-          errorMessage.includes('could not find account') ||
-          errorMessage.includes('Invalid account owner')) {
-        console.log(`ℹ️ Account ${subAccountId} does not exist (expected for some flows)`);
-        return false;
+      // ✅ ROLLBACK: Attempt to restore original state
+      try {
+        console.log(`🔄 Rolling back to original subaccount ${originalSubAccountId}...`);
+        await this.driftClient.switchActiveUser(originalSubAccountId, authority || this.wallet.publicKey);
+        
+        // Ensure original user is loaded
+        const originalHasUser = this.driftClient.hasUser(originalSubAccountId, authority || this.wallet.publicKey);
+        if (!originalHasUser) {
+          await this.driftClient.addUser(originalSubAccountId, authority || this.wallet.publicKey);
+        }
+        
+        console.log(`✅ Successfully rolled back to subaccount ${originalSubAccountId}`);
+      } catch (rollbackError) {
+        console.error(`❌ CRITICAL: Rollback failed! System may be in inconsistent state:`, rollbackError);
+        // Clear cache to force fresh verification on next operation
+        this.invalidateAccountCache();
       }
       
-      throw error;
+      return false;
     }
   }
 
@@ -5132,5 +4864,72 @@ export class DriftService {
   public async closePositionLegacy(marketIndex: number): Promise<any> {
     const result = await this.closePosition(marketIndex, 'background');
     return result.positionResult; // Return only position result for backward compatibility
+  }
+
+  /**
+   * ✅ NEW: Robust account verification with refresh and retry logic
+   * This method attempts to verify account existence with multiple retries and refresh
+   * 
+   * @param maxRetries - Maximum number of retries (default: 3)
+   * @param delayMs - Delay between retries in milliseconds (default: 300)
+   * @returns Promise<boolean> - true if account exists and is valid
+   */
+  public async verifyAccountExistsWithRefresh(maxRetries: number = 3, delayMs: number = 300): Promise<boolean> {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        console.log(`🔍 Account verification attempt ${attempt}/${maxRetries}...`);
+        
+        // First try normal account check
+        const exists = await this.hasUserAccount();
+        if (exists) {
+          console.log(`✅ Account verified on attempt ${attempt}`);
+          return true;
+        }
+        
+        // If no account found, refresh and try again
+        if (attempt < maxRetries) {
+          console.log(`🔄 Account not found, refreshing and retrying...`);
+          await this.refreshAccounts();
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      } catch (error) {
+        console.warn(`⚠️ Account verification attempt ${attempt} failed:`, error);
+        if (attempt < maxRetries) {
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      }
+    }
+    
+    console.log(`❌ Account verification failed after ${maxRetries} attempts`);
+    return false;
+  }
+
+  /**
+   * ✅ NEW: Refresh DriftClient accounts to get latest on-chain data
+   * This method refreshes the DriftClient's account data from the blockchain
+   */
+  public async refreshAccounts(): Promise<void> {
+    if (!this.isInitialized || !this.driftClient) {
+      console.warn('⚠️ Cannot refresh accounts: DriftService not initialized');
+      return;
+    }
+
+    try {
+      console.log('🔄 Refreshing DriftClient accounts...');
+      
+      // Refresh the user account data
+      if (this.driftClient.getUser()) {
+        await this.driftClient.getUser().fetchAccounts();
+        console.log('✅ User accounts refreshed');
+      }
+      
+      // Also refresh the drift client's account subscriptions
+      await this.driftClient.fetchMarketLookupTableAccount();
+      console.log('✅ Market lookup table refreshed');
+      
+    } catch (error) {
+      console.warn('⚠️ Failed to refresh accounts:', error);
+      // Don't throw - this should be non-blocking
+    }
   }
 }

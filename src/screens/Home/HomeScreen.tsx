@@ -22,7 +22,7 @@ import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer, AccountCreationDrawer } from './components';
 import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
@@ -30,6 +30,7 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -66,6 +67,9 @@ export default function HomeScreen() {
   // State for cash details drawer
   const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
 
+  // State for account creation drawer
+  const [isAccountCreationDrawerVisible, setIsAccountCreationDrawerVisible] = useState(false);
+
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -80,6 +84,20 @@ export default function HomeScreen() {
   
   // Track if this is initial app startup (first time loading) vs subsequent refreshes
   const [isInitialAppLoad, setIsInitialAppLoad] = useState(true);
+
+  // Account creation state
+  const [accountCreationState, setAccountCreationState] = useState<{
+    isCreating: boolean;
+    step: 'idle' | 'validating' | 'creating' | 'verifying' | 'completed';
+    error: string | null;
+  }>({
+    isCreating: false,
+    step: 'idle',
+    error: null,
+  });
+
+  // Get SOL balance from Redux
+  const solBalance = useAppSelector(state => state.portfolio.solBalance) || 0;
 
   // Toast functions to pass down to components
   const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
@@ -151,7 +169,6 @@ export default function HomeScreen() {
     heliusError,
     birdeyeError,
     totalPortfolioValue,
-    solBalance,
     solPrice,
     perpBalance,
     perpBalanceLoading,
@@ -612,6 +629,106 @@ export default function HomeScreen() {
     }
   };
 
+  // Show account creation drawer
+  const handleShowAccountCreationDrawer = useCallback(() => {
+    setIsAccountCreationDrawerVisible(true);
+  }, []);
+
+  // Close account creation drawer
+  const handleCloseAccountCreationDrawer = useCallback(() => {
+    setIsAccountCreationDrawerVisible(false);
+  }, []);
+
+  // Account creation handler (called from drawer)
+  const handleCreateAccount = useCallback(async (): Promise<boolean> => {
+    try {
+      // Validate SOL balance first
+      if (solBalance < 0.035) {
+        return false;
+      }
+
+      setAccountCreationState({ isCreating: true, step: 'validating', error: null });
+
+      // Step 1: Validation
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Step 2: Creating account
+      setAccountCreationState(prev => ({ ...prev, step: 'creating' }));
+
+      // Get the active drift service
+      const activeDriftService = unifiedDriftManager.getDriftService();
+      if (!activeDriftService) {
+        throw new Error('Trading service not available. Please try again.');
+      }
+
+      // ✅ ENHANCED: Set up callback for automatic coordination completion
+      const coordinationPromise = new Promise<boolean>((resolve, reject) => {
+        const callback = (success: boolean, error?: any) => {
+          unifiedDriftManager.removeAccountCreationCallback(callback);
+          if (success) {
+            resolve(true);
+          } else {
+            reject(error || new Error('Account creation coordination failed'));
+          }
+        };
+        unifiedDriftManager.setAccountCreationCallback(callback);
+      });
+
+      // Create the account using drift service (this will trigger automatic coordination)
+      const accountResult = await activeDriftService.initializeUserAccount();
+      console.log('✅ Account creation result:', accountResult);
+
+      if (accountResult?.userAccountTxSig) {
+        // Step 3: Verification - wait for automatic coordination
+        setAccountCreationState(prev => ({ ...prev, step: 'verifying' }));
+
+        // ✅ IMPROVED: Wait for automatic coordination instead of manual refresh
+        await coordinationPromise;
+
+        // Success
+        setAccountCreationState({ isCreating: false, step: 'completed', error: null });
+        
+        // Close the drawer and show success toast
+        setIsAccountCreationDrawerVisible(false);
+        showToast('Trading account created successfully! You can now deposit and trade.', false, false, true);
+
+        return true;
+      } else {
+        throw new Error('Account creation failed - no transaction signature returned');
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      setAccountCreationState({
+        isCreating: false,
+        step: 'idle',
+        error: errorMessage
+      });
+
+      // Smart error handling with toast
+      if (errorMessage.includes('insufficient')) {
+        showToast('Insufficient SOL for account creation. You need 0.035 SOL (refundable).', true);
+      } else if (errorMessage.includes('network')) {
+        showToast('Network error. Please check your connection and try again.', true);
+      } else if (errorMessage.includes('coordination')) {
+        showToast('Account created but setup incomplete. Please refresh the app.', true);
+      } else {
+        showToast(`Account creation failed: ${errorMessage}`, true);
+      }
+
+      return false;
+    }
+  }, [solBalance, showToast]);
+
+  // Step description helper
+  const getAccountCreationStepDescription = (step: string): string => {
+    switch (step) {
+      case 'validating': return 'Checking requirements...';
+      case 'creating': return 'Creating account (0.035 SOL)...';
+      case 'verifying': return 'Finalizing setup...';
+      default: return 'Processing...';
+    }
+  };
+
   const handleCashPress = () => {
     setIsCashDrawerVisible(true);
   };
@@ -930,6 +1047,11 @@ export default function HomeScreen() {
                 getClosingStatusForPosition={getClosingStatusForPosition}
                 onDismissClosingStatus={handleDismissClosingStatus}
                 onRefreshClosingStatus={handleRefreshClosingStatus}
+                // NEW: Account creation props
+                onCreateAccount={handleShowAccountCreationDrawer}
+                isCreatingAccount={accountCreationState.isCreating}
+                accountCreationStep={getAccountCreationStepDescription(accountCreationState.step)}
+                solBalance={solBalance}
               />
             </Animated.View>
           </ScrollView>
@@ -1025,6 +1147,16 @@ export default function HomeScreen() {
         formatUsd={formatUsd}
         getProfitColor={getProfitColor}
         getProfitPrefix={getProfitPrefix}
+      />
+
+      {/* Account Creation Drawer */}
+      <AccountCreationDrawer
+        visible={isAccountCreationDrawerVisible}
+        onClose={handleCloseAccountCreationDrawer}
+        onContinue={handleCreateAccount}
+        solBalance={solBalance}
+        isCreating={accountCreationState.isCreating}
+        creationStep={getAccountCreationStepDescription(accountCreationState.step)}
       />
     </View>
   );

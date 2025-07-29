@@ -108,8 +108,12 @@ const CustomToast: React.FC<CustomToastProps> = ({
         textShimmerAnimation.stop();
         dotsAnimation.stop();
       };
+    } else {
+      // ✅ FIX: Reset animations when loading stops
+      textShimmerAnim.setValue(0);
+      dotsAnim.setValue(0);
     }
-  }, [showLoading]);
+  }, [showLoading, textShimmerAnim, dotsAnim]);
 
   useEffect(() => {
     if (isVisible) {

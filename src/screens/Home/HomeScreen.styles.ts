@@ -944,6 +944,14 @@ export const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
+  // Additional button states for account creation
+  loadingButton: {
+    opacity: 0.8,
+  },
+  disabledButton: {
+    opacity: 0.6,
+    backgroundColor: COLORS.greyDark,
+  },
   // Blur view style for backdrop blur
   buttonBlurView: {
     position: 'absolute',

@@ -59,6 +59,11 @@ interface HoldingsProps {
   getClosingStatusForPosition: (marketIndex: number) => 'closing' | 'processing' | 'finalizing' | 'updating' | undefined;
   onDismissClosingStatus: () => void;
   onRefreshClosingStatus: () => Promise<void>;
+  // NEW: Account creation props
+  onCreateAccount: () => void;
+  isCreatingAccount: boolean;
+  accountCreationStep?: string;
+  solBalance: number;
 }
 
 export const Holdings: React.FC<HoldingsProps> = React.memo(({
@@ -91,6 +96,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   getClosingStatusForPosition,
   onDismissClosingStatus,
   onRefreshClosingStatus,
+  // NEW: Account creation props
+  onCreateAccount,
+  isCreatingAccount,
+  accountCreationStep,
+  solBalance,
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -459,50 +469,74 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           onPress={onCashPress}
         />
 
-        {/* Create Account Section - Show when no account OR uncertain state */}
-        {(!hasDriftUserAccount && !isDriftLoading && driftServiceReady) && (
-          <View style={styles.noAccountContainer}>
-            <Text style={styles.noAccountText}>
-              Start trading perps
-            </Text>
-            <TouchableOpacity
-              style={styles.minimalDepositButton}
-              onPress={onDriftDeposit}
-              activeOpacity={0.7}
-            >
-              <Icons.AddFundsIcon width={16} height={16} color={COLORS.brandPrimary} />
-              <Text style={styles.minimalDepositButtonText}>Create Account</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Open Positions Section - ✅ FIXED: Always show if we have a wallet */}
+        {/* Account Creation or Positions Section */}
         {walletAddress && (
-          <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
-            <View style={styles.cashHeader}>
-              <Text style={styles.cashTitle}>Open Positions</Text>
+          !hasDriftUserAccount && driftServiceReady ? (
+            // Show Create Account section when no account exists
+            <View style={styles.noAccountContainer}>
+              <Text style={styles.noAccountText}>
+                Start trading perps
+              </Text>
               <TouchableOpacity
-                style={styles.refreshButton}
-                onPress={handleRefreshPositions}
-                disabled={isLoadingPositions}
+                style={[
+                  styles.minimalDepositButton,
+                  isCreatingAccount && styles.loadingButton,
+                  solBalance < 0.035 && styles.disabledButton
+                ]}
+                onPress={solBalance >= 0.035 ? onCreateAccount : undefined}
+                activeOpacity={0.7}
+                disabled={isCreatingAccount || solBalance < 0.035}
               >
-                <Text style={[
-                  styles.refreshButtonText,
-                  { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                ]}>
-                  ↻
-                </Text>
+                {isCreatingAccount ? (
+                  <>
+                    <ActivityIndicator size="small" color={COLORS.white} />
+                    <Text style={styles.minimalDepositButtonText}>
+                      {accountCreationStep || 'Creating Account...'}
+                    </Text>
+                  </>
+                ) : solBalance < 0.035 ? (
+                  <>
+                    <Icons.AddFundsIcon width={16} height={16} color={COLORS.greyMid} />
+                    <Text style={[styles.minimalDepositButtonText, { color: COLORS.greyMid }]}>
+                      Need 0.035 SOL for Account
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Icons.AddFundsIcon width={16} height={16} color={COLORS.brandPrimary} />
+                    <Text style={styles.minimalDepositButtonText}>Create Account</Text>
+                  </>
+                )}
               </TouchableOpacity>
             </View>
+          ) : hasDriftUserAccount ? (
+            // Show Open Positions section only when account exists
+            <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
+              <View style={styles.cashHeader}>
+                <Text style={styles.cashTitle}>Open Positions</Text>
+                <TouchableOpacity
+                  style={styles.refreshButton}
+                  onPress={handleRefreshPositions}
+                  disabled={isLoadingPositions}
+                >
+                  <Text style={[
+                    styles.refreshButtonText,
+                    { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
+                  ]}>
+                    ↻
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-            <View style={{ marginTop: 16 }}>
-              {perpsPositionsContent}
+              <View style={{ marginTop: 16 }}>
+                {perpsPositionsContent}
+              </View>
             </View>
-          </View>
+          ) : null
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, hasDriftUserAccount, driftServiceReady, onDriftDeposit, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
+  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, walletAddress, hasDriftUserAccount, driftServiceReady, isCreatingAccount, onCreateAccount, accountCreationStep, solBalance, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
 
   return (
     <View style={styles.additionalTokensSection}>
@@ -545,8 +579,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           perpBalance={perpBalance}
           availableCollateral={driftAvailableCollateral}
           isLoading={balanceSectionLoading}
-          onTransferToPerps={onDriftDeposit}
           onTransferToSpot={onTransferToSpot}
+          // NEW: Smart conditional props based on account status
+          hasDriftUserAccount={hasDriftUserAccount}
+          onTransferToPerps={hasDriftUserAccount ? onDriftDeposit : undefined}
+          onCreateAccount={!hasDriftUserAccount ? onCreateAccount : undefined}
+          isCreatingAccount={isCreatingAccount}
+          accountCreationStep={accountCreationStep}
+          solBalance={solBalance}
+          driftServiceReady={driftServiceReady}
         />
       )}
 

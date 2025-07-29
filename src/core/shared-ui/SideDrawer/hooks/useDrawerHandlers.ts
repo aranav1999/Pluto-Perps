@@ -177,7 +177,7 @@ export const useDrawerHandlers = (
     }
 
     try {
-      console.log('Attempting to delete perps account...');
+      console.log('🚀 OPTIMIZED: Starting immediate account deletion...');
       
       // Switch to progress state
       setDeleteModalState('progress');
@@ -186,32 +186,16 @@ export const useDrawerHandlers = (
       const subAccountId = driftService.getActiveSubAccountId();
       dispatch(startAccountDeletion({ subAccountId }));
 
-      // Step 1: Settling positions and orders (2 seconds)
-      setDeleteProgressStep('Settling positions and orders...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      // ✅ OPTIMIZATION: Start deletion immediately without artificial delays
+      setDeleteProgressStep('Processing account deletion...');
       
-      // Step 2: Withdrawing funds (3 seconds - simulate withdrawal process)
-      setDeleteProgressStep('Withdrawing funds to wallet...');
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      
-      // Step 3: Start actual deletion process (2 seconds initial)
-      setDeleteProgressStep('Deleting account permanently...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      // Perform the actual deletion during this step
-      const deletionPromise = driftService.deleteSubAccount(undefined, {
+      // Perform the actual deletion immediately - the optimized service handles all steps internally
+      const deletionResult = await driftService.deleteSubAccount(undefined, {
         allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
         forceDelete: false // Keep safety checks but allow active account deletion
       });
-      
-      // Step 4: Cleanup while deletion is happening (1.5 seconds)
-      setDeleteProgressStep('Cleaning up account data...');
-      
-      // Wait for both the cleanup delay and actual deletion to complete
-      await Promise.all([
-        new Promise(resolve => setTimeout(resolve, 1500)),
-        deletionPromise
-      ]);
+
+      console.log('✅ Account deletion completed:', deletionResult.message);
 
       // Clear deletion loading state
       dispatch(endAccountDeletion());
@@ -220,16 +204,16 @@ export const useDrawerHandlers = (
       if (deleteModalActiveRef.current) {
         setDeleteModalState('success');
 
-        // Auto-close after success
+        // Auto-close after success (reduced time since deletion is much faster)
         setTimeout(() => {
           if (deleteModalActiveRef.current) {
             deleteModalActiveRef.current = false;
-            setDeleteModalVisibleWithLogging(false, 'success auto-close after 3s');
+            setDeleteModalVisibleWithLogging(false, 'success auto-close after 2s');
             setDeleteModalState('confirmation');
             setDeleteProgressStep('');
             onClose();
           }
-        }, 3000);
+        }, 2000); // Reduced from 3s to 2s
       }
 
     } catch (error: any) {

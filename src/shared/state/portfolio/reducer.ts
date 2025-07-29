@@ -10,6 +10,7 @@ import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { triggerPositionsRefresh } from '../perpsPositions';
 import type { WithdrawFlowState, WithdrawErrorType } from '@/services/withdrawFlowManager';
 import type { DepositFlowState, DepositErrorCode } from '@/services/depositFlowManager';
+import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -472,6 +473,18 @@ const refreshAllDataComprehensive = createAsyncThunk(
     
     // Signal positions refresh (this will handle its own account checking)
     dispatch(triggerPositionsRefresh(walletAddress));
+    
+    // ✅ ENHANCED: Also explicitly fetch positions to ensure hasUserAccount is updated
+    // triggerPositionsRefresh only invalidates cache - we need actual fetch for account status
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (driftService) {
+        console.log('🔄 Comprehensive refresh: Explicitly fetching positions to update account status...');
+        refreshPromises.push(dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })));
+      }
+    } catch (error) {
+      console.warn('⚠️ Error setting up positions fetch in comprehensive refresh:', error);
+    }
     
     // ✅ Wait for all refreshes to complete
     console.log('⏳ Waiting for all comprehensive refresh operations to complete...');
