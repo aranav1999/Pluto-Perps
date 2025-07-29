@@ -310,10 +310,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
             <View style={styles.contentContainer}>
               <View style={styles.headerRow}>
                 <Text style={styles.headerText}>Market / 24h Vol.</Text>
-                <View style={styles.headerRight}>
-                  <Text style={styles.headerPriceText}>Price</Text>
-                  <Text style={styles.headerText}>24h Change</Text>
-                </View>
+                <Text style={styles.headerText}>Price / 24h Change</Text>
               </View>
 
               <View style={styles.listContainer}>
