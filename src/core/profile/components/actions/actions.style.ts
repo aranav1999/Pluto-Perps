@@ -5,7 +5,7 @@ import TYPOGRAPHY from '../../../../assets/typography';
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.darkerBackground,
+    backgroundColor: COLORS.background,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -16,11 +16,11 @@ export const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.darkerBackground,
+    backgroundColor: COLORS.background,
   },
   // Section header styles for transaction groups
   sectionHeader: {
-    backgroundColor: COLORS.darkerBackground,
+    backgroundColor: COLORS.background,
     paddingVertical: 12,
     paddingHorizontal: 8,
     marginTop: 12,
@@ -47,7 +47,7 @@ export const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: COLORS.brandBlue,
-        shadowOffset: { width: 0, height: 4 },
+        shadowOffset: {width: 0, height: 4},
         shadowOpacity: 0.3,
         shadowRadius: 8,
       },
@@ -112,7 +112,7 @@ export const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: 'rgba(0,0,0,0.15)',
-        shadowOffset: { width: 0, height: 2 },
+        shadowOffset: {width: 0, height: 2},
         shadowOpacity: 1,
         shadowRadius: 8,
       },
@@ -174,7 +174,7 @@ export const styles = StyleSheet.create({
     position: 'absolute',
     top: '50%',
     left: '50%',
-    transform: [{ translateX: -5 }, { translateY: -5 }],
+    transform: [{translateX: -5}, {translateY: -5}],
     backgroundColor: COLORS.darkerBackground,
     borderRadius: 6,
     width: 12,
@@ -248,7 +248,7 @@ export const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: '500',
   },
-  
+
   // Load More Pagination Styles
   loadMoreContainer: {
     paddingVertical: 20,
@@ -293,7 +293,7 @@ export const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: 'rgba(0,0,0,0.2)',
-        shadowOffset: { width: 0, height: 3 },
+        shadowOffset: {width: 0, height: 3},
         shadowOpacity: 1,
         shadowRadius: 8,
       },
