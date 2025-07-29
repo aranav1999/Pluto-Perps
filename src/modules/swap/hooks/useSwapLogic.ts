@@ -35,7 +35,8 @@ export function useSwapLogic(
   connected: boolean,
   signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
   navigation: any,
-  analytics?: AnalyticsService
+  analytics?: AnalyticsService,
+  onSwapSuccess?: (signature: string, inputToken: TokenInfo, outputToken: TokenInfo, inputAmount: string, outputAmount: string) => void
 ) {
   // UI States
   const [inputValue, setInputValue] = useState(routeParams.inputAmount || '0');
@@ -1108,6 +1109,7 @@ export function useSwapLogic(
             console.log('[SwapScreen] Checking if fee alert is visible...');
           }, 500);
 
+          onSwapSuccess?.(response.signature, inputToken, outputToken, inputValue, String(response.outputAmount || 0));
           
         }
       } else {
@@ -1146,6 +1148,9 @@ export function useSwapLogic(
           if (signature && signature !== 'Unknown') {
             errorMessage = 'Transaction sent but confirmation timed out.';
             setSolscanTxSig(signature);
+
+            // Call onSwapSuccess callback for timeout cases where transaction likely succeeded
+            onSwapSuccess?.(signature, inputToken, outputToken, inputValue, estimatedOutputAmount);
 
             // Show an alert for timeout cases (this needs interactive buttons)
             Alert.alert(
@@ -1215,7 +1220,8 @@ export function useSwapLogic(
     fetchBalance,
     estimatedOutputAmount,
     loading,
-    analytics
+    analytics,
+    onSwapSuccess
   ]);
 
   // View transaction on Solscan

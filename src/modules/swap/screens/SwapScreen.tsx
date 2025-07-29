@@ -32,6 +32,8 @@ import Icons from '@/assets/svgs';
 import { HELIUS_STAKED_URL, CLUSTER } from '@env';
 import { ENDPOINTS } from '@/shared/config/constants';
 import { useBirdeyePortfolio } from '@/modules/data-module/hooks/useBirdeyePortfolio';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { TokenInfo } from '@/modules/data-module';
 
 // Import our new components and hook
 import {
@@ -60,7 +62,7 @@ export default function SwapScreen() {
   const { t } = useTranslation();
   const navigation = useNavigation<SwapScreenNavigationProp>();
   const route = useRoute<SwapScreenRouteProp>();
-  const { publicKey: userPublicKey, connected , signTransaction} = useWallet();
+  const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
   const analytics = useAnalytics();
 
   // Use Privy's embedded Solana wallet for signing
@@ -68,6 +70,9 @@ export default function SwapScreen() {
 
   // Fetch portfolio tokens for the SelectPortfolioTokenModal
   const { portfolio } = useBirdeyePortfolio(userPublicKey?.toBase58());
+
+  // Add balance refresh hook
+  const { refreshAllData } = useBalanceRefresh();
 
   // Create connection for signTransaction
   const connection = new Connection(
@@ -155,7 +160,35 @@ export default function SwapScreen() {
     isInCooldown,
     handleCooldownComplete,
     hasInsufficientBalance,
-  } = useSwapLogic(routeParams as SwapRouteParams, userPublicKey, connected, signTransaction, navigation, analytics);
+  } = useSwapLogic(
+    routeParams as SwapRouteParams,
+    userPublicKey,
+    connected,
+    signTransaction,
+    navigation,
+    analytics,
+    // Add onSwapSuccess callback
+    useCallback(async (signature: string, inputToken: TokenInfo, outputToken: TokenInfo, inputAmount: string, outputAmount: string) => {
+      console.log('[SwapScreen] Swap successful, triggering balance refresh', {
+        signature,
+        inputToken: inputToken.symbol,
+        outputToken: outputToken.symbol,
+        inputAmount,
+        outputAmount
+      });
+
+      // Wait a moment for the transaction to be processed on-chain
+      setTimeout(async () => {
+        try {
+          console.log('[SwapScreen] Refreshing balances after successful swap');
+          await refreshAllData();
+          console.log('[SwapScreen] Balance refresh completed');
+        } catch (error) {
+          console.error('[SwapScreen] Error refreshing balances after swap:', error);
+        }
+      }, 2000); // Wait 2 seconds for transaction to be processed
+    }, [refreshAllData])
+  );
 
   // Wrapper function to handle token selection from both modals
   const handleTokenSelectionWrapper = useCallback((token: any) => {
@@ -188,6 +221,32 @@ export default function SwapScreen() {
       return () => clearTimeout(timer);
     }
   }, [loading, resultMsg, solscanTxSig]);
+
+  // Fallback balance refresh mechanism - triggers when swap completes successfully
+  useEffect(() => {
+    // Check for successful swap completion
+    const isSwapSuccessful = !loading && (
+      (resultMsg && (resultMsg.includes('successful') || resultMsg.includes('complete'))) ||
+      solscanTxSig
+    );
+
+    if (isSwapSuccessful) {
+      console.log('[SwapScreen] Fallback: Swap successful detected, triggering balance refresh');
+
+      // Wait a moment for the transaction to be processed on-chain
+      const timer = setTimeout(async () => {
+        try {
+          console.log('[SwapScreen] Fallback: Refreshing balances after successful swap');
+          await refreshAllData();
+          console.log('[SwapScreen] Fallback: Balance refresh completed');
+        } catch (error) {
+          console.error('[SwapScreen] Fallback: Error refreshing balances after swap:', error);
+        }
+      }, 3000); // Wait 3 seconds for transaction to be processed
+
+      return () => clearTimeout(timer);
+    }
+  }, [loading, resultMsg, solscanTxSig, refreshAllData]);
 
   // Animate insufficient balance warning
   useEffect(() => {
