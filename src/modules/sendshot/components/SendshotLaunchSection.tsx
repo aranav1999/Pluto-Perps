@@ -53,7 +53,6 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [solAmount, setSolAmount] = useState('1');
-  const [platform, setPlatform] = useState<'pumpfun' | 'meteora'>('pumpfun');
 
   const SENDSHOT_API_BASE_URL = 'https://sendhsot-minter-peand.ondigitalocean.app';
 
@@ -76,7 +75,6 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
     telegram: string;
     website: string;
     solAmount: number;
-    platform: 'pumpfun' | 'meteora';
   } | null>(null);
 
   // Loading and status
@@ -109,6 +107,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       try {
         const result = await launchTokenFrontendSigned({
           ...launchPayload,
+          platform: 'meteora',
           imageUri: `https://ipfs.io/ipfs/${uploadResponse}`,
           onStatusUpdate: setStatus,
         });
@@ -202,7 +201,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       analytics.trackButtonPress('launch_token', 'SendshotLaunchSection', {
         token_name: tokenName,
         token_symbol: tokenSymbol,
-        platform: platform,
+        platform: 'meteora',
         sol_amount: solAmountNum,
       });
 
@@ -229,7 +228,6 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
         telegram: telegram.trim(),
         website: website.trim(),
         solAmount: solAmountNum,
-        platform,
       });
 
       await upload(imageUri!, 'public', presignedUrlData.data);
@@ -243,45 +241,6 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   return (
     <View style={[styles.container, containerStyle]}>
       <Text style={styles.title}>Launch Token with Sendshot</Text>
-
-      {/* Platform Selection */}
-      <View style={styles.platformContainer}>
-        <Text style={styles.label}>Platform</Text>
-        <View style={styles.platformButtons}>
-          <TouchableOpacity
-            style={[
-              styles.platformButton,
-              platform === 'pumpfun' && styles.platformButtonActive,
-            ]}
-            onPress={() => setPlatform('pumpfun')}
-          >
-            <Text
-              style={[
-                styles.platformButtonText,
-                platform === 'pumpfun' && styles.platformButtonTextActive,
-              ]}
-            >
-              Pump.fun
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.platformButton,
-              platform === 'meteora' && styles.platformButtonActive,
-            ]}
-            onPress={() => setPlatform('meteora')}
-          >
-            <Text
-              style={[
-                styles.platformButtonText,
-                platform === 'meteora' && styles.platformButtonTextActive,
-              ]}
-            >
-              Meteora
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
 
       {/* Token Name */}
       <View style={styles.inputContainer}>
@@ -440,34 +399,6 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     marginBottom: 24,
     textAlign: 'center',
-  },
-  platformContainer: {
-    marginBottom: 20,
-  },
-  platformButtons: {
-    flexDirection: 'row',
-    gap: 12,
-    backgroundColor: COLORS.lighterBackground, // Use theme color
-    borderRadius: 10,
-    padding: 4,
-  },
-  platformButton: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  platformButtonActive: {
-    backgroundColor: COLORS.brandBlue,
-  },
-  platformButtonText: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.greyLight,
-  },
-  platformButtonTextActive: {
-    color: COLORS.white,
   },
   inputContainer: {
     marginBottom: 16,

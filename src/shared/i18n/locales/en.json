@@ -324,7 +324,7 @@
       "subtitle": "Choose an option to continue",
       "launchViaPumpFun": {
         "title": "Launch Token",
-        "description": "Create and launch a new token on Pump.fun or Meteora"
+        "description": "Create and launch a new token on Meteora"
       },
       "myLaunchedTokens": {
         "title": "My Launched Tokens",
