@@ -93,7 +93,7 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
   const getBalanceDisplay = (token: TokenInfo) => {
     if (isWithdraw) {
       return {
-        amount: `Available: $${availableBalance.toFixed(2)}`,
+        amount: '',
         usd: '',
       };
     } else {

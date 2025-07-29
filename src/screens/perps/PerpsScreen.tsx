@@ -23,7 +23,7 @@ import COLORS from '@/assets/colors';
 
 // Import Redux hooks
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { selectPositionsByWallet, addOptimisticPosition, confirmOptimisticPosition, updateOptimisticStatus, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
+import { addOptimisticPosition, confirmOptimisticPosition, updateOptimisticStatus, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { Position } from '@/shared/state/perpsPositions/types';
 import { store } from '@/shared/state/store';
 
@@ -184,9 +184,9 @@ const PerpsScreen = () => {
     realPositionCount
   } = usePerpsPositions();
 
-  // ✅ NEW: Wrapper function for fetchPositions with correct signature
+  // ✅ FIXED: Wrapper function now properly passes forceRefresh parameter
   const fetchPositionsWrapper = async (forceRefresh: boolean): Promise<Position[] | undefined> => {
-    await fetchUserPositions();
+    await fetchUserPositions(forceRefresh);
     // Return current positions from Redux state
     const state = store.getState();
     return state.perpsPositions?.positions?.[walletAddress || ''] || [];
@@ -503,16 +503,28 @@ const PerpsScreen = () => {
     setOrdersModalVisible(true);
   };
 
-  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
-    console.log('Position prices updated in PerpsScreen:', { marketIndex, stopLoss, takeProfit });
-    // Refresh positions to show updated prices
-    fetchUserPositions();
-  };
+  // ✅ FIXED: Throttled price updates to prevent excessive position refreshes
+  const lastPriceUpdateRef = useRef<number>(0);
+  const handlePricesUpdated = useCallback((marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+    const now = Date.now();
+    const timeSinceLastUpdate = now - lastPriceUpdateRef.current;
+    
+    // Throttle to once every 5 seconds max to prevent excessive position refreshes
+    if (timeSinceLastUpdate >= 5000) {
+      console.log('Position prices updated in PerpsScreen (throttled):', { marketIndex, stopLoss, takeProfit, timeSinceLastUpdate });
+      lastPriceUpdateRef.current = now;
+      // Only refresh when stop loss/take profit prices are actually updated (not every price tick)
+      // This prevents excessive position refreshes from real-time price feeds
+      fetchUserPositions(true);
+    } else {
+      console.log(`⏭️ Price update skipped (throttled): ${timeSinceLastUpdate}ms since last update, waiting for 5000ms`);
+    }
+  }, [fetchUserPositions]);
 
   // Force refresh positions function for refresh button
   const handleRefreshPositions = () => {
-    console.log('🔄 PerpsScreen: Force refreshing positions');
-    fetchUserPositions(); // Remove the parameter since hook doesn't expect it
+    console.log('🔄 PerpsScreen: Force refreshing positions (forcing fresh data)');
+    fetchUserPositions(true); // ✅ FIXED: Force refresh for manual action
   };
 
   // Handle position closing with background polling (similar to pending orders)
@@ -625,11 +637,11 @@ const PerpsScreen = () => {
   // - 10s intervals for position monitoring (via usePerpsPositions)
   // - IDLE state when no positions (no polling)
 
-  // ✅ NEW: Wrapper function for refreshClosingStatus
+  // ✅ FIXED: Wrapper function for refreshClosingStatus now forces fresh data
   const handleRefreshClosingStatus = async () => {
     if (closingPositionInfo) {
-      // Manually check if position is still there
-      await fetchUserPositions();
+      // Manually check if position is still there - force fresh data
+      await fetchUserPositions(true); // ✅ FIXED: Force refresh for position verification
       await new Promise(resolve => setTimeout(resolve, 500));
 
       const { store } = require('@/shared/state/store');
@@ -730,6 +742,9 @@ const PerpsScreen = () => {
 
       if (result.success) {
         console.log('✅ Order placement successful, starting position confirmation polling');
+        
+        // ✅ Toast will be shown by LeverageDrawer with detailed order info
+        console.log('🎯 Success toast will be handled by LeverageDrawer component');
         
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
         // Note: The PositionPollingManager is already started in usePerpsOrders hook
@@ -1115,7 +1130,7 @@ const PerpsScreen = () => {
           SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
         }}
         tokenImages={tokenImages}
-        title="Select Token to Withdraw"
+        title="Select Preferred Token"
         isWithdraw={true}
         availableBalance={balance}
         tokenOptions={DEPOSIT_TOKENS}
@@ -1177,6 +1192,7 @@ const PerpsScreen = () => {
               onPriceChange={handlePriceChangeWithPercent}
               onVolumeChange={handleVolumeChange}
               onReady={handleChartReady}
+              onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
             />
 
             <TradeControls

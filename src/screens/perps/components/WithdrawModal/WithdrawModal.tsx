@@ -752,7 +752,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             <TouchableOpacity onPress={handleClose} style={styles.backButton}>
               <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>Withdraw From Pluto Perps</Text>
+            <Text style={styles.headerTitle}>Transfer to Spot</Text>
             <View style={{ width: 40 }} />
           </View>
 

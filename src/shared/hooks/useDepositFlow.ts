@@ -89,10 +89,16 @@ export const useDepositFlow = () => {
         canRetry: ['NETWORK_ERROR', 'TIMEOUT', 'SERVICE_UNAVAILABLE'].includes(error.code)
       }));
       
-      // Show error notification
-      dispatch(showErrorNotification({
-        message: `Deposit Failed: ${error.message}`
-      }));
+      // Show error notification with special handling for account creation required
+      if (error.code === 'ACCOUNT_CREATION_REQUIRED') {
+        dispatch(showErrorNotification({
+          message: error.message // Show the full helpful message
+        }));
+      } else {
+        dispatch(showErrorNotification({
+          message: `Deposit Failed: ${error.message}`
+        }));
+      }
     });
     
     return manager;

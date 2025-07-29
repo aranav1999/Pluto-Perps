@@ -24,14 +24,17 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children }) => {
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
 
   const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
+    console.log('🎯 ToastContext showToast called with:', { message, isError, showLoading, isSuccess });
     setToastMessage(message);
     setToastIsError(isError);
     setToastShowLoading(showLoading);
     setToastIsSuccess(isSuccess);
     setToastVisible(true);
+    console.log('🎯 ToastContext state updated, toastVisible set to true');
   }, []);
 
   const hideToast = useCallback(() => {
+    console.log('🎯 ToastContext hideToast called, setting toastVisible to false');
     setToastVisible(false);
     setToastShowLoading(false);
   }, []);

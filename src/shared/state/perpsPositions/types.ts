@@ -1,4 +1,4 @@
-import { PollingState } from './pollingTypes';
+import { PollingState, PositionClosingState, PositionClosingInfo } from './pollingTypes';
 
 export interface Position {
   marketIndex: number;
@@ -93,6 +93,9 @@ export interface PerpsPositionsState {
   // Last order timestamp indexed by wallet address (for tracking recent orders)
   lastOrderTimestamp: Record<string, number>;
 
+  // ✅ NEW: Position Closing State Management
+  positionClosingStates: Record<string, PositionClosingInfo>; // Indexed by walletAddress:marketIndex
+  
   // ✅ NEW: PnL Modal State Management
   pnlModal: PnLModalState;
 }
@@ -109,6 +112,26 @@ export interface EditStopLossPayload {
 export interface FetchPositionsPayload {
   walletAddress: string;
   forceRefresh?: boolean;
+}
+
+// ✅ NEW: Position closing payloads
+export interface InitiatePositionClosePayload {
+  walletAddress: string;
+  marketIndex: number;
+  positionData: Position;
+}
+
+export interface UpdatePositionClosingStatePayload {
+  walletAddress: string;
+  marketIndex: number;
+  state: PositionClosingState;
+  errorMessage?: string;
+}
+
+export interface ConfirmPositionClosePayload {
+  walletAddress: string;
+  marketIndex: number;
+  finalPositionData?: Position;
 }
 
 // ✅ NEW: Position count update payload

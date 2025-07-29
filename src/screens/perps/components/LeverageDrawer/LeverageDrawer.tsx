@@ -28,6 +28,7 @@ import styles from './styles';
 import { Ionicons } from '@expo/vector-icons';
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '@/shared/hooks';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
 
 interface LeverageDrawerProps {
@@ -167,13 +168,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
-    const [loadingText, setLoadingText] = useState('filling orders...');
+    const [loadingText, setLoadingText] = useState('Filling Orders...');
     const [realLiquidationPrice, setRealLiquidationPrice] = useState<number | null>(null);
     const [hasExistingPosition, setHasExistingPosition] = useState(false);
     const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
 
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
+    
+    // Add toast functionality
+    const { showToast } = useToast();
 
     // Remove toast state - no longer needed
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
@@ -413,17 +417,17 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         if (isProcessingOrder) {
             // Reset to first text when processing starts
-            setLoadingText('filling orders...');
+            setLoadingText('Filling Orders...');
 
             // Set up alternating text every 2 seconds
             intervalId = setInterval(() => {
                 setLoadingText(prev =>
-                    prev === 'filling orders...' ? 'check your positions...' : 'filling orders...'
+                    prev === 'Filling Orders...' ? 'Check Your Positions...' : 'Filling Orders...'
                 );
             }, 2000);
         } else {
             // Reset text when processing stops
-            setLoadingText('filling orders...');
+            setLoadingText('Filling Orders...');
         }
 
         // Cleanup interval on unmount or when isProcessingOrder changes
@@ -850,9 +854,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
-                console.log('🟢 LeverageDrawer: Order successful, closing drawer immediately');
-                // Close drawer immediately on success - no setTimeout needed
+                console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');
+                
+                // Close drawer immediately
                 onClose();
+                
+                // Show success toast with order details after drawer closes to avoid conflicts
+                setTimeout(() => {
+                    const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp at ~${currentPrice?.toFixed(1) || '0.0'}`;
+                    showToast(orderMessage, false, false, true);
+                }, 300); // 300ms delay to ensure drawer closing animation completes
                 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
                 // The optimistic position will be visible immediately and the screen will auto-scroll

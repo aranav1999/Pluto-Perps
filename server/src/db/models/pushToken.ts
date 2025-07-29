@@ -38,41 +38,87 @@ export class PushTokenModel {
 
   /**
    * Register or update a push token for a user
-   * If a token already exists for the same user and device, it will be updated
-   * Otherwise, a new token will be created
+   * Uses database constraint to ensure only one active token per user
    */
   async registerToken(tokenData: CreatePushTokenData): Promise<PushToken> {
+    console.log(`[PushToken] Registering token for user ${tokenData.user_id.substring(0, 8)}...`);
+    
     try {
-      // First, deactivate any existing tokens for this user and device
-      if (tokenData.device_id) {
-        await this.supabase
-          .from(this.tableName)
-          .update({ is_active: false })
-          .eq('user_id', tokenData.user_id)
-          .eq('device_id', tokenData.device_id);
+      // Check if this exact token already exists and is active
+      const { data: existingTokens, error: checkError } = await this.supabase
+        .from(this.tableName)
+        .select('*')
+        .eq('user_id', tokenData.user_id)
+        .eq('push_token', tokenData.push_token)
+        .eq('is_active', true);
+
+      if (checkError) {
+        console.error(`[PushToken] Error checking existing tokens:`, checkError);
+      } else if (existingTokens && existingTokens.length > 0) {
+        console.log(`[PushToken] ✅ Token already exists and is active, returning existing token`);
+        return existingTokens[0] as PushToken;
       }
 
-      // Insert the new token
-      const { data, error } = await this.supabase
+      // Check if user has any active token (different token)
+      const { data: userActiveTokens, error: userCheckError } = await this.supabase
+        .from(this.tableName)
+        .select('*')
+        .eq('user_id', tokenData.user_id)
+        .eq('is_active', true);
+
+      if (userCheckError) {
+        console.error(`[PushToken] Error checking user active tokens:`, userCheckError);
+      } else if (userActiveTokens && userActiveTokens.length > 0) {
+        // User has a different active token, update it
+        console.log(`[PushToken] User has different active token, updating it...`);
+        
+        const { data: updateData, error: updateError } = await this.supabase
+          .from(this.tableName)
+          .update({
+            push_token: tokenData.push_token,
+            device_platform: tokenData.device_platform,
+            device_id: tokenData.device_id,
+            app_version: tokenData.app_version,
+            updated_at: 'now()'
+          })
+          .eq('user_id', tokenData.user_id)
+          .eq('is_active', true)
+          .select();
+
+        if (updateError) {
+          throw updateError;
+        }
+
+        if (updateData && updateData.length > 0) {
+          console.log(`[PushToken] ✅ Token updated successfully with ID: ${updateData[0].id}`);
+          return updateData[0] as PushToken;
+        }
+      }
+
+      // No active token exists, create a new one
+      console.log(`[PushToken] No active token found, creating new one...`);
+      const { data: insertData, error: insertError } = await this.supabase
         .from(this.tableName)
         .insert([{
           ...tokenData,
           is_active: true
         }])
-        .select()
-        .single();
+        .select();
 
-      if (error) {
-        throw error;
+      if (insertError) {
+        throw insertError;
       }
 
-      return data as PushToken;
-    } catch (insertError: any) {
-      // If we get a unique constraint violation, update the existing token
-      if (insertError.code === '23505') {
-        return await this.updateExistingToken(tokenData);
+      if (insertData && insertData.length > 0) {
+        console.log(`[PushToken] ✅ New token created successfully with ID: ${insertData[0].id}`);
+        return insertData[0] as PushToken;
       }
-      throw insertError;
+
+      throw new Error('Failed to create token - no data returned');
+
+    } catch (error: any) {
+      console.error(`[PushToken] Error during registration:`, error);
+      throw error;
     }
   }
 

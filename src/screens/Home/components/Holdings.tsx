@@ -116,9 +116,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // This prevents the "Create Account" button from disappearing incorrectly
   // when drift service is available but user doesn't actually have an account
 
-  // Determine if we should show skeleton for perps tab
-  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady);
-
   // Get balance refresh functions
   const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
@@ -140,14 +137,27 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     pollingState 
   } = usePerpsPositions();
 
-  // ✅ NEW: Simple Redux-based PnL modal with automatic toast
+  // Determine if we should show skeleton for perps tab
+  // ✅ FIXED: Don't show skeleton during close verification - let position cards show their own shimmers
+  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady) && pollingState !== PollingState.CLOSE_VERIFICATION;
+
+  // ✅ FIXED: Debounced PnL modal handling to prevent proxy errors
   useEffect(() => {
-    if (shouldShowPnLModal && activeTab === 'perps' && pnlModalState.successMessage) {
-      // Show success toast when modal becomes visible
-      showToast(pnlModalState.successMessage, false, false, true);
-      console.log('🎉 Holdings: PnL modal visible via Redux, showing success toast:', pnlModalState.successMessage);
-    }
-  }, [shouldShowPnLModal, activeTab, pnlModalState.successMessage, showToast]);
+    // ✅ Add safety checks and debouncing
+    const timer = setTimeout(() => {
+      try {
+        if (shouldShowPnLModal && activeTab === 'perps' && pnlModalState?.successMessage) {
+          // Show success toast when modal becomes visible
+          showToast(pnlModalState.successMessage, false, false, true);
+          console.log('🎉 Holdings: PnL modal visible via Redux, showing success toast:', pnlModalState.successMessage);
+        }
+      } catch (error) {
+        console.warn('⚠️ Error handling PnL modal state:', error);
+      }
+    }, 100); // Small debounce to prevent rapid state changes
+
+    return () => clearTimeout(timer);
+  }, [shouldShowPnLModal, activeTab, pnlModalState?.successMessage, showToast]);
 
   // ✅ NEW: Simple Redux-based modal close handler
   const handlePnLModalClose = () => {
@@ -159,8 +169,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
-      // This dispatches the thunk. We need to wait for the state to update.
-      await fetchUserPositions(); // The hook likely handles forceRefresh logic internally
+      // ✅ FIXED: Pass forceRefresh parameter to fetch fresh data
+      await fetchUserPositions(forceRefresh);
 
       // A short delay to allow Redux state to propagate
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -179,92 +189,45 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [fetchUserPositions]);
 
-  // State for auto-refresh
-  const [isAutoRefreshing, setIsAutoRefreshing] = useState(false);
-
-  // ✅ COORDINATED: Prevent automatic refresh if drift service is not ready or during critical optimistic operations
-  const handleRefreshPositionsAndBalance = useCallback(async (isAutoRefresh = false) => {
-    if (!hasDriftUserAccount || !driftServiceReady || isDriftInitializing) {
-      console.log('⏭️ Holdings: Skipping refresh - drift service not ready');
-      return;
-    }
-
-    // ✅ OPTIMIZATION: Be more gentle during optimistic position lifecycle
-    const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
-    if (isAutoRefresh && hasOptimisticPositions) {
-      const recentOptimistic = positions.find(pos => 
-        pos.isOptimistic && 
-        pos.optimisticTimestamp && 
-        (Date.now() - pos.optimisticTimestamp) < 10000 // Less than 10 seconds old
-      );
-      
-      if (recentOptimistic) {
-        console.log('⏭️ Holdings: Skipping auto-refresh - recent optimistic position detected');
-        return;
-      }
-    }
-
-    if (isAutoRefresh) {
-      setIsAutoRefreshing(true);
-    }
-
-    console.log(`🔄 Holdings: ${isAutoRefresh ? 'Auto-' : 'Manual '}refreshing positions only`);
-
-    try {
-      // Only refresh positions, not balances (for both auto and manual refresh)
-      await fetchUserPositions();
-      console.log(`✅ Holdings: ${isAutoRefresh ? 'Auto-' : 'Manual '}refresh completed`);
-    } catch (error) {
-      console.error(`❌ Holdings: Error during ${isAutoRefresh ? 'auto-' : 'manual '}refresh:`, error);
-    } finally {
-      if (isAutoRefresh) {
-        setIsAutoRefreshing(false);
-      }
-    }
-  }, [hasDriftUserAccount, driftServiceReady, isDriftInitializing, fetchUserPositions, positions]);
-
-  // ✅ NEW: Monitor polling state and show visual indicators
-  useEffect(() => {
-    if (activeTab !== 'perps') {
-      return;
-    }
-
-    console.log('🔄 Holdings polling state monitoring:', {
-      pollingState,
-      realPositionCount,
-      totalPositions: positions?.length || 0,
+  // ✅ FIXED: Simplified manual refresh with better debugging
+  const handleRefreshPositions = useCallback(async () => {
+    console.log(`🔄 Holdings: Manual refresh button pressed`, {
       hasDriftUserAccount,
-      driftServiceReady
+      driftServiceReady,
+      isDriftInitializing,
+      walletAddress: walletAddress?.substring(0, 8)
     });
 
-    // ✅ FIX: Reduce force refresh frequency to prevent excessive re-renders
-    // Only force refresh once per close verification session, not on every state change
-    if (pollingState === PollingState.CLOSE_VERIFICATION) {
-      const lastRefreshTime = (window as any).__lastCloseVerificationRefresh || 0;
-      const now = Date.now();
+    // ✅ SIMPLIFIED: Only check essential conditions
+    if (!walletAddress) {
+      console.log('⏭️ Holdings: No wallet address, skipping refresh');
+      return;
+    }
+
+    if (!fetchUserPositions) {
+      console.log('⏭️ Holdings: No fetchUserPositions function, skipping refresh');
+      return;
+    }
+
+    console.log(`🔄 Holdings: Manual refresh triggered (forcing fresh data)`);
+
+    try {
+      await fetchUserPositions(true); // ✅ FIXED: Force refresh for manual action
+      console.log(`✅ Holdings: Manual refresh completed with fresh data`);
       
-      // Only refresh if it's been more than 2 seconds since last refresh
-      if (now - lastRefreshTime > 2000) {
-        console.log('🚀 Holdings: Close verification in progress, ensuring fresh data (debounced)');
-        (window as any).__lastCloseVerificationRefresh = now;
-        
-        handleRefreshPositionsAndBalance(true).catch(error => {
-          console.warn('Failed to refresh during close verification:', error);
-        });
-      } else {
-        console.log('⏭️ Holdings: Skipping refresh - too recent (debounced)');
+      // ✅ NEW: Ensure polling is active after refresh
+      if (positions && positions.length > 0) {
+        const { positionPollingManager } = require('@/shared/services/positionPollingManager');
+        positionPollingManager.ensurePollingActive(walletAddress, positions.length);
+        console.log(`🔄 Holdings: Ensured polling is active for ${positions.length} positions`);
       }
+    } catch (error) {
+      console.error(`❌ Holdings: Error during manual refresh:`, error);
     }
+  }, [walletAddress, fetchUserPositions, hasDriftUserAccount, driftServiceReady, isDriftInitializing]);
 
-    // Clear debounce when not in close verification
-    if (pollingState !== PollingState.CLOSE_VERIFICATION) {
-      delete (window as any).__lastCloseVerificationRefresh;
-    }
-
-    // The polling is now handled by PositionPollingManager automatically
-    // This component just monitors the state for UI feedback
-    
-  }, [activeTab, pollingState, realPositionCount, positions?.length, hasDriftUserAccount, driftServiceReady, handleRefreshPositionsAndBalance]);
+  // ✅ REMOVED: Auto-refresh monitoring and polling state effects
+  // All automatic refreshing is now handled by PositionPollingManager
 
   // ✅ NEW: Get polling status message for UI feedback
   const getPollingStatusMessage = useCallback(() => {
@@ -425,7 +388,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
     // ✅ FIXED: Don't show shimmer when we have positions (optimistic or real) - let them show immediately  
     // Only show shimmer when truly loading with no position data at all
-    if (isLoadingPositions && (!positions || positions.length === 0) && !isAutoRefreshing) {
+    if (isLoadingPositions && (!positions || positions.length === 0) && !isDriftInitializing) {
       return <HoldingsListShimmer />;
     }
 
@@ -454,7 +417,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               closingStatus={getClosingStatusForPosition(position.marketIndex)}
               onDismissClosingStatus={onDismissClosingStatus}
               onRefreshClosingStatus={onRefreshClosingStatus}
-              isAutoRefreshing={isAutoRefreshing}
+              isAutoRefreshing={isDriftInitializing} // Assuming isAutoRefreshing is true when drift is initializing
             />
           ))}
         </View>
@@ -468,7 +431,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isAutoRefreshing]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -513,19 +476,19 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           </View>
         )}
 
-        {/* Open Positions Section */}
-        {hasDriftUserAccount && driftServiceReady && (
+        {/* Open Positions Section - ✅ FIXED: Always show if we have a wallet */}
+        {walletAddress && (
           <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
             <View style={styles.cashHeader}>
               <Text style={styles.cashTitle}>Open Positions</Text>
               <TouchableOpacity
                 style={styles.refreshButton}
-                onPress={() => handleRefreshPositionsAndBalance(false)}
-                disabled={isLoadingPositions || !driftServiceReady}
+                onPress={handleRefreshPositions}
+                disabled={isLoadingPositions}
               >
                 <Text style={[
                   styles.refreshButtonText,
-                  { color: (isLoadingPositions || !driftServiceReady) ? COLORS.greyMid : COLORS.brandPrimary }
+                  { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
                 ]}>
                   ↻
                 </Text>
@@ -539,7 +502,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, hasDriftUserAccount, driftServiceReady, onDriftDeposit, handleRefreshPositionsAndBalance, isLoadingPositions, perpsPositionsContent]);
+  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, hasDriftUserAccount, driftServiceReady, onDriftDeposit, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
 
   return (
     <View style={styles.additionalTokensSection}>

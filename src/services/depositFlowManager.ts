@@ -4,6 +4,8 @@ import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { PublicKey } from '@solana/web3.js';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
+import { store } from '@/shared/state/store';
+import { selectHasUserAccountByWallet } from '@/shared/state/perpsPositions';
 
 // DepositFlowManager Types
 export type DepositFlowState = 
@@ -25,7 +27,6 @@ export interface DepositFlowContext {
   // Computed values
   finalDepositAmount?: number;
   swapSignature?: string;
-  accountCreated?: boolean;
   
   // State tracking
   startTime?: number;
@@ -46,7 +47,6 @@ export interface DepositResult {
   signature?: string;
   newBalance?: number;
   freeCollateral?: number;
-  accountCreated?: boolean;
   swapSignature?: string;
   error?: string;
   canRetry?: boolean;
@@ -62,6 +62,7 @@ export type DepositErrorCode =
   | 'INVALID_AMOUNT'
   | 'INSUFFICIENT_BALANCE'
   | 'SERVICE_UNAVAILABLE'
+  | 'ACCOUNT_CREATION_REQUIRED'
   | 'ACCOUNT_CREATION_FAILED'
   | 'SWAP_FAILED'
   | 'SWAP_OUTPUT_INVALID'
@@ -130,9 +131,12 @@ export class DepositFlowManager extends EventEmitter {
       await this.transition('checking_account', { progress: 20 });
       const accountStatus = await this.checkAccountStatus();
       
+      // ✅ FIXED: Use Holdings.tsx validation logic - NEVER auto-create accounts
       if (!accountStatus.exists) {
-        await this.transition('creating_account', { progress: 30 });
-        await this.createAccount();
+        throw new DepositFlowError(
+          'ACCOUNT_CREATION_REQUIRED', 
+          'A trading account is required. Please create one first by tapping "Create Account" in the Open Positions tab.'
+        );
       } else if (accountStatus.needsLoading) {
         await this.loadUserIntoClient();
       }
@@ -152,7 +156,6 @@ export class DepositFlowManager extends EventEmitter {
         signature: result.signature,
         newBalance: result.newBalance,
         freeCollateral: result.freeCollateral,
-        accountCreated: this.context.accountCreated,
         swapSignature: this.context.swapSignature
       };
       
@@ -232,31 +235,49 @@ export class DepositFlowManager extends EventEmitter {
   }
   
   /**
-   * Check account status with single strategy
+   * Check account status using Holdings.tsx validation logic
    */
   private async checkAccountStatus(): Promise<AccountStatus> {
-    console.log('🔍 DepositFlowManager: Checking account status...');
+    console.log('🔍 DepositFlowManager: Checking account status using Holdings.tsx validation logic...');
     
     try {
-      // Single strategy: Try to get user, if fails then no account
-      const user = this.services.driftService.getUser();
-      const exists = await user.exists();
-      const isLoaded = this.services.driftService.getDriftClient().hasUser(
-        this.services.driftService.getActiveSubAccountId()
-      );
+      // ✅ FIXED: Use exact same validation logic as Holdings.tsx (line 463)
+      const state = store.getState();
+      const walletAddress = state.auth.address;
+      
+      if (!walletAddress) {
+        console.log('ℹ️ DepositFlowManager: No wallet address found');
+        return { exists: false, isLoaded: false, needsLoading: false };
+      }
+      
+      // Get the same Redux state values that Holdings.tsx uses
+      const hasDriftUserAccount = selectHasUserAccountByWallet(state, walletAddress);
+      const isDriftLoading = state.portfolio.perpBalanceLoading;
+      const driftServiceReady = state.perpsPositions.isDriftServiceReady;
+      
+      // Use Holdings.tsx logic exactly: (!hasDriftUserAccount && !isDriftLoading && driftServiceReady)
+      const shouldShowCreateAccount = !hasDriftUserAccount && !isDriftLoading && driftServiceReady;
       
       const status: AccountStatus = {
-        exists,
-        isLoaded,
-        needsLoading: exists && !isLoaded
+        exists: hasDriftUserAccount, // Account exists if Redux state says so
+        isLoaded: true, // If Redux has the state, it's considered loaded
+        needsLoading: false // No additional loading needed since we use Redux state
       };
       
-      console.log('✅ DepositFlowManager: Account status:', status);
+      console.log('✅ DepositFlowManager: Account status (Holdings.tsx logic):', {
+        ...status,
+        hasDriftUserAccount,
+        isDriftLoading,
+        driftServiceReady,
+        shouldShowCreateAccount,
+        walletAddress: walletAddress.substring(0, 8) + '...'
+      });
+      
       return status;
       
     } catch (error) {
-      // If we can't get user at all, account doesn't exist
-      console.log('ℹ️ DepositFlowManager: No account found (unable to get user)');
+      console.error('❌ DepositFlowManager: Error checking account status:', error);
+      // If we can't get Redux state, assume no account
       return { exists: false, isLoaded: false, needsLoading: false };
     }
   }
@@ -278,40 +299,15 @@ export class DepositFlowManager extends EventEmitter {
   }
   
   /**
-   * Create new user account with timeout
+   * ❌ REMOVED: Account creation is no longer allowed in deposit flow
+   * Users must explicitly create accounts via the "Create Account" button in Holdings.tsx
+   * This method is kept for reference but should never be called.
    */
   private async createAccount(): Promise<void> {
-    console.log('🔧 DepositFlowManager: Creating new account...');
-    
-    try {
-      const result = await this.withTimeout(
-        () => this.services.driftService.initializeUserAccount(),
-        DepositFlowManager.ACCOUNT_CREATION_TIMEOUT,
-        'Account creation'
-      ) as any; // Type the result as any since it comes from external service
-      
-      if (!result?.userAccountTxSig) {
-        throw new DepositFlowError('ACCOUNT_CREATION_FAILED', 'Account creation succeeded but no transaction signature returned');
-      }
-      
-      this.context.accountCreated = true;
-      console.log('✅ DepositFlowManager: Account created successfully:', result.userAccountTxSig);
-      
-    } catch (error) {
-      if (error instanceof DepositFlowError && error.code === 'TIMEOUT') {
-        throw new DepositFlowError('ACCOUNT_CREATION_FAILED', 'Account creation timed out. Please try again.');
-      }
-      
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      
-      // Handle known account creation errors
-      if (errorMessage.includes('already in use') || errorMessage.includes('already exists')) {
-        console.log('✅ DepositFlowManager: Account already exists, continuing...');
-        return;
-      }
-      
-      throw new DepositFlowError('ACCOUNT_CREATION_FAILED', `Failed to create account: ${errorMessage}`);
-    }
+    throw new DepositFlowError(
+      'ACCOUNT_CREATION_REQUIRED',
+      'Account creation is not allowed during deposit. Please create account first via the "Create Account" button.'
+    );
   }
   
   /**
