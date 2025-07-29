@@ -2,13 +2,14 @@
 
 import { Request, Response } from 'express';
 import { SendshotService, SendshotLaunchParams } from '../services/sendshotService';
+import { PinataSDK } from 'pinata';
 
 export interface TokenLaunchRequest {
   userPublicKey: string;
   tokenName: string;
   tokenSymbol: string;
   description: string;
-  imageUri: string;
+  imageUrl: string;
   amount?: number;
   twitter?: string;
   telegram?: string;
@@ -43,7 +44,7 @@ export async function launchTokenController(
       tokenName,
       tokenSymbol,
       description,
-      imageUri,
+      imageUrl,
       amount,
       twitter,
       telegram,
@@ -56,16 +57,16 @@ export async function launchTokenController(
       tokenName,
       tokenSymbol,
       description,
-      hasImageUri: !!imageUri,
+      hasImageUri: !!imageUrl,
       amount,
       platform,
     });
 
     // Validate required fields
-    if (!userPublicKey || !tokenName || !tokenSymbol || !description || !imageUri) {
+    if (!userPublicKey || !tokenName || !tokenSymbol || !description || !imageUrl) {
       res.status(400).json({
         success: false,
-        error: 'Missing required fields: userPublicKey, tokenName, tokenSymbol, description, imageUri',
+        error: 'Missing required fields: userPublicKey, tokenName, tokenSymbol, description, imageUrl',
       });
       return;
     }
@@ -85,7 +86,7 @@ export async function launchTokenController(
       name: tokenName,
       symbol: tokenSymbol,
       description: description,
-      imageUrl: imageUri,
+      imageUrl: imageUrl,
       amount: amount,
       twitter: twitter,
       telegram: telegram,
@@ -127,7 +128,7 @@ export async function launchTokenFrontendSignedController(
       tokenName,
       tokenSymbol,
       description,
-      imageUri,
+      imageUrl,
       amount,
       twitter,
       telegram,
@@ -140,16 +141,16 @@ export async function launchTokenFrontendSignedController(
       tokenName,
       tokenSymbol,
       description,
-      hasImageUri: !!imageUri,
+      hasImageUri: !!imageUrl,
       amount,
       platform,
     });
 
     // Validate required fields
-    if (!userPublicKey || !tokenName || !tokenSymbol || !description || !imageUri) {
+    if (!userPublicKey || !tokenName || !tokenSymbol || !description || !imageUrl) {
       res.status(400).json({
         success: false,
-        error: 'Missing required fields: userPublicKey, tokenName, tokenSymbol, description, imageUri',
+        error: 'Missing required fields: userPublicKey, tokenName, tokenSymbol, description, imageUrl',
       });
       return;
     }
@@ -169,7 +170,7 @@ export async function launchTokenFrontendSignedController(
       name: tokenName,
       symbol: tokenSymbol,
       description: description,
-      imageUrl: imageUri,
+      imageUrl: imageUrl,
       amount: amount,
       twitter: twitter,
       telegram: telegram,
@@ -310,3 +311,36 @@ export async function claimCreatorFeesController(
     });
   }
 } 
+
+export async function getPresignedPinataUrlController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+
+    console.log({
+      pinataJwt: process.env.PINATA_JWT_KEY,
+      pinataGateway: process.env.PINATA_GATEWAY,
+    })
+
+    const pinata = new PinataSDK({
+      pinataJwt: process.env.PINATA_JWT_KEY,
+      pinataGateway: process.env.PINATA_GATEWAY,
+    });
+
+    const presigned = await pinata.upload.public.createSignedURL({
+      expires: 60
+    })
+
+    res.status(200).json({
+      success: true,
+      data: presigned,
+    });
+  } catch (error: any) {
+    console.error('[SendshotController] Get presigned Pinata URL failed:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to get presigned Pinata URL',
+    });
+  }
+}

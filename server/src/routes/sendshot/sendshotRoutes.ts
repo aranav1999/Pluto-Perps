@@ -7,6 +7,7 @@ import {
   claimKeypairController,
   getPendingFeesController,
   claimCreatorFeesController,
+  getPresignedPinataUrlController,
 } from '../../controllers/sendshotController';
 
 const sendshotRouter = Router();
@@ -15,6 +16,7 @@ const sendshotRouter = Router();
 sendshotRouter.post('/launch', launchTokenController);
 sendshotRouter.post('/launch-frontend-signed', launchTokenFrontendSignedController);
 sendshotRouter.post('/claim-keypair', claimKeypairController);
+sendshotRouter.post('/get-presigned-pinata-url', getPresignedPinataUrlController);
 
 // Fee management endpoints
 sendshotRouter.post('/pending-fees', getPendingFeesController);

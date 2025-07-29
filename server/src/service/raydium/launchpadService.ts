@@ -15,7 +15,7 @@ import axios from 'axios';
 import base58 from 'bs58';
 import { initSdk } from './config';
 import { uploadToIpfs } from '../../utils/ipfs';
-import FormData from 'form-data';
+//import FormData from 'form-data';
 
 // Environment configurations
 const CLUSTER = process.env.SOLANA_CLUSTER || 'mainnet-beta';
