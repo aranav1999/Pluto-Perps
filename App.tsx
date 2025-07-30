@@ -16,7 +16,8 @@ import COLORS from './src/assets/colors';
 import { View, ActivityIndicator, StatusBar, Alert } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
-import { PrivyProvider, PrivyElements } from '@privy-io/expo';
+import { PrivyProvider } from '@privy-io/expo';
+import { PrivyElements } from '@privy-io/expo/ui';
 import { PostHogProvider } from 'posthog-react-native';
 
 import TransactionNotification from './src/core/shared-ui/TransactionNotification';

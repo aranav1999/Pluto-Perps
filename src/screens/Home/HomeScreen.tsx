@@ -15,7 +15,7 @@ import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
-import { useFundSolanaWallet } from '@privy-io/expo';
+import { useFundSolanaWallet } from '@privy-io/expo/ui';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
