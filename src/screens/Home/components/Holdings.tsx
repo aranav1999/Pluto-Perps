@@ -1,9 +1,9 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated, Easing } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
 import { BalanceSection } from './BalanceSection';
@@ -16,7 +16,7 @@ import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
-import { CashSection } from './CashSection';
+
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -102,8 +102,16 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 }) => {
   const { t } = useTranslation();
   const slideAnim = useRef(new Animated.Value(0)).current;
+  const holdingsOpacity = useRef(new Animated.Value(1)).current; // Opacity for holdings content
+  const perpsOpacity = useRef(new Animated.Value(0)).current; // Opacity for perps content
+  const holdingsSlide = useRef(new Animated.Value(0)).current; // Slight horizontal movement for holdings
+  const perpsSlide = useRef(new Animated.Value(30)).current; // Slight horizontal movement for perps (starts off-screen)
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
+
+  // Gesture handling state
+  const [isGestureActive, setIsGestureActive] = useState(false);
+  const isTabSwitching = useRef(false);
 
   // ✅ Get wallet address from Redux  
   const walletAddress = useAppSelector(state => state.auth.address);
@@ -255,11 +263,263 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [activeTab, containerWidth, slideAnim]);
 
+  // Cross-fade animation effect
+  useEffect(() => {
+    if (!isGestureActive) {
+      // Set tab switching flag
+      isTabSwitching.current = true;
+      
+      // Cross-fade with subtle slide between content
+      if (activeTab === 'holdings') {
+        // Fade in holdings, fade out perps with slight slide
+        Animated.parallel([
+          Animated.timing(holdingsOpacity, {
+            toValue: 1,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(perpsOpacity, {
+            toValue: 0,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(holdingsSlide, {
+            toValue: 0,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(perpsSlide, {
+            toValue: 30, // Slide out to the right
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          isTabSwitching.current = false;
+        });
+      } else {
+        // Fade in perps, fade out holdings with slight slide
+        Animated.parallel([
+          Animated.timing(holdingsOpacity, {
+            toValue: 0,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(perpsOpacity, {
+            toValue: 1,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(holdingsSlide, {
+            toValue: -30, // Slide out to the left
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(perpsSlide, {
+            toValue: 0,
+            duration: 250,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          isTabSwitching.current = false;
+        });
+      }
+    }
+  }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, isGestureActive]);
+
+  // Pan gesture handler for smooth cross-fade
+  const onGestureEvent = useCallback((event: any) => {
+    if (isTabSwitching.current) return;
+    
+    const { translationX, velocityX } = event.nativeEvent;
+    const swipeThreshold = 120; // Total distance for complete transition
+    
+    // Calculate progress based on swipe direction and current tab
+    // Note: activeOffsetX already ensures we only get gestures > 35px
+    let progress = 0;
+    
+    if (activeTab === 'holdings') {
+      // Swiping left (negative translationX) to go to perps
+      if (translationX < 0) {
+        progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
+      }
+    } else {
+      // Swiping right (positive translationX) to go to holdings
+      if (translationX > 0) {
+        progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
+      }
+    }
+    
+    // Apply damping for fast swipes to make them feel smoother
+    const velocity = Math.abs(velocityX);
+    const fastSwipeThreshold = 1000;
+    if (velocity > fastSwipeThreshold) {
+      // Reduce progress for fast swipes to make them feel slower
+      const dampingFactor = Math.min(0.7, fastSwipeThreshold / velocity);
+      progress = progress * dampingFactor;
+    }
+    
+    // Smooth cross-fade with subtle slide based on progress
+    if (activeTab === 'holdings') {
+      // Transitioning from holdings to perps
+      holdingsOpacity.setValue(1 - progress);
+      perpsOpacity.setValue(progress);
+      holdingsSlide.setValue(-progress * 20); // Slide holdings left slightly
+      perpsSlide.setValue(30 - (progress * 30)); // Slide perps in from right
+    } else {
+      // Transitioning from perps to holdings
+      perpsOpacity.setValue(1 - progress);
+      holdingsOpacity.setValue(progress);
+      perpsSlide.setValue(progress * 20); // Slide perps right slightly
+      holdingsSlide.setValue(-30 + (progress * 30)); // Slide holdings in from left
+    }
+  }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide]);
+
+  const onHandlerStateChange = useCallback((event: any) => {
+    const { state, translationX, velocityX } = event.nativeEvent;
+    
+    if (state === State.BEGAN) {
+      setIsGestureActive(true);
+    } else if (state === State.END || state === State.CANCELLED || state === State.FAILED) {
+      setIsGestureActive(false);
+      
+      // Note: activeOffsetX already ensures we only get substantial gestures > 35px
+      
+      // Determine which tab to switch to based on swipe direction and velocity
+      const swipeThreshold = 80; // Adjusted for new activeOffsetX threshold
+      const velocityThreshold = 600; // Lower velocity threshold
+      const progressThreshold = 0.3; // 30% progress threshold
+      
+      let shouldSwitchTab = false;
+      let newTab: 'holdings' | 'perps' = activeTab;
+      
+      // Calculate current progress
+      const swipeDistance = 120; // Same as in onGestureEvent
+      const currentProgress = Math.min(1, Math.abs(translationX) / swipeDistance);
+      
+      // Right swipe (positive translationX) - go to holdings
+      if (translationX > swipeThreshold || velocityX > velocityThreshold || 
+          (activeTab === 'perps' && translationX > 0 && currentProgress > progressThreshold)) {
+        if (activeTab === 'perps') {
+          shouldSwitchTab = true;
+          newTab = 'holdings';
+        }
+      }
+      // Left swipe (negative translationX) - go to perps
+      else if (translationX < -swipeThreshold || velocityX < -velocityThreshold ||
+               (activeTab === 'holdings' && translationX < 0 && currentProgress > progressThreshold)) {
+        if (activeTab === 'holdings') {
+          shouldSwitchTab = true;
+          newTab = 'perps';
+        }
+      }
+      
+      if (shouldSwitchTab) {
+        // Switch tab - cross-fade will be handled by useEffect
+        setActiveTab(newTab);
+      } else {
+        // Smooth restore to original state with slide
+        if (activeTab === 'holdings') {
+          Animated.parallel([
+            Animated.timing(holdingsOpacity, {
+              toValue: 1,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(perpsOpacity, {
+              toValue: 0,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(holdingsSlide, {
+              toValue: 0,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(perpsSlide, {
+              toValue: 30,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ]).start();
+        } else {
+          Animated.parallel([
+            Animated.timing(perpsOpacity, {
+              toValue: 1,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(holdingsOpacity, {
+              toValue: 0,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(perpsSlide, {
+              toValue: 0,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(holdingsSlide, {
+              toValue: -30,
+              duration: 200,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+      }
+    }
+  }, [activeTab, setActiveTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide]);
+
+  const panGestureHandler = useMemo(() => ({
+    onGestureEvent,
+    onHandlerStateChange,
+  }), [onGestureEvent, onHandlerStateChange]);
+
   // Memoize the animated style calculation
   const animatedStyle = useMemo(() => ({
     transform: [{ translateX: slideAnim }],
     width: containerWidth > 0 ? (containerWidth - CONTAINER_PADDING) / 2 : 0,
   }), [slideAnim, containerWidth]);
+
+  // Cross-fade animated styles with subtle slide
+  const holdingsContentStyle = useMemo(() => ({
+    opacity: holdingsOpacity,
+    transform: [{ translateX: holdingsSlide }],
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: activeTab === 'holdings' ? 10 : 1, // Ensure active tab is on top
+    pointerEvents: (activeTab === 'holdings' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
+  }), [holdingsOpacity, holdingsSlide, activeTab, isGestureActive]);
+
+  const perpsContentStyle = useMemo(() => ({
+    opacity: perpsOpacity,
+    transform: [{ translateX: perpsSlide }],
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: activeTab === 'perps' ? 10 : 1, // Ensure active tab is on top
+    pointerEvents: (activeTab === 'perps' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
+  }), [perpsOpacity, perpsSlide, activeTab, isGestureActive]);
 
   // Memoize the layout handler
   const handleLayout = useCallback((event: any) => {
@@ -430,57 +690,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
     return (
       <View style={styles.perpsContent}>
-        {/* Cash Section */}
-        <CashSection
-          isDriftLoading={isDriftLoading}
-          driftAvailableCollateral={driftAvailableCollateral}
-          driftUtilizedCollateral={driftUtilizedCollateral}
-          driftUnrealizedProfit={driftUnrealizedProfit}
-          formatUsd={formatUsd}
-          getProfitColor={getProfitColor}
-          getProfitPrefix={getProfitPrefix}
-          onPress={onCashPress}
-        />
-
         {/* Account Creation or Positions Section */}
         {walletAddress && (
           !hasDriftUserAccount && driftServiceReady ? (
-            // Show Create Account section when no account exists
+            // Show Create Account section when no account exists - simplified since BalanceSection handles the button
             <View style={styles.noAccountContainer}>
               <Text style={styles.noAccountText}>
                 Start trading perps
               </Text>
-              <TouchableOpacity
-                style={[
-                  styles.minimalDepositButton,
-                  isCreatingAccount && styles.loadingButton,
-                  solBalance < 0.035 && styles.disabledButton
-                ]}
-                onPress={solBalance >= 0.035 ? onCreateAccount : undefined}
-                activeOpacity={0.7}
-                disabled={isCreatingAccount || solBalance < 0.035}
-              >
-                {isCreatingAccount ? (
-                  <>
-                    <ActivityIndicator size="small" color={COLORS.white} />
-                    <Text style={styles.minimalDepositButtonText}>
-                      {accountCreationStep || 'Creating Account...'}
-                    </Text>
-                  </>
-                ) : solBalance < 0.035 ? (
-                  <>
-                    <Icons.AddFundsIcon width={16} height={16} color={COLORS.greyMid} />
-                    <Text style={[styles.minimalDepositButtonText, { color: COLORS.greyMid }]}>
-                      Need 0.035 SOL for Account
-                    </Text>
-                  </>
-                ) : (
-                  <>
-                    <Icons.AddFundsIcon width={16} height={16} color={COLORS.brandPrimary} />
-                    <Text style={styles.minimalDepositButtonText}>Create Account</Text>
-                  </>
-                )}
-              </TouchableOpacity>
             </View>
           ) : hasDriftUserAccount ? (
             // Show Open Positions section only when account exists
@@ -509,70 +726,157 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, isDriftLoading, driftAvailableCollateral, driftUtilizedCollateral, driftUnrealizedProfit, formatUsd, getProfitColor, getProfitPrefix, onCashPress, walletAddress, hasDriftUserAccount, driftServiceReady, isCreatingAccount, onCreateAccount, accountCreationStep, solBalance, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
+  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
 
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
-      <View
-        style={styles.tabContainer}
-        onLayout={handleLayout}
-      >
+      <View style={[styles.tabContainer, { position: 'relative' }]} onLayout={handleLayout}>
         <BlurView intensity={10} style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}
-          onPress={() => setActiveTab('holdings')}
-        >
-          <Text style={[
-            styles.tabText,
-            activeTab === 'holdings' && styles.activeTabText
-          ]}>
+          onPress={() => setActiveTab('holdings')}>
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === 'holdings' && styles.activeTabText,
+            ]}>
             Spot Wallet
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.tab}
-          onPress={() => setActiveTab('perps')}
-        >
-          <Text style={[
-            styles.tabText,
-            activeTab === 'perps' && styles.activeTabText
-          ]}>
+          onPress={() => setActiveTab('perps')}>
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === 'perps' && styles.activeTabText,
+            ]}>
             Open Positions
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Balance Section - Only show when not showing perps skeleton */}
-      {!showPerpsTabSkeleton && (
-        <BalanceSection
-          activeTab={activeTab}
-          spotBalance={spotBalance}
-          perpBalance={perpBalance}
-          availableCollateral={driftAvailableCollateral}
-          isLoading={balanceSectionLoading}
-          onTransferToSpot={onTransferToSpot}
-          // NEW: Smart conditional props based on account status
-          hasDriftUserAccount={hasDriftUserAccount}
-          onTransferToPerps={hasDriftUserAccount ? onDriftDeposit : undefined}
-          onCreateAccount={!hasDriftUserAccount ? onCreateAccount : undefined}
-          isCreatingAccount={isCreatingAccount}
-          accountCreationStep={accountCreationStep}
-          solBalance={solBalance}
-          driftServiceReady={driftServiceReady}
-        />
-      )}
+      {/* Cross-fade Content Container with Gesture Support */}
+      <PanGestureHandler
+        onGestureEvent={panGestureHandler.onGestureEvent}
+        onHandlerStateChange={panGestureHandler.onHandlerStateChange}
+        activeOffsetX={[-35, 35]} // Large threshold to avoid interfering with token interactions
+        failOffsetY={[-10, 10]} // Very sensitive vertically to prevent tab switching on vertical scrolls
+        shouldCancelWhenOutside={true}
+        minPointers={1}
+        maxPointers={1}
+        avgTouches={false}
+        enabled={true}
+      >
+        <View style={{flex: 1, position: 'relative'}}>
+          {/* Holdings Tab Content - Cross-fade */}
+          <Animated.View style={holdingsContentStyle}>
+            {/* Holdings Balance Section */}
+            <BalanceSection
+              activeTab="holdings"
+              spotBalance={spotBalance}
+              perpBalance={perpBalance}
+              availableCollateral={driftAvailableCollateral}
+              isLoading={balanceSectionLoading}
+              onTransferToSpot={onTransferToSpot}
+              // Smart conditional props for holdings tab
+              hasDriftUserAccount={hasDriftUserAccount}
+              onTransferToPerps={
+                hasDriftUserAccount ? onDriftDeposit : undefined
+              }
+              onCreateAccount={
+                !hasDriftUserAccount ? onCreateAccount : undefined
+              }
+              isCreatingAccount={isCreatingAccount}
+              accountCreationStep={accountCreationStep}
+              solBalance={solBalance}
+              driftServiceReady={driftServiceReady}
+            />
+            {/* Holdings Content */}
+            {holdingsContent}
+          </Animated.View>
 
-      {/* Holdings Tab Content */}
-      {activeTab === 'holdings' && holdingsContent}
+          {/* Perps Tab Content - Cross-fade */}
+          <Animated.View style={perpsContentStyle}>
+            {/* Perps Balance Section */}
+            <BalanceSection
+              activeTab="perps"
+              spotBalance={spotBalance}
+              perpBalance={perpBalance}
+              availableCollateral={driftAvailableCollateral}
+              isLoading={balanceSectionLoading}
+              onTransferToSpot={onTransferToSpot}
+              // Smart conditional props for perps tab
+              hasDriftUserAccount={hasDriftUserAccount}
+              onTransferToPerps={
+                hasDriftUserAccount ? onDriftDeposit : undefined
+              }
+              onCreateAccount={
+                !hasDriftUserAccount ? onCreateAccount : undefined
+              }
+              isCreatingAccount={isCreatingAccount}
+              accountCreationStep={accountCreationStep}
+              solBalance={solBalance}
+              driftServiceReady={driftServiceReady}
+            />
+            {/* Perps Content */}
+            {perpsTabContent}
+          </Animated.View>
 
-      {/* Perps Tab Content */}
-      {activeTab === 'perps' && perpsTabContent}
-
-      {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
-      {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
-      {/* This completely eliminates the "disappears on tab switch" problem */}
+          {/* Invisible content for height calculation - always render the visible tab's content */}
+          <View style={{ opacity: 0, pointerEvents: 'none', position: 'relative', zIndex: -1 }}>
+            {activeTab === 'holdings' ? (
+              <>
+                <BalanceSection
+                  activeTab="holdings"
+                  spotBalance={spotBalance}
+                  perpBalance={perpBalance}
+                  availableCollateral={driftAvailableCollateral}
+                  isLoading={balanceSectionLoading}
+                  onTransferToSpot={onTransferToSpot}
+                  hasDriftUserAccount={hasDriftUserAccount}
+                  onTransferToPerps={
+                    hasDriftUserAccount ? onDriftDeposit : undefined
+                  }
+                  onCreateAccount={
+                    !hasDriftUserAccount ? onCreateAccount : undefined
+                  }
+                  isCreatingAccount={isCreatingAccount}
+                  accountCreationStep={accountCreationStep}
+                  solBalance={solBalance}
+                  driftServiceReady={driftServiceReady}
+                />
+                {holdingsContent}
+              </>
+            ) : (
+              <>
+                <BalanceSection
+                  activeTab="perps"
+                  spotBalance={spotBalance}
+                  perpBalance={perpBalance}
+                  availableCollateral={driftAvailableCollateral}
+                  isLoading={balanceSectionLoading}
+                  onTransferToSpot={onTransferToSpot}
+                  hasDriftUserAccount={hasDriftUserAccount}
+                  onTransferToPerps={
+                    hasDriftUserAccount ? onDriftDeposit : undefined
+                  }
+                  onCreateAccount={
+                    !hasDriftUserAccount ? onCreateAccount : undefined
+                  }
+                  isCreatingAccount={isCreatingAccount}
+                  accountCreationStep={accountCreationStep}
+                  solBalance={solBalance}
+                  driftServiceReady={driftServiceReady}
+                />
+                {perpsTabContent}
+              </>
+            )}
+          </View>
+        </View>
+      </PanGestureHandler>
     </View>
   );
 });
