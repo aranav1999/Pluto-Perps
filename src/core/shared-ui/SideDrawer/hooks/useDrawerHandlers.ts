@@ -177,7 +177,7 @@ export const useDrawerHandlers = (
     }
 
     try {
-      console.log('🚀 OPTIMIZED: Starting immediate account deletion...');
+      console.log('🚀 OPTIMIZED: Starting immediate account deletion with visual progress...');
       
       // Switch to progress state
       setDeleteModalState('progress');
@@ -186,14 +186,37 @@ export const useDrawerHandlers = (
       const subAccountId = driftService.getActiveSubAccountId();
       dispatch(startAccountDeletion({ subAccountId }));
 
-      // ✅ OPTIMIZATION: Start deletion immediately without artificial delays
-      setDeleteProgressStep('Processing account deletion...');
-      
-      // Perform the actual deletion immediately - the optimized service handles all steps internally
-      const deletionResult = await driftService.deleteSubAccount(undefined, {
+      // ✅ OPTIMIZATION: Start actual deletion immediately in parallel with visual progress
+      const deletionPromise = driftService.deleteSubAccount(undefined, {
         allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
         forceDelete: false // Keep safety checks but allow active account deletion
       });
+
+      // ✅ VISUAL PROGRESS: Show nice loading steps for UX (runs parallel to deletion)
+      const visualProgressPromise = (async () => {
+        // Step 1: Settling positions and orders (1.5 seconds for visual appeal)
+        setDeleteProgressStep('Settling positions and orders...');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        
+        // Step 2: Withdrawing funds (2 seconds for visual appeal)
+        setDeleteProgressStep('Withdrawing funds to wallet...');
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        // Step 3: Finalizing deletion (1.5 seconds for visual appeal)
+        setDeleteProgressStep('Finalizing account deletion...');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        
+        // Step 4: Cleanup (1 second for visual appeal)
+        setDeleteProgressStep('Cleaning up account data...');
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      })();
+
+      // Wait for BOTH the actual deletion AND visual progress to complete
+      // This ensures deletion happens as fast as possible, but UI shows full progress
+      const [deletionResult] = await Promise.all([
+        deletionPromise,
+        visualProgressPromise
+      ]);
 
       console.log('✅ Account deletion completed:', deletionResult.message);
 
@@ -204,16 +227,16 @@ export const useDrawerHandlers = (
       if (deleteModalActiveRef.current) {
         setDeleteModalState('success');
 
-        // Auto-close after success (reduced time since deletion is much faster)
+        // Auto-close after success
         setTimeout(() => {
           if (deleteModalActiveRef.current) {
             deleteModalActiveRef.current = false;
-            setDeleteModalVisibleWithLogging(false, 'success auto-close after 2s');
+            setDeleteModalVisibleWithLogging(false, 'success auto-close after 2.5s');
             setDeleteModalState('confirmation');
             setDeleteProgressStep('');
             onClose();
           }
-        }, 2000); // Reduced from 3s to 2s
+        }, 2500); // Slightly longer to appreciate the success state
       }
 
     } catch (error: any) {
