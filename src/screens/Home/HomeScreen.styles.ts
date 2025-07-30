@@ -952,6 +952,11 @@ export const styles = StyleSheet.create({
     opacity: 0.6,
     backgroundColor: COLORS.greyDark,
   },
+  warningButton: {
+    backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
+  },
   // Blur view style for backdrop blur
   buttonBlurView: {
     position: 'absolute',
@@ -1146,12 +1151,11 @@ export const styles = StyleSheet.create({
   },
   // Perp Position Card - Dynamic sizing
   perpPositionCard: {
-    flex: 1,
-    minHeight: 178,
+    minHeight: 138,
     marginBottom: 16,
   },
   perpPositionGradient: {
-    flex: 1,
+    minHeight: 146, // 178 - 2*16 (padding)
     padding: 16,
     gap: 16,
     borderRadius: 12,

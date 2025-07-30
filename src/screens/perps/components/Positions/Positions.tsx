@@ -248,34 +248,36 @@ const Positions: React.FC<PositionsProps> = ({
         <>
           {/* ✅ SIMPLIFIED: All positions (including optimistic) come from Redux positions array */}
           {hasPositions ? (
-            positions.map((position, index) => {
-              // Check if this position is being closed
-              const isPositionClosing = closingPositionInfo?.marketIndex === position.marketIndex &&
-                closingPositionInfo?.direction === position.direction;
+            <View style={styles.positionsContainer}>
+              {positions.map((position, index) => {
+                // Check if this position is being closed
+                const isPositionClosing = closingPositionInfo?.marketIndex === position.marketIndex &&
+                  closingPositionInfo?.direction === position.direction;
 
-              return (
-                <PerpPositionCard
-                  key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
-                  position={position}
-                  index={index}
-                  isLast={index === positions.length - 1}
-                  onClosePosition={onClosePosition}
-                  formatUsd={formatUsd}
-                  getProfitColor={getProfitColor}
-                  getProfitPrefix={getProfitPrefix}
-                  onPricesUpdated={onPricesUpdated}
-                  showToast={showToast}
-                  hideToast={hideToast}
-                  positions={positions}
-                  fetchPositions={fetchPositions}
-                  refreshPerpBalance={refreshPerpBalance}
-                  closingStatus={isPositionClosing ? closingPositionInfo?.status : undefined}
-                  onDismissClosingStatus={onDismissClosingStatus}
-                  onRefreshClosingStatus={onRefreshClosingStatus}
-                  isAutoRefreshing={false} // No longer managed here
-                />
-              );
-            })
+                return (
+                  <PerpPositionCard
+                    key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
+                    position={position}
+                    index={index}
+                    isLast={index === positions.length - 1}
+                    onClosePosition={onClosePosition}
+                    formatUsd={formatUsd}
+                    getProfitColor={getProfitColor}
+                    getProfitPrefix={getProfitPrefix}
+                    onPricesUpdated={onPricesUpdated}
+                    showToast={showToast}
+                    hideToast={hideToast}
+                    positions={positions}
+                    fetchPositions={fetchPositions}
+                    refreshPerpBalance={refreshPerpBalance}
+                    closingStatus={isPositionClosing ? closingPositionInfo?.status : undefined}
+                    onDismissClosingStatus={onDismissClosingStatus}
+                    onRefreshClosingStatus={onRefreshClosingStatus}
+                    isAutoRefreshing={false} // No longer managed here
+                  />
+                );
+              })}
+            </View>
           ) : (
             // ✅ STABLE UI: Only show "No positions" when truly no positions and not loading
             !isLoadingPositions && !isWaitingForNewPosition ? (

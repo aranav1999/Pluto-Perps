@@ -5,7 +5,7 @@ const styles = StyleSheet.create({
     positionsSection: {
         padding: 16,
         paddingTop: 12,
-        paddingBottom: 16,
+        paddingBottom: 0,
     },
     positionsSectionHeader: {
         flexDirection: 'row',
@@ -252,9 +252,22 @@ const styles = StyleSheet.create({
         alignItems: 'flex-start',
     },
     
+    // Container for position cards - matches Holdings tokensContainer
+    positionsContainer: {
+        borderRadius: 16,
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+        shadowColor: 'rgba(0, 0, 0, 0.4)',
+        shadowOffset: {width: 0, height: 8},
+        shadowOpacity: 0.2,
+        shadowRadius: 24,
+        elevation: 12,
+    },
+    
     // Confirmed position card styles - same as HomeScreen
     perpPositionCard: {
-        flex: 1,
         minHeight: 178,
         marginBottom: 16,
     },
