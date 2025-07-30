@@ -1,5 +1,6 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 
 import SwapScreen from '@/modules/swap/screens/SwapScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
@@ -12,21 +13,27 @@ const Tab = createBottomTabNavigator();
 
 export default function MainTabs() {
   return (
-    <Tab.Navigator
-      initialRouteName="Home"
-      screenOptions={{
-        headerShown: false,
-        tabBarShowLabel: false,
-        lazy: true,
-      }}
-      tabBar={(props) => <CustomTabBar {...props} />}
-      backBehavior="none"
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : -200}
     >
-      <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Perps" component={PerpsScreen} />
-      <Tab.Screen name="Swap" component={SwapScreen} />
-      <Tab.Screen name="History" component={HistoryScreen} />
-      <Tab.Screen name="Search" component={SearchScreen} />
-    </Tab.Navigator>
+      <Tab.Navigator
+        initialRouteName="Home"
+        screenOptions={{
+          headerShown: false,
+          tabBarShowLabel: false,
+          lazy: true,
+        }}
+        tabBar={(props) => <CustomTabBar {...props} />}
+        backBehavior="none"
+      >
+        <Tab.Screen name="Home" component={HomeScreen} />
+        <Tab.Screen name="Perps" component={PerpsScreen} />
+        <Tab.Screen name="Swap" component={SwapScreen} />
+        <Tab.Screen name="History" component={HistoryScreen} />
+        <Tab.Screen name="Search" component={SearchScreen} />
+      </Tab.Navigator>
+    </KeyboardAvoidingView>
   );
 }

@@ -21,6 +21,7 @@ import TokenImage from '@/shared/components/TokenImage';
 import COLORS from '@/assets/colors';
 import { styles } from './actions.style';
 import { format, isToday, isThisWeek, isThisMonth } from 'date-fns';
+import { TOKEN_ADDRESSES } from '@/shared/config/tokenMaps';
 
 // Note: Grouping is now handled in the service layer, no need for local interfaces
 
@@ -192,31 +193,24 @@ function getActionDescription(action: Action, t: any): string {
  * Get well-known token addresses for PERP markets
  */
 function getTokenAddressForSymbol(symbol: string): string {
-  const tokenAddresses: Record<string, string> = {
-    'SOL': 'So11111111111111111111111111111111111111112',
-    'BTC': '9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E', // Wrapped Bitcoin
-    'ETH': '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs', // Wrapped Ethereum
-    'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-    'USDT': 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
-    'APT': '6LNeTYMqtNm1pBFN8PfhQaoLyegAH8GD32WmHU8Hprst',
-    'DOGE': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
-    'AVAX': 'KgV1GvrHQmRBY8sHQQeUKwTm2r2h8t4C8qt12Cw1HVE',
-    'MATIC': 'Gz7VkD4MacbEB6yC5XD3HcumEiYx2EtDYYrfikGsvopG',
-    'OP': 'AHyXst4YhJ6sgs9HMWkSBbgQ5VYmhZq6EzKHrtVCKbXc',
-    'ARB': '7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj',
-    'NEAR': '9cTqzKy8wGaJagLMJvf4qSttcJBJaMk8QWq2VzMhfWFR',
-    'JTO': 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
-    'WIF': 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
-    'JUP': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
-    'PYTH': 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
-    'TIA': 'DBTBTKf5onXdhFzhbFpEm4HdcTgT37UhfcmnUYvr22Z9',
-    'BONK': 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
-    'W': '85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ',
-    'TNSR': 'TNSRxcUxoT9xBG3de7PiJyTDYu7kskLqcpddxnEJAS6',
-    'DRIFT': 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
-  };
+  // First, check for an exact match
+  if (TOKEN_ADDRESSES[symbol]) {
+    return TOKEN_ADDRESSES[symbol];
+  }
+
+  // Handle prefixed symbols like '1MBONK' -> 'BONK'
+  const cleanedSymbol = symbol.replace(/^(1M|1K|1000)/, '');
+  if (TOKEN_ADDRESSES[cleanedSymbol]) {
+    return TOKEN_ADDRESSES[cleanedSymbol];
+  }
   
-  return tokenAddresses[symbol] || '';
+  // Fallback for symbols that might have '-PERP' (though should be cleaned before)
+  const perpCleanedSymbol = symbol.replace('-PERP', '');
+  if (TOKEN_ADDRESSES[perpCleanedSymbol]) {
+    return TOKEN_ADDRESSES[perpCleanedSymbol];
+  }
+
+  return ''; // Return empty if no match found
 }
 
 /**
@@ -314,6 +308,11 @@ const ActionItem: React.FC<{
   const { amount, symbol, color: amountColor, usdValue } = getDisplayAmount(action);
   const timeAgo = action.timestamp ? getTimeAgo(Math.floor(action.timestamp / 1000)) : '';
   const { tokenAddress, symbol: tokenSymbol, showTokenImage, isSwap, inputToken, outputToken } = getTokenInfo(action);
+  
+  // Clean the symbol for reliable image lookup
+  const displaySymbol = useMemo(() => {
+    return tokenSymbol.replace(/^(1M|1K|1000)/, '').replace('-PERP', '');
+  }, [tokenSymbol]);
 
   // Check for grouped transaction info
   const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
@@ -406,7 +405,7 @@ const ActionItem: React.FC<{
           {showTokenImage && (
             <TokenImage
               tokenAddress={tokenAddress}
-              symbol={tokenSymbol}
+              symbol={displaySymbol}
               size={24}
               style={styles.tokenImageSmall}
             />
@@ -446,7 +445,7 @@ const ActionItem: React.FC<{
             // Single token display for transfers
             <TokenImage
               tokenAddress={tokenAddress}
-              symbol={tokenSymbol}
+              symbol={displaySymbol}
               size={40}
               style={styles.tokenImage}
             />
