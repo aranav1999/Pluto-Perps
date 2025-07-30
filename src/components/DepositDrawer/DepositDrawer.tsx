@@ -14,7 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { useFundSolanaWallet } from '@privy-io/expo';
+import { useFundSolanaWallet } from '@privy-io/expo/ui';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -188,7 +188,7 @@ export const DepositDrawer: React.FC<DepositDrawerProps> = ({
             <View style={styles.header}>
               <Text style={styles.title}>Deposit SOL</Text>
               <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-                <Icons.cross width={20} height={20} color={COLORS.greyMid} />
+                <Icons.CloseIcon size={20} color={COLORS.greyMid} />
               </TouchableOpacity>
             </View>
 
