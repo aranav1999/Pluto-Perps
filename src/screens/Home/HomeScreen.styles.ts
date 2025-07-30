@@ -952,6 +952,11 @@ export const styles = StyleSheet.create({
     opacity: 0.6,
     backgroundColor: COLORS.greyDark,
   },
+  warningButton: {
+    backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
+  },
   // Blur view style for backdrop blur
   buttonBlurView: {
     position: 'absolute',

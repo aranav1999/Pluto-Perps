@@ -256,10 +256,16 @@ const styles = StyleSheet.create({
         backgroundColor: COLORS.greyDark,
     },
     warningButton: {
-        backgroundColor: COLORS.errorRed,
+        backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
+        borderWidth: 1,
+        borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
     },
     warningText: {
-        color: COLORS.white,
+        color: '#FF6B6B', // Softer red text
+        fontWeight: TYPOGRAPHY.weights.medium,
     },
     loadingButton: {
         opacity: 0.8,
