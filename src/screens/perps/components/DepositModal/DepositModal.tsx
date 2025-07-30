@@ -189,7 +189,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const handleMinimumAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
-    setDepositAmount('10');
+    setDepositAmount('15');
   };
 
   // Function to format the deposit amount for better UI display
@@ -368,7 +368,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     return amount * price;
   };
 
-  // Check if the current amount meets the $10 minimum requirement
+  // Check if the current amount meets the $15 minimum requirement
   const meetsMinimumRequirement = () => {
     const usdValue = calculateUsdValue();
     return usdValue >= getMinimumUsdRequired();
@@ -376,10 +376,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   // Get the minimum USD required (with buffer for non-USDC tokens)
   const getMinimumUsdRequired = () => {
-    if (selectedToken.symbol !== 'USDC') {
-      return 10.80; // 8% buffer ensures ~$10+ after swap
-    }
-    return 10;
+    return 15;
   };
 
   // Check if user has sufficient balance for the deposit amount
@@ -424,11 +421,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       const currentAmount = calculateUsdValue();
       console.log('❌ Validation failed: Amount below minimum requirement');
       
-      if (selectedToken.symbol === 'USDC') {
-        showToast('Minimum deposit amount is $10.00 USD', true, false, false);
-      } else {
-        showToast(`Minimum $${requiredAmount.toFixed(2)} required (includes fees). You have $${currentAmount.toFixed(2)}`, true, false, false);
-      }
+      showToast('Minimum deposit amount is $15.00 USD', true, false, false);
       return;
     }
 
@@ -729,10 +722,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   }}
                 >
                   <Text style={styles.minimumButtonText}>
-                    {selectedToken.symbol === 'USDC' 
-                      ? `Minimum $10.00 (you have ${formatUsdValue(calculateUsdValue())})`
-                      : `Minimum $${getMinimumUsdRequired().toFixed(2)} required (you have ${formatUsdValue(calculateUsdValue())})`
-                    }
+                    Minimum $15.00 
                   </Text>
                 </TouchableOpacity>
               ) : (
