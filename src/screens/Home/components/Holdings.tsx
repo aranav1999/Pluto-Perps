@@ -140,12 +140,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
 
   // ✅ NEW: Use the enhanced perps positions hook with polling state
-  const { 
-    positions, 
-    isLoadingPositions, 
+  const {
+    positions,
+    isLoadingPositions,
     fetchUserPositions,
     realPositionCount,
-    pollingState 
+    pollingState
   } = usePerpsPositions();
 
   // Determine if we should show skeleton for perps tab
@@ -205,7 +205,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     try {
       await fetchUserPositions(true); // ✅ FIXED: Force refresh for manual action
       console.log(`✅ Holdings: Manual refresh completed with fresh data`);
-      
+
       // ✅ NEW: Ensure polling is active after refresh
       if (positions && positions.length > 0) {
         const { positionPollingManager } = require('@/shared/services/positionPollingManager');
@@ -223,7 +223,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ NEW: Get polling status message for UI feedback
   const getPollingStatusMessage = useCallback(() => {
     if (!hasDriftUserAccount || !driftServiceReady) return null;
-    
+
     switch (pollingState) {
       case PollingState.ORDER_VERIFICATION:
         return 'Verifying new order...';
