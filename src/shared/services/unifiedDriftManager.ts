@@ -299,7 +299,19 @@ class UnifiedDriftManager {
         // Load initial data with the verified service
         await this.loadInitialData();
         
-        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
+        // ✅ CRITICAL FIX: Fetch initial positions before starting polling manager
+        if (this.walletAddress) {
+          console.log('🔄 UnifiedDriftManager: Fetching initial positions after drift service ready...');
+          await store.dispatch(fetchUserPositions({ 
+            walletAddress: this.walletAddress, 
+            forceRefresh: false 
+          }));
+        }
+        
+        // Small delay to ensure Redux state is updated with positions
+        await new Promise(resolve => setTimeout(resolve, 200));
+        
+        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization AND position fetch
         this.initializePositionPollingManager();
         
         return this.driftService;

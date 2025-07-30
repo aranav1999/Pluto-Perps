@@ -31,6 +31,7 @@ import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -175,6 +176,10 @@ export default function HomeScreen() {
     hasPerpUserAccount,
     isInitialized
   } = portfolioState;
+
+  // ✅ FIXED: Use proper drift service state selectors
+  const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
 
   // Loading state - show loading if either API is loading and we don't have initialized data
   const loading = (heliusLoading || birdeyeLoading || perpBalanceLoading) && !isInitialized;
@@ -866,6 +871,40 @@ export default function HomeScreen() {
       }
     }, [dispatch, walletAddress, activeHoldingsTab])
   );
+
+  // ✅ NEW: Auto-fetch positions when drift service becomes ready and user is on perps tab
+  useEffect(() => {
+    const autoFetchAndStartPolling = async () => {
+      if (walletAddress && 
+          driftServiceReady && 
+          hasDriftUserAccountFromService && 
+          activeHoldingsTab === 'perps' && 
+          !isDriftInitializing) {
+        console.log('🚀 HomeScreen: Drift service became ready, auto-fetching positions for perps tab');
+        
+        // Fetch positions first
+        const resultAction = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+        
+        // ✅ CRITICAL FIX: Start polling after positions are loaded
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          
+          console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
+          
+          if (realPositionCount > 0) {
+            console.log(`🚀 HomeScreen: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
+            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
+            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          } else {
+            console.log('ℹ️ HomeScreen: No positions found after auto-fetch, polling not started');
+          }
+        }
+      }
+    };
+    
+    autoFetchAndStartPolling();
+  }, [dispatch, walletAddress, driftServiceReady, hasDriftUserAccountFromService, activeHoldingsTab, isDriftInitializing]);
 
   // Cleanup effect to clear polling timeout when component unmounts
   useEffect(() => {

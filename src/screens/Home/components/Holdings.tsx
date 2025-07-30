@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, Animated, Easing } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
 import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
 
@@ -17,11 +18,13 @@ import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 
-import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+import { fetchUserPositions } from '@/shared/state/perpsPositions';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -101,11 +104,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   solBalance,
 }) => {
   const { t } = useTranslation();
+  const dispatch = useAppDispatch();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const holdingsOpacity = useRef(new Animated.Value(1)).current; // Opacity for holdings content
   const perpsOpacity = useRef(new Animated.Value(0)).current; // Opacity for perps content
   const holdingsSlide = useRef(new Animated.Value(0)).current; // Slight horizontal movement for holdings
-  const perpsSlide = useRef(new Animated.Value(30)).current; // Slight horizontal movement for perps (starts off-screen)
+  const perpsSlide = useRef(new Animated.Value(20)).current; // Reduced slide distance for perps (starts off-screen)
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
 
@@ -119,16 +123,16 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Get drift service state from Redux to determine if drift is initializing
   const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
 
-  // Check drift service readiness from Redux state
-  const driftServiceReadyRedux = useAppSelector(state => state.perpsPositions.isDriftServiceReady);
-  const driftServiceReady = driftServiceReadyRedux;
+  // ✅ FIXED: Use proper drift service state selectors
+  const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
 
   // ✅ CONSERVATIVE APPROACH: Only trust Redux state for account status
   // This prevents the "Create Account" button from disappearing incorrectly
   // when drift service is available but user doesn't actually have an account
 
   // Get balance refresh functions
-  const { refreshPerpBalanceOnly } = useBalanceRefresh();
+  const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
 
   // Get markets data for positions - memoized to prevent unnecessary re-renders
   const { markets } = usePerpsData();
@@ -136,16 +140,22 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Memoize markets to prevent unnecessary re-renders from object recreation
   const stableMarkets = useMemo(() => markets, [markets]);
 
+  // Get portfolio state for initialization checking
+  const portfolioState = useAppSelector((state) => state.portfolio);
+  const { isInitialized } = portfolioState;
+
   // Only initialize positions hook if drift service is ready and we're on perps tab
   const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
 
   // ✅ NEW: Use the enhanced perps positions hook with polling state
-  const {
+  const { 
+    handleClosePosition: handleClosePositionHook, 
     positions,
     isLoadingPositions,
-    fetchUserPositions,
+    fetchUserPositions: fetchUserPositionsFromHook,
     realPositionCount,
-    pollingState
+    pollingState,
+    positionCount
   } = usePerpsPositions();
 
   // Determine if we should show skeleton for perps tab
@@ -161,7 +171,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
       // ✅ FIXED: Pass forceRefresh parameter to fetch fresh data
-      await fetchUserPositions(forceRefresh);
+      await fetchUserPositionsFromHook(forceRefresh);
 
       // A short delay to allow Redux state to propagate
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -178,7 +188,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       console.error('Error fetching positions in wrapper:', error);
       return undefined;
     }
-  }, [fetchUserPositions]);
+  }, [fetchUserPositionsFromHook]);
 
   // ✅ FIXED: Simplified manual refresh with better debugging
   const handleRefreshPositions = useCallback(async () => {
@@ -195,7 +205,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       return;
     }
 
-    if (!fetchUserPositions) {
+    if (!fetchUserPositionsFromHook) {
       console.log('⏭️ Holdings: No fetchUserPositions function, skipping refresh');
       return;
     }
@@ -203,7 +213,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     console.log(`🔄 Holdings: Manual refresh triggered (forcing fresh data)`);
 
     try {
-      await fetchUserPositions(true); // ✅ FIXED: Force refresh for manual action
+      await fetchUserPositionsFromHook(true); // ✅ FIXED: Force refresh for manual action
       console.log(`✅ Holdings: Manual refresh completed with fresh data`);
 
       // ✅ NEW: Ensure polling is active after refresh
@@ -215,10 +225,63 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     } catch (error) {
       console.error(`❌ Holdings: Error during manual refresh:`, error);
     }
-  }, [walletAddress, fetchUserPositions, hasDriftUserAccount, driftServiceReady, isDriftInitializing]);
+  }, [walletAddress, fetchUserPositionsFromHook, hasDriftUserAccount, driftServiceReady, isDriftInitializing]);
 
   // ✅ REMOVED: Auto-refresh monitoring and polling state effects
   // All automatic refreshing is now handled by PositionPollingManager
+
+  // Auto-fetch all data on component mount and wallet change
+  useEffect(() => {
+    if (walletAddress && !isInitialized) {
+      console.log('🚀 Holdings: Auto-fetching all portfolio data for wallet:', walletAddress);
+      // Use the comprehensive refresh hook which includes spot and perp data
+      refreshAllData();
+    }
+  }, [walletAddress, isInitialized, refreshAllData]);
+
+  // Add focus effect to automatically refresh positions when returning to screen and on perps tab
+  useFocusEffect(
+    useCallback(() => {
+      if (walletAddress && activeTab === 'perps') {
+        console.log('🔄 Holdings focused - refreshing positions automatically');
+        dispatch(fetchUserPositions({ walletAddress, forceRefresh: false }));
+      }
+    }, [dispatch, walletAddress, activeTab])
+  );
+
+  // ✅ NEW: Auto-fetch positions when drift service becomes ready and user is on perps tab
+  useEffect(() => {
+    const autoFetchAndStartPolling = async () => {
+      if (walletAddress && 
+          driftServiceReady && 
+          hasDriftUserAccountFromService && 
+          activeTab === 'perps' && 
+          !isDriftInitializing) {
+        console.log('🚀 Holdings: Drift service became ready, auto-fetching positions for perps tab');
+        
+        // Fetch positions first
+        const resultAction = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+        
+        // ✅ CRITICAL FIX: Start polling after positions are loaded
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          
+          console.log(`📊 Holdings: Auto-fetch completed, found ${realPositionCount} real positions`);
+          
+          if (realPositionCount > 0) {
+            console.log(`🚀 Holdings: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
+            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
+            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          } else {
+            console.log('ℹ️ Holdings: No positions found after auto-fetch, polling not started');
+          }
+        }
+      }
+    };
+    
+    autoFetchAndStartPolling();
+  }, [dispatch, walletAddress, driftServiceReady, hasDriftUserAccountFromService, activeTab, isDriftInitializing]);
 
   // ✅ NEW: Get polling status message for UI feedback
   const getPollingStatusMessage = useCallback(() => {
@@ -269,33 +332,33 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       // Set tab switching flag
       isTabSwitching.current = true;
       
-      // Cross-fade with subtle slide between content
+      // Fast cross-fade with subtle slide between content
       if (activeTab === 'holdings') {
         // Fade in holdings, fade out perps with slight slide
         Animated.parallel([
-          Animated.timing(holdingsOpacity, {
+          Animated.spring(holdingsOpacity, {
             toValue: 1,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(perpsOpacity, {
+          Animated.spring(perpsOpacity, {
             toValue: 0,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(holdingsSlide, {
+          Animated.spring(holdingsSlide, {
             toValue: 0,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(perpsSlide, {
-            toValue: 30, // Slide out to the right
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
+          Animated.spring(perpsSlide, {
+            toValue: 20, // Reduced slide distance
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
         ]).start(() => {
           isTabSwitching.current = false;
@@ -303,29 +366,29 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       } else {
         // Fade in perps, fade out holdings with slight slide
         Animated.parallel([
-          Animated.timing(holdingsOpacity, {
+          Animated.spring(holdingsOpacity, {
             toValue: 0,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(perpsOpacity, {
+          Animated.spring(perpsOpacity, {
             toValue: 1,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(holdingsSlide, {
-            toValue: -30, // Slide out to the left
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
+          Animated.spring(holdingsSlide, {
+            toValue: -20, // Reduced slide distance
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
-          Animated.timing(perpsSlide, {
+          Animated.spring(perpsSlide, {
             toValue: 0,
-            duration: 250,
-            easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
+            tension: 100,
+            friction: 8,
           }),
         ]).start(() => {
           isTabSwitching.current = false;
@@ -338,8 +401,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const onGestureEvent = useCallback((event: any) => {
     if (isTabSwitching.current) return;
     
-    const { translationX, velocityX } = event.nativeEvent;
-    const swipeThreshold = 120; // Total distance for complete transition
+    const { translationX } = event.nativeEvent;
+    const swipeThreshold = 80; // Reduced for more responsive gestures
     
     // Calculate progress based on swipe direction and current tab
     // Note: activeOffsetX already ensures we only get gestures > 35px
@@ -357,28 +420,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
     }
     
-    // Apply damping for fast swipes to make them feel smoother
-    const velocity = Math.abs(velocityX);
-    const fastSwipeThreshold = 1000;
-    if (velocity > fastSwipeThreshold) {
-      // Reduce progress for fast swipes to make them feel slower
-      const dampingFactor = Math.min(0.7, fastSwipeThreshold / velocity);
-      progress = progress * dampingFactor;
-    }
+    // ✅ REMOVED: Artificial damping for fast swipes - let gestures be natural and responsive
     
     // Smooth cross-fade with subtle slide based on progress
     if (activeTab === 'holdings') {
       // Transitioning from holdings to perps
       holdingsOpacity.setValue(1 - progress);
       perpsOpacity.setValue(progress);
-      holdingsSlide.setValue(-progress * 20); // Slide holdings left slightly
-      perpsSlide.setValue(30 - (progress * 30)); // Slide perps in from right
+      holdingsSlide.setValue(-progress * 15); // Reduced slide distance for smoother feel
+      perpsSlide.setValue(20 - (progress * 20)); // Reduced slide distance
     } else {
       // Transitioning from perps to holdings
       perpsOpacity.setValue(1 - progress);
       holdingsOpacity.setValue(progress);
-      perpsSlide.setValue(progress * 20); // Slide perps right slightly
-      holdingsSlide.setValue(-30 + (progress * 30)); // Slide holdings in from left
+      perpsSlide.setValue(progress * 15); // Reduced slide distance for smoother feel
+      holdingsSlide.setValue(-20 + (progress * 20)); // Reduced slide distance
     }
   }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide]);
 
@@ -393,15 +449,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       // Note: activeOffsetX already ensures we only get substantial gestures > 35px
       
       // Determine which tab to switch to based on swipe direction and velocity
-      const swipeThreshold = 80; // Adjusted for new activeOffsetX threshold
-      const velocityThreshold = 600; // Lower velocity threshold
-      const progressThreshold = 0.3; // 30% progress threshold
+      const swipeThreshold = 50; // Reduced for more responsive switching
+      const velocityThreshold = 800; // Higher velocity threshold for better fast-swipe detection
+      const progressThreshold = 0.25; // Reduced to 25% for quicker switching
       
       let shouldSwitchTab = false;
       let newTab: 'holdings' | 'perps' = activeTab;
       
       // Calculate current progress
-      const swipeDistance = 120; // Same as in onGestureEvent
+      const swipeDistance = 80; // Same as in onGestureEvent
       const currentProgress = Math.min(1, Math.abs(translationX) / swipeDistance);
       
       // Right swipe (positive translationX) - go to holdings
@@ -425,59 +481,59 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         // Switch tab - cross-fade will be handled by useEffect
         setActiveTab(newTab);
       } else {
-        // Smooth restore to original state with slide
+        // Quick restore to original state with smooth spring
         if (activeTab === 'holdings') {
           Animated.parallel([
-            Animated.timing(holdingsOpacity, {
+            Animated.spring(holdingsOpacity, {
               toValue: 1,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(perpsOpacity, {
+            Animated.spring(perpsOpacity, {
               toValue: 0,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(holdingsSlide, {
+            Animated.spring(holdingsSlide, {
               toValue: 0,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(perpsSlide, {
-              toValue: 30,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
+            Animated.spring(perpsSlide, {
+              toValue: 20,
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
           ]).start();
         } else {
           Animated.parallel([
-            Animated.timing(perpsOpacity, {
+            Animated.spring(perpsOpacity, {
               toValue: 1,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(holdingsOpacity, {
+            Animated.spring(holdingsOpacity, {
               toValue: 0,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(perpsSlide, {
+            Animated.spring(perpsSlide, {
               toValue: 0,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
-            Animated.timing(holdingsSlide, {
-              toValue: -30,
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
+            Animated.spring(holdingsSlide, {
+              toValue: -20,
               useNativeDriver: true,
+              tension: 120,
+              friction: 8,
             }),
           ]).start();
         }
@@ -637,7 +693,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
     if (positions && positions.length > 0) {
       return (
-        <View style={styles.tokensContainer}>
+        <View style={[styles.tokensContainer, { flex: 1 }]}>
           {positions.map((position: any, index: number) => (
             <PerpPositionCard
               key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
@@ -668,7 +724,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
 
     return (
-      <View style={styles.noPositionsContainer}>
+      <View style={[styles.noPositionsContainer, { flex: 1, justifyContent: 'center' }]}>
         <Text style={styles.noPositionsText}>
           {isLoadingPositions ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
         </Text>
@@ -689,7 +745,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
 
     return (
-      <View style={styles.perpsContent}>
+      <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
         {walletAddress && (
           !hasDriftUserAccount && driftServiceReady ? (
@@ -701,7 +757,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             </View>
           ) : hasDriftUserAccount ? (
             // Show Open Positions section only when account exists
-            <View style={[styles.positionsSection, { backgroundColor: 'transparent' }]}>
+            <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
               <View style={styles.cashHeader}>
                 <Text style={styles.cashTitle}>Open Positions</Text>
                 <TouchableOpacity
@@ -718,7 +774,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 </TouchableOpacity>
               </View>
 
-              <View style={{ marginTop: 16 }}>
+              <View style={{ marginTop: 16, flex: 1 }}>
                 {perpsPositionsContent}
               </View>
             </View>
@@ -762,8 +818,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       <PanGestureHandler
         onGestureEvent={panGestureHandler.onGestureEvent}
         onHandlerStateChange={panGestureHandler.onHandlerStateChange}
-        activeOffsetX={[-35, 35]} // Large threshold to avoid interfering with token interactions
-        failOffsetY={[-10, 10]} // Very sensitive vertically to prevent tab switching on vertical scrolls
+        activeOffsetX={[-25, 25]} // Reduced threshold for more responsive gestures
+        failOffsetY={[-15, 15]} // Slightly increased for better vertical scroll tolerance
         shouldCancelWhenOutside={true}
         minPointers={1}
         maxPointers={1}

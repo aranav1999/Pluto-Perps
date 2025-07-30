@@ -498,13 +498,21 @@ export class PositionPollingManager {
   public ensurePollingActive(walletAddress: string, positionCount: number): void {
     const currentState = this.getPollingState(walletAddress);
     const hasActiveInterval = this.pollingIntervals.has(walletAddress);
+    const currentPositionCount = this.positionCounts.get(walletAddress) || 0;
     
     console.log(`🔍 Polling status check for ${walletAddress.substring(0, 8)}...`, {
       currentState,
       hasActiveInterval,
       positionCount,
+      currentPositionCount,
       intervalCount: this.pollingIntervals.size
     });
+    
+    // ✅ CRITICAL FIX: Always update position count first to ensure consistency
+    if (currentPositionCount !== positionCount) {
+      console.log(`📊 Updating position count in polling manager: ${currentPositionCount} → ${positionCount}`);
+      this.positionCounts.set(walletAddress, positionCount);
+    }
     
     if (positionCount > 0 && currentState === PollingState.IDLE) {
       console.log(`🚀 Forcing position monitoring start for ${walletAddress.substring(0, 8)}... (${positionCount} positions)`);
@@ -512,6 +520,9 @@ export class PositionPollingManager {
     } else if (positionCount > 0 && currentState === PollingState.POSITION_MONITORING && !hasActiveInterval) {
       console.log(`🔧 Restarting broken polling interval for ${walletAddress.substring(0, 8)}... in ${currentState} state`);
       this.startPositionMonitoring(walletAddress);
+    } else if (positionCount === 0 && currentState !== PollingState.IDLE) {
+      console.log(`🛑 No positions found, stopping polling for ${walletAddress.substring(0, 8)}...`);
+      this.stopPolling(walletAddress);
     }
   }
 

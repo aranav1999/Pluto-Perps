@@ -96,11 +96,11 @@ export const BalanceSectionShimmer: React.FC = () => {
       <View style={styles.balanceSectionCard}>
         <View style={styles.balanceSectionContent}>
           <View style={styles.balanceInfo}>
-            <Shimmer width={100} height={12} borderRadius={4} style={{ marginBottom: 4 }} />
-            <Shimmer width={120} height={22} borderRadius={6} />
+            <Shimmer width={100} height={12} borderRadius={4} style={{ marginBottom: 2 }} />
+            <Shimmer width={120} height={26} borderRadius={6} />
           </View>
           <View style={styles.transferButtonShimmer}>
-            <Shimmer width={12} height={12} borderRadius={6} style={{ marginRight: 6 }} />
+            <Shimmer width={12} height={12} borderRadius={6} style={{ marginRight: 5 }} />
             <Shimmer width={80} height={12} borderRadius={4} />
           </View>
         </View>
@@ -594,17 +594,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   balanceSectionCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    shadowColor: 'rgba(255, 255, 255, 0.1)',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 2,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    shadowColor: 'rgba(0, 0, 0, 0.4)',
+    shadowOffset: {width: 0, height: 8},
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 12,
+    overflow: 'hidden',
   },
   balanceSectionContent: {
     flexDirection: 'row',

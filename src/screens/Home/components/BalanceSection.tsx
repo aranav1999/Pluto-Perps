@@ -39,8 +39,9 @@ export function BalanceSection({
     solBalance = 0,
     driftServiceReady,
 }: BalanceSectionProps) {
-    // Show shimmer only when truly loading (no cached data available)
-    const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
+    // Show shimmer when truly loading (no cached data available) OR when drift service is initializing for perps tab
+    const showShimmer = (isLoading && spotBalance === 0 && availableCollateral === 0) || 
+                       (activeTab === 'perps' && !driftServiceReady);
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
