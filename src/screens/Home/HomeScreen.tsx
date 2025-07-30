@@ -888,7 +888,7 @@ export default function HomeScreen() {
         // ✅ CRITICAL FIX: Start polling after positions are loaded
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
           
           console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
           
@@ -924,7 +924,7 @@ export default function HomeScreen() {
       dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })).then((resultAction) => {
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
           
           console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
           
