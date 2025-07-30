@@ -1151,7 +1151,7 @@ export const styles = StyleSheet.create({
   },
   // Perp Position Card - Dynamic sizing
   perpPositionCard: {
-    minHeight: 178,
+    minHeight: 138,
     marginBottom: 16,
   },
   perpPositionGradient: {

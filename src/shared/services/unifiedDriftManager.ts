@@ -8,6 +8,7 @@ import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData, refreshAllDataComprehensive } from '@/shared/state/portfolio/reducer';
 import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
+import type { Position } from '@/shared/state/perpsPositions/types';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
@@ -319,7 +320,7 @@ class UnifiedDriftManager {
           // Log the fetch result for debugging
           if (fetchUserPositions.fulfilled.match(resultAction)) {
             const positions = resultAction.payload.positions || [];
-            const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+            const realPositionCount = positions.filter((pos: Position) => !pos.isOptimistic).length;
             console.log(`📊 UnifiedDriftManager: Initial position fetch completed - ${realPositionCount} positions found`);
           }
         }
@@ -1132,7 +1133,7 @@ class UnifiedDriftManager {
         // Update position count in polling manager
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          const realPositionCount = positions.filter((pos: Position) => !pos.isOptimistic).length;
           
           console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount}`);
           positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
