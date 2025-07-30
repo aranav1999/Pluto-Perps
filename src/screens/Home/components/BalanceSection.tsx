@@ -1,10 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
-import { BalanceSectionShimmer } from '@/shared/components';
+import { BalanceSectionShimmer, Shimmer } from '@/shared/components';
 
 interface BalanceSectionProps {
     activeTab: 'holdings' | 'perps';
@@ -14,6 +14,13 @@ interface BalanceSectionProps {
     isLoading?: boolean;
     onTransferToPerps?: () => void;
     onTransferToSpot?: () => void;
+    // NEW: Smart button props
+    hasDriftUserAccount?: boolean;
+    onCreateAccount?: () => void;
+    isCreatingAccount?: boolean;
+    accountCreationStep?: string;
+    solBalance?: number;
+    driftServiceReady?: boolean;
 }
 
 export function BalanceSection({
@@ -23,10 +30,76 @@ export function BalanceSection({
     availableCollateral,
     isLoading = false,
     onTransferToPerps,
-    onTransferToSpot
+    onTransferToSpot,
+    // NEW: Smart button props
+    hasDriftUserAccount,
+    onCreateAccount,
+    isCreatingAccount,
+    accountCreationStep,
+    solBalance = 0,
+    driftServiceReady,
 }: BalanceSectionProps) {
     // Show shimmer only when truly loading (no cached data available)
     const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
+
+    // NEW: Smart button rendering function
+    const renderPerpsButton = () => {
+        // Service not ready
+        if (!driftServiceReady) {
+            return (
+                <TouchableOpacity style={[styles.transferButton, styles.disabledButton]} disabled>
+                    <ActivityIndicator size="small" color={COLORS.greyMid} />
+                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Initializing...</Text>
+                </TouchableOpacity>
+            );
+        }
+
+        // Account exists - show transfer
+        if (hasDriftUserAccount && onTransferToPerps) {
+            return (
+                <TouchableOpacity style={styles.transferButton} onPress={onTransferToPerps}>
+                    <Text style={styles.transferButtonText}>Transfer to Perps</Text>
+                </TouchableOpacity>
+            );
+        }
+
+        // No account, insufficient SOL
+        if (solBalance < 0.035) {
+            return (
+                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
+                    <Text style={[styles.transferButtonText, styles.warningText]}>
+                        Need 0.035 SOL for Account
+                    </Text>
+                </TouchableOpacity>
+            );
+        }
+
+        // No account, sufficient SOL - show create account
+        if (onCreateAccount) {
+            return (
+                <TouchableOpacity 
+                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
+                    onPress={onCreateAccount}
+                    disabled={isCreatingAccount}
+                >
+                    {isCreatingAccount ? (
+                        <>
+                            <ActivityIndicator size="small" color={COLORS.white} />
+                            <Text style={styles.transferButtonText}>
+                                {accountCreationStep || 'Creating Account...'}
+                            </Text>
+                        </>
+                    ) : (
+                        <>
+                            <Text style={styles.transferButtonText}>Create Trading Account</Text>
+                        </>
+                    )}
+                </TouchableOpacity>
+            );
+        }
+
+        return null;
+    };
 
     if (showShimmer) {
         return <BalanceSectionShimmer />;
@@ -39,7 +112,7 @@ export function BalanceSection({
                 <View style={styles.balanceContent}>
                     <View style={styles.balanceInfo}>
                         <Text style={styles.balanceLabel}>
-                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Available Balance'}
+                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Perps Balance'}
                         </Text>
                         <Text style={styles.balanceAmount}>
                             {activeTab === 'holdings'
@@ -49,20 +122,63 @@ export function BalanceSection({
                         </Text>
                     </View>
 
-                    <TouchableOpacity
-                        style={styles.transferButton}
-                        onPress={activeTab === 'holdings' ? onTransferToPerps : onTransferToSpot}
-                    >
-                        <Icons.arrowRIght
-                            width={12}
-                            height={12}
-                            color="#3AC1E1"
-                            style={activeTab === 'perps' ? styles.rotatedArrow : undefined}
-                        />
-                        <Text style={styles.transferButtonText}>
-                            {activeTab === 'holdings' ? 'Transfer to Perps' : 'Transfer to Spot'}
-                        </Text>
-                    </TouchableOpacity>
+                    {/* Smart button rendering based on tab and account status */}
+                    {activeTab === 'holdings' ? (
+                        // Smart holdings tab button - create account or transfer based on account status
+                        !driftServiceReady ? (
+                            <Shimmer width={120} height={20} borderRadius={10} />
+                        ) : hasDriftUserAccount && onTransferToPerps ? (
+                            <TouchableOpacity
+                                style={styles.transferButton}
+                                onPress={onTransferToPerps}
+                            >
+                                <Icons.arrowRIght width={12} height={12} color="#3AC1E1" />
+                                <Text style={styles.transferButtonText}>Transfer to Perps</Text>
+                            </TouchableOpacity>
+                        ) : solBalance < 0.035 ? (
+                            <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
+                                <Text style={[styles.transferButtonText, styles.warningText]}>
+                                    Need 0.035 SOL for Account
+                                </Text>
+                            </TouchableOpacity>
+                        ) : onCreateAccount ? (
+                            <TouchableOpacity 
+                                style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
+                                onPress={onCreateAccount}
+                                disabled={isCreatingAccount}
+                            >
+                                {isCreatingAccount ? (
+                                    <>
+                                        <ActivityIndicator size="small" color={COLORS.white} />
+                                        <Text style={styles.transferButtonText}>
+                                            {accountCreationStep || 'Creating Account...'}
+                                        </Text>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Text style={styles.transferButtonText}>Create Trading Account</Text>
+                                    </>
+                                )}
+                            </TouchableOpacity>
+                        ) : null
+                    ) : activeTab === 'perps' ? (
+                        hasDriftUserAccount && onTransferToSpot ? (
+                            <TouchableOpacity
+                                style={styles.transferButton}
+                                onPress={onTransferToSpot}
+                            >
+                                <Icons.arrowRIght 
+                                    width={12} 
+                                    height={12} 
+                                    color="#3AC1E1" 
+                                    style={styles.rotatedArrow} 
+                                />
+                                <Text style={styles.transferButtonText}>Transfer to Spot</Text>
+                            </TouchableOpacity>
+                        ) : (
+                            renderPerpsButton()
+                        )
+                    ) : null}
                 </View>
             </View>
         </View>
@@ -133,5 +249,19 @@ const styles = StyleSheet.create({
         right: 0,
         bottom: 0,
         borderRadius: 16,
+    },
+    // NEW: Smart button styles
+    disabledButton: {
+        opacity: 0.6,
+        backgroundColor: COLORS.greyDark,
+    },
+    warningButton: {
+        backgroundColor: COLORS.errorRed,
+    },
+    warningText: {
+        color: COLORS.white,
+    },
+    loadingButton: {
+        opacity: 0.8,
     },
 }); 

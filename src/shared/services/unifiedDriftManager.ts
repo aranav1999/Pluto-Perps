@@ -6,7 +6,7 @@ import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetc
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
-import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData } from '@/shared/state/portfolio/reducer';
+import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData, refreshAllDataComprehensive } from '@/shared/state/portfolio/reducer';
 import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
@@ -38,6 +38,7 @@ interface DriftBalanceData {
  * 3. It's initialized early when user logs in
  * 4. The same instance is reused everywhere
  * 5. State changes are coordinated to prevent rapid fire updates
+ * 6. ✅ NEW: Account creation is coordinated with comprehensive refresh
  */
 class UnifiedDriftManager {
   private static instance: UnifiedDriftManager;
@@ -55,6 +56,9 @@ class UnifiedDriftManager {
   private pendingStateUpdates: Partial<DriftBalanceData & { loading: boolean }> = {};
   private lastStateUpdate = 0;
   private readonly STATE_UPDATE_DEBOUNCE_MS = 100; // Debounce rapid state changes
+
+  // ✅ NEW: Account creation coordination
+  private accountCreationCallbacks: Set<(success: boolean, error?: any) => void> = new Set();
 
   static getInstance(): UnifiedDriftManager {
     if (!UnifiedDriftManager.instance) {
@@ -295,6 +299,9 @@ class UnifiedDriftManager {
         // Load initial data with the verified service
         await this.loadInitialData();
         
+        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
+        this.initializePositionPollingManager();
+        
         return this.driftService;
       } else {
         throw new Error('DriftService initialization returned false');
@@ -354,21 +361,59 @@ class UnifiedDriftManager {
         walletAddress: this.walletAddress
       });
       
-      // ✅ ENHANCED: Robust user account checking with specific error handling
+      // ✅ ENHANCED: Use the improved account detection with automatic recovery
       let hasUserAccount = false;
       try {
+        // Clear any stale cache first to ensure fresh verification
+        this.driftService.invalidateAccountCache(this.walletAddress);
+        
         hasUserAccount = await this.driftService.hasUserAccount();
-        console.log(`📊 User account check result: ${hasUserAccount}`);
+        console.log(`📊 Enhanced user account check result: ${hasUserAccount}`);
+        
+        // ✅ AUTOMATIC RECOVERY: If no account on current subaccount, try to find one
+        if (!hasUserAccount) {
+          console.log('🔍 No account on current subaccount, attempting automatic discovery...');
+          
+          try {
+            const { hasAccount, availableSubAccounts } = await this.driftService.hasAnyUserAccount();
+            
+            if (hasAccount && availableSubAccounts.length > 0) {
+              console.log(`✅ Found accounts on subaccounts: [${availableSubAccounts.join(', ')}]`);
+              
+              // Try to switch to first available account
+              const targetSubAccount = availableSubAccounts[0];
+              const switchSuccess = await this.driftService.safelySwitchAndLoadUser(targetSubAccount);
+              
+              if (switchSuccess) {
+                console.log(`✅ Successfully recovered to subaccount ${targetSubAccount}`);
+                hasUserAccount = true;
+              } else {
+                console.warn(`⚠️ Failed to switch to discovered subaccount ${targetSubAccount}`);
+              }
+            } else {
+              console.log('ℹ️ No user accounts found on any subaccount');
+            }
+          } catch (recoveryError) {
+            console.warn('⚠️ Account recovery attempt failed:', recoveryError);
+          }
+        }
+        
       } catch (accountCheckError) {
         const errorMessage = accountCheckError instanceof Error ? accountCheckError.message : String(accountCheckError);
         
-        // ✅ GRACEFUL HANDLING: If this is a "DriftClient has no user" error, treat as no account
-        if (errorMessage.includes('DriftClient has no user') || errorMessage.includes('user account')) {
-          console.log('ℹ️ No user account detected (graceful handling of DriftClient error)');
-          hasUserAccount = false;
+        // ✅ ENHANCED ERROR CLASSIFICATION: More reliable than string matching
+        const isNetworkError = accountCheckError instanceof TypeError ||
+                              errorMessage.toLowerCase().includes('network') ||
+                              errorMessage.toLowerCase().includes('fetch') ||
+                              errorMessage.toLowerCase().includes('timeout') ||
+                              errorMessage.toLowerCase().includes('connection');
+        
+        if (isNetworkError) {
+          console.warn('⚠️ Network error during account check, will retry later:', errorMessage);
+          // Don't update state on network errors, keep existing state
+          return;
         } else {
-          // For other types of errors, log warning but continue with no account assumption
-          console.warn('⚠️ User account check failed, assuming no account:', errorMessage);
+          console.log('ℹ️ No user account detected (graceful handling)');
           hasUserAccount = false;
         }
       }
@@ -383,120 +428,83 @@ class UnifiedDriftManager {
           hasSwiftAccount = false;
         }
       }
-      
+
+      // ✅ ENHANCED: Get balance data if account exists
       if (hasUserAccount) {
-        // Load balance data
-        const [
-          totalCollateral,
-          freeCollateral,
-          marginRequirement,
-          unrealizedPnl,
-          unrealizedFundingPnl
-        ] = await Promise.all([
-          this.driftService.getTotalCollateral(),
-          this.driftService.getFreeCollateral(),
-          this.driftService.getMarginRequirement(),
-          this.driftService.getUnrealizedPerpPnl(),
-          this.driftService.getUnrealizedFundingPnl()
-        ]);
+        try {
+          // Use DriftService methods which are now enhanced
+          const totalCollateralBN = await this.driftService.getTotalCollateral();
+          const freeCollateralBN = await this.driftService.getFreeCollateral();
+          const unrealizedPnlBN = await this.driftService.getUnrealizedPerpPnl();
+          const unrealizedFundingPnlBN = await this.driftService.getUnrealizedFundingPnl();
+          const marginRequirementBN = await this.driftService.getMarginRequirement();
 
-        const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
-        const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
-        const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
-        const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-        const unrealizedFundingPnlUsd = unrealizedFundingPnl.toNumber() / 1e6;
-        
-        console.log('✅ Initial drift data loaded:', {
-          totalCollateral: totalCollateralUsd,
-          freeCollateral: freeCollateralUsd,
-          marginRequirement: marginRequirementUsd,
-          unrealizedPnl: unrealizedPnlUsd,
-          unrealizedFundingPnl: unrealizedFundingPnlUsd
-        });
+          const balance = totalCollateralBN.toNumber() / 1e6; // Convert to USD
+          const freeCollateral = freeCollateralBN.toNumber() / 1e6;
+          const unrealizedPnl = unrealizedPnlBN.toNumber() / 1e6;
+          const unrealizedFundingPnl = unrealizedFundingPnlBN.toNumber() / 1e6;
+          const marginRequirement = marginRequirementBN.toNumber() / 1e6;
 
-        // Schedule coordinated state update
-        this.scheduleStateUpdate({ 
-          loading: false,
-          balance: totalCollateralUsd, 
-          hasUserAccount: true,
-          hasSwiftAccount: hasSwiftAccount
-        });
+          console.log('✅ Successfully loaded drift data:', {
+            balance,
+            freeCollateral,
+            unrealizedPnl,
+            unrealizedFundingPnl,
+            marginRequirement,
+            hasUserAccount,
+            hasSwiftAccount
+          });
 
-        // Cache the balance
-        await driftBalanceCache.storeBalance(this.walletAddress, {
-          balance: totalCollateralUsd,
-          hasUserAccount: true,
-          freeCollateral: freeCollateralUsd,
-          marginRequirement: marginRequirementUsd,
-          unrealizedPnl: unrealizedPnlUsd,
-          unrealizedFundingPnl: unrealizedFundingPnlUsd
-        });
+          // Schedule comprehensive state update
+          this.scheduleStateUpdate({
+            loading: false,
+            balance,
+            hasUserAccount: true,
+            hasSwiftAccount,
+            freeCollateral,
+            marginRequirement,
+            unrealizedPnl,
+            unrealizedFundingPnl
+          });
 
-        // Fetch positions after a short delay to let state settle
-        setTimeout(async () => {
-          console.log('📊 Fetching initial positions...');
-          const resultAction = await store.dispatch(fetchUserPositions({ 
-            walletAddress: this.walletAddress!, 
-            forceRefresh: true 
-          }));
-          console.log('✅ Initial positions fetched');
+          // Cache the successful result
+          await driftBalanceCache.storeBalance(this.walletAddress, {
+            balance,
+            hasUserAccount: true,
+            freeCollateral,
+            marginRequirement,
+            unrealizedPnl,
+            unrealizedFundingPnl
+          });
           
-          // ✅ NEW: Start polling if we have positions after initial fetch
-          if (fetchUserPositions.fulfilled.match(resultAction)) {
-            const positions = resultAction.payload.positions || [];
-            const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
-            
-            if (realPositionCount > 0) {
-              console.log(`🚀 Initial polling setup: ${realPositionCount} positions found, starting monitoring`);
-              // Small delay to ensure polling manager is fully initialized
-              setTimeout(() => {
-                positionPollingManager.ensurePollingActive(this.walletAddress!, realPositionCount);
-              }, 500);
-            } else {
-              console.log('💤 No positions found during initial fetch, staying idle');
-            }
-          }
-        }, 200);
-
-        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
-        this.initializePositionPollingManager();
+        } catch (balanceError) {
+          console.warn('⚠️ Failed to fetch balance data but account exists:', balanceError);
+          
+          // Schedule state update with account existence but no balance data
+          this.scheduleStateUpdate({ 
+            loading: false, 
+            balance: 0, 
+            hasUserAccount: true, 
+            hasSwiftAccount,
+            freeCollateral: 0,
+            marginRequirement: 0,
+            unrealizedPnl: 0,
+            unrealizedFundingPnl: 0
+          });
+        }
       } else {
-        // No user account - initialize polling manager for potential order placement
-        this.initializePositionPollingManager();
-
-        // Start max leverage prefetching in background for smooth UX
-        setTimeout(async () => {
-          try {
-            console.log('📊 Starting max leverage prefetching...');
-            await maxLeveragePrefetchService.startPrefetching(this.walletAddress!);
-            console.log('✅ Max leverage prefetching completed');
-          } catch (error) {
-            console.warn('⚠️ Max leverage prefetching failed (non-critical):', error);
-          }
-        }, 500); // Start after positions, so drift service is fully stable
-
-        // Start min order size prefetching in background for smooth UX
-        setTimeout(async () => {
-          try {
-            console.log('📊 Starting min order size prefetching...');
-            await minOrderSizePrefetchService.startPrefetching(this.walletAddress!);
-            console.log('✅ Min order size prefetching completed');
-          } catch (error) {
-            console.warn('⚠️ Min order size prefetching failed (non-critical):', error);
-          }
-        }, 700); // Start after max leverage prefetching
-      }
-      
-      // ✅ FIXED: Consolidated no-account handling (removed duplicate else)
-      if (!hasUserAccount) {
-        console.log('ℹ️ No perp user account found');
+        console.log('ℹ️ No user account found, setting empty state');
         
-        // Schedule coordinated state update
+        // Schedule state update for no account scenario
         this.scheduleStateUpdate({ 
-          loading: false,
+          loading: false, 
           balance: 0, 
-          hasUserAccount: false,
-          hasSwiftAccount: false
+          hasUserAccount: false, 
+          hasSwiftAccount: false,
+          freeCollateral: 0,
+          marginRequirement: 0,
+          unrealizedPnl: 0,
+          unrealizedFundingPnl: 0
         });
         
         // Cache no-account state
@@ -512,37 +520,30 @@ class UnifiedDriftManager {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       
-      // ✅ GRACEFUL HANDLING: Don't show scary errors for common "no user account" scenarios
-      if (errorMessage.includes('DriftClient has no user') || 
-          errorMessage.includes('user account') ||
-          errorMessage.includes('No user accounts found')) {
-        console.log('ℹ️ No user account available, initializing with empty state');
-        
-        // Schedule state update for no account scenario
+      // ✅ ENHANCED ERROR CLASSIFICATION: More reliable than string matching
+      const isNetworkError = error instanceof TypeError ||
+                            errorMessage.toLowerCase().includes('network') ||
+                            errorMessage.toLowerCase().includes('fetch') ||
+                            errorMessage.toLowerCase().includes('timeout') ||
+                            errorMessage.toLowerCase().includes('connection');
+      
+      if (isNetworkError) {
+        console.warn('⚠️ Network error during initial data load, will retry later:', errorMessage);
+        // Don't update state on network errors to avoid overriding cached data
+        return;
+      } else {
+        // For other errors, show warning but don't make it scary
+        console.warn('⚠️ Could not load initial drift data:', errorMessage);
         this.scheduleStateUpdate({ 
           loading: false, 
           balance: 0, 
           hasUserAccount: false, 
-          hasSwiftAccount: false 
+          hasSwiftAccount: false,
+          freeCollateral: 0,
+          marginRequirement: 0,
+          unrealizedPnl: 0,
+          unrealizedFundingPnl: 0
         });
-        
-        // Cache no-account state
-        try {
-          await driftBalanceCache.storeBalance(this.walletAddress, {
-            balance: 0,
-            hasUserAccount: false,
-            freeCollateral: 0,
-            marginRequirement: 0,
-            unrealizedPnl: 0,
-            unrealizedFundingPnl: 0
-          });
-        } catch (cacheError) {
-          console.warn('⚠️ Failed to cache no-account state:', cacheError);
-        }
-      } else {
-        // For genuine errors (network issues, etc.), show the error but don't make it scary
-        console.warn('⚠️ Could not load initial drift data:', errorMessage);
-        this.scheduleStateUpdate({ loading: false, balance: 0, hasUserAccount: false, hasSwiftAccount: false });
       }
     }
   }
@@ -729,27 +730,27 @@ class UnifiedDriftManager {
   ): Promise<void> {
     console.log('🗑️ UnifiedDriftManager: Handling account deletion with coordinated state refresh...');
 
-    // Step 1: Dispatch account deletion actions to all relevant Redux slices
-    store.dispatch(handlePortfolioAccountDeletion({
-      deletedSubAccountId: data.subAccountId,
-      walletAddress: data.walletAddress,
-      txSignature: data.txSignature || '',
-      message: data.message || `Subaccount ${data.subAccountId} deleted`
-    }));
+          // Step 1: Dispatch account deletion actions to all relevant Redux slices
+      store.dispatch(handlePortfolioAccountDeletion({
+        deletedSubAccountId: data.subAccountId,
+        walletAddress: data.walletAddress,
+        txSignature: data.txSignature || '',
+        message: data.message || `Subaccount ${data.subAccountId} deleted`
+      }));
 
-    store.dispatch(handlePositionsAccountDeletion({
-      deletedSubAccountId: data.subAccountId,
-      walletAddress: data.walletAddress,
-      txSignature: data.txSignature || '',
-      message: data.message || `Subaccount ${data.subAccountId} deleted`
-    }));
+      store.dispatch(handlePositionsAccountDeletion({
+        deletedSubAccountId: data.subAccountId,
+        walletAddress: data.walletAddress,
+        txSignature: data.txSignature || '',
+        message: data.message || `Subaccount ${data.subAccountId} deleted`
+      }));
 
-    store.dispatch(handleDriftServiceAccountDeletion({
-      deletedSubAccountId: data.subAccountId,
-      walletAddress: data.walletAddress,
-      txSignature: data.txSignature || '',
-      message: data.message || `Subaccount ${data.subAccountId} deleted`
-    }));
+      store.dispatch(handleDriftServiceAccountDeletion({
+        deletedSubAccountId: data.subAccountId,
+        walletAddress: data.walletAddress,
+        txSignature: data.txSignature || '',
+        message: data.message || `Subaccount ${data.subAccountId} deleted`
+      }));
 
     // Step 2: Clear caches
     try {
@@ -764,8 +765,7 @@ class UnifiedDriftManager {
     // Step 3: Refresh drift client accounts and check for remaining accounts
     if (this.driftService) {
       try {
-        console.log('🔄 Refreshing DriftClient accounts after deletion...');
-        await this.driftService.refreshAccounts();
+        console.log('🔄 Checking for remaining accounts after deletion...');
         
         // Check if any user accounts still exist
         const { hasAccount, availableSubAccounts } = await this.driftService.hasAnyUserAccount();
@@ -808,10 +808,10 @@ class UnifiedDriftManager {
     }
 
     // ✅ Step 4: Force immediate portfolio refresh as final safeguard
-    console.log('🔄 UnifiedDriftManager: Forcing immediate portfolio refresh after deletion...');
-    try {
-      store.dispatch(fetchAllPortfolioData(walletAddress));
-      console.log('✅ Immediate portfolio refresh dispatched');
+          console.log('🔄 UnifiedDriftManager: Forcing immediate portfolio refresh after deletion...');
+      try {
+        store.dispatch(fetchAllPortfolioData(walletAddress));
+        console.log('✅ Immediate portfolio refresh dispatched');
     } catch (error) {
       console.warn('⚠️ Failed to dispatch immediate portfolio refresh:', error);
     }
@@ -820,7 +820,34 @@ class UnifiedDriftManager {
   }
 
   /**
-   * ✅ NEW: Handle account creation with state refresh
+   * ✅ NEW: Set callback for account creation completion notification
+   */
+  public setAccountCreationCallback(callback: (success: boolean, error?: any) => void): void {
+    this.accountCreationCallbacks.add(callback);
+  }
+
+  /**
+   * ✅ NEW: Remove account creation callback
+   */
+  public removeAccountCreationCallback(callback: (success: boolean, error?: any) => void): void {
+    this.accountCreationCallbacks.delete(callback);
+  }
+
+  /**
+   * ✅ NEW: Notify all registered callbacks about account creation completion
+   */
+  private notifyAccountCreationComplete(success: boolean, error?: any): void {
+    this.accountCreationCallbacks.forEach(callback => {
+      try {
+        callback(success, error);
+      } catch (callbackError) {
+        console.error('Error in account creation callback:', callbackError);
+      }
+    });
+  }
+
+  /**
+   * ✅ NEW: Handle account creation with comprehensive state refresh
    */
   private async handleAccountCreation(
     data: {
@@ -831,23 +858,30 @@ class UnifiedDriftManager {
     },
     walletAddress: string
   ): Promise<void> {
-    console.log('🎉 UnifiedDriftManager: Handling account creation with state refresh...');
+    console.log('🎉 UnifiedDriftManager: Handling account creation with comprehensive state refresh...');
 
     try {
       // Give the blockchain a moment to process the transaction
       await new Promise(resolve => setTimeout(resolve, 1000));
       
-      // Refresh drift client accounts
-      if (this.driftService) {
-        await this.driftService.refreshAccounts();
-      }
+      // ✅ ENHANCED: Use comprehensive refresh instead of just loadInitialData
+      // This ensures both spot wallet and perp data are refreshed
+      await store.dispatch(refreshAllDataComprehensive(walletAddress));
       
-      // Load fresh data for the new account
-      await this.loadInitialData();
+      // ✅ CRITICAL FIX: Explicitly fetch positions data to update hasUserAccount
+      // triggerPositionsRefresh only invalidates cache - we need actual fetch
+      console.log('🔄 UnifiedDriftManager: Explicitly fetching positions to update account status...');
+      await store.dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
       
       console.log('✅ Account creation handling completed');
+      
+      // ✅ NEW: Notify UI components of successful account creation
+      this.notifyAccountCreationComplete(true);
     } catch (error) {
       console.warn('⚠️ Failed to refresh after account creation:', error);
+      
+      // ✅ NEW: Notify UI components of account creation coordination failure
+      this.notifyAccountCreationComplete(false, error);
     }
   }
 
@@ -888,9 +922,9 @@ class UnifiedDriftManager {
   ): Promise<void> {
     console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion, refreshing balances...`);
 
-    try {
-      // Dispatch perp balance refresh - this only refreshes balance, not positions
-      store.dispatch(refreshPerpBalance(walletAddress));
+          try {
+        // Dispatch perp balance refresh - this only refreshes balance, not positions
+        store.dispatch(refreshPerpBalance(walletAddress));
       
       // Log additional context for specific operations
       if (operationType === 'position_closed' && marketIndex !== undefined) {
