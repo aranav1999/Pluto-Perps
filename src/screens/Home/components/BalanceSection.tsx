@@ -112,7 +112,7 @@ export function BalanceSection({
                 <View style={styles.balanceContent}>
                     <View style={styles.balanceInfo}>
                         <Text style={styles.balanceLabel}>
-                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Available Balance'}
+                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Perps Balance'}
                         </Text>
                         <Text style={styles.balanceAmount}>
                             {activeTab === 'holdings'

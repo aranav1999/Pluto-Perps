@@ -299,6 +299,9 @@ class UnifiedDriftManager {
         // Load initial data with the verified service
         await this.loadInitialData();
         
+        // ✅ NEW: Initialize PositionPollingManager after successful drift initialization
+        this.initializePositionPollingManager();
+        
         return this.driftService;
       } else {
         throw new Error('DriftService initialization returned false');
