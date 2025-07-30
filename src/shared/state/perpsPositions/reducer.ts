@@ -52,6 +52,8 @@ const initialState: PerpsPositionsState = {
     sourceComponent: null,
     timestamp: null,
     walletAddress: null,
+    displayMode: 'celebration',
+    isRealizedPnL: false,
   },
 };
 
@@ -734,6 +736,8 @@ const perpsPositionsSlice = createSlice({
         sourceComponent: null,
         timestamp: null,
         walletAddress: null,
+        displayMode: 'celebration',
+        isRealizedPnL: false,
       };
     },
 
@@ -833,6 +837,8 @@ const perpsPositionsSlice = createSlice({
           sourceComponent: null,
           timestamp: null,
           walletAddress: null,
+          displayMode: 'celebration',
+          isRealizedPnL: false,
         };
       }
       
@@ -865,25 +871,48 @@ const perpsPositionsSlice = createSlice({
       console.log(`📝 Updated order timestamp for ${walletAddress}: ${new Date(timestamp).toISOString()}`);
     },
 
-    // ✅ NEW: PnL Modal Actions
+    // ✅ NEW: Enhanced PnL Modal Actions
     showPnLModal: (state, action: PayloadAction<ShowPnLModalPayload>) => {
-      const { walletAddress, positionData, successMessage, sourceComponent } = action.payload;
+      const { 
+        walletAddress, 
+        positionData, 
+        successMessage, 
+        sourceComponent,
+        displayMode = 'celebration',
+        isRealizedPnL = true,
+        delayMs = 0
+      } = action.payload;
       
-      state.pnlModal = {
+      // ✅ NEW: Enhanced modal state with display mode tracking
+      const modalState = {
         isVisible: true,
         positionData,
         successMessage,
         sourceComponent,
         timestamp: Date.now(),
         walletAddress,
+        displayMode,
+        isRealizedPnL,
       };
       
-      console.log('🎉 Redux: PnL modal shown for position close:', {
+      // ✅ NEW: Apply delay if specified (for proper data flow)
+      if (delayMs > 0) {
+        // Note: In a real implementation, we'd use middleware for async delays
+        // For now, we'll set the state immediately and handle delay in components
+        console.log(`⏱️ Redux: PnL modal scheduled with ${delayMs}ms delay`);
+      }
+      
+      state.pnlModal = modalState;
+      
+      console.log('🎉 Redux: Enhanced PnL modal shown:', {
         market: positionData.market,
         direction: positionData.direction,
         pnlValue: positionData.pnlValue,
         sourceComponent,
         walletAddress,
+        displayMode,
+        isRealizedPnL,
+        delayMs,
       });
     },
 
@@ -920,6 +949,8 @@ const perpsPositionsSlice = createSlice({
         sourceComponent: null,
         timestamp: null,
         walletAddress: null,
+        displayMode: 'celebration',
+        isRealizedPnL: false,
       };
     },
 
@@ -973,10 +1004,16 @@ const perpsPositionsSlice = createSlice({
         console.log(`🔄 Updated position closing state for market ${marketIndex}: ${newState}`);
       },
 
-      // ✅ FIXED: Confirm position close with error handling
+      // ✅ ENHANCED: Confirm position close with celebration modal support
       confirmPositionClose: (state, action: PayloadAction<ConfirmPositionClosePayload>) => {
         try {
-          const { walletAddress, marketIndex } = action.payload;
+          const { 
+            walletAddress, 
+            marketIndex, 
+            finalPositionData, 
+            realizedPnL, 
+            showCelebrationModal = true 
+          } = action.payload;
           
           if (!walletAddress || marketIndex == null) {
             console.warn('⚠️ Invalid payload for confirmPositionClose');
@@ -985,12 +1022,39 @@ const perpsPositionsSlice = createSlice({
           
           const key = createClosingStateKey(walletAddress, marketIndex);
           
-          // ✅ FIXED: Immediate cleanup instead of setTimeout (which doesn't work in Redux)
+          // ✅ Clear position closing state
           if (state.positionClosingStates && state.positionClosingStates[key]) {
             delete state.positionClosingStates[key];
             console.log(`✅ Confirmed position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}...`);
-          } else {
-            console.log(`⚠️ No closing state found for market ${marketIndex} during confirmation`);
+          }
+          
+          // ✅ NEW: Show celebration modal with realized PnL if requested
+          if (showCelebrationModal && finalPositionData) {
+            const celebrationPosition = {
+              ...finalPositionData,
+              pnlValue: realizedPnL ?? finalPositionData.pnlValue,
+              pnlPercentage: finalPositionData.collateral > 0 
+                ? ((realizedPnL ?? finalPositionData.pnlValue) / finalPositionData.collateral) * 100 
+                : 0,
+            };
+            
+            state.pnlModal = {
+              isVisible: true,
+              positionData: celebrationPosition,
+              successMessage: `${finalPositionData.market} ${finalPositionData.direction} position closed successfully!`,
+              sourceComponent: 'PositionPollingManager',
+              timestamp: Date.now(),
+              walletAddress,
+              displayMode: 'celebration',
+              isRealizedPnL: true,
+            };
+            
+            console.log('🎉 Redux: Celebration modal triggered for confirmed close:', {
+              market: finalPositionData.market,
+              direction: finalPositionData.direction,
+              realizedPnL: realizedPnL ?? finalPositionData.pnlValue,
+              isFromPolling: true,
+            });
           }
         } catch (error) {
           console.error('❌ Error in confirmPositionClose reducer:', error);

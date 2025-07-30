@@ -6,4 +6,6 @@ export {
   HoldingsListShimmer,
   PerpsCashShimmer,
   BalanceLoadingIndicator,
-} from './LoadingShimmer'; 
+} from './LoadingShimmer';
+
+export { GlobalPnLModalManager } from './GlobalPnLModalManager'; 

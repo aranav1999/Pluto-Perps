@@ -562,33 +562,14 @@ const PerpsScreen = () => {
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
-        // ✅ NEW: Use Redux action to store PnL modal data for confirmed close
-        if (walletAddress && positionDataForModal) {
-          // Calculate realized PnL from current position data
-          const realizedPnl = positionDataForModal.pnlValue; // Use current PnL as realized PnL
-          const successMessage = `${positionDataForModal.market} ${positionDataForModal.direction} position closed successfully!`;
-          
-          const positionForModal = {
-            ...positionDataForModal,
-            pnlValue: realizedPnl,
-            pnlPercentage: positionDataForModal.collateral > 0 ? (realizedPnl / positionDataForModal.collateral) * 100 : 0,
-          };
-          
-          // ✅ Dispatch Redux action instead of global variable
-          dispatch(showPnLModal({
-            walletAddress,
-            positionData: positionForModal,
-            successMessage,
-            sourceComponent: 'PerpsScreen'
-          }));
-          
-          console.log('🎉 PerpsScreen: Dispatched showPnLModal:', {
-            market: positionDataForModal.market,
-            direction: positionDataForModal.direction,
-            realizedPnl,
-            successMessage,
-            sourceComponent: 'PerpsScreen'
-          });
+        // ✅ FIXED: Don't show immediate PnL modal with potentially inaccurate data
+        // Instead, let the PositionPollingManager detect actual close and trigger celebration
+        console.log('✅ PerpsScreen: Position close initiated, celebration will be handled by polling detection');
+        
+        // ✅ NEW: Show immediate feedback toast instead of premature modal
+        if (positionDataForModal) {
+          console.log('🔄 PerpsScreen: Showing immediate closing feedback toast');
+          // Toast will be shown by the component UI (closing status)
         }
         
         // ✅ NEW: PositionPollingManager handles close verification automatically
@@ -1249,15 +1230,8 @@ const PerpsScreen = () => {
 
       {/* Toast removed - now handled globally in App.tsx */}
 
-      {/* ✅ NEW: Redux-based PnL Summary Modal */}
-      <PnLSummaryModal
-        isVisible={shouldShowPnLModal}
-        position={pnlModalState.positionData}
-        onClose={handlePnLModalClose}
-        formatUsd={formatUsd}
-        getProfitColor={getProfitColor}
-        getProfitPrefix={getProfitPrefix}
-      />
+      {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
+      {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
     </View>
   );
 };

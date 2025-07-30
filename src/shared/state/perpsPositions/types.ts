@@ -30,6 +30,10 @@ export interface PnLModalState {
   sourceComponent: string | null;
   timestamp: number | null;
   walletAddress: string | null;
+  // ✅ NEW: Modal display mode for proper data flow
+  displayMode: 'immediate' | 'confirmed' | 'celebration';
+  // ✅ NEW: Track if this is final/realized PnL vs preliminary
+  isRealizedPnL: boolean;
 }
 
 // ✅ NEW: PnL Modal Action Payloads
@@ -38,6 +42,26 @@ export interface ShowPnLModalPayload {
   positionData: Position;
   successMessage: string;
   sourceComponent: string;
+  // ✅ NEW: Enhanced modal control
+  displayMode?: 'immediate' | 'confirmed' | 'celebration';
+  isRealizedPnL?: boolean;
+  delayMs?: number; // Optional delay before showing modal
+}
+
+// ✅ NEW: Enhanced position close payloads for proper data flow
+export interface InitiatePositionClosePayload {
+  walletAddress: string;
+  marketIndex: number;
+  positionData: Position;
+  showImmediateFeedback?: boolean; // Whether to show immediate closing status
+}
+
+export interface ConfirmPositionClosePayload {
+  walletAddress: string;
+  marketIndex: number;
+  finalPositionData?: Position; // Final realized position data
+  realizedPnL?: number; // Actual realized PnL amount
+  showCelebrationModal?: boolean; // Whether to show celebration modal
 }
 
 export interface HidePnLModalPayload {
@@ -114,24 +138,11 @@ export interface FetchPositionsPayload {
   forceRefresh?: boolean;
 }
 
-// ✅ NEW: Position closing payloads
-export interface InitiatePositionClosePayload {
-  walletAddress: string;
-  marketIndex: number;
-  positionData: Position;
-}
-
 export interface UpdatePositionClosingStatePayload {
   walletAddress: string;
   marketIndex: number;
   state: PositionClosingState;
   errorMessage?: string;
-}
-
-export interface ConfirmPositionClosePayload {
-  walletAddress: string;
-  marketIndex: number;
-  finalPositionData?: Position;
 }
 
 // ✅ NEW: Position count update payload

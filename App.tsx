@@ -22,6 +22,7 @@ import { PostHogProvider } from 'posthog-react-native';
 import TransactionNotification from './src/core/shared-ui/TransactionNotification';
 import CustomToast from './src/shared/components/CustomToast';
 import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
+import { GlobalPnLModalManager } from './src/shared/components';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -185,6 +186,26 @@ export default function App() {
       hideToast,
     } = useToast();
 
+    // ✅ Helper functions for PnL modal - shared across entire app
+    const formatUsd = (value: number): string => {
+      if (isNaN(value) || value === null || value === undefined) return '$0.00';
+      return `$${Math.abs(value).toFixed(2)}`;
+    };
+
+    const getProfitColor = (value: number): string => {
+      if (isNaN(value) || value === null || value === undefined) return '#8E8E93';
+      if (value > 0) return '#34C759';
+      if (value < 0) return '#FF453A';
+      return '#8E8E93';
+    };
+
+    const getProfitPrefix = (value: number): string => {
+      if (isNaN(value) || value === null || value === undefined) return '';
+      if (value > 0) return '+';
+      if (value < 0) return '-';
+      return '';
+    };
+
     return (
       <>
         <TransactionNotification />
@@ -196,6 +217,12 @@ export default function App() {
           onHide={hideToast}
           showLoading={toastShowLoading}
           autoHide={!toastShowLoading}
+        />
+        {/* ✅ NEW: Global PnL Modal Manager - single instance for entire app */}
+        <GlobalPnLModalManager
+          formatUsd={formatUsd}
+          getProfitColor={getProfitColor}
+          getProfitPrefix={getProfitPrefix}
         />
       </>
     );

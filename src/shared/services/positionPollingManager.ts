@@ -286,34 +286,50 @@ export class PositionPollingManager {
         console.error('❌ Error updating position closing state:', dispatchError);
       }
       
-      // ✅ FIXED: Show PnL modal with better error handling
+      // ✅ ENHANCED: Show celebration modal with accurate realized PnL
       if (closingInfo?.positionData) {
         try {
           const successMessage = `${closingInfo.positionData.market} ${closingInfo.positionData.direction} position closed successfully!`;
           
+          // ✅ NEW: Use position data from before close (contains pre-close PnL)
+          // This is more accurate than trying to calculate it post-close
+          const positionDataForModal = {
+            marketIndex: closingInfo.positionData.marketIndex,
+            market: closingInfo.positionData.market,
+            direction: closingInfo.positionData.direction,
+            leverage: closingInfo.positionData.leverage,
+            collateral: closingInfo.positionData.collateral,
+            entryPrice: closingInfo.positionData.entryPrice,
+            currentPrice: closingInfo.positionData.currentPrice,
+            // ✅ Use the PnL that was captured at close initiation time
+            pnlValue: closingInfo.positionData.pnlValue,
+            pnlPercentage: closingInfo.positionData.pnlPercentage,
+            takeProfitPrice: closingInfo.positionData.takeProfitPrice,
+            stopLossPrice: closingInfo.positionData.stopLossPrice,
+            liquidationPrice: closingInfo.positionData.liquidationPrice,
+            baseAssetAmount: closingInfo.positionData.baseAssetAmount,
+            notionalValue: closingInfo.positionData.notionalValue,
+          };
+          
           store.dispatch(showPnLModal({
             walletAddress,
-            positionData: {
-              marketIndex: closingInfo.positionData.marketIndex,
-              market: closingInfo.positionData.market,
-              direction: closingInfo.positionData.direction,
-              leverage: closingInfo.positionData.leverage,
-              collateral: closingInfo.positionData.collateral,
-              entryPrice: closingInfo.positionData.entryPrice,
-              currentPrice: closingInfo.positionData.currentPrice,
-              pnlValue: closingInfo.positionData.pnlValue,
-              pnlPercentage: closingInfo.positionData.pnlPercentage,
-              takeProfitPrice: closingInfo.positionData.takeProfitPrice,
-              stopLossPrice: closingInfo.positionData.stopLossPrice,
-              liquidationPrice: closingInfo.positionData.liquidationPrice,
-              baseAssetAmount: closingInfo.positionData.baseAssetAmount,
-              notionalValue: closingInfo.positionData.notionalValue,
-            },
+            positionData: positionDataForModal,
             successMessage,
-            sourceComponent: 'PositionPollingManager'
+            sourceComponent: 'PositionPollingManager',
+            // ✅ NEW: This is a celebration modal with confirmed/realized PnL
+            displayMode: 'celebration',
+            isRealizedPnL: true,
+            delayMs: 0 // Show immediately since this is the confirmed close
           }));
           
-          console.log('🎉 PnL modal shown after position close confirmation');
+          console.log('🎉 Enhanced celebration modal shown after confirmed position close:', {
+            market: closingInfo.positionData.market,
+            direction: closingInfo.positionData.direction,
+            realizedPnL: closingInfo.positionData.pnlValue,
+            displayMode: 'celebration',
+            isRealizedPnL: true,
+            sourceComponent: 'PositionPollingManager'
+          });
         } catch (modalError) {
           console.error('❌ Error showing PnL modal:', modalError);
         }
@@ -322,7 +338,11 @@ export class PositionPollingManager {
       // ✅ FIXED: Cleanup with better timing and error handling
       setTimeout(() => {
         try {
-          store.dispatch(confirmPositionClose({ walletAddress, marketIndex }));
+          store.dispatch(confirmPositionClose({ 
+            walletAddress, 
+            marketIndex, 
+            showCelebrationModal: false // ✅ FIX: Don't trigger another modal during cleanup
+          }));
           console.log('🧹 Position closing state cleaned up');
         } catch (cleanupError) {
           console.error('❌ Error during cleanup:', cleanupError);

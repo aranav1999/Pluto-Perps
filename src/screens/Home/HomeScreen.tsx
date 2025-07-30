@@ -795,50 +795,14 @@ export default function HomeScreen() {
       console.log('🟡 handleClosePositionHook result:', result);
 
       if (result.success) {
-        // ✅ NEW: Use Redux action to store PnL modal data for confirmed close
+        // ✅ FIXED: Don't show immediate PnL modal with inaccurate data
+        // Instead, let the PositionPollingManager handle detection and show accurate celebration
+        console.log('✅ HomeScreen: Position close initiated, celebration will be handled by polling detection');
+        
+        // ✅ NEW: Show immediate feedback toast instead of modal
         if (walletAddress && positionToClose) {
-          if ((result as any).positionFeedback) {
-            const { realizedPnl } = (result as any).positionFeedback;
-            const positionForModal = {
-              ...positionToClose,
-              pnlValue: realizedPnl,
-              pnlPercentage: positionToClose.collateral > 0 ? (realizedPnl / positionToClose.collateral) * 100 : 0,
-            };
-            
-            // ✅ Dispatch Redux action instead of global variable
-            dispatch(showPnLModal({
-              walletAddress,
-              positionData: positionForModal,
-              successMessage: (result as any).positionFeedback.successMessage,
-              sourceComponent: 'HomeScreen'
-            }));
-            
-            console.log('🎉 HomeScreen: Dispatched showPnLModal with feedback:', {
-              realizedPnl,
-              successMessage: (result as any).positionFeedback.successMessage,
-              sourceComponent: 'HomeScreen'
-            });
-          } else {
-            // Fallback: use current position data for PnL modal
-            const positionForModal = {
-              ...positionToClose,
-              // Keep existing PnL values as fallback
-            };
-            
-            // ✅ Dispatch Redux action instead of global variable
-            dispatch(showPnLModal({
-              walletAddress,
-              positionData: positionForModal,
-              successMessage: `${positionToClose.market} position closed successfully!`,
-              sourceComponent: 'HomeScreen'
-            }));
-            
-            console.log('🎉 HomeScreen: Dispatched showPnLModal (fallback):', {
-              fallbackPnL: positionToClose.pnlValue,
-              market: positionToClose.market,
-              sourceComponent: 'HomeScreen'
-            });
-          }
+          showToast(`Closing ${positionToClose.market} ${positionToClose.direction} position...`, false, true, false);
+          console.log('🔄 HomeScreen: Showing immediate closing feedback toast');
         }
 
         // ✅ NEW: PositionPollingManager handles close verification automatically
@@ -1134,20 +1098,8 @@ export default function HomeScreen() {
         autoHide={!toastShowLoading} // Don't auto-hide when loading
       />
 
-      {/* ✅ NEW: Redux-based PnL Summary Modal */}
-      <PnLSummaryModal
-        isVisible={shouldShowPnLModal}
-        position={pnlModalState.positionData}
-        onClose={() => {
-          if (walletAddress) {
-            dispatch(hidePnLModal({ walletAddress }));
-            console.log('🎯 HomeScreen: PnL modal closed by user via Redux action');
-          }
-        }}
-        formatUsd={formatUsd}
-        getProfitColor={getProfitColor}
-        getProfitPrefix={getProfitPrefix}
-      />
+      {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
+      {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
 
       {/* Account Creation Drawer */}
       <AccountCreationDrawer

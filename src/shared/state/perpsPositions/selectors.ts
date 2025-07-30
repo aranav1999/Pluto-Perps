@@ -117,7 +117,9 @@ export const selectPnLModalState = createSelector(
         successMessage: '',
         sourceComponent: '',
         timestamp: 0,
-        walletAddress: ''
+        walletAddress: '',
+        displayMode: 'celebration',
+        isRealizedPnL: false,
       };
     } catch (error) {
       console.warn('⚠️ Error accessing PnL modal state, returning default');
@@ -127,7 +129,9 @@ export const selectPnLModalState = createSelector(
         successMessage: '',
         sourceComponent: '',
         timestamp: 0,
-        walletAddress: ''
+        walletAddress: '',
+        displayMode: 'celebration',
+        isRealizedPnL: false,
       };
     }
   }
