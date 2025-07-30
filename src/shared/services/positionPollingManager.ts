@@ -496,6 +496,12 @@ export class PositionPollingManager {
    * ✅ NEW: Check if polling is active for a wallet and force start if needed
    */
   public ensurePollingActive(walletAddress: string, positionCount: number): void {
+    // ✅ FIX: Check if polling callback is registered before trying to start polling
+    if (!this.pollingCallback) {
+      console.warn(`⚠️ Polling callback not registered yet, skipping polling start for ${walletAddress.substring(0, 8)}... (${positionCount} positions)`);
+      return;
+    }
+    
     const currentState = this.getPollingState(walletAddress);
     const hasActiveInterval = this.pollingIntervals.has(walletAddress);
     const currentPositionCount = this.positionCounts.get(walletAddress) || 0;

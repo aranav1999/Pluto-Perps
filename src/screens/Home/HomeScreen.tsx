@@ -865,14 +865,14 @@ export default function HomeScreen() {
   // Add focus effect to automatically refresh positions when returning to screen
   useFocusEffect(
     useCallback(() => {
-      if (walletAddress && activeHoldingsTab === 'perps') {
+      if (walletAddress && activeHoldingsTab === 'perps' && driftServiceReady && hasDriftUserAccountFromService) {
         console.log('🔄 HomeScreen focused - refreshing positions automatically');
         dispatch(fetchUserPositions({ walletAddress, forceRefresh: false }));
       }
-    }, [dispatch, walletAddress, activeHoldingsTab])
+    }, [dispatch, walletAddress, activeHoldingsTab, driftServiceReady, hasDriftUserAccountFromService])
   );
 
-  // ✅ NEW: Auto-fetch positions when drift service becomes ready and user is on perps tab
+  // ✅ ENHANCED: Auto-fetch positions when drift service becomes ready and user is on perps tab
   useEffect(() => {
     const autoFetchAndStartPolling = async () => {
       if (walletAddress && 
@@ -905,6 +905,41 @@ export default function HomeScreen() {
     
     autoFetchAndStartPolling();
   }, [dispatch, walletAddress, driftServiceReady, hasDriftUserAccountFromService, activeHoldingsTab, isDriftInitializing]);
+
+  // ✅ NEW: Handle drift service ready transition while user is on perps tab (HomeScreen)
+  const prevDriftServiceReadyHome = useRef(driftServiceReady);
+  const prevIsDriftInitializingHome = useRef(isDriftInitializing);
+  
+  useEffect(() => {
+    const wasInitializing = prevIsDriftInitializingHome.current;
+    const wasServiceReady = prevDriftServiceReadyHome.current;
+    
+    // Detect when drift service just became ready and initialization completed
+    const justBecameReady = !wasServiceReady && driftServiceReady && wasInitializing && !isDriftInitializing;
+    
+    if (justBecameReady && walletAddress && activeHoldingsTab === 'perps' && hasDriftUserAccountFromService) {
+      console.log('🚀 HomeScreen: Detected drift service ready transition while on perps tab - triggering immediate position fetch');
+      
+      // Immediate fetch when service becomes ready while user is waiting on perps tab
+      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })).then((resultAction) => {
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          
+          console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
+          
+          if (realPositionCount > 0) {
+            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
+            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          }
+        }
+      });
+    }
+    
+    // Update refs for next comparison
+    prevDriftServiceReadyHome.current = driftServiceReady;
+    prevIsDriftInitializingHome.current = isDriftInitializing;
+  }, [driftServiceReady, isDriftInitializing, walletAddress, activeHoldingsTab, hasDriftUserAccountFromService, dispatch]);
 
   // Cleanup effect to clear polling timeout when component unmounts
   useEffect(() => {

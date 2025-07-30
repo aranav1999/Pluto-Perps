@@ -144,8 +144,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const portfolioState = useAppSelector((state) => state.portfolio);
   const { isInitialized } = portfolioState;
 
-  // Only initialize positions hook if drift service is ready and we're on perps tab
-  const shouldInitializePositions = activeTab === 'perps' && driftServiceReady && !isDriftInitializing;
+  // ✅ ENHANCED: Always initialize positions hook - let it handle readiness internally
+  const shouldInitializePositions = true; // Always initialize, let hook handle readiness
 
   // ✅ NEW: Use the enhanced perps positions hook with polling state
   const { 
@@ -158,9 +158,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     positionCount
   } = usePerpsPositions();
 
-  // Determine if we should show skeleton for perps tab
-  // ✅ FIXED: Don't show skeleton during close verification - let position cards show their own shimmers
-  const showPerpsTabSkeleton = activeTab === 'perps' && (isDriftInitializing || !driftServiceReady) && pollingState !== PollingState.CLOSE_VERIFICATION;
+  // Simple shimmer logic - show during drift initialization or while loading positions
+  const showPerpsTabSkeleton = activeTab === 'perps' && (
+    isDriftInitializing || 
+    (!driftServiceReady && (!positions || positions.length === 0))
+  );
+
+  // Show loading shimmer during initial fetch
+  const showPositionsLoadingShimmer = activeTab === 'perps' && 
+    isLoadingPositions && 
+    driftServiceReady &&
+    hasDriftUserAccountFromService;
 
   // ✅ REMOVED: PnL modal handling - now fully managed globally
   // The GlobalPnLModalManager handles all modal logic
@@ -242,48 +250,22 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Add focus effect to automatically refresh positions when returning to screen and on perps tab
   useFocusEffect(
     useCallback(() => {
-      if (walletAddress && activeTab === 'perps') {
+      if (walletAddress && activeTab === 'perps' && driftServiceReady && hasDriftUserAccountFromService) {
         console.log('🔄 Holdings focused - refreshing positions automatically');
         dispatch(fetchUserPositions({ walletAddress, forceRefresh: false }));
       }
-    }, [dispatch, walletAddress, activeTab])
+    }, [dispatch, walletAddress, activeTab, driftServiceReady, hasDriftUserAccountFromService])
   );
 
-  // ✅ NEW: Auto-fetch positions when drift service becomes ready and user is on perps tab
+  // Simple: Fetch positions immediately when drift service becomes ready (regardless of tab)
   useEffect(() => {
-    const autoFetchAndStartPolling = async () => {
-      if (walletAddress && 
-          driftServiceReady && 
-          hasDriftUserAccountFromService && 
-          activeTab === 'perps' && 
-          !isDriftInitializing) {
-        console.log('🚀 Holdings: Drift service became ready, auto-fetching positions for perps tab');
-        
-        // Fetch positions first
-        const resultAction = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
-        
-        // ✅ CRITICAL FIX: Start polling after positions are loaded
-        if (fetchUserPositions.fulfilled.match(resultAction)) {
-          const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
-          
-          console.log(`📊 Holdings: Auto-fetch completed, found ${realPositionCount} real positions`);
-          
-          if (realPositionCount > 0) {
-            console.log(`🚀 Holdings: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
-            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
-          } else {
-            console.log('ℹ️ Holdings: No positions found after auto-fetch, polling not started');
-          }
-        }
-      }
-    };
-    
-    autoFetchAndStartPolling();
-  }, [dispatch, walletAddress, driftServiceReady, hasDriftUserAccountFromService, activeTab, isDriftInitializing]);
+    if (walletAddress && driftServiceReady) {
+      console.log('🚀 Holdings: Drift service ready - fetching positions immediately');
+      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+    }
+  }, [dispatch, walletAddress, driftServiceReady]);
 
-  // ✅ NEW: Get polling status message for UI feedback
+  // ✅ NEW: Get polling status message for UI feedback (reserved for future use)
   const getPollingStatusMessage = useCallback(() => {
     if (!hasDriftUserAccount || !driftServiceReady) return null;
 
@@ -299,6 +281,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         return null;
     }
   }, [pollingState, realPositionCount, hasDriftUserAccount, driftServiceReady]);
+
+  // Silence unused variable warning - keeping for future UI enhancements
+  void getPollingStatusMessage;
 
   // ✅ NEW: Balance refresh coordination with polling manager
   useEffect(() => {
@@ -685,9 +670,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
-    // ✅ FIXED: Don't show shimmer when we have positions (optimistic or real) - let them show immediately  
-    // Only show shimmer when truly loading with no position data at all
-    if (isLoadingPositions && (!positions || positions.length === 0) && !isDriftInitializing) {
+    // ✅ ENHANCED: Show shimmer during manual refresh or initial fetch
+    if (showPositionsLoadingShimmer && (!positions || positions.length === 0)) {
       return <HoldingsListShimmer />;
     }
 
@@ -723,10 +707,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
+    // ✅ ENHANCED: Better handling of loading vs empty states
+    if (showPositionsLoadingShimmer) {
+      return <HoldingsListShimmer />;
+    }
+    
     return (
       <View style={[styles.noPositionsContainer, { flex: 1, justifyContent: 'center' }]}>
         <Text style={styles.noPositionsText}>
-          {isLoadingPositions ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
+          {isLoadingPositions && driftServiceReady ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
         </Text>
       </View>
     );

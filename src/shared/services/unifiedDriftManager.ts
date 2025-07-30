@@ -118,18 +118,21 @@ class UnifiedDriftManager {
       }));
     }
 
-    // Set drift service ready state in both slices
+    // ✅ ENHANCED: Set drift service ready state with better coordination
     if (updates.loading === false) {
+      // Set ready state in both slices
       store.dispatch(setDriftServiceReady(true)); // perpsPositions slice
       store.dispatch(forceSetReady(true)); // driftService slice
       
-      // Also update user account status in driftService slice
+      // Update user account status in driftService slice
       if (updates.hasUserAccount !== undefined) {
         store.dispatch(updateUserAccountStatus({ 
           hasUserAccount: updates.hasUserAccount, 
           hasSwiftAccount: updates.hasSwiftAccount ?? false
         }));
       }
+      
+      console.log('✅ UnifiedDriftManager: Drift service state updated in Redux - ready for position operations');
     }
   }
 
@@ -299,13 +302,26 @@ class UnifiedDriftManager {
         // Load initial data with the verified service
         await this.loadInitialData();
         
-        // ✅ CRITICAL FIX: Fetch initial positions before starting polling manager
+        // ✅ ENHANCED: Fetch initial positions and handle UI coordination
         if (this.walletAddress) {
           console.log('🔄 UnifiedDriftManager: Fetching initial positions after drift service ready...');
-          await store.dispatch(fetchUserPositions({ 
+          
+          // First, ensure drift service ready state is properly set in Redux
+          store.dispatch(setDriftServiceReady(true)); // perpsPositions slice
+          store.dispatch(forceSetReady(true)); // driftService slice
+          
+          // Then fetch positions with fresh data
+          const resultAction = await store.dispatch(fetchUserPositions({ 
             walletAddress: this.walletAddress, 
-            forceRefresh: false 
+            forceRefresh: true // Force fresh data on initial load
           }));
+          
+          // Log the fetch result for debugging
+          if (fetchUserPositions.fulfilled.match(resultAction)) {
+            const positions = resultAction.payload.positions || [];
+            const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+            console.log(`📊 UnifiedDriftManager: Initial position fetch completed - ${realPositionCount} positions found`);
+          }
         }
         
         // Small delay to ensure Redux state is updated with positions
@@ -1145,6 +1161,34 @@ class UnifiedDriftManager {
     });
 
     console.log('✅ PositionPollingManager initialized successfully');
+    
+    // ✅ CRITICAL FIX: Trigger initial position check to start polling if positions exist
+    // This ensures that if positions already exist when the manager is initialized, polling will start
+    setTimeout(async () => {
+      console.log('🚀 PositionPollingManager: Triggering initial position check...');
+      try {
+        const resultAction = await store.dispatch(fetchUserPositions({ 
+          walletAddress: this.walletAddress!, 
+          forceRefresh: false // Use cache if available for initial check
+        }));
+        
+        if (fetchUserPositions.fulfilled.match(resultAction)) {
+          const positions = resultAction.payload.positions || [];
+          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
+          
+          console.log(`📊 Initial position check found ${realPositionCount} positions`);
+          
+          if (realPositionCount > 0) {
+            console.log(`🚀 Starting polling for ${realPositionCount} existing positions`);
+            positionPollingManager.ensurePollingActive(this.walletAddress!, realPositionCount);
+          } else {
+            console.log('ℹ️ No positions found, polling will remain idle');
+          }
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to perform initial position check:', error);
+      }
+    }, 100); // Small delay to ensure everything is initialized
   }
 
   /**

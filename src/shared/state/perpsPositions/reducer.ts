@@ -101,10 +101,25 @@ export const fetchUserPositions = createAsyncThunk(
         console.log('🔄 No cache found, fetching fresh data');
       }
 
-      // Get drift service
-      const driftService = unifiedDriftManager.isReady() 
-        ? await unifiedDriftManager.waitForDriftService() 
-        : null;
+      // Get drift service with timeout - always try to wait
+      let driftService = null;
+      try {
+        // Always try to wait for drift service, with a reasonable timeout
+        driftService = await Promise.race([
+          unifiedDriftManager.waitForDriftService(),
+          new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Timeout')), 3000)
+          )
+        ]);
+      } catch (error) {
+        console.log('Drift service not available or timeout:', error.message);
+        return {
+          walletAddress,
+          positions: [],
+          hasUserAccount: false,
+          fromCache: false,
+        };
+      }
 
       if (!driftService) {
         console.log('Drift service not available');
@@ -466,10 +481,18 @@ export const closePosition = createAsyncThunk(
   'perpsPositions/closePosition',
   async ({ walletAddress, marketIndex }: ClosePositionPayload, { rejectWithValue }) => {
     try {
-      // Get drift service
-      const driftService = unifiedDriftManager.isReady() 
-        ? await unifiedDriftManager.waitForDriftService() 
-        : null;
+      // Get drift service with timeout - always try to wait
+      let driftService = null;
+      try {
+        driftService = await Promise.race([
+          unifiedDriftManager.waitForDriftService(),
+          new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Timeout')), 3000)
+          )
+        ]);
+      } catch (error) {
+        return rejectWithValue('Service not ready or timeout: ' + error.message);
+      }
 
       if (!driftService) {
         return rejectWithValue('Service not ready');
@@ -936,6 +959,8 @@ const perpsPositionsSlice = createSlice({
         sourceComponent: null,
         timestamp: null,
         walletAddress: null,
+        displayMode: 'celebration',
+        isRealizedPnL: false,
       };
     },
 

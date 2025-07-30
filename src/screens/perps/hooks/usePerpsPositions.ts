@@ -32,6 +32,9 @@ export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state: RootState) => state.auth.address);
   
+  // ✅ ENHANCED: Enhanced drift service state tracking
+  const driftServiceReady = useAppSelector((state: RootState) => state.perpsPositions.isDriftServiceReady);
+  
   // ✅ NEW: Use new selectors for position data
   const positions = useAppSelector((state: RootState) => 
     walletAddress ? selectPositions(state, walletAddress) : []
@@ -59,14 +62,20 @@ export const usePerpsPositions = () => {
   // ✅ SIMPLIFIED: Remove complex local state - use Redux only
   const [closingPositions, setClosingPositions] = useState<Record<number, boolean>>({});
 
-  // Fetch positions function - ✅ FIXED: Now supports forceRefresh for manual refreshes
+  // ✅ ENHANCED: Fetch positions function with drift service readiness check
   const refreshUserPositions = useCallback(async (forceRefresh: boolean = false) => {
     if (!walletAddress) {
       console.log('⏭️ No wallet address, skipping position fetch');
       return;
     }
 
-    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'}`);
+    // ✅ NEW: Only fetch if drift service is ready or if force refresh is requested
+    if (!driftServiceReady && !forceRefresh) {
+      console.log('⏭️ Drift service not ready, skipping position fetch (unless force refresh)');
+      return;
+    }
+
+    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Drift ready: ${driftServiceReady}`);
     
     const payload: FetchPositionsPayload = {
       walletAddress,
@@ -81,7 +90,7 @@ export const usePerpsPositions = () => {
       console.error('❌ Error fetching positions:', error);
       throw error;
     }
-  }, [walletAddress, dispatch]);
+  }, [walletAddress, dispatch, driftServiceReady]);
 
   // ✅ NEW: Simplified position close using state machine
   const handleClosePosition = useCallback(async (marketIndex: number) => {
