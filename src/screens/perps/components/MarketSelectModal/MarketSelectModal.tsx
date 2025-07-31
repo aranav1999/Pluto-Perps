@@ -291,7 +291,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
           <Animated.View style={[styles.container, modalAnimatedStyle]}>
             <View style={styles.draggableArea}>
               <View style={styles.handle} />
-              <Text style={styles.title}>Select Market</Text>
+              <Text style={styles.title}>Perp Markets</Text>
             </View>
             
             <View style={styles.searchContainer}>

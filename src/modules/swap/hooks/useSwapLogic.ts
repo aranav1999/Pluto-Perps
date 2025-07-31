@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Linking } from 'react-native';
 import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
-import { useIsFocused } from '@react-navigation/native';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { swapDataCache } from '@/shared/services/swapDataCache';
 
@@ -12,11 +11,9 @@ import {
   fetchTokenMetadata,
   ensureCompleteTokenInfo,
 } from '@/modules/data-module';
-import { TradeService, SwapProvider } from '@/modules/swap/services/tradeService';
+import { TradeService } from '@/modules/swap/services/tradeService';
 import { AnalyticsService } from '@/shared/services/analyticsService';
 
-// Time after which to assume PumpSwap transactions have succeeded (in milliseconds)
-const PUMPSWAP_SUCCESS_TIMEOUT = 10000; // 10 seconds
 // Debounce time for updating price-related values (in milliseconds)
 const PRICE_UPDATE_DEBOUNCE = 500; // Reduced from 1000ms to 500ms for faster response
 // Cooldown for external API calls only (not for cached price calculations)
@@ -83,6 +80,10 @@ export function useSwapLogic(
   // Debounce timer refs
   const priceUpdateTimer = useRef<NodeJS.Timeout | null>(null);
   const estimateSwapTimer = useRef<NodeJS.Timeout | null>(null);
+  
+  // Refs for preventing redundant fetches
+  const hasInitialFetchRun = useRef(false);
+  const currentTokenKey = useRef<string>('');
 
   // Cleanup on unmount
   useEffect(() => {
@@ -1335,21 +1336,30 @@ export function useSwapLogic(
     }
   }, [tokensInitialized, initializeTokens, routeParams, navigation]);
 
-  // Reset states and handle token updates on visibility changes
+  // Initialize tokens and handle initial data fetching - run only when essential dependencies change
   useEffect(() => {
-    // Reset states
+    // Reset states only on initial mount or token changes
     setResultMsg('');
     setErrorMsg('');
     setSolscanTxSig('');
 
-    console.log('[SwapScreen] Component mounted/became visible. Current token price:', currentTokenPrice);
-
     // Initialize tokens if not already initialized
     if (!tokensInitialized) {
       initializeTokens();
-    } else if (connected && userPublicKey && inputToken) {
-      // If tokens are already initialized and we have a wallet connected, 
-      // fetch data in a controlled, sequential manner with proper debouncing
+      return;
+    }
+
+    // Skip if we've already done initial fetch for current token combination
+    const tokenKey = `${inputToken?.address || 'none'}-${userPublicKey?.toString() || 'none'}`;
+    
+    if (currentTokenKey.current === tokenKey && hasInitialFetchRun.current) {
+      return;
+    }
+    
+    currentTokenKey.current = tokenKey;
+    hasInitialFetchRun.current = true;
+
+    if (connected && userPublicKey && inputToken) {
       console.log('[SwapScreen] Initialized tokens already exist, scheduling updates...');
 
       // Clear any pending timers to avoid conflicts
@@ -1359,10 +1369,9 @@ export function useSwapLogic(
       
       if (estimateSwapTimer.current) {
         clearTimeout(estimateSwapTimer.current);
-        }
+      }
 
       // Use a sequence of operations with proper timing gaps
-      // First check balance, then price, then calculate estimates
       const fetchSequence = async () => {
         if (!isMounted.current) return;
         
@@ -1371,7 +1380,7 @@ export function useSwapLogic(
           const balance = await fetchTokenBalance(userPublicKey, inputToken);
           if (!isMounted.current) return;
           
-          if (balance !== null && balance !== currentBalance) {
+          if (balance !== null) {
             setCurrentBalance(balance);
           }
           
@@ -1382,23 +1391,16 @@ export function useSwapLogic(
             const price = await fetchTokenPrice(inputToken);
             if (!isMounted.current) return;
             
-            if (price !== null && price !== currentPriceRef.current) {
+            if (price !== null) {
               currentPriceRef.current = price;
               
               // Debounce the actual state update
               priceUpdateTimer.current = setTimeout(() => {
                 if (isMounted.current) {
                   setCurrentTokenPrice(price);
-
-                  // 3. Finally, estimate the swap (with further delay)
-                  setTimeout(() => {
-                    if (isMounted.current && parseFloat(inputValue) > 0) {
-      estimateSwap();
-                    }
-                  }, 300);
                 }
               }, PRICE_UPDATE_DEBOUNCE / 2);
-    }
+            }
           }, 100);
         } catch (error) {
           console.error('[SwapScreen] Error updating token data:', error);
@@ -1418,7 +1420,7 @@ export function useSwapLogic(
         }
       };
     }
-  }, [tokensInitialized, initializeTokens, connected, userPublicKey, inputToken, currentTokenPrice, currentBalance, estimateSwap, inputValue]);
+  }, [tokensInitialized, initializeTokens, connected, userPublicKey, inputToken]);
   
   // Update output estimate when input changes - immediate for cached prices
   useEffect(() => {

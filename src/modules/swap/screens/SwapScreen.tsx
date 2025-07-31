@@ -101,12 +101,16 @@ export default function SwapScreen() {
     }
   };
 
-  // Track screen view when component mounts
+  // Track screen view when component mounts - debounced to prevent spam
+  const hasTrackedMount = useRef(false);
   useEffect(() => {
-    analytics.trackSwapScreenOpened({
-      user_wallet: userPublicKey?.toBase58(),
-      screen_name: 'SwapScreen',
-    });
+    if (!hasTrackedMount.current) {
+      analytics.trackSwapScreenOpened({
+        user_wallet: userPublicKey?.toBase58(),
+        screen_name: 'SwapScreen',
+      });
+      hasTrackedMount.current = true;
+    }
   }, [analytics, userPublicKey]);
 
   // State for slider reset trigger

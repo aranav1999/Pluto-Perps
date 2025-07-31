@@ -64,6 +64,8 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     marginBottom: 32, // Better balanced spacing
+    zIndex: 5, // Ensure input container is above error elements
+    position: 'relative',
   },
   inputLabel: {
     fontFamily: TYPOGRAPHY.fontFamily,
@@ -74,6 +76,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     textTransform: 'uppercase',
     letterSpacing: 1.2,
+  },
+  inputWrapper: {
+    width: '100%',
+    position: 'relative',
+    zIndex: 10, // Ensure wrapper is above other elements
   },
   textInput: {
     width: '100%',
@@ -95,6 +102,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 12,
     elevation: 6,
+    zIndex: 10, // Ensure input is above other elements
   },
   textInputFocused: {
     borderColor: 'rgba(60, 193, 225, 0.8)', // Stronger focus color
@@ -103,7 +111,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.6,
     shadowRadius: 24,
-    elevation: 10,
+    elevation: 15, // Higher elevation when focused
+    zIndex: 15, // Even higher z-index when focused
     transform: [{ scale: 1.01 }], // Subtle scale for focus
   },
   textInputError: {
@@ -113,6 +122,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.5,
     shadowRadius: 16,
+    elevation: 12, // Higher elevation for error state
+    zIndex: 12, // Higher z-index for error state
   },
   // Professional primary button with proper proportions
   submitButton: {
@@ -171,6 +182,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 8,
+    zIndex: 1, // Lower z-index to stay below input and paste button
   },
   errorContainerVisible: {
     backgroundColor: 'rgba(255, 107, 107, 0.08)',
@@ -224,6 +236,38 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 20,
     letterSpacing: 0.2,
+  },
+  // Paste button styles
+  pasteButton: {
+    alignSelf: 'center',
+    marginTop: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(60, 193, 225, 0.08)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(60, 193, 225, 0.2)',
+    shadowColor: 'rgba(60, 193, 225, 0.3)',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8, // Higher elevation for paste button
+    zIndex: 8, // Ensure paste button is above error container
+  },
+  pasteButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pasteIcon: {
+    marginRight: 6,
+  },
+  pasteButtonText: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: 14,
+    fontWeight: '600',
+    color: 'rgba(60, 193, 225, 0.9)',
+    letterSpacing: 0.3,
   },
   // Drawer styles
   drawerOverlay: {
