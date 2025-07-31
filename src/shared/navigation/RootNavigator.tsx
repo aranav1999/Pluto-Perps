@@ -4,13 +4,7 @@ import { Easing } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '../state/store';
 import MainTabs from './MainTabs';
-import { PumpfunScreen, PumpSwapScreen } from '@/modules/pump-fun';
 import { SendshotScreen } from '@/modules/sendshot';
-import LaunchedTokensScreen from '@/modules/pump-fun/screens/LaunchedTokensScreen';
-import { TokenMillScreen } from '@/modules/token-mill';
-import { NftScreen } from '@/modules/nft';
-import { MeteoraScreen } from '@/modules/meteora';
-import LaunchlabsScreen from '@/modules/raydium/screens/LaunchlabsScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
 import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
@@ -240,12 +234,6 @@ export default function RootNavigator() {
           />
           <Stack.Screen name="Pumpfun" component={SendshotScreen} />
           <Stack.Screen name="Sendshot" component={SendshotScreen} />
-          <Stack.Screen name="LaunchedTokens" component={LaunchedTokensScreen} />
-          <Stack.Screen name="TokenMill" component={TokenMillScreen} />
-          <Stack.Screen name="NftScreen" component={NftScreen} />
-          <Stack.Screen name="PumpSwap" component={PumpSwapScreen} />
-          <Stack.Screen name="LaunchlabsScreen" component={LaunchlabsScreen} />
-          <Stack.Screen name="MeteoraScreen" component={MeteoraScreen} />
           <Stack.Screen name="HomeScreen" component={HomeScreen} />
           <Stack.Screen name="HistoryScreen" component={HistoryScreen} />
           <Stack.Screen name="SearchScreen" component={SearchScreen} />
