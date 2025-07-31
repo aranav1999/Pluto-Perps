@@ -83,6 +83,24 @@ const DEPOSIT_TOKENS: TokenInfo[] = [
   },
 ];
 
+// Token image mapping - same as used in other components
+const getTokenImageUrl = (tokenSymbol: string): string => {
+  const tokenImages: Record<string, string> = {
+    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
+    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
+    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
+    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
+    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
+    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
+    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+  };
+
+  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+};
+
 const PerpsScreen = () => {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
@@ -541,6 +559,7 @@ const PerpsScreen = () => {
 
       if (!targetPosition) {
         console.log('🟡 Position not found for marketIndex:', marketIndex);
+        showToast('Position not found', true);
         return { success: false, message: 'Position not found' };
       }
 
@@ -569,7 +588,9 @@ const PerpsScreen = () => {
         // ✅ NEW: Show immediate feedback toast instead of premature modal
         if (positionDataForModal) {
           console.log('🔄 PerpsScreen: Showing immediate closing feedback toast');
-          // Toast will be shown by the component UI (closing status)
+          const closeMessage = `Closing ${positionDataForModal.direction.toLowerCase()} ${positionDataForModal.market}-perp position`;
+          const tokenImageUri = getTokenImageUrl(positionDataForModal.market);
+          showToast(closeMessage, false, true, tokenImageUri);
         }
         
         // ✅ NEW: PositionPollingManager handles close verification automatically
@@ -602,13 +623,18 @@ const PerpsScreen = () => {
       } else {
         // Clear closing state on error
         setClosingPositionInfo(undefined);
+        // Show error toast
+        showToast(result.message || 'Failed to close position', true);
         return result;
       }
     } catch (error) {
       console.error('❌ Error closing position:', error);
       // Clear closing state on error
       setClosingPositionInfo(undefined);
-      return { success: false, message: error instanceof Error ? error.message : 'Failed to close position' };
+      // Show error toast
+      const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
+      showToast(errorMessage, true);
+      return { success: false, message: errorMessage };
     }
   };
 

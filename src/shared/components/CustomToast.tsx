@@ -150,6 +150,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
             resizeMode="cover"
           />
         </View>
+
       );
     }
 
