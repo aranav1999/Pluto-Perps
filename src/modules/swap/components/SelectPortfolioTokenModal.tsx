@@ -89,7 +89,7 @@ const TokenItem = memo(({
     try {
       const price = Number(item?.price);
       if (isNaN(price) || price <= 0) return null;
-      return price < 0.01 ? price.toFixed(6) : price.toFixed(2);
+      return price < 0.01 ? price.toFixed(5) : price.toFixed(2);
     } catch {
       return null;
     }
@@ -100,7 +100,7 @@ const TokenItem = memo(({
       if (!portfolioToken) return null;
       const balance = Number(portfolioToken.balance);
       if (isNaN(balance) || balance <= 0) return null;
-      return balance < 0.01 ? balance.toFixed(6) : balance.toFixed(2);
+      return balance < 0.01 ? balance.toFixed(5) : balance.toFixed(3);
     } catch {
       return null;
     }
@@ -170,7 +170,7 @@ const TokenItem = memo(({
                 styles.tokenPrice,
                 isDisabled && { color: COLORS.errorRed + '60' }
               ]}>
-                ${tokenPrice}
+                ${(Number(tokenPrice) * Number(tokenBalance)).toFixed(4)}
               </Text>
             )}
           </View>
@@ -180,29 +180,41 @@ const TokenItem = memo(({
               styles.tokenName,
               isDisabled && { color: COLORS.errorRed + '60' }
             ]} numberOfLines={1} ellipsizeMode="tail">
-              {tokenName}
+              ${tokenPrice}{'   '}
+              {priceChange && (
+                <Text style={[
+                  styles.tokenChange,
+                  {
+                    color: priceChange.positive ? COLORS.successGreen : COLORS.errorRed,
+                    // marginLeft: 16
+                  },
+                  isDisabled && { opacity: 0.5 }
+                ]}>
+                  {priceChange.text}
+                </Text>
+              )}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {tokenBalance && (
+              {/* {tokenBalance && (
                 <Text style={[
                   { fontSize: 12, color: COLORS.greyMid, fontWeight: '500' },
                   isDisabled && { color: COLORS.errorRed + '60' }
                 ]}>
                   {tokenBalance}
                 </Text>
-              )}
+              )} */}
               {priceChange && (
                 <Text
                   style={[
                     styles.tokenChange,
                     {
-                      backgroundColor: priceChange.positive ? 'rgba(52, 199, 89, 0.2)' : 'rgba(255, 59, 48, 0.2)',
-                      color: priceChange.positive ? '#34C759' : '#FF3B30'
+                      // backgroundColor: priceChange.positive ? 'rgba(52, 199, 89, 0.2)' : 'rgba(255, 59, 48, 0.2)',
+                      color: COLORS.greyMid
                     },
                     isDisabled && { opacity: 0.5 }
                   ]}
                 >
-                  {priceChange.text}
+                  {tokenBalance + " " + tokenSymbol}
                 </Text>
               )}
             </View>
