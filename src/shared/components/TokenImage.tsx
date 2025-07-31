@@ -42,11 +42,21 @@ const TokenImage: React.FC<TokenImageProps> = ({
     return cleanedSymbol;
   }, [symbol]);
 
-  // Fetch token image from Birdeye API for ALL tokens (except SOL)
+  // Check if we should use Birdeye API - only for tokens NOT in static maps
   useEffect(() => {
     const fetchTokenImage = async () => {
-      // Only skip if no token address (but always fetch for non-SOL tokens)
+      // Skip if no token address
       if (!tokenAddress) {
+        return;
+      }
+
+      // Check if we have a static mapping for this token - if so, skip API call
+      const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
+      const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
+      
+      if (!isDefaultFallback) {
+        // We have a specific static mapping, don't use Birdeye API
+        console.log(`✅ Using static image mapping for ${symbol}: ${staticImageUrl}`);
         return;
       }
 
@@ -60,8 +70,7 @@ const TokenImage: React.FC<TokenImageProps> = ({
         return;
       }
 
-      // Always try dynamic fetching for ALL tokens (including those with static mappings)
-      // This ensures we get the most up-to-date logos from the API
+      // Only fetch from Birdeye for tokens without static mappings
       setIsLoading(true);
       try {
         const response = await fetch(
@@ -100,15 +109,24 @@ const TokenImage: React.FC<TokenImageProps> = ({
     fetchTokenImage();
   }, [tokenAddress, symbol]);
 
-  // Determine final image URL
+  // Determine final image URL - prioritize static mappings
   const imageUrl = useMemo(() => {
-    // Use dynamic URL if available (preferred for all tokens)
+    // Always try static mapping first
+    const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
+    const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
+    
+    // If we have a specific static mapping, use it
+    if (!isDefaultFallback) {
+      return staticImageUrl;
+    }
+    
+    // Otherwise, use dynamic URL if available
     if (dynamicImageUrl) {
       return dynamicImageUrl;
     }
     
-    // Fall back to static mapping only while loading or if dynamic fetch failed
-    return getTokenImageUrl(symbol, tokenAddress);
+    // Final fallback to static mapping (which will be SOL)
+    return staticImageUrl;
   }, [dynamicImageUrl, symbol, tokenAddress]);
 
   // Loading state

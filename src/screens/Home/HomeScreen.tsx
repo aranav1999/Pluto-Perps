@@ -713,7 +713,7 @@ export default function HomeScreen() {
         
         // Close the drawer and show success toast
         setIsAccountCreationDrawerVisible(false);
-        showToast('Trading account created successfully! You can now deposit and trade.', false, false, true);
+        showToast('Trading account created successfully! You can now deposit and trade.', false, true);
 
         return true;
       } else {
