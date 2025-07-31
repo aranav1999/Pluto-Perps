@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { Platform, Linking, Clipboard, Alert, Animated } from 'react-native';
+import { Platform, Clipboard, Alert, Animated } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { State } from 'react-native-gesture-handler';
 import { usePrivy } from '@privy-io/expo';
@@ -62,60 +62,52 @@ export const useDrawerHandlers = (
   const handleNavigateToExplorer = useCallback(() => {
     if (walletAddress) {
       const url = `https://solscan.io/account/${walletAddress}`;
-      Linking.openURL(url);
+      // @ts-ignore - Navigation type is generic
+      navigation.navigate('BrowserScreen', { uri: url });
     }
     onClose();
-  }, [walletAddress, onClose]);
+  }, [walletAddress, onClose, navigation]);
 
   const handlePrivacyPolicy = useCallback(() => {
-    Linking.openURL('https://plutomobile.app/privacy-policy');
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: 'https://plutomobile.app/privacy-policy' });
     onClose();
-  }, [onClose]);
+  }, [onClose, navigation]);
 
   const handleTermsOfUse = useCallback(() => {
-    Linking.openURL('https://plutomobile.app/terms-and-conditions');
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: 'https://plutomobile.app/terms-and-conditions' });
     onClose();
-  }, [onClose]);
+  }, [onClose, navigation]);
 
   const handleSocialLink = useCallback((url: string) => {
-    Linking.openURL(url);
-  }, []);
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: url });
+  }, [navigation]);
 
   const handleReview = useCallback(() => {
     const appStoreUrl = Platform.OS === 'ios'
-      ? 'itms-apps://apps.apple.com'
-      : 'market://';
-
-    Linking.canOpenURL(appStoreUrl).then(supported => {
-      if (supported) {
-        Linking.openURL(appStoreUrl);
-      } else {
-        const webUrl = Platform.OS === 'ios'
-          ? 'https://apps.apple.com'
-          : 'https://play.google.com/store';
-        Linking.openURL(webUrl);
-      }
-    }).catch(() => {
-      const webUrl = Platform.OS === 'ios'
-        ? 'https://apps.apple.com'
-        : 'https://play.google.com/store';
-      Linking.openURL(webUrl);
-    });
-
+      ? 'https://apps.apple.com'
+      : 'https://play.google.com/store';
+    
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: appStoreUrl });
     onClose();
-  }, [onClose]);
+  }, [onClose, navigation]);
 
   const handleFAQ = useCallback(() => {
     const faqUrl = 'https://docs.google.com/document/d/1LDBek1feSqv2ymCRkpSX48gLRcM2tfiZ-Z8junLWvfI/edit?tab=t.fre5yjx012o0';
-    Linking.openURL(faqUrl);
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: faqUrl });
     onClose();
-  }, [onClose]);
+  }, [onClose, navigation]);
 
   const handleSupport = useCallback(() => {
     const supportUrl = 'https://t.me/plutobysend';
-    Linking.openURL(supportUrl);
+    // @ts-ignore - Navigation type is generic
+    navigation.navigate('BrowserScreen', { uri: supportUrl });
     onClose();
-  }, [onClose]);
+  }, [onClose, navigation]);
 
   const handleLaunchViaPumpFun = useCallback(() => {
     console.log('handleLaunchToken called - navigating to token launch screen');

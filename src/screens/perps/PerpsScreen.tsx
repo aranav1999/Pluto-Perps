@@ -192,10 +192,10 @@ const PerpsScreen = () => {
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
   } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
 
-  const { 
-    positions, 
-    isLoadingPositions, 
-    fetchUserPositions, 
+  const {
+    positions,
+    isLoadingPositions,
+    fetchUserPositions,
     handleClosePosition: handleClosePositionHook,
     pollingState,
     positionCount,
@@ -237,7 +237,7 @@ const PerpsScreen = () => {
 
   // ✅ NEW: Redux-based PnL modal state
   const pnlModalState = useAppSelector(selectPnLModalState);
-  const shouldShowPnLModal = useAppSelector(state => 
+  const shouldShowPnLModal = useAppSelector(state =>
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
 
@@ -276,7 +276,7 @@ const PerpsScreen = () => {
       dispatch(hidePnLModal({ walletAddress }));
       console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
     }
-    
+
     // ✅ Clear closing status when user manually closes the celebration modal
     setClosingPositionInfo(undefined);
   };
@@ -285,17 +285,17 @@ const PerpsScreen = () => {
   useEffect(() => {
     if (closingPositionInfo && (closingPositionInfo.status === 'processing' || closingPositionInfo.status === 'finalizing')) {
       // ✅ FIXED: Check if position is marked as successfully closed in Redux
-      const targetPosition = positions.find(p => 
-        p.marketIndex === closingPositionInfo.marketIndex && 
+      const targetPosition = positions.find(p =>
+        p.marketIndex === closingPositionInfo.marketIndex &&
         p.direction === closingPositionInfo.direction
       );
-      
+
       // Position is considered closed if:
       // 1. It's completely gone from the array, OR
       // 2. It's marked as closing but the PollingManager detected it's gone from blockchain
-      const isPositionClosed = !targetPosition || 
+      const isPositionClosed = !targetPosition ||
         (targetPosition && (targetPosition as any).isClosing);
-      
+
       if (isPositionClosed) {
         console.log('✅ PerpsScreen: Position confirmed closed, updating status to "updating"');
         setClosingPositionInfo(prev => prev ? { ...prev, status: 'updating' } : undefined);
@@ -306,15 +306,15 @@ const PerpsScreen = () => {
   // ✅ NEW: Monitor for positions that transition from closing to completely removed
   useEffect(() => {
     if (closingPositionInfo) {
-      const targetPosition = positions.find(p => 
-        p.marketIndex === closingPositionInfo.marketIndex && 
+      const targetPosition = positions.find(p =>
+        p.marketIndex === closingPositionInfo.marketIndex &&
         p.direction === closingPositionInfo.direction
       );
-      
+
       // ✅ FIX: Only trigger final updates when position is actually gone AND status is updating
       if (!targetPosition && closingPositionInfo.status === 'updating') {
         console.log('✅ PerpsScreen: Position completely removed from state - clearing closing status after celebration');
-        
+
         // Give the celebration effect time to trigger, then clear the status
         setTimeout(() => {
           setClosingPositionInfo(undefined);
@@ -526,7 +526,7 @@ const PerpsScreen = () => {
   const handlePricesUpdated = useCallback((marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
     const now = Date.now();
     const timeSinceLastUpdate = now - lastPriceUpdateRef.current;
-    
+
     // Throttle to once every 5 seconds max to prevent excessive position refreshes
     if (timeSinceLastUpdate >= 5000) {
       console.log('Position prices updated in PerpsScreen (throttled):', { marketIndex, stopLoss, takeProfit, timeSinceLastUpdate });
@@ -553,7 +553,7 @@ const PerpsScreen = () => {
       // Find the position to get its details and capture for PnL modal
       const targetPosition = positions.find(p => p.marketIndex === marketIndex);
       console.log('🟡 Target position found:', targetPosition);
-      
+
       // 🎯 Capture position data for PnL modal
       const positionDataForModal = targetPosition ? { ...targetPosition } : null;
 
@@ -584,7 +584,7 @@ const PerpsScreen = () => {
         // ✅ FIXED: Don't show immediate PnL modal with potentially inaccurate data
         // Instead, let the PositionPollingManager detect actual close and trigger celebration
         console.log('✅ PerpsScreen: Position close initiated, celebration will be handled by polling detection');
-        
+
         // ✅ NEW: Show immediate feedback toast instead of premature modal
         if (positionDataForModal) {
           console.log('🔄 PerpsScreen: Showing immediate closing feedback toast');
@@ -592,22 +592,22 @@ const PerpsScreen = () => {
           const tokenImageUri = getTokenImageUrl(positionDataForModal.market);
           showToast(closeMessage, false, true, tokenImageUri);
         }
-        
+
         // ✅ NEW: PositionPollingManager handles close verification automatically
         console.log('✅ Position close verification handled by PositionPollingManager');
-        
+
         // Update status to processing - PositionPollingManager will handle position detection
         setClosingPositionInfo(prev => prev ? { ...prev, status: 'processing' } : undefined);
-        
+
         // Clear any existing old polling (cleanup)
         if (closingPositionPollingRef.current.interval) {
           clearInterval(closingPositionPollingRef.current.interval);
           closingPositionPollingRef.current.interval = null;
         }
-        
+
         // Set up a listener for position changes via useEffect or rely on natural state updates
         // The PositionPollingManager will automatically detect position count decrease
-        
+
         // Set a timeout to clear status after reasonable time if not cleared by state changes
         setTimeout(() => {
           // Only clear if status is still showing (position might have been closed by then)
@@ -711,7 +711,7 @@ const PerpsScreen = () => {
       const estimatedFees = (positionSize * 0.001);
 
       const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-      
+
       const optimisticPosition: Position = {
         marketIndex: selectedMarket?.contract_index || 0,
         market: selectedMarket?.base_currency || 'SOL',
@@ -751,19 +751,19 @@ const PerpsScreen = () => {
 
       if (result.success) {
         console.log('✅ Order placement successful, starting position confirmation polling');
-        
+
         // ✅ Toast will be shown by LeverageDrawer with detailed order info
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
-        
+
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
         // Note: The PositionPollingManager is already started in usePerpsOrders hook
         console.log('✅ Order verification polling handled by PositionPollingManager');
-        
+
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
         setTimeout(() => {
           scrollToPositionsWithFeedback();
         }, 50); // Minimal delay just for drawer close animation - optimized for instant UX
-        
+
         return {
           success: true,
           message: 'Order placed successfully'
@@ -778,13 +778,13 @@ const PerpsScreen = () => {
           }));
           console.log('❌ Removed failed optimistic position:', optimisticId);
         }
-        
+
         return result;
       }
 
     } catch (error) {
       console.error('❌ Error in handlePlaceOrderFromDrawer:', error);
-      
+
       // Remove optimistic position on error
       if (walletAddress) {
         dispatch(confirmOptimisticPosition({
@@ -793,20 +793,20 @@ const PerpsScreen = () => {
           confirmedPosition: undefined
         }));
       }
-      
+
       return { success: false, message: error instanceof Error ? error.message : 'Failed to place order' };
     }
   };
 
   const amountValue = parseFloat(amount) || 0;
   const tolerance = 0.01;
-  
+
   // Enhanced insufficient balance logic - don't show error during loading or if no amount entered
   const hasInsufficientBalance = !isLoadingBalance && // Don't show error while loading
     amountValue > 0 && // Only check if user entered an amount
     (
-      !hasUserAccount || 
-      freeCollateral <= 0 || 
+      !hasUserAccount ||
+      freeCollateral <= 0 ||
       amountValue > (freeCollateral + tolerance)
     );
 
@@ -814,7 +814,7 @@ const PerpsScreen = () => {
   const scrollToPositions = useCallback(async () => {
     // Minimal delay to ensure optimistic position has rendered - optimized for instant UX
     await new Promise(resolve => setTimeout(resolve, 25));
-    
+
     if (!scrollRef.current || !positionsRef.current) {
       console.warn('⚠️ Navigation refs not available, using fallback scroll');
       // Fallback: scroll to bottom
@@ -828,16 +828,16 @@ const PerpsScreen = () => {
         scrollRef.current.getScrollableNode(),
         (x, y, width, height) => {
           console.log('✅ Measured positions section:', { x, y, width, height });
-          
+
           // Calculate optimal scroll position with padding for better UX
           const padding = 80; // Space from top for better visibility
           const targetY = Math.max(0, y - padding);
-          
+
           scrollRef.current?.scrollTo({
             y: targetY,
             animated: true,
           });
-          
+
           console.log('✅ Navigated to positions section at y:', targetY);
         },
         () => {
@@ -856,10 +856,10 @@ const PerpsScreen = () => {
   // ✅ NEW: Enhanced navigation with haptic feedback for premium UX
   const scrollToPositionsWithFeedback = useCallback(async () => {
     console.log('🎯 Executing smooth navigation to positions section');
-    
+
     // Execute the scroll with all fallbacks
     await scrollToPositions();
-    
+
     // Add subtle haptic feedback on iOS for premium feel
     if (Platform.OS === 'ios') {
       try {

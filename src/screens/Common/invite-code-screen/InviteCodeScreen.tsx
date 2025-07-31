@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  View, 
-  Text, 
-  TextInput, 
-  TouchableOpacity, 
-  Animated, 
-  KeyboardAvoidingView, 
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  Animated,
+  KeyboardAvoidingView,
   Platform,
   SafeAreaView,
-  Modal
+  Modal,
+  Clipboard
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -25,14 +26,14 @@ const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 const InviteCodeScreen = () => {
   const navigation = useAppNavigation();
   const walletAddress = useSelector((state: RootState) => state.auth.address);
-  
+
   // State management
   const [inviteCode, setInviteCode] = useState('');
   const [isValidating, setIsValidating] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  
+
   // Waitlist drawer state
   const [isDrawerVisible, setIsDrawerVisible] = useState(false);
   const [email, setEmail] = useState('');
@@ -76,28 +77,32 @@ const InviteCodeScreen = () => {
     return () => clearTimeout(timer);
   }, []);
 
-  // Clear error when user starts typing after an error
+  // Track last invite code for reference (no longer needed for error clearing)
   const [lastInviteCode, setLastInviteCode] = useState('');
+
+  // Auto-focus input after error or any state change
   useEffect(() => {
-    if (errorMessage && inviteCode !== lastInviteCode) {
-      setErrorMessage('');
+    if (errorMessage && inputRef.current) {
+      // Small delay to ensure DOM is updated
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 100);
     }
-    setLastInviteCode(inviteCode);
-  }, [inviteCode]);
+  }, [errorMessage]);
 
   // Shimmer animation for button
   const startShimmerAnimation = () => {
     const animateShimmer = () => {
       Animated.sequence([
-        Animated.timing(shimmerAnim, { 
-          toValue: 1, 
-          duration: 1000, 
-          useNativeDriver: true 
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true
         }),
-        Animated.timing(shimmerAnim, { 
-          toValue: 0, 
-          duration: 1000, 
-          useNativeDriver: true 
+        Animated.timing(shimmerAnim, {
+          toValue: 0,
+          duration: 1000,
+          useNativeDriver: true
         }),
       ]).start(() => {
         if (isValidating) {
@@ -116,22 +121,43 @@ const InviteCodeScreen = () => {
   const handleInviteCodeChange = (text: string) => {
     // Remove any non-alphanumeric characters and convert to uppercase
     const formattedCode = text.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 8);
+    console.log(`[InviteCodeChange] Original: "${text}", Formatted: "${formattedCode}", Length: ${formattedCode.length}`);
     setInviteCode(formattedCode);
+
+    // Clear any existing error message immediately when typing
+    if (errorMessage) {
+      setErrorMessage('');
+    }
+
+    // Auto-submit when 8 characters are entered and valid format
+    if (formattedCode.length === 8 && isValidCodeFormat(formattedCode) && !isValidating && !isSuccess) {
+      console.log(`[InviteCodeChange] Auto-submit triggered for: "${formattedCode}"`);
+      setTimeout(() => {
+        handleSubmit(formattedCode);
+      }, 150); // Slightly longer delay to ensure state is fully updated
+    } else {
+      console.log(`[InviteCodeChange] Auto-submit NOT triggered. Length: ${formattedCode.length}, Valid: ${isValidCodeFormat(formattedCode)}, Validating: ${isValidating}, Success: ${isSuccess}`);
+    }
   };
 
   // Validate invite code format
   const isValidCodeFormat = (code: string): boolean => {
-    return /^[A-Z0-9]{8}$/.test(code);
+    const isValid = /^[A-Z0-9]{8}$/.test(code);
+    console.log(`[InviteCodeScreen] Validating code "${code}": ${isValid}`);
+    return isValid;
   };
 
   // Handle submit
-  const handleSubmit = async () => {
-    if (!inviteCode.trim()) {
+  const handleSubmit = async (codeToSubmit?: string) => {
+    const codeToUse = codeToSubmit || inviteCode;
+    console.log(`[InviteCodeScreen] handleSubmit called with code: "${codeToUse}" (passed: "${codeToSubmit}", state: "${inviteCode}")`);
+
+    if (!codeToUse.trim()) {
       setErrorMessage('Please enter an invite code.');
       return;
     }
 
-    if (!isValidCodeFormat(inviteCode)) {
+    if (!isValidCodeFormat(codeToUse)) {
       setErrorMessage('Invite code must be exactly 8 alphanumeric characters.');
       return;
     }
@@ -146,15 +172,15 @@ const InviteCodeScreen = () => {
     startShimmerAnimation();
 
     try {
-      console.log('[InviteCodeScreen] Validating invite code:', inviteCode);
-      
+      console.log('[InviteCodeScreen] Validating invite code:', codeToUse);
+
       const response = await fetch(`${SERVER_BASE_URL}/api/invite/validate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          code: inviteCode,
+          code: codeToUse,
           walletAddress: walletAddress,
         }),
       });
@@ -183,7 +209,7 @@ const InviteCodeScreen = () => {
       } else {
         // Handle error
         let errorMsg = data.error || 'Invalid invite code. Please try again.';
-        
+
         // Customize error messages for better UX
         if (errorMsg.includes('already used') || errorMsg.includes('already been used')) {
           errorMsg = 'This invite code has already been used by another user.';
@@ -192,9 +218,9 @@ const InviteCodeScreen = () => {
         } else if (errorMsg.includes('Invalid invite code') || errorMsg.includes('invalid') || errorMsg.toLowerCase().includes('not found')) {
           errorMsg = 'Invalid invite code. Please check your code and try again.';
         }
-        
+
         setErrorMessage(errorMsg);
-        
+
         // Shake animation for error
         Animated.sequence([
           Animated.timing(slideAnim, { toValue: -10, duration: 50, useNativeDriver: true }),
@@ -205,12 +231,12 @@ const InviteCodeScreen = () => {
       }
     } catch (error: any) {
       console.error('[InviteCodeScreen] Network error:', error);
-      
+
       let errorMsg = 'Connection error. Please check your internet connection and try again.';
       if (error?.message?.includes('fetch')) {
         errorMsg = 'Unable to connect to server. Please try again later.';
       }
-      
+
       setErrorMessage(errorMsg);
     } finally {
       setIsValidating(false);
@@ -283,7 +309,7 @@ const InviteCodeScreen = () => {
         setWaitlistSuccess(true);
         setEmail('');
         setTelegram('');
-        
+
         // Close drawer after 2 seconds
         setTimeout(() => {
           closeDrawer();
@@ -303,6 +329,31 @@ const InviteCodeScreen = () => {
   // Check if waitlist submit button should be enabled
   const isWaitlistSubmitEnabled = email.trim() && isValidEmail(email) && !isSubmittingWaitlist && !waitlistSuccess;
 
+  // Handle paste functionality
+  const handlePaste = async () => {
+    try {
+      const clipboardContent = await Clipboard.getString();
+      if (clipboardContent) {
+        handleInviteCodeChange(clipboardContent);
+      }
+    } catch (error) {
+      console.log('Failed to read clipboard:', error);
+    }
+  };
+
+  // Force focus on any interaction in the input area
+  const handleInputAreaPress = () => {
+    if (inputRef.current && !isValidating && !isSuccess) {
+      inputRef.current.focus();
+      setIsInputFocused(true);
+      Animated.timing(inputGlowAnim, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: false,
+      }).start();
+    }
+  };
+
   return (
     <View style={styles.fullScreenContainer}>
       <StatusBar
@@ -310,16 +361,16 @@ const InviteCodeScreen = () => {
         backgroundColor="transparent"
         translucent={true}
       />
-      
+
       <SafeAreaView style={styles.container}>
         <AnimatedBackground />
-        
+
         <KeyboardAvoidingView
           style={styles.container}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
         >
-          <Animated.View 
+          <Animated.View
             style={[
               styles.contentContainer,
               {
@@ -339,64 +390,98 @@ const InviteCodeScreen = () => {
                 </View>
 
                 {/* Input Container */}
-                <View style={styles.inputContainer}>
+                <TouchableOpacity
+                  style={styles.inputContainer}
+                  onPress={handleInputAreaPress}
+                  activeOpacity={1}
+                >
                   <Text style={styles.inputLabel}>Invite Code</Text>
-                  <Animated.View
-                    style={[
-                      { 
-                        shadowColor: '#3AC1E1',
-                        shadowOpacity: inputGlowAnim,
-                        shadowRadius: inputGlowAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0, 24],
-                        }),
-                        shadowOffset: {
-                          width: 0,
-                          height: inputGlowAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, 8],
-                          }),
-                        },
-                      }
-                    ]}
-                  >
-                    <TextInput
-                      ref={inputRef}
+                  <View style={styles.inputWrapper}>
+                    <Animated.View
                       style={[
-                        styles.textInput,
-                        isInputFocused && styles.textInputFocused,
-                        errorMessage && styles.textInputError,
+                        {
+                          shadowColor: '#3AC1E1',
+                          shadowOpacity: inputGlowAnim,
+                          shadowRadius: inputGlowAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 24],
+                          }),
+                          shadowOffset: {
+                            width: 0,
+                            height: inputGlowAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, 8],
+                            }),
+                          },
+                        }
                       ]}
-                      value={inviteCode}
-                      onChangeText={handleInviteCodeChange}
-                      placeholder="XXXXXXXX"
-                      placeholderTextColor="rgba(255, 255, 255, 0.3)"
-                      maxLength={8}
-                      autoCapitalize="characters"
-                      autoCorrect={false}
-                      autoComplete="off"
-                      returnKeyType="done"
-                      onSubmitEditing={handleSubmit}
-                      onFocus={() => {
-                        setIsInputFocused(true);
-                        Animated.timing(inputGlowAnim, {
-                          toValue: 1,
-                          duration: 200,
-                          useNativeDriver: false,
-                        }).start();
-                      }}
-                      onBlur={() => {
-                        setIsInputFocused(false);
-                        Animated.timing(inputGlowAnim, {
-                          toValue: 0,
-                          duration: 200,
-                          useNativeDriver: false,
-                        }).start();
-                      }}
-                      editable={!isValidating && !isSuccess}
-                    />
-                  </Animated.View>
-                  
+                    >
+                      <TextInput
+                        ref={inputRef}
+                        style={[
+                          styles.textInput,
+                          isInputFocused && styles.textInputFocused,
+                          errorMessage && styles.textInputError,
+                        ]}
+                        value={inviteCode}
+                        onChangeText={handleInviteCodeChange}
+                        placeholder="XXXXXXXX"
+                        placeholderTextColor="rgba(255, 255, 255, 0.3)"
+                        maxLength={8}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        autoComplete="off"
+                        returnKeyType="done"
+                        onSubmitEditing={() => handleSubmit()}
+                        onFocus={() => {
+                          setIsInputFocused(true);
+                          Animated.timing(inputGlowAnim, {
+                            toValue: 1,
+                            duration: 200,
+                            useNativeDriver: false,
+                          }).start();
+                        }}
+                        onBlur={() => {
+                          // Don't actually blur if there's an error - keep it focused
+                          if (!errorMessage) {
+                            setIsInputFocused(false);
+                            Animated.timing(inputGlowAnim, {
+                              toValue: 0,
+                              duration: 200,
+                              useNativeDriver: false,
+                            }).start();
+                          } else {
+                            // Re-focus immediately if there's an error
+                            setTimeout(() => {
+                              inputRef.current?.focus();
+                            }, 50);
+                          }
+                        }}
+                        editable={!isValidating && !isSuccess}
+                        blurOnSubmit={false}
+                        autoFocus={true}
+                      />
+                    </Animated.View>
+                  </View>
+
+                  {/* Paste Button */}
+                  <TouchableOpacity
+                    style={styles.pasteButton}
+                    onPress={handlePaste}
+                    disabled={isValidating || isSuccess}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.pasteButtonContent}>
+                      <Ionicons
+                        name="clipboard-outline"
+                        size={16}
+                        color="rgba(60, 193, 225, 0.8)"
+                        style={styles.pasteIcon}
+                      />
+                      <Text style={styles.pasteButtonText}>Paste</Text>
+                    </View>
+                  </TouchableOpacity>
+
                   {/* Error Message Container */}
                   <View style={[
                     styles.errorContainer,
@@ -406,7 +491,7 @@ const InviteCodeScreen = () => {
                       <Text style={styles.errorText}>{errorMessage}</Text>
                     ) : null}
                   </View>
-                </View>
+                </TouchableOpacity>
 
                 {/* Submit Button with Gradient */}
                 <TouchableOpacity
@@ -414,13 +499,13 @@ const InviteCodeScreen = () => {
                     styles.submitButton,
                     !isSubmitEnabled && styles.submitButtonDisabled,
                   ]}
-                  onPress={handleSubmit}
+                  onPress={() => handleSubmit()}
                   disabled={!isSubmitEnabled}
                   activeOpacity={0.8}
                 >
                   <LinearGradient
                     colors={
-                      isSubmitEnabled 
+                      isSubmitEnabled
                         ? ['#3AC1E1', '#2B9BBF', '#1F7A9D'] // Professional blue gradient
                         : ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.03)'] // Subtle disabled state
                     }
@@ -449,7 +534,7 @@ const InviteCodeScreen = () => {
                       ]}
                     />
                   )}
-                  <Text 
+                  <Text
                     style={[
                       styles.submitButtonText,
                       !isSubmitEnabled && styles.submitButtonTextDisabled,
@@ -468,7 +553,7 @@ const InviteCodeScreen = () => {
               </>
             ) : (
               // Success State
-              <Animated.View 
+              <Animated.View
                 style={[
                   styles.successContainer,
                   {
@@ -496,10 +581,10 @@ const InviteCodeScreen = () => {
                       borderRadius: 48,
                     }}
                   />
-                  <Ionicons 
-                    name="checkmark" 
-                    size={48} 
-                    color="#4CD964" 
+                  <Ionicons
+                    name="checkmark"
+                    size={48}
+                    color="#4CD964"
                   />
                 </View>
                 <Text style={styles.successText}>
@@ -521,12 +606,12 @@ const InviteCodeScreen = () => {
           onRequestClose={closeDrawer}
         >
           <View style={styles.drawerOverlay}>
-            <TouchableOpacity 
-              style={styles.drawerBackdrop} 
-              activeOpacity={1} 
+            <TouchableOpacity
+              style={styles.drawerBackdrop}
+              activeOpacity={1}
               onPress={closeDrawer}
             />
-            <Animated.View 
+            <Animated.View
               style={[
                 styles.drawerContainer,
                 {
@@ -550,7 +635,7 @@ const InviteCodeScreen = () => {
                   <>
                     {/* Drawer Header */}
                     <View style={styles.drawerHeader}>
-                      <TouchableOpacity 
+                      <TouchableOpacity
                         style={styles.closeButton}
                         onPress={closeDrawer}
                       >
@@ -607,7 +692,7 @@ const InviteCodeScreen = () => {
                     >
                       <LinearGradient
                         colors={
-                          isWaitlistSubmitEnabled 
+                          isWaitlistSubmitEnabled
                             ? ['#3AC1E1', '#2B9BBF', '#1F7A9D']
                             : ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.03)']
                         }
@@ -615,7 +700,7 @@ const InviteCodeScreen = () => {
                         end={{ x: 1, y: 1 }}
                         style={styles.drawerButtonGradient}
                       />
-                      <Text 
+                      <Text
                         style={[
                           styles.drawerSubmitButtonText,
                           !isWaitlistSubmitEnabled && styles.drawerSubmitButtonTextDisabled,
@@ -633,7 +718,7 @@ const InviteCodeScreen = () => {
                     </View>
                     <Text style={styles.drawerSuccessTitle}>You're on the list!</Text>
                     <Text style={styles.drawerSuccessText}>
-                    We'll notify you when Pluto is ready for you 🐶
+                      We'll notify you when Pluto is ready for you 🐶
                     </Text>
                   </View>
                 )}
@@ -643,7 +728,7 @@ const InviteCodeScreen = () => {
         </Modal>
 
       </SafeAreaView>
-    </View>
+    </View >
   );
 };
 

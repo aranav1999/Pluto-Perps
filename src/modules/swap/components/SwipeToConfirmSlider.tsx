@@ -146,8 +146,9 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     const statusToUse = resultMsg || persistentStatus.current;
     const currentStatus = getSimpleStatus(statusToUse);
 
-    // Debug logging
-    console.log('[SwipeToConfirmSlider] Status Debug:', {
+    // Debug logging - only when status actually changes
+    const debugInfoRef = useRef<string>('');
+    const debugInfo = JSON.stringify({
         loading,
         isCompleted,
         resultMsg,
@@ -158,6 +159,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         shouldShowStatus: (loading || isCompleted) || (statusToUse || errorMsg),
         currentStatus: getSimpleStatus(statusToUse)
     });
+    
+    if (debugInfo !== debugInfoRef.current) {
+        console.log('[SwipeToConfirmSlider] Status Debug:', JSON.parse(debugInfo));
+        debugInfoRef.current = debugInfo;
+    }
 
     // Reset the slider when resetTrigger changes
     useEffect(() => {

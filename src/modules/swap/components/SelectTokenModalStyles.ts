@@ -233,7 +233,7 @@ export const styles = StyleSheet.create({
   tokenChange: {
     fontSize: 13,
     fontWeight: '600',
-    paddingHorizontal: 8,
+    paddingHorizontal: 2,
     paddingVertical: 3,
     borderRadius: 8,
     overflow: 'hidden',

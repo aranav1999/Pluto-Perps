@@ -407,15 +407,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                         </View>
                     </View>
 
-                    {/* Security Note */}
-                    <View style={styles.securityNote}>
-                        <View style={styles.securityIcon}>
-                            <Icons.BlueCheck width={16} height={16} color={COLORS.brandPrimary} />
-                        </View>
-                        <Text style={styles.securityText}>
-                            {t('qrCode.securityNote')}
-                        </Text>
-                    </View>
+
                 </Animated.View>
             </PanGestureHandler>
         </Modal>
@@ -588,32 +580,6 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
         color: COLORS.white,
-    },
-    securityNote: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        backgroundColor: COLORS.darkerBackground,
-        borderRadius: 6,
-        marginBottom: 8,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
-    },
-    securityIcon: {
-        width: 16,
-        height: 16,
-        borderRadius: 8,
-        backgroundColor: COLORS.brandPrimary + '20',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    securityText: {
-        fontSize: TYPOGRAPHY.size.xs,
-        color: COLORS.greyMid,
-        textAlign: 'center',
     },
 });
 

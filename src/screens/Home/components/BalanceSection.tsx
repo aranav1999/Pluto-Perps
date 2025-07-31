@@ -59,7 +59,7 @@ export function BalanceSection({
         if (hasDriftUserAccount && onTransferToPerps) {
             return (
                 <TouchableOpacity style={styles.transferButton} onPress={onTransferToPerps}>
-                    <Text style={styles.transferButtonText}>Transfer to Perps</Text>
+                    <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                 </TouchableOpacity>
             );
         }
@@ -92,7 +92,7 @@ export function BalanceSection({
                         </>
                     ) : (
                         <>
-                            <Text style={styles.transferButtonText}>Create Trading Account</Text>
+                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
                         </>
                     )}
                 </TouchableOpacity>
@@ -134,7 +134,7 @@ export function BalanceSection({
                                 onPress={onTransferToPerps}
                             >
                                 <Icons.arrowRIght width={12} height={12} color="#3AC1E1" />
-                                <Text style={styles.transferButtonText}>Transfer to Perps</Text>
+                                <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                             </TouchableOpacity>
                         ) : solBalance < 0.035 ? (
                             <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
@@ -157,7 +157,7 @@ export function BalanceSection({
                                     </>
                                 ) : (
                                     <>
-                                        <Text style={styles.transferButtonText}>Create Trading Account</Text>
+                                        <Text style={styles.transferButtonText}>Create Perps Account</Text>
                                     </>
                                 )}
                             </TouchableOpacity>

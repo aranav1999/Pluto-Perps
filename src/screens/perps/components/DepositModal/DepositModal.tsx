@@ -237,12 +237,12 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const handleMaxAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
-    
+
     // For deposits, we set the maximum available balance minus gas fee buffer
     const balance = getCurrentBalance();
     if (balance > 0) {
       let adjustedBalance = balance;
-      
+
       // Leave a buffer for gas fees
       if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
         // For SOL, leave 0.01 SOL buffer for transaction fees
@@ -252,7 +252,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
         const bufferAmount = Math.max(balance * 0.01, 0.001);
         adjustedBalance = Math.max(0, balance - bufferAmount);
       }
-      
+
       // Only proceed if we have a positive adjusted balance
       if (adjustedBalance > 0) {
         // Format the amount appropriately based on size
@@ -268,7 +268,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
         } else {
           formattedAmount = Math.floor(adjustedBalance).toString(); // Very large amounts, no decimals
         }
-        
+
         setDepositAmount(formattedAmount);
       }
     }
@@ -276,10 +276,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const handlePercentageAmount = (percentage: number) => {
     if (isProcessingDeposit) return; // Prevent changes during operation
-    
+
     const balance = getCurrentBalance();
     let adjustedBalance = balance;
-    
+
     // Leave a buffer for gas fees (same logic as MAX button)
     if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
       // For SOL, leave 0.01 SOL buffer for transaction fees
@@ -289,9 +289,9 @@ const DepositModal: React.FC<DepositModalProps> = ({
       const bufferAmount = Math.max(balance * 0.01, 0.001);
       adjustedBalance = Math.max(0, balance - bufferAmount);
     }
-    
+
     const percentageAmount = adjustedBalance * percentage;
-    
+
     if (percentageAmount > 0) {
       // Format the amount appropriately based on size
       let formattedAmount: string;
@@ -306,7 +306,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       } else {
         formattedAmount = Math.floor(percentageAmount).toString(); // Very large amounts, no decimals
       }
-      
+
       setDepositAmount(formattedAmount);
     }
   };
@@ -321,14 +321,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
     // If price is already available in props or dynamic state, don't fetch
     const propsPrice = tokenPrices[token.symbol];
     const dynamicPrice = dynamicTokenPrices[token.symbol];
-    
+
     if (propsPrice > 0 || dynamicPrice > 0 || fetchingPrice) {
       return;
     }
 
     console.log(`[DepositModal] Fetching real-time price for ${token.symbol} using Birdeye API`);
     setFetchingPrice(true);
-    
+
     try {
       const price = await fetchTokenPrice(token);
       if (price && price > 0) {
@@ -420,7 +420,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       const requiredAmount = getMinimumUsdRequired();
       const currentAmount = calculateUsdValue();
       console.log('❌ Validation failed: Amount below minimum requirement');
-      
+
       showToast('Minimum deposit amount is $15.00 USD', true, false, false);
       return;
     }
@@ -448,7 +448,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }, 100);
 
       console.log('🔄 Calling onDeposit function...');
-      
+
       const success = await onDeposit(depositAmount, selectedToken);
       console.log('📤 onDeposit completed with success value:', success);
 
@@ -524,12 +524,12 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     setDepositAmount('');
     hideToast();
-    
+
     // ✅ NEW: Clear deposit flow state when modal closes
     if (clearDepositState) {
       clearDepositState();
     }
-    
+
     onClose();
   };
 
@@ -695,7 +695,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             <View style={styles.actionContainer}>
               {!hasUserAccount && (
                 <Text style={styles.feeNotice}>
-                 ~0.035 SOL reclaimable deposit needed for account creation
+                  ~0.035 SOL reclaimable deposit needed for account creation
                 </Text>
               )}
 
@@ -705,7 +705,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   disabled={true}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Insufficient Balance 
+                    Insufficient Balance
                   </Text>
                 </TouchableOpacity>
               ) : !meetsMinimumRequirement() && depositAmount ? (
@@ -722,7 +722,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   }}
                 >
                   <Text style={styles.minimumButtonText}>
-                    Minimum $15.00 
+                    Minimum $15.00
                   </Text>
                 </TouchableOpacity>
               ) : (
