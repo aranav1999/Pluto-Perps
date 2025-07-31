@@ -34,7 +34,7 @@ export const TOKEN_ADDRESSES: Record<string, string> = {
   'NEAR': '9cTqzKy8wGaJagLMJvf4qSttcJBJaMk8QWq2VzMhfWFR',
 };
 
-export const TOKEN_IMAGES: Record<string, any> = {
+export const TOKEN_IMAGES: Record<string, string> = {
   // Main tokens
   'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
   'USDC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
@@ -54,7 +54,68 @@ export const TOKEN_IMAGES: Record<string, any> = {
   'JTO': 'https://assets.coingecko.com/coins/images/32732/standard/jto.png',
   'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
   'HYPE': 'https://wsrv.nl/?w=32&h=32&url=https%3A%2F%2Fipfs.io%2Fipfs%2Fbafkreiehvxni7jkd7m2fxdlg64j7pfxfe47r4tx32i375ozwzp4rvuq3ia&dpr=2&quality=80',
+  'TIA': 'https://assets.coingecko.com/coins/images/31967/standard/tia.jpg',
+  'W': 'https://assets.coingecko.com/coins/images/35087/standard/womrhole_logo_full_color_rgb_2000px_72ppi_fb766ac85a.png',
+  'TNSR': 'https://assets.coingecko.com/coins/images/30591/standard/TNSR.png',
+  'DRIFT': 'https://assets.coingecko.com/coins/images/34629/standard/Drift_logo.png',
+  'APT': 'https://assets.coingecko.com/coins/images/26455/standard/aptos_round.png',
+  'DOGE': 'https://assets.coingecko.com/coins/images/5/standard/dogecoin.png',
+  'AVAX': 'https://assets.coingecko.com/coins/images/12559/standard/Avalanche_Circle_RedWhite_Trans.png',
+  'MATIC': 'https://assets.coingecko.com/coins/images/4713/standard/matic-token-icon.png',
+  'OP': 'https://assets.coingecko.com/coins/images/25244/standard/Optimism.png',
+  'ARB': 'https://assets.coingecko.com/coins/images/16547/standard/photo_2023-03-29_21.47.00.jpeg',
+  'NEAR': 'https://assets.coingecko.com/coins/images/10365/standard/near.jpg',
   
-  // Others
-  'SEND': DEFAULT_IMAGES.SENDlogo,
+  // Additional common tokens that might appear in transactions
+  'RENDER': 'https://assets.coingecko.com/coins/images/11636/standard/rndr.png',
+  'INJ': 'https://assets.coingecko.com/coins/images/12882/standard/Secondary_Symbol.png',
+  'LINK': 'https://assets.coingecko.com/coins/images/877/standard/chainlink-new-logo.png',
+  'RLB': 'https://assets.coingecko.com/coins/images/30197/standard/RLB.png',
+  'WEN': 'https://bafkreifrjzab5qjbkjdnogh3froc4udrqe4cothha366bwfkdx5qxhfjfm.ipfs.cf-ipfs.com/',
+  'HNT': 'https://assets.coingecko.com/coins/images/4284/standard/Helium_HNT.png',
+  'BOME': 'https://assets.coingecko.com/coins/images/35808/standard/book_of_meme.png',
+  'MEW': 'https://assets.coingecko.com/coins/images/36478/standard/cat_in_a_dogs_world.jpg',
+  'POPCAT': 'https://assets.coingecko.com/coins/images/31661/standard/popcat.png',
+  'MOODENG': 'https://assets.coingecko.com/coins/images/35631/standard/moo-deng.png',
+  
+  // Others - using direct image import fallback
+  'SEND': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa/logo.png',
+};
+
+/**
+ * Get a safe token image URL with automatic fallbacks for static mappings only
+ * Dynamic fetching is now handled by TokenImage component
+ * @param symbol Token symbol
+ * @param tokenAddress Optional token address for fallback
+ * @returns Always returns a valid image URL string
+ */
+export const getTokenImageUrl = (symbol: string, tokenAddress?: string): string => {
+  if (!symbol || typeof symbol !== 'string') {
+    return TOKEN_IMAGES['SOL'];
+  }
+  
+  // Clean the symbol
+  const cleanSymbol = symbol
+    .trim()
+    .toUpperCase()
+    .replace(/^(1M|1K|1000)/, '')
+    .replace(/-PERP$/, '')
+    .replace(/\s+/g, '');
+    
+  // Try direct lookup
+  let imageUrl = TOKEN_IMAGES[cleanSymbol];
+  
+  // Try without numbers at the end
+  if (!imageUrl) {
+    const withoutNumbers = cleanSymbol.replace(/\d+$/, '');
+    imageUrl = TOKEN_IMAGES[withoutNumbers];
+  }
+  
+  // Try original symbol
+  if (!imageUrl && symbol !== cleanSymbol) {
+    imageUrl = TOKEN_IMAGES[symbol.toUpperCase()];
+  }
+  
+  // Final fallback to SOL
+  return imageUrl || TOKEN_IMAGES['SOL'];
 }; 

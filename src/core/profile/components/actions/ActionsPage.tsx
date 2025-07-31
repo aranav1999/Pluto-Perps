@@ -193,24 +193,33 @@ function getActionDescription(action: Action, t: any): string {
  * Get well-known token addresses for PERP markets
  */
 function getTokenAddressForSymbol(symbol: string): string {
-  // First, check for an exact match
-  if (TOKEN_ADDRESSES[symbol]) {
-    return TOKEN_ADDRESSES[symbol];
+  // Safety check for invalid input
+  if (!symbol || typeof symbol !== 'string') {
+    return TOKEN_ADDRESSES['SOL'];
   }
-
+  
+  // Clean the symbol
+  const upperSymbol = symbol.trim().toUpperCase();
+  
+  // First, check for an exact match
+  if (TOKEN_ADDRESSES[upperSymbol]) {
+    return TOKEN_ADDRESSES[upperSymbol];
+  }
+  
   // Handle prefixed symbols like '1MBONK' -> 'BONK'
-  const cleanedSymbol = symbol.replace(/^(1M|1K|1000)/, '');
-  if (TOKEN_ADDRESSES[cleanedSymbol]) {
+  const cleanedSymbol = upperSymbol.replace(/^(1M|1K|1000)/, '').replace(/-PERP$/, '');
+  if (cleanedSymbol !== upperSymbol && TOKEN_ADDRESSES[cleanedSymbol]) {
     return TOKEN_ADDRESSES[cleanedSymbol];
   }
   
-  // Fallback for symbols that might have '-PERP' (though should be cleaned before)
-  const perpCleanedSymbol = symbol.replace('-PERP', '');
-  if (TOKEN_ADDRESSES[perpCleanedSymbol]) {
-    return TOKEN_ADDRESSES[perpCleanedSymbol];
+  // Try without numbers at the end
+  const withoutNumbers = cleanedSymbol.replace(/\d+$/, '');
+  if (withoutNumbers !== cleanedSymbol && TOKEN_ADDRESSES[withoutNumbers]) {
+    return TOKEN_ADDRESSES[withoutNumbers];
   }
-
-  return ''; // Return empty if no match found
+  
+  // Default fallback to SOL instead of empty string
+  return TOKEN_ADDRESSES['SOL'];
 }
 
 /**
@@ -246,25 +255,34 @@ function getTokenInfo(action: Action): {
     const direction = action.enrichedData?.direction;
     const isSwap = action.enrichedType === 'SWAP';
 
+
     if (isSwap) {
       // For swaps, return both input and output token info
+      // Based on our conversion logic: quote.type_swap='from' is input, base.type_swap='to' is output
+      const inputToken = action.birdeyeData.quote.type_swap === 'from' ? action.birdeyeData.quote : action.birdeyeData.base;
+      const outputToken = action.birdeyeData.quote.type_swap === 'from' ? action.birdeyeData.base : action.birdeyeData.quote;
+      
+      
       return {
-        tokenAddress: action.birdeyeData.quote.address, // Primary token for fallback
-        symbol: action.birdeyeData.quote.symbol,
+        tokenAddress: outputToken.address, // Primary token for fallback (what user received)
+        symbol: outputToken.symbol,
         showTokenImage: true,
         isSwap: true,
         inputToken: {
-          address: action.birdeyeData.base.address,
-          symbol: action.birdeyeData.base.symbol,
+          address: inputToken.address,
+          symbol: inputToken.symbol,
         },
         outputToken: {
-          address: action.birdeyeData.quote.address,
-          symbol: action.birdeyeData.quote.symbol,
+          address: outputToken.address,
+          symbol: outputToken.symbol,
         },
       };
     } else {
       // For transfers, show the token being transferred
-      const tokenInfo = direction === 'IN' ? action.birdeyeData.quote : action.birdeyeData.base;
+      // Direction 'IN' means we received the token, so show the token we received
+      // Direction 'OUT' means we sent the token, so show the token we sent
+      // Based on our conversion logic: quote.type_swap='from' gets direction='OUT', base.type_swap='to' gets direction='IN'
+      const tokenInfo = direction === 'IN' ? action.birdeyeData.base : action.birdeyeData.quote;
       return {
         tokenAddress: tokenInfo.address,
         symbol: tokenInfo.symbol,
