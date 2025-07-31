@@ -8,7 +8,6 @@ import {
   Dimensions,
   ActivityIndicator,
   Easing,
-  Modal,
   TouchableOpacity,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -143,7 +142,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       if (autoHide && !showLoading) {
         const timer = setTimeout(() => {
           onHide?.();
-        }, 5000); // Increased to 10 seconds
+        }, 5000);
 
         return () => clearTimeout(timer);
       }
@@ -249,77 +248,69 @@ const CustomToast: React.FC<CustomToastProps> = ({
   };
 
   return (
-    <Modal
-      transparent
-      visible={isRendered}
-      statusBarTranslucent
-      animationType="none"
-      pointerEvents={isVisible ? "box-none" : "none"}
+    <Animated.View
+      style={[
+        styles.container,
+        {
+          top: top + 15,
+          opacity,
+          transform: [{ translateY }, { scale }],
+        },
+      ]}
+      pointerEvents="box-none"
     >
-      <Animated.View
-        style={[
-          styles.container,
-          {
-            top: top + 15,
-            opacity,
-            transform: [{ translateY }, { scale }],
-          },
-        ]}
-        pointerEvents="box-none"
+      {/* Blur background */}
+      <TouchableOpacity 
+        style={styles.touchableContainer}
+        onPress={onHide}
+        activeOpacity={0.9}
       >
-        {/* Blur background */}
-        <TouchableOpacity 
-          style={styles.touchableContainer}
-          onPress={onHide}
-          activeOpacity={0.9}
-        >
-          <BlurView intensity={15} style={styles.blurContainer}>
-            {/* Main gradient background */}
-            <LinearGradient
-              colors={getGradientColors()}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.gradientContainer}
-            >
-              {/* Content */}
-              <View style={styles.content}>
-                {renderIcon()}
-                <View style={styles.textContainer}>
-                  <Animated.Text 
-                    style={[
-                      styles.message,
-                      showLoading && { opacity: textShimmerOpacity }
-                    ]}
-                  >
-                    {message}
-                  </Animated.Text>
-                  
-                  {showLoading && (
-                    <View style={styles.loadingDots}>
-                      <Animated.View style={[styles.dot, { opacity: dot1Opacity }]} />
-                      <Animated.View style={[styles.dot, { opacity: dot2Opacity }]} />
-                      <Animated.View style={[styles.dot, { opacity: dot3Opacity }]} />
-                    </View>
-                  )}
-                </View>
-                
-                {/* Close button */}
-                <TouchableOpacity 
-                  style={styles.closeButton}
-                  onPress={onHide}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        <BlurView intensity={15} style={styles.blurContainer}>
+          {/* Main gradient background */}
+          <LinearGradient
+            colors={getGradientColors()}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.gradientContainer}
+          >
+            {/* Content */}
+            <View style={styles.content}>
+              {renderIcon()}
+              <View style={styles.textContainer}>
+                <Animated.Text 
+                  style={[
+                    styles.message,
+                    showLoading && { opacity: textShimmerOpacity }
+                  ]}
                 >
-                  <Text style={styles.closeButtonText}>✕</Text>
-                </TouchableOpacity>
+                  {message}
+                </Animated.Text>
+                
+                {showLoading && (
+                  <View style={styles.loadingDots}>
+                    <Animated.View style={[styles.dot, { opacity: dot1Opacity }]} />
+                    <Animated.View style={[styles.dot, { opacity: dot2Opacity }]} />
+                    <Animated.View style={[styles.dot, { opacity: dot3Opacity }]} />
+                  </View>
+                )}
               </View>
+              
+              {/* Close button */}
+              <TouchableOpacity 
+                style={styles.closeButton}
+                onPress={onHide}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Text style={styles.closeButtonText}>✕</Text>
+              </TouchableOpacity>
+            </View>
 
-              {/* Subtle border */}
-              <View style={styles.border} />
-            </LinearGradient>
-          </BlurView>
-        </TouchableOpacity>
-      </Animated.View>
-    </Modal>
+            {/* Subtle border */}
+            <View style={styles.border} />
+          </LinearGradient>
+        </BlurView>
+      </TouchableOpacity>
+    </Animated.View>
   );
 };
 
@@ -328,7 +319,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    // No need for zIndex since we're using Modal which creates its own layer
+    zIndex: 9999,
   },
   touchableContainer: {
     flex: 1,
