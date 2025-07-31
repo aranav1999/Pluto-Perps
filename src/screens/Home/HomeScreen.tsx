@@ -37,6 +37,24 @@ const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 
+// Token image mapping - same as used in other components
+const getTokenImageUrl = (tokenSymbol: string): string => {
+  const tokenImages: Record<string, string> = {
+    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
+    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
+    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
+    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
+    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
+    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
+    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+  };
+
+  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+};
+
 export default function HomeScreen() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -806,7 +824,9 @@ export default function HomeScreen() {
         
         // ✅ NEW: Show immediate feedback toast instead of modal
         if (walletAddress && positionToClose) {
-          showToast(`Closing ${positionToClose.market} ${positionToClose.direction} position...`, false, true, false);
+          const closeMessage = `Closing ${positionToClose.direction.toLowerCase()} ${positionToClose.market}-perp${positionToClose.currentPrice && positionToClose.currentPrice > 0 ? ` at ~$${positionToClose.currentPrice.toFixed(2)}` : ''}`;
+          const tokenImageUri = getTokenImageUrl(positionToClose.market);
+          showToast(closeMessage, false, true, tokenImageUri);
           console.log('🔄 HomeScreen: Showing immediate closing feedback toast');
         }
 
@@ -829,13 +849,15 @@ export default function HomeScreen() {
       } else {
         // Handle failure
         setClosingPositionInfo(null);
-        showToast(result.message || 'Failed to close position', true, false, false);
+        const tokenImageUri = positionToClose ? getTokenImageUrl(positionToClose.market) : undefined;
+        showToast(result.message || 'Failed to close position', true, false, tokenImageUri);
         return result;
       }
     } catch (error) {
       console.error('❌ HomeScreen: Error in handleClosePosition:', error);
       setClosingPositionInfo(null);
-      showToast(error instanceof Error ? error.message : 'Failed to close position', true, false, false);
+      const tokenImageUri = positionToClose ? getTokenImageUrl(positionToClose.market) : undefined;
+      showToast(error instanceof Error ? error.message : 'Failed to close position', true, false, tokenImageUri);
       return { success: false, message: 'Failed to close position' };
     }
   };

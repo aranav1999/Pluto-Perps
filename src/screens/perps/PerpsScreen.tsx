@@ -588,7 +588,7 @@ const PerpsScreen = () => {
         // ✅ NEW: Show immediate feedback toast instead of premature modal
         if (positionDataForModal) {
           console.log('🔄 PerpsScreen: Showing immediate closing feedback toast');
-          const closeMessage = `Closing ${positionDataForModal.direction.toLowerCase()} ${positionDataForModal.market}-perp position`;
+          const closeMessage = `Closing ${positionDataForModal.direction.toLowerCase()} ${positionDataForModal.market}-perp${positionDataForModal.currentPrice && positionDataForModal.currentPrice > 0 ? ` at ~$${positionDataForModal.currentPrice.toFixed(2)}` : ''}`;
           const tokenImageUri = getTokenImageUrl(positionDataForModal.market);
           showToast(closeMessage, false, true, tokenImageUri);
         }
@@ -623,17 +623,19 @@ const PerpsScreen = () => {
       } else {
         // Clear closing state on error
         setClosingPositionInfo(undefined);
-        // Show error toast
-        showToast(result.message || 'Failed to close position', true);
+        // Show error toast with token logo if available
+        const errorTokenImageUri = positionDataForModal ? getTokenImageUrl(positionDataForModal.market) : undefined;
+        showToast(result.message || 'Failed to close position', true, false, errorTokenImageUri);
         return result;
       }
     } catch (error) {
       console.error('❌ Error closing position:', error);
       // Clear closing state on error
       setClosingPositionInfo(undefined);
-      // Show error toast
+      // Show error toast with token logo if available
       const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
-      showToast(errorMessage, true);
+      const errorTokenImageUri = positionDataForModal ? getTokenImageUrl(positionDataForModal.market) : undefined;
+      showToast(errorMessage, true, false, errorTokenImageUri);
       return { success: false, message: errorMessage };
     }
   };

@@ -879,7 +879,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 
                 // Show success toast with order details and market logo after drawer closes to avoid conflicts
                 setTimeout(() => {
-                    const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp at ~${currentPrice?.toFixed(1) || '0.0'}`;
+                    // Try to get price from currentPrice or selectedMarket as fallback
+                    const marketPrice = currentPrice || selectedMarket?.price || selectedMarket?.last_price;
+                    console.log('🔍 Toast price debug:', { 
+                        currentPrice, 
+                        selectedMarketPrice: selectedMarket?.price, 
+                        selectedMarketLastPrice: selectedMarket?.last_price,
+                        finalMarketPrice: marketPrice 
+                    });
+                    const priceDisplay = marketPrice && marketPrice > 0 ? ` at ~$${marketPrice.toFixed(2)}` : ' order placed';
+                    const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp${priceDisplay}`;
                     const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
                     showToast(orderMessage, false, true, tokenImageUri);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
