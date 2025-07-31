@@ -887,7 +887,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         selectedMarketLastPrice: selectedMarket?.last_price,
                         finalMarketPrice: marketPrice 
                     });
-                    const priceDisplay = marketPrice && marketPrice > 0 ? ` at ~$${marketPrice.toFixed(2)}` : ' order placed';
+                    
+                    // Ensure marketPrice is a valid number before calling toFixed
+                    const validPrice = typeof marketPrice === 'number' && !isNaN(marketPrice) && marketPrice > 0;
+                    const priceDisplay = validPrice ? ` at ~$${marketPrice.toFixed(2)}` : ' order placed';
                     const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp${priceDisplay}`;
                     const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
                     showToast(orderMessage, false, true, tokenImageUri);
