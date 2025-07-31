@@ -58,7 +58,7 @@ const TokenIcon = ({
     );
   }
 
-    // Fallback to colored circle
+  // Fallback to colored circle
   return (
     <View
       style={[
