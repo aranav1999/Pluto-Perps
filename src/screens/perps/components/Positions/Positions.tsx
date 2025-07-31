@@ -45,7 +45,7 @@ interface PositionsProps {
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
+  showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
   hideToast: () => void;
   fetchPositions?: (forceRefresh: boolean) => Promise<Position[] | undefined>;
   refreshPerpBalance?: () => Promise<void>;

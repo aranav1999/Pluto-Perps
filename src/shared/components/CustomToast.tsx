@@ -5,10 +5,9 @@ import {
   View,
   StyleSheet,
   Platform,
-  Dimensions,
-  ActivityIndicator,
   Easing,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -21,8 +20,8 @@ interface CustomToastProps {
   isError?: boolean;
   isSuccess?: boolean;
   onHide?: () => void;
-  showLoading?: boolean;
   autoHide?: boolean;
+  marketLogo?: string;
 }
 
 const CustomToast: React.FC<CustomToastProps> = ({
@@ -31,14 +30,12 @@ const CustomToast: React.FC<CustomToastProps> = ({
   isError = false,
   isSuccess = false,
   onHide,
-  showLoading = false,
   autoHide = true,
+  marketLogo,
 }) => {
   const translateY = useRef(new Animated.Value(-200)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.8)).current;
-  const textShimmerAnim = useRef(new Animated.Value(0)).current;
-  const dotsAnim = useRef(new Animated.Value(0)).current;
   const { top } = useSafeAreaInsets();
   const [isRendered, setIsRendered] = useState(false);
 
@@ -49,19 +46,19 @@ const CustomToast: React.FC<CustomToastProps> = ({
       message,
       isError,
       isSuccess,
-      showLoading,
-      autoHide
+      autoHide,
+      marketLogo
     });
     
     if (isVisible) {
       console.log('👁️ CustomToast becoming visible with state:', {
         isError,
         isSuccess,
-        showLoading,
+        marketLogo,
         message: message.substring(0, 50) + (message.length > 50 ? '...' : '')
       });
     }
-  }, [isVisible, message, isError, isSuccess, showLoading, autoHide]);
+  }, [isVisible, message, isError, isSuccess, autoHide, marketLogo]);
 
   // Track visibility state changes
   useEffect(() => {
@@ -81,38 +78,6 @@ const CustomToast: React.FC<CustomToastProps> = ({
     });
   }, [isRendered, isVisible]);
 
-  // Simple text shimmer animation for loading state
-  useEffect(() => {
-    if (showLoading) {
-      const textShimmerAnimation = Animated.loop(
-        Animated.timing(textShimmerAnim, {
-          toValue: 1,
-          duration: 1200,
-          useNativeDriver: true,
-        })
-      );
-
-      const dotsAnimation = Animated.loop(
-        Animated.timing(dotsAnim, {
-          toValue: 1,
-          duration: 1500,
-          useNativeDriver: true,
-        })
-      );
-
-      textShimmerAnimation.start();
-      dotsAnimation.start();
-
-      return () => {
-        textShimmerAnimation.stop();
-        dotsAnimation.stop();
-      };
-    } else {
-      // ✅ FIX: Reset animations when loading stops
-      textShimmerAnim.setValue(0);
-      dotsAnim.setValue(0);
-    }
-  }, [showLoading, textShimmerAnim, dotsAnim]);
 
   useEffect(() => {
     if (isVisible) {
@@ -138,8 +103,8 @@ const CustomToast: React.FC<CustomToastProps> = ({
         }),
       ]).start();
 
-      // Auto hide after delay only if autoHide is true and not loading
-      if (autoHide && !showLoading) {
+      // Auto hide after delay if autoHide is true
+      if (autoHide) {
         const timer = setTimeout(() => {
           onHide?.();
         }, 5000);
@@ -170,38 +135,19 @@ const CustomToast: React.FC<CustomToastProps> = ({
         setIsRendered(false);
       });
     }
-  }, [isVisible, showLoading, autoHide, onHide]);
+  }, [isVisible, autoHide, onHide]);
 
-  // Text shimmer interpolation for subtle loading effect
-  const textShimmerOpacity = textShimmerAnim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [1, 0.6, 1],
-  });
-
-  // Simple dots animation
-  const dot1Opacity = dotsAnim.interpolate({
-    inputRange: [0, 0.33, 0.66, 1],
-    outputRange: [0.3, 1, 0.3, 0.3],
-  });
-
-  const dot2Opacity = dotsAnim.interpolate({
-    inputRange: [0, 0.33, 0.66, 1],
-    outputRange: [0.3, 0.3, 1, 0.3],
-  });
-
-  const dot3Opacity = dotsAnim.interpolate({
-    inputRange: [0, 0.33, 0.66, 1],
-    outputRange: [0.3, 0.3, 0.3, 1],
-  });
 
   // Icon component based on state
   const renderIcon = () => {
-    if (showLoading) {
+    // If market logo is provided, show it
+    if (marketLogo) {
       return (
         <View style={styles.iconContainer}>
-          <ActivityIndicator
-            size="small"
-            color={COLORS.white}
+          <Image 
+            source={{ uri: marketLogo }} 
+            style={styles.marketLogo}
+            resizeMode="cover"
           />
         </View>
       );
@@ -223,7 +169,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       );
     }
 
-    // Default success icon when no error and no loading
+    // Default success icon
     return (
       <View style={[styles.iconContainer, styles.successIcon]}>
         <Text style={styles.iconText}>✓</Text>
@@ -235,16 +181,13 @@ const CustomToast: React.FC<CustomToastProps> = ({
 
   // Gradient colors based on state
   const getGradientColors = (): [string, string, ...string[]] => {
-    if (showLoading) {
-      return [COLORS.brandPrimary, COLORS.brandPrimaryMedium];
-    }
     if (isError) {
-      return ['#FF6B6B', '#FF5252'];
+      return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.errorRed + '60'];
     }
     if (isSuccess) {
-      return ['#00C851', '#007E33'];
+      return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.successGreen + '60'];
     }
-    return ['#4ECDC4', '#44A08D'];
+    return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.brandPrimary + '40'];
   };
 
   return (
@@ -277,22 +220,9 @@ const CustomToast: React.FC<CustomToastProps> = ({
             <View style={styles.content}>
               {renderIcon()}
               <View style={styles.textContainer}>
-                <Animated.Text 
-                  style={[
-                    styles.message,
-                    showLoading && { opacity: textShimmerOpacity }
-                  ]}
-                >
+                <Text style={styles.message}>
                   {message}
-                </Animated.Text>
-                
-                {showLoading && (
-                  <View style={styles.loadingDots}>
-                    <Animated.View style={[styles.dot, { opacity: dot1Opacity }]} />
-                    <Animated.View style={[styles.dot, { opacity: dot2Opacity }]} />
-                    <Animated.View style={[styles.dot, { opacity: dot3Opacity }]} />
-                  </View>
-                )}
+                </Text>
               </View>
               
               {/* Close button */}
@@ -330,37 +260,38 @@ const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.3,
+        shadowRadius: 16,
       },
       android: {
-        elevation: 8,
+        elevation: 12,
       },
     }),
   },
   gradientContainer: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    minHeight: 64,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 16,
   },
   successIcon: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: COLORS.successGreen + '30',
   },
   errorIcon: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: COLORS.errorRed + '30',
   },
   iconText: {
     color: COLORS.white,
@@ -373,20 +304,14 @@ const styles = StyleSheet.create({
   },
   message: {
     color: COLORS.white,
-    fontSize: 12, // Decreased from 14 to 12
+    fontSize: 14,
     fontWeight: '600',
-    lineHeight: 16, // Adjusted line height proportionally
+    lineHeight: 20,
   },
-  loadingDots: {
-    flexDirection: 'row',
-    marginTop: 6,
-    gap: 3,
-  },
-  dot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+  marketLogo: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
   },
   border: {
     position: 'absolute',
@@ -395,24 +320,24 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1.5,
+    borderColor: COLORS.brandPrimary + '30',
     pointerEvents: 'none',
   },
   closeButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginLeft: 12,
+    marginLeft: 16,
   },
   closeButtonText: {
     color: COLORS.white,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: 'bold',
-    lineHeight: 12,
+    lineHeight: 14,
   },
 });
 

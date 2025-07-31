@@ -640,7 +640,7 @@ const PerpsScreen = () => {
         if (!positionStillExists) {
           // Position confirmed gone
           setClosingPositionInfo(undefined);
-          showToast('Position closed successfully!', false, false, true);
+          showToast('Position closed successfully!', false, true);
           setTimeout(() => hideToast(), 2000);
 
           // Refresh balance

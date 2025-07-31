@@ -46,7 +46,7 @@ interface PerpPositionCardProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
+  showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
   hideToast: () => void;
   positions?: Position[];
   fetchPositions?: (forceRefresh: boolean) => Promise<Position[] | undefined>;
@@ -228,9 +228,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle the rest');
         
-        // Show success toast for position close
+        // Show success toast for position close with market logo
         const closeMessage = `Closed ${position.direction.toLowerCase()} ${position.market}-perp position`;
-        showToast(closeMessage, false, false, true);
+        const tokenImageUri = getTokenImageUrl(position.market);
+        showToast(closeMessage, false, true, tokenImageUri);
         
         // ✅ No immediate success feedback - wait for polling confirmation
         // The PositionPollingManager will handle showing the PnL modal when confirmed

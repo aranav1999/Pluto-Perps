@@ -181,8 +181,8 @@ export default function App() {
       toastVisible,
       toastMessage,
       toastIsError,
-      toastShowLoading,
       toastIsSuccess,
+      toastMarketLogo,
       hideToast,
     } = useToast();
 
@@ -215,8 +215,7 @@ export default function App() {
           isError={toastIsError}
           isSuccess={toastIsSuccess}
           onHide={hideToast}
-          showLoading={toastShowLoading}
-          autoHide={!toastShowLoading}
+          marketLogo={toastMarketLogo}
         />
         {/* ✅ NEW: Global PnL Modal Manager - single instance for entire app */}
         <GlobalPnLModalManager

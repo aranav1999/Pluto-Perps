@@ -75,8 +75,8 @@ export default function HomeScreen() {
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
-  const [toastShowLoading, setToastShowLoading] = useState(false);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
+  const [toastMarketLogo, setToastMarketLogo] = useState<string | undefined>(undefined);
 
   // Drift service initialization completion state
   const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
@@ -101,17 +101,17 @@ export default function HomeScreen() {
   const solBalance = useAppSelector(state => state.portfolio.solBalance) || 0;
 
   // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
+  const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
     setToastMessage(message);
     setToastIsError(isError);
-    setToastShowLoading(showLoading);
     setToastIsSuccess(isSuccess);
+    setToastMarketLogo(marketLogo);
     setToastVisible(true);
   }, []);
 
   const hideToast = useCallback(() => {
     setToastVisible(false);
-    setToastShowLoading(false);
+    setToastMarketLogo(undefined);
   }, []);
 
   // Drift-related state
@@ -1168,8 +1168,7 @@ export default function HomeScreen() {
         isError={toastIsError}
         isSuccess={toastIsSuccess}
         onHide={hideToast}
-        showLoading={toastShowLoading}
-        autoHide={!toastShowLoading} // Don't auto-hide when loading
+        marketLogo={toastMarketLogo}
       />
 
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}

@@ -31,6 +31,24 @@ import { useAppSelector } from '@/shared/hooks';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
 
+// Token image mapping - same as PerpPositionCard
+const getTokenImageUrl = (tokenSymbol: string): string => {
+  const tokenImages: Record<string, string> = {
+    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
+    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
+    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
+    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
+    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
+    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
+    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+  };
+
+  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+};
+
 interface LeverageDrawerProps {
     visible: boolean;
     onClose: () => void;
@@ -859,10 +877,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 // Close drawer immediately
                 onClose();
                 
-                // Show success toast with order details after drawer closes to avoid conflicts
+                // Show success toast with order details and market logo after drawer closes to avoid conflicts
                 setTimeout(() => {
                     const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp at ~${currentPrice?.toFixed(1) || '0.0'}`;
-                    showToast(orderMessage, false, false, true);
+                    const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
+                    showToast(orderMessage, false, true, tokenImageUri);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
                 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback

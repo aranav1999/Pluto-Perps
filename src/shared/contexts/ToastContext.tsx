@@ -4,9 +4,9 @@ interface ToastContextType {
   toastVisible: boolean;
   toastMessage: string;
   toastIsError: boolean;
-  toastShowLoading: boolean;
   toastIsSuccess: boolean;
-  showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void;
+  toastMarketLogo?: string;
+  showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
   hideToast: () => void;
 }
 
@@ -20,15 +20,15 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children }) => {
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastIsError, setToastIsError] = useState(false);
-  const [toastShowLoading, setToastShowLoading] = useState(false);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
+  const [toastMarketLogo, setToastMarketLogo] = useState<string | undefined>(undefined);
 
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
-    console.log('🎯 ToastContext showToast called with:', { message, isError, showLoading, isSuccess });
+  const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
+    console.log('🎯 ToastContext showToast called with:', { message, isError, isSuccess, marketLogo });
     setToastMessage(message);
     setToastIsError(isError);
-    setToastShowLoading(showLoading);
     setToastIsSuccess(isSuccess);
+    setToastMarketLogo(marketLogo);
     setToastVisible(true);
     console.log('🎯 ToastContext state updated, toastVisible set to true');
   }, []);
@@ -36,15 +36,15 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children }) => {
   const hideToast = useCallback(() => {
     console.log('🎯 ToastContext hideToast called, setting toastVisible to false');
     setToastVisible(false);
-    setToastShowLoading(false);
+    setToastMarketLogo(undefined);
   }, []);
 
   const value: ToastContextType = {
     toastVisible,
     toastMessage,
     toastIsError,
-    toastShowLoading,
     toastIsSuccess,
+    toastMarketLogo,
     showToast,
     hideToast,
   };
