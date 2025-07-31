@@ -1,6 +1,6 @@
 // File: /src/services/walletProviders/privy.ts
 import {
-  useLogin,
+  // useLogin,
   usePrivy,
   useEmbeddedSolanaWallet,
   useRecoverEmbeddedWallet,
@@ -8,6 +8,7 @@ import {
   needsRecovery,
   useLoginWithOAuth,
 } from '@privy-io/expo';
+import { useLogin } from '@privy-io/expo/ui';
 import {useCallback} from 'react';
 import {useCustomization} from '@/shared/config/CustomizationProvider';
 

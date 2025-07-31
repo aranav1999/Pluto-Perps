@@ -15,7 +15,7 @@ import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
-import { useFundSolanaWallet } from '@privy-io/expo';
+import { useFundSolanaWallet } from '@privy-io/expo/ui';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
@@ -910,7 +910,7 @@ export default function HomeScreen() {
         // ✅ CRITICAL FIX: Start polling after positions are loaded
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
           
           console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
           
@@ -946,7 +946,7 @@ export default function HomeScreen() {
       dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })).then((resultAction) => {
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
+          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
           
           console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
           
