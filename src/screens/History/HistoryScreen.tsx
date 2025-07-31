@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { SafeAreaView, StyleSheet, View, Animated, Text, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
-import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import ActionsPage from '@/core/profile/components/actions/ActionsPage';
 import { 
   useTransactionHistory, 
@@ -16,6 +16,11 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import WalletIcon from '@/assets/svgs/Wallet_icon.svg';
 import GraphIcon from '@/assets/svgs/graph.svg';
+import { AccountCreationDrawer } from '@/screens/Home/components/AccountCreationDrawer';
+import DepositModal from '@/screens/perps/components/DepositModal/DepositModal';
+import { selectHasDriftUserAccount, selectIsDriftServiceReady } from '@/shared/state/driftService/selectors';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import Icons from '@/assets/svgs';
 
 // Animated skeleton item component
 const SkeletonItem = ({ index }: { index: number }) => {
@@ -120,6 +125,93 @@ export default function HistoryScreen() {
 
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { driftService } = useDrift();
+  // Modal states
+  const [showAccountCreationDrawer, setShowAccountCreationDrawer] = useState(false);
+  const [showDepositModal, setShowDepositModal] = useState(false);
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [creationStep, setCreationStep] = useState<string | undefined>(undefined);
+  const [isProcessingDeposit, setIsProcessingDeposit] = useState(false);
+  const [depositStateDescription, setDepositStateDescription] = useState<string | null>(null);
+
+  // Account status selectors
+  const hasDriftUserAccount = useAppSelector(selectHasDriftUserAccount);
+  const isDriftServiceReadyFromState = useAppSelector(selectIsDriftServiceReady);
+
+  // SOL balance for account creation
+  const solBalance = useAppSelector((state) => {
+    const solToken = state.portfolio.birdeyeData.tokens.find((token: any) => token.symbol === 'SOL');
+    return solToken ? parseFloat(solToken.balance) : 0;
+  });
+
+  // Token data for deposit modal
+  const portfolioTokens = useAppSelector((state) => state.portfolio.birdeyeData.tokens);
+  const walletBalances = useMemo(() => {
+    const balances: Record<string, { balance: string; usdValue: number }> = {};
+    portfolioTokens.forEach((token: any) => {
+      balances[token.symbol] = {
+        balance: token.balance,
+        usdValue: token.balanceInUSD
+      };
+    });
+    return balances;
+  }, [portfolioTokens]);
+
+  const tokenImages = useMemo(() => {
+    const images: Record<string, any> = {};
+    portfolioTokens.forEach((token: any) => {
+      if (token.logoURI) {
+        images[token.symbol] = token.logoURI;
+      }
+    });
+    return images;
+  }, [portfolioTokens]);
+
+  const tokenPrices = useMemo(() => {
+    const prices: Record<string, number> = {};
+    portfolioTokens.forEach((token: any) => {
+      prices[token.symbol] = token.priceInUSD;
+    });
+    return prices;
+  }, [portfolioTokens]);
+
+  // Default selected token (USDC preferred, then SOL, then first available)
+  const [selectedToken, setSelectedToken] = useState<TokenInfo>(() => {
+    const usdcToken = portfolioTokens.find((token: any) => token.symbol === 'USDC');
+    if (usdcToken) {
+      return {
+        symbol: usdcToken.symbol,
+        name: usdcToken.name,
+        address: usdcToken.address,
+        decimals: usdcToken.decimals || 6,
+        logoURI: usdcToken.logoURI || ''
+      };
+    }
+    const solToken = portfolioTokens.find((token: any) => token.symbol === 'SOL');
+    if (solToken) {
+      return {
+        symbol: solToken.symbol,
+        name: solToken.name,
+        address: solToken.address,
+        decimals: solToken.decimals || 9,
+        logoURI: solToken.logoURI || ''
+      };
+    }
+    // Fallback to first token or default USDC
+    const firstToken = portfolioTokens[0];
+    return firstToken ? {
+      symbol: firstToken.symbol,
+      name: firstToken.name,
+      address: firstToken.address,
+      decimals: firstToken.decimals || 6,
+      logoURI: firstToken.logoURI || ''
+    } : {
+      symbol: 'USDC',
+      name: 'USD Coin',
+      address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      decimals: 6,
+      logoURI: ''
+    };
+  });
 
   // State for perp positions/trades
   const [perpOrders, setPerpOrders] = useState<any[]>([]);
@@ -344,6 +436,95 @@ export default function HistoryScreen() {
     return actions;
   }, [perpOrders]);
 
+  // Account creation handlers
+  const handleCreateAccount = useCallback(async (): Promise<boolean> => {
+    if (!walletAddress || !driftService) {
+      console.error('❌ Cannot create account: missing wallet or drift service');
+      return false;
+    }
+
+    setIsCreatingAccount(true);
+    setCreationStep('Creating account...');
+
+    try {
+      console.log('🚀 Creating Drift user account...');
+      const result = await driftService.initializeUserAccount();
+      
+      if (result) {
+        console.log('✅ Account created successfully');
+        setCreationStep('Account created!');
+        
+        // Refresh perp data after account creation
+        setTimeout(() => {
+          fetchPerpOrders();
+        }, 1000);
+        
+        return true;
+      } else {
+        console.error('❌ Account creation failed');
+        return false;
+      }
+    } catch (error) {
+      console.error('❌ Error creating account:', error);
+      return false;
+    } finally {
+      setIsCreatingAccount(false);
+      setCreationStep(undefined);
+    }
+  }, [walletAddress, driftService, fetchPerpOrders]);
+
+  // Deposit handlers
+  const handleDeposit = useCallback(async (amount: string, token: TokenInfo): Promise<boolean> => {
+    if (!walletAddress || !driftService) {
+      console.error('❌ Cannot deposit: missing wallet or drift service');
+      return false;
+    }
+
+    setIsProcessingDeposit(true);
+    setDepositStateDescription('Processing deposit...');
+
+    try {
+      console.log('🚀 Depositing to perps account:', { amount, token: token.symbol });
+      
+      // Convert amount to proper format based on token decimals
+      const depositAmount = parseFloat(amount);
+      // Use spotMarketIndex 0 for USDC (most common case)
+      const spotMarketIndex = token.symbol === 'USDC' ? 0 : 0; // Default to USDC market
+      const result = await driftService.deposit(depositAmount, spotMarketIndex);
+      
+      if (result) {
+        console.log('✅ Deposit successful');
+        setDepositStateDescription('Deposit completed!');
+        
+        // Refresh perp data after deposit
+        setTimeout(() => {
+          fetchPerpOrders();
+        }, 1000);
+        
+        return true;
+      } else {
+        console.error('❌ Deposit failed');
+        return false;
+      }
+    } catch (error) {
+      console.error('❌ Error during deposit:', error);
+      return false;
+    } finally {
+      setIsProcessingDeposit(false);
+      setDepositStateDescription(null);
+    }
+  }, [walletAddress, driftService, fetchPerpOrders]);
+
+  const clearDepositState = useCallback(() => {
+    setDepositStateDescription(null);
+    setIsProcessingDeposit(false);
+  }, []);
+
+  // Check if user has positions (indicates non-zero balance)
+  const hasPositions = perpActions.length > 0;
+  const shouldShowCreateAccountButton = !hasDriftUserAccount && isDriftServiceReadyFromState && !perpLoading;
+  const shouldShowDepositButton = hasDriftUserAccount && !hasPositions && !perpLoading && isDriftServiceReadyFromState;
+
   // --- Final Render Logic ---
   const loading = activeTab === 'Wallet' ? loadingWallet : perpLoading;
   const error = activeTab === 'Wallet' ? walletError : perpError;
@@ -358,7 +539,11 @@ export default function HistoryScreen() {
     perpActionsLength: perpActions.length,
     perpPositionsLength: perpOrders.length,
     perpLoading,
-    perpError
+    perpError,
+    hasDriftUserAccount,
+    hasPositions,
+    shouldShowCreateAccountButton,
+    shouldShowDepositButton
   });
 
   return (
@@ -377,6 +562,41 @@ export default function HistoryScreen() {
 
       {shouldShowSkeleton ? (
         <HistorySkeleton />
+      ) : activeTab === 'Perps' && (shouldShowCreateAccountButton || shouldShowDepositButton) ? (
+        <View style={styles.emptyStateContainer}>
+          <View style={styles.emptyStateContent}>
+            <GraphIcon width={64} height={64} color={'white'} style={styles.emptyStateIcon} />
+            <Text style={styles.emptyStateTitle}>
+              {shouldShowCreateAccountButton ? 'No Perps Account' : 'No Perps Balance'}
+            </Text>
+            <Text style={styles.emptyStateDescription}>
+              {shouldShowCreateAccountButton 
+                ? 'Create a perps account to start trading perpetuals and view your trade history.'
+                : 'Deposit funds to your perps account to start trading and view your trade history.'
+              }
+            </Text>
+            
+            {shouldShowCreateAccountButton && (
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => setShowAccountCreationDrawer(true)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.actionButtonText}>Create Perps Account</Text>
+              </TouchableOpacity>
+            )}
+            
+            {shouldShowDepositButton && (
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => setShowDepositModal(true)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.actionButtonText}>Deposit to Perps</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
       ) : (
         <ActionsPage
           walletActions={walletActions}
@@ -393,6 +613,33 @@ export default function HistoryScreen() {
           myActions={[]}
         />
       )}
+
+      {/* Account Creation Drawer */}
+      <AccountCreationDrawer
+        visible={showAccountCreationDrawer}
+        onClose={() => setShowAccountCreationDrawer(false)}
+        onContinue={handleCreateAccount}
+        solBalance={solBalance}
+        isCreating={isCreatingAccount}
+        creationStep={creationStep}
+      />
+
+      {/* Deposit Modal */}
+      <DepositModal
+        visible={showDepositModal}
+        onClose={() => setShowDepositModal(false)}
+        hasUserAccount={hasDriftUserAccount}
+        onDeposit={handleDeposit}
+        isProcessingDeposit={isProcessingDeposit}
+        depositStateDescription={depositStateDescription}
+        clearDepositState={clearDepositState}
+        selectedToken={selectedToken}
+        onSelectToken={setSelectedToken}
+        onOpenTokenSelection={() => {}} // Could implement token selection if needed
+        walletBalances={walletBalances}
+        tokenImages={tokenImages}
+        tokenPrices={tokenPrices}
+      />
     </SafeAreaView>
   );
 }
@@ -489,5 +736,55 @@ const styles = StyleSheet.create({
     height: 12,
     backgroundColor: COLORS.greyBorderdark,
     borderRadius: 6,
+  },
+  emptyStateContainer: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 60,
+  },
+  emptyStateContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    maxHeight: 400,
+  },
+  emptyStateIcon: {
+    marginBottom: 24,
+    opacity: 0.6,
+  },
+  emptyStateTitle: {
+    fontSize: 24,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  emptyStateDescription: {
+    fontSize: 16,
+    color: COLORS.greyMid,
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 32,
+    paddingHorizontal: 16,
+  },
+  actionButton: {
+    backgroundColor: COLORS.brandPrimary,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    borderRadius: 16,
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  actionButtonText: {
+    color: COLORS.background,
+    fontSize: 16,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    textAlign: 'center',
   },
 }); 
