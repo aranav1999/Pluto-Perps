@@ -79,7 +79,7 @@ export const TOKEN_IMAGES: Record<string, string> = {
   'MOODENG': 'https://assets.coingecko.com/coins/images/35631/standard/moo-deng.png',
   
   // Others - using direct image import fallback
-  'SEND': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa/logo.png',
+  'SEND': 'https://assets.coingecko.com/coins/images/39222/standard/photo1719676966.jpeg?1721182505',
 };
 
 /**
