@@ -4,6 +4,7 @@ import {
   Position, 
   ClosePositionPayload, 
   FetchPositionsPayload,
+  FetchContext,
   OptimisticPositionPayload,
   ConfirmOptimisticPositionPayload,
   UpdateOptimisticStatusPayload,
@@ -34,8 +35,10 @@ import {
 const initialState: PerpsPositionsState = {
   positions: {},
   loading: {},
+  manualLoading: {}, // ✅ NEW: Manual loading state
   error: {},
   lastFetched: {},
+  lastFetchContext: {}, // ✅ NEW: Fetch context tracking
   isDriftServiceReady: false,
   hasUserAccount: {},
   // ✅ NEW: Enhanced polling support
@@ -74,7 +77,7 @@ const isCacheValid = (lastFetched: number): boolean => {
 export const fetchUserPositions = createAsyncThunk(
   'perpsPositions/fetchUserPositions',
   async (
-    { walletAddress, forceRefresh = false }: FetchPositionsPayload,
+    { walletAddress, forceRefresh = false, source = 'background' }: FetchPositionsPayload,
     { getState, rejectWithValue }
   ) => {
     try {
@@ -1090,8 +1093,23 @@ const perpsPositionsSlice = createSlice({
     // Fetch positions
     builder
       .addCase(fetchUserPositions.pending, (state, action) => {
-        const walletAddress = action.meta.arg.walletAddress;
+        const { walletAddress, source = 'background', forceRefresh = false } = action.meta.arg;
+        
+        // Always set global loading for system tracking
         state.loading[walletAddress] = true;
+        
+        // ✅ NEW: Only set manual loading for user-initiated actions
+        if (source === 'manual') {
+          state.manualLoading[walletAddress] = true;
+        }
+        
+        // ✅ NEW: Track fetch context for debugging and analytics
+        state.lastFetchContext[walletAddress] = {
+          source,
+          timestamp: Date.now(),
+          forceRefresh
+        };
+        
         state.error[walletAddress] = null;
         // ✅ IMPORTANT: Don't clear existing positions to prevent flicker
         // Keep showing cached data while loading new data
@@ -1284,11 +1302,15 @@ const perpsPositionsSlice = createSlice({
           state.lastFetched[walletAddress] = Date.now();
         }
         
+        // ✅ NEW: Clear both loading states
         state.loading[walletAddress] = false;
+        state.manualLoading[walletAddress] = false;
       })
       .addCase(fetchUserPositions.rejected, (state, action) => {
         const walletAddress = action.meta.arg.walletAddress;
+        // ✅ NEW: Clear both loading states on error
         state.loading[walletAddress] = false;
+        state.manualLoading[walletAddress] = false;
         state.error[walletAddress] = action.payload as string;
         // ✅ Keep existing positions on error to prevent data loss
       });

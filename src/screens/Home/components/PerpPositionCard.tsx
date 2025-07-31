@@ -181,10 +181,12 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     market: position.market,
     direction: position.direction,
     isOptimistic,
+    orderStatus,
     isPositionClosing,
     positionClosingState: positionClosingState?.state,
     closingStatus,
     statusText: getStatusText(),
+    showShimmerCloseButton: isOptimistic && (orderStatus === 'placing' || orderStatus === 'filling' || orderStatus === 'processing'),
     dataFlow: 'Redux state → UI component'
   });
 
@@ -313,25 +315,35 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           </View>
 
           {/* Close Position Button */}
-          <TouchableOpacity
-            style={[
-              styles.perpCloseButton,
-              isPositionClosing && { opacity: 0.7 }
-            ]}
-            onPress={handleClosePosition}
-            disabled={isPositionClosing}
-          >
-            {isPositionClosing ? (
+          <View style={styles.perpCloseButton}>
+            {/* ✅ NEW: Show shimmer when position is being placed/confirmed */}
+            {isOptimistic && (orderStatus === 'placing' || orderStatus === 'filling' || orderStatus === 'processing') ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-                <Text style={styles.perpCloseButtonText}>
-                  {getStatusText()}
-                </Text>
+                <Shimmer width={20} height={20} borderRadius={10} />
+                <Shimmer width={80} height={16} borderRadius={8} />
               </View>
             ) : (
-              <Text style={styles.perpCloseButtonText}>Close Position</Text>
+              <TouchableOpacity
+                style={[
+                  { flex: 1, justifyContent: 'center', alignItems: 'center' },
+                  isPositionClosing && { opacity: 0.7 }
+                ]}
+                onPress={handleClosePosition}
+                disabled={isPositionClosing}
+              >
+                {isPositionClosing ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                    <Text style={styles.perpCloseButtonText}>
+                      {getStatusText()}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.perpCloseButtonText}>Close Position</Text>
+                )}
+              </TouchableOpacity>
             )}
-          </TouchableOpacity>
+          </View>
         </View>
 
         {/* Position Details Grid */}

@@ -195,6 +195,7 @@ const PerpsScreen = () => {
   const {
     positions,
     isLoadingPositions,
+    isManualRefreshLoading,
     fetchUserPositions,
     handleClosePosition: handleClosePositionHook,
     pollingState,
@@ -533,7 +534,7 @@ const PerpsScreen = () => {
       lastPriceUpdateRef.current = now;
       // Only refresh when stop loss/take profit prices are actually updated (not every price tick)
       // This prevents excessive position refreshes from real-time price feeds
-      fetchUserPositions(true);
+      fetchUserPositions(true, 'background'); // ✅ BACKGROUND: Price update refresh
     } else {
       console.log(`⏭️ Price update skipped (throttled): ${timeSinceLastUpdate}ms since last update, waiting for 5000ms`);
     }
@@ -541,21 +542,22 @@ const PerpsScreen = () => {
 
   // Force refresh positions function for refresh button
   const handleRefreshPositions = () => {
-    console.log('🔄 PerpsScreen: Force refreshing positions (forcing fresh data)');
-    fetchUserPositions(true); // ✅ FIXED: Force refresh for manual action
+    console.log('🔄 PerpsScreen: Manual refresh button pressed - forcing fresh data');
+    fetchUserPositions(true, 'manual'); // ✅ NEW: Manual source for refresh icon isolation
   };
 
   // Handle position closing with background polling (similar to pending orders)
   const handleClosePosition = async (marketIndex: number): Promise<{ success: boolean; message?: string }> => {
     console.log('🟡 PerpsScreen handleClosePosition called with marketIndex:', marketIndex);
 
-    try {
-      // Find the position to get its details and capture for PnL modal
-      const targetPosition = positions.find(p => p.marketIndex === marketIndex);
-      console.log('🟡 Target position found:', targetPosition);
+    // Find the position to get its details and capture for PnL modal
+    const targetPosition = positions.find(p => p.marketIndex === marketIndex);
+    console.log('🟡 Target position found:', targetPosition);
 
-      // 🎯 Capture position data for PnL modal
-      const positionDataForModal = targetPosition ? { ...targetPosition } : null;
+    // 🎯 Capture position data for PnL modal (moved to function scope for error handling)
+    const positionDataForModal = targetPosition ? { ...targetPosition } : null;
+
+    try {
 
       if (!targetPosition) {
         console.log('🟡 Position not found for marketIndex:', marketIndex);
@@ -650,7 +652,7 @@ const PerpsScreen = () => {
   const handleRefreshClosingStatus = async () => {
     if (closingPositionInfo) {
       // Manually check if position is still there - force fresh data
-      await fetchUserPositions(true); // ✅ FIXED: Force refresh for position verification
+      await fetchUserPositions(true, 'background'); // ✅ BACKGROUND: Position verification refresh
       await new Promise(resolve => setTimeout(resolve, 500));
 
       const { store } = require('@/shared/state/store');
@@ -1222,6 +1224,8 @@ const PerpsScreen = () => {
               <Positions
                 positions={positions}
                 isLoadingPositions={isLoadingPositions}
+                // ✅ NEW: Manual loading state for refresh icon isolation
+                isManualRefreshLoading={isManualRefreshLoading}
                 onClosePosition={handleClosePosition}
                 onEditStopLoss={handleEditStopLoss}
                 onRefresh={handleRefreshPositions}

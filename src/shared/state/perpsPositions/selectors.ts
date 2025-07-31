@@ -28,6 +28,25 @@ export const selectPositionsLoading = createSelector(
   (perpsState, walletAddress) => perpsState.loading[walletAddress] || false
 );
 
+// ✅ NEW: Manual loading selector for user-initiated refreshes only
+export const selectManualLoading = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.manualLoading[walletAddress] || false
+);
+
+// ✅ NEW: Fetch context selector for debugging and analytics
+export const selectLastFetchContext = createSelector(
+  [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
+  (perpsState, walletAddress) => perpsState.lastFetchContext[walletAddress] || null
+);
+
+// ✅ NEW: Combined selector for manual refresh state
+export const selectIsManualRefreshInProgress = createSelector(
+  [selectManualLoading, selectLastFetchContext],
+  (manualLoading, lastContext) => 
+    manualLoading && lastContext?.source === 'manual'
+);
+
 export const selectPositionsError = createSelector(
   [selectPerpsPositionsState, (state: RootState, walletAddress: string) => walletAddress],
   (perpsState, walletAddress) => perpsState.error[walletAddress] || null

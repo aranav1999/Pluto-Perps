@@ -95,11 +95,17 @@ export interface PerpsPositionsState {
   // Loading states indexed by wallet address
   loading: Record<string, boolean>;
   
+  // ✅ NEW: Manual loading state for user-initiated refreshes only
+  manualLoading: Record<string, boolean>;
+  
   // Error states indexed by wallet address
   error: Record<string, string | null>;
   
   // Last fetch timestamp indexed by wallet address
   lastFetched: Record<string, number>;
+  
+  // ✅ NEW: Track context of last fetch for debugging and analytics
+  lastFetchContext: Record<string, FetchContext>;
   
   // Track if drift service is ready
   isDriftServiceReady: boolean;
@@ -136,6 +142,14 @@ export interface EditStopLossPayload {
 export interface FetchPositionsPayload {
   walletAddress: string;
   forceRefresh?: boolean;
+  source?: 'manual' | 'polling' | 'initial' | 'background'; // NEW: Track fetch source
+}
+
+// NEW: Interface for tracking fetch context
+export interface FetchContext {
+  source: 'manual' | 'polling' | 'initial' | 'background';
+  timestamp: number;
+  forceRefresh: boolean;
 }
 
 export interface UpdatePositionClosingStatePayload {

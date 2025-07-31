@@ -11,6 +11,7 @@ import {
 import { 
   selectPositions,
   selectPositionsLoading,
+  selectManualLoading,
   selectPositionsError,
   selectHasUserAccount,
   selectPositionCount,
@@ -42,6 +43,10 @@ export const usePerpsPositions = () => {
   const isLoadingPositions = useAppSelector((state: RootState) => 
     walletAddress ? selectPositionsLoading(state, walletAddress) : false
   );
+  // ✅ NEW: Manual loading state for user-initiated refreshes only
+  const isManualRefreshLoading = useAppSelector((state: RootState) => 
+    walletAddress ? selectManualLoading(state, walletAddress) : false
+  );
   const positionsError = useAppSelector((state: RootState) => 
     walletAddress ? selectPositionsError(state, walletAddress) : null
   );
@@ -62,8 +67,8 @@ export const usePerpsPositions = () => {
   // ✅ SIMPLIFIED: Remove complex local state - use Redux only
   const [closingPositions, setClosingPositions] = useState<Record<number, boolean>>({});
 
-  // ✅ ENHANCED: Fetch positions function with drift service readiness check
-  const refreshUserPositions = useCallback(async (forceRefresh: boolean = false) => {
+  // ✅ ENHANCED: Fetch positions function with drift service readiness check and source tracking
+  const refreshUserPositions = useCallback(async (forceRefresh: boolean = false, source: 'manual' | 'polling' | 'initial' | 'background' = 'background') => {
     if (!walletAddress) {
       console.log('⏭️ No wallet address, skipping position fetch');
       return;
@@ -75,16 +80,17 @@ export const usePerpsPositions = () => {
       return;
     }
 
-    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Drift ready: ${driftServiceReady}`);
+    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Source: ${source} - Drift ready: ${driftServiceReady}`);
     
     const payload: FetchPositionsPayload = {
       walletAddress,
-      forceRefresh
+      forceRefresh,
+      source // ✅ NEW: Include source context
     };
     
     try {
       const result = await dispatch(fetchUserPositions(payload));
-      console.log(`✅ Positions fetched successfully for ${walletAddress.substring(0, 8)} ${forceRefresh ? '(fresh data)' : '(cached data)'}`);
+      console.log(`✅ Positions fetched successfully for ${walletAddress.substring(0, 8)} ${forceRefresh ? '(fresh data)' : '(cached data)'} from ${source}`);
       return result;
     } catch (error) {
       console.error('❌ Error fetching positions:', error);
@@ -220,6 +226,8 @@ export const usePerpsPositions = () => {
     // Positions data
     positions,
     isLoadingPositions,
+    // ✅ NEW: Manual loading state for refresh button
+    isManualRefreshLoading,
     positionsError,
     hasPerpUserAccount,
     

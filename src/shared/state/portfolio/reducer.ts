@@ -480,7 +480,7 @@ const refreshAllDataComprehensive = createAsyncThunk(
       const driftService = unifiedDriftManager.getDriftService();
       if (driftService) {
         console.log('🔄 Comprehensive refresh: Explicitly fetching positions to update account status...');
-        refreshPromises.push(dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })));
+        refreshPromises.push(dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' })));
       }
     } catch (error) {
       console.warn('⚠️ Error setting up positions fetch in comprehensive refresh:', error);

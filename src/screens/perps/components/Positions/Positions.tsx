@@ -41,6 +41,8 @@ interface Position {
 interface PositionsProps {
   positions: Position[];
   isLoadingPositions: boolean;
+  // ✅ NEW: Manual loading state for refresh icon only
+  isManualRefreshLoading?: boolean;
   onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
   onEditStopLoss: (position: Position) => void;
   onRefresh: () => void;
@@ -91,6 +93,8 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
 const Positions: React.FC<PositionsProps> = ({
   positions,
   isLoadingPositions,
+  // ✅ NEW: Manual loading state for refresh icon
+  isManualRefreshLoading = false,
   onClosePosition,
   onEditStopLoss,
   onRefresh,
@@ -125,6 +129,7 @@ const Positions: React.FC<PositionsProps> = ({
   console.log(`🔍 Positions.render - Positions data for UI:`, {
     positionsCount: positions.length,
     isLoadingPositions,
+    isManualRefreshLoading, // ✅ NEW: Manual refresh loading state
     isWaitingForNewPosition,
     showToastType: typeof showToast,
     showToastDefined: !!showToast,
@@ -142,7 +147,7 @@ const Positions: React.FC<PositionsProps> = ({
       direction: closingPositionInfo.direction,
       status: closingPositionInfo.status
     } : null,
-    dataFlow: 'Redux state → Positions component → PerpPositionCard'
+    dataFlow: 'Redux state → Positions component → PerpPositionCard (manual refresh isolated)'
   });
 
   // ✅ REMOVED: Helper functions now received as props
@@ -150,12 +155,12 @@ const Positions: React.FC<PositionsProps> = ({
   const hasPositions = positions.length > 0;
   const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
   const hasOnlyOptimisticPositions = hasPositions && positions.every(pos => pos.isOptimistic);
-  
+
   // ✅ FIXED: Only show loading when truly no positions exist - let optimistic positions show immediately
-  const showStableLoading = (isLoadingPositions && !hasPositions) || 
-                           (isWaitingForNewPosition && !hasPositions);
+  const showStableLoading = (isLoadingPositions && !hasPositions) ||
+    (isWaitingForNewPosition && !hasPositions);
   // Removed: || hasOnlyOptimisticPositions - this was hiding optimistic positions!
-  
+
   console.log('🔍 Positions loading state:', {
     hasPositions,
     hasOptimisticPositions,
@@ -165,7 +170,7 @@ const Positions: React.FC<PositionsProps> = ({
     showStableLoading
   });
 
-      return (
+  return (
     <View style={styles.positionsSection}>
       {/* Positions Header */}
       <View style={styles.positionsSectionHeader}>
@@ -173,9 +178,9 @@ const Positions: React.FC<PositionsProps> = ({
         <TouchableOpacity
           style={styles.refreshButton}
           onPress={handleManualRefresh}
-          disabled={isLoadingPositions}
+          disabled={isManualRefreshLoading}
         >
-          {isLoadingPositions ? (
+          {isManualRefreshLoading ? (
             <ActivityIndicator size="small" color={COLORS.brandPrimary} />
           ) : (
             <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>

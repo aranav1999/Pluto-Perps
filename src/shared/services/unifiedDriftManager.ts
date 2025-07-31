@@ -314,7 +314,8 @@ class UnifiedDriftManager {
           // Then fetch positions with fresh data
           const resultAction = await store.dispatch(fetchUserPositions({ 
             walletAddress: this.walletAddress, 
-            forceRefresh: true // Force fresh data on initial load
+            forceRefresh: true, // Force fresh data on initial load
+            source: 'initial' // ✅ NEW: Initial load source
           }));
           
           // Log the fetch result for debugging
@@ -900,7 +901,7 @@ class UnifiedDriftManager {
       // ✅ CRITICAL FIX: Explicitly fetch positions data to update hasUserAccount
       // triggerPositionsRefresh only invalidates cache - we need actual fetch
       console.log('🔄 UnifiedDriftManager: Explicitly fetching positions to update account status...');
-      await store.dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+      await store.dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
       
       console.log('✅ Account creation handling completed');
       
@@ -1127,7 +1128,8 @@ class UnifiedDriftManager {
         // Use Redux thunk to fetch positions
         const resultAction = await store.dispatch(fetchUserPositions({ 
           walletAddress, 
-          forceRefresh 
+          forceRefresh,
+          source: 'polling' // ✅ NEW: Polling source for background refreshes
         }));
         
         // Update position count in polling manager
@@ -1170,7 +1172,8 @@ class UnifiedDriftManager {
       try {
         const resultAction = await store.dispatch(fetchUserPositions({ 
           walletAddress: this.walletAddress!, 
-          forceRefresh: false // Use cache if available for initial check
+          forceRefresh: false, // Use cache if available for initial check
+          source: 'initial' // ✅ NEW: Initial check source
         }));
         
         if (fetchUserPositions.fulfilled.match(resultAction)) {

@@ -2,8 +2,6 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import axios from 'axios';
 import { DriftMarket, Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
-import { searchTokens } from '@/modules/data-module/services/tokenService';
-import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { TOKEN_ADDRESSES, TOKEN_IMAGES } from '@/shared/config/tokenMaps';
 import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';

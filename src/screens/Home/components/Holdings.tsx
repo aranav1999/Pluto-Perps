@@ -148,8 +148,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const shouldInitializePositions = true; // Always initialize, let hook handle readiness
 
   // ✅ NEW: Use the enhanced perps positions hook with polling state
-  const { 
-    handleClosePosition: handleClosePositionHook, 
+  const {
+    handleClosePosition: handleClosePositionHook,
     positions,
     isLoadingPositions,
     fetchUserPositions: fetchUserPositionsFromHook,
@@ -160,13 +160,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // Simple shimmer logic - show during drift initialization or while loading positions
   const showPerpsTabSkeleton = activeTab === 'perps' && (
-    isDriftInitializing || 
+    isDriftInitializing ||
     (!driftServiceReady && (!positions || positions.length === 0))
   );
 
   // Show loading shimmer during initial fetch
-  const showPositionsLoadingShimmer = activeTab === 'perps' && 
-    isLoadingPositions && 
+  const showPositionsLoadingShimmer = activeTab === 'perps' &&
+    isLoadingPositions &&
     driftServiceReady &&
     hasDriftUserAccountFromService;
 
@@ -221,7 +221,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     console.log(`🔄 Holdings: Manual refresh triggered (forcing fresh data)`);
 
     try {
-      await fetchUserPositionsFromHook(true); // ✅ FIXED: Force refresh for manual action
+      await fetchUserPositionsFromHook(true, 'manual'); // ✅ NEW: Manual source for refresh icon isolation
       console.log(`✅ Holdings: Manual refresh completed with fresh data`);
 
       // ✅ NEW: Ensure polling is active after refresh
@@ -261,7 +261,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   useEffect(() => {
     if (walletAddress && driftServiceReady) {
       console.log('🚀 Holdings: Drift service ready - fetching positions immediately');
-      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'initial' }));
     }
   }, [dispatch, walletAddress, driftServiceReady]);
 
@@ -316,7 +316,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     if (!isGestureActive) {
       // Set tab switching flag
       isTabSwitching.current = true;
-      
+
       // Fast cross-fade with subtle slide between content
       if (activeTab === 'holdings') {
         // Fade in holdings, fade out perps with slight slide
@@ -385,14 +385,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Pan gesture handler for smooth cross-fade
   const onGestureEvent = useCallback((event: any) => {
     if (isTabSwitching.current) return;
-    
+
     const { translationX } = event.nativeEvent;
     const swipeThreshold = 80; // Reduced for more responsive gestures
-    
+
     // Calculate progress based on swipe direction and current tab
     // Note: activeOffsetX already ensures we only get gestures > 35px
     let progress = 0;
-    
+
     if (activeTab === 'holdings') {
       // Swiping left (negative translationX) to go to perps
       if (translationX < 0) {
@@ -404,9 +404,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
       }
     }
-    
+
     // ✅ REMOVED: Artificial damping for fast swipes - let gestures be natural and responsive
-    
+
     // Smooth cross-fade with subtle slide based on progress
     if (activeTab === 'holdings') {
       // Transitioning from holdings to perps
@@ -425,29 +425,29 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   const onHandlerStateChange = useCallback((event: any) => {
     const { state, translationX, velocityX } = event.nativeEvent;
-    
+
     if (state === State.BEGAN) {
       setIsGestureActive(true);
     } else if (state === State.END || state === State.CANCELLED || state === State.FAILED) {
       setIsGestureActive(false);
-      
+
       // Note: activeOffsetX already ensures we only get substantial gestures > 35px
-      
+
       // Determine which tab to switch to based on swipe direction and velocity
       const swipeThreshold = 50; // Reduced for more responsive switching
       const velocityThreshold = 800; // Higher velocity threshold for better fast-swipe detection
       const progressThreshold = 0.25; // Reduced to 25% for quicker switching
-      
+
       let shouldSwitchTab = false;
       let newTab: 'holdings' | 'perps' = activeTab;
-      
+
       // Calculate current progress
       const swipeDistance = 80; // Same as in onGestureEvent
       const currentProgress = Math.min(1, Math.abs(translationX) / swipeDistance);
-      
+
       // Right swipe (positive translationX) - go to holdings
-      if (translationX > swipeThreshold || velocityX > velocityThreshold || 
-          (activeTab === 'perps' && translationX > 0 && currentProgress > progressThreshold)) {
+      if (translationX > swipeThreshold || velocityX > velocityThreshold ||
+        (activeTab === 'perps' && translationX > 0 && currentProgress > progressThreshold)) {
         if (activeTab === 'perps') {
           shouldSwitchTab = true;
           newTab = 'holdings';
@@ -455,13 +455,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
       // Left swipe (negative translationX) - go to perps
       else if (translationX < -swipeThreshold || velocityX < -velocityThreshold ||
-               (activeTab === 'holdings' && translationX < 0 && currentProgress > progressThreshold)) {
+        (activeTab === 'holdings' && translationX < 0 && currentProgress > progressThreshold)) {
         if (activeTab === 'holdings') {
           shouldSwitchTab = true;
           newTab = 'perps';
         }
       }
-      
+
       if (shouldSwitchTab) {
         // Switch tab - cross-fade will be handled by useEffect
         setActiveTab(newTab);
@@ -711,7 +711,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     if (showPositionsLoadingShimmer) {
       return <HoldingsListShimmer />;
     }
-    
+
     return (
       <View style={[styles.noPositionsContainer, { flex: 1, justifyContent: 'center' }]}>
         <Text style={styles.noPositionsText}>
@@ -815,7 +815,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         avgTouches={false}
         enabled={true}
       >
-        <View style={{flex: 1, position: 'relative'}}>
+        <View style={{ flex: 1, position: 'relative' }}>
           {/* Holdings Tab Content - Cross-fade */}
           <Animated.View style={holdingsContentStyle}>
             {/* Holdings Balance Section */}

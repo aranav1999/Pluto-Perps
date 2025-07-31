@@ -100,7 +100,7 @@ export default function HomeScreen() {
   const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
   const [wasPerpLoading, setWasPerpLoading] = useState(false);
   const [hasShownCompletion, setHasShownCompletion] = useState(false);
-  
+
   // Track if this is initial app startup (first time loading) vs subsequent refreshes
   const [isInitialAppLoad, setIsInitialAppLoad] = useState(true);
 
@@ -148,7 +148,7 @@ export default function HomeScreen() {
 
   // ✅ NEW: Redux-based PnL modal state
   const pnlModalState = useAppSelector(selectPnLModalState);
-  const shouldShowPnLModal = useAppSelector(state => 
+  const shouldShowPnLModal = useAppSelector(state =>
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
 
@@ -167,8 +167,8 @@ export default function HomeScreen() {
   const { driftService, isInitializing: isDriftInitializing } = useDrift();
 
   // Perps positions hook for closing positions
-  const { 
-    handleClosePosition: handleClosePositionHook, 
+  const {
+    handleClosePosition: handleClosePositionHook,
     positions,
     pollingState,
     positionCount,
@@ -298,7 +298,7 @@ export default function HomeScreen() {
           setIsInitialAppLoad(false);
         }
       }, 2000); // Wait 2 seconds for perps loading to potentially start
-      
+
       return () => clearTimeout(timer);
     }
   }, [isInitialAppLoad, isInitialized, loading, perpBalanceLoading]);
@@ -710,7 +710,7 @@ export default function HomeScreen() {
 
         // Success
         setAccountCreationState({ isCreating: false, step: 'completed', error: null });
-        
+
         // Close the drawer and show success toast
         setIsAccountCreationDrawerVisible(false);
         showToast('Trading account created successfully! You can now deposit and trade.', false, true);
@@ -766,18 +766,18 @@ export default function HomeScreen() {
     setTimeout(() => {
       console.log('Executing delayed position refresh in HomeScreen');
       if (walletAddress) {
-        dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+        dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
       }
     }, 2000);
   };
 
   // Comprehensive position closing handler with state management and polling
   const handleClosePosition = async (marketIndex: number, positionData?: any): Promise<{ success: boolean; message?: string }> => {
-    console.log('🟡 HomeScreen handleClosePosition called with:', { 
-      marketIndex, 
+    console.log('🟡 HomeScreen handleClosePosition called with:', {
+      marketIndex,
       hasPositionData: !!positionData,
       positionMarket: positionData?.market,
-      positionPnL: positionData?.pnlValue 
+      positionPnL: positionData?.pnlValue
     });
 
     // 🎯 ZERO-DISRUPTION: Use position data passed from component or fallback to finding it
@@ -821,7 +821,7 @@ export default function HomeScreen() {
         // ✅ FIXED: Don't show immediate PnL modal with inaccurate data
         // Instead, let the PositionPollingManager handle detection and show accurate celebration
         console.log('✅ HomeScreen: Position close initiated, celebration will be handled by polling detection');
-        
+
         // ✅ NEW: Show immediate feedback toast instead of modal
         if (walletAddress && positionToClose) {
           const closeMessage = `Closing ${positionToClose.direction.toLowerCase()} ${positionToClose.market}-perp${positionToClose.currentPrice && positionToClose.currentPrice > 0 ? ` at ~$${positionToClose.currentPrice.toFixed(2)}` : ''}`;
@@ -832,7 +832,7 @@ export default function HomeScreen() {
 
         // ✅ NEW: PositionPollingManager handles close verification automatically
         console.log('✅ HomeScreen: Position close verification handled by PositionPollingManager');
-        
+
         // Set simple closing status - PositionPollingManager will handle position detection
         setClosingPositionInfo({
           marketIndex,
@@ -880,7 +880,7 @@ export default function HomeScreen() {
   const handleRefreshClosingStatus = async () => {
     if (closingPositionInfo && walletAddress) {
       console.log('🔄 HomeScreen: Manual refresh of closing status');
-      await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
+      await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
     }
   };
 
@@ -897,23 +897,23 @@ export default function HomeScreen() {
   // ✅ ENHANCED: Auto-fetch positions when drift service becomes ready and user is on perps tab
   useEffect(() => {
     const autoFetchAndStartPolling = async () => {
-      if (walletAddress && 
-          driftServiceReady && 
-          hasDriftUserAccountFromService && 
-          activeHoldingsTab === 'perps' && 
-          !isDriftInitializing) {
+      if (walletAddress &&
+        driftServiceReady &&
+        hasDriftUserAccountFromService &&
+        activeHoldingsTab === 'perps' &&
+        !isDriftInitializing) {
         console.log('🚀 HomeScreen: Drift service became ready, auto-fetching positions for perps tab');
-        
+
         // Fetch positions first
-        const resultAction = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true }));
-        
+        const resultAction = await dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'initial' }));
+
         // ✅ CRITICAL FIX: Start polling after positions are loaded
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
           const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
-          
+
           console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
-          
+
           if (realPositionCount > 0) {
             console.log(`🚀 HomeScreen: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
             const { positionPollingManager } = require('@/shared/services/positionPollingManager');
@@ -924,32 +924,32 @@ export default function HomeScreen() {
         }
       }
     };
-    
+
     autoFetchAndStartPolling();
   }, [dispatch, walletAddress, driftServiceReady, hasDriftUserAccountFromService, activeHoldingsTab, isDriftInitializing]);
 
   // ✅ NEW: Handle drift service ready transition while user is on perps tab (HomeScreen)
   const prevDriftServiceReadyHome = useRef(driftServiceReady);
   const prevIsDriftInitializingHome = useRef(isDriftInitializing);
-  
+
   useEffect(() => {
     const wasInitializing = prevIsDriftInitializingHome.current;
     const wasServiceReady = prevDriftServiceReadyHome.current;
-    
+
     // Detect when drift service just became ready and initialization completed
     const justBecameReady = !wasServiceReady && driftServiceReady && wasInitializing && !isDriftInitializing;
-    
+
     if (justBecameReady && walletAddress && activeHoldingsTab === 'perps' && hasDriftUserAccountFromService) {
       console.log('🚀 HomeScreen: Detected drift service ready transition while on perps tab - triggering immediate position fetch');
-      
+
       // Immediate fetch when service becomes ready while user is waiting on perps tab
-      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true })).then((resultAction) => {
+      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'initial' })).then((resultAction) => {
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
           const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
-          
+
           console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
-          
+
           if (realPositionCount > 0) {
             const { positionPollingManager } = require('@/shared/services/positionPollingManager');
             positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
@@ -957,7 +957,7 @@ export default function HomeScreen() {
         }
       });
     }
-    
+
     // Update refs for next comparison
     prevDriftServiceReadyHome.current = driftServiceReady;
     prevIsDriftInitializingHome.current = isDriftInitializing;
