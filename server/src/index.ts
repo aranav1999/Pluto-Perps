@@ -25,6 +25,9 @@ import socialShareRoutes from './routes/socialShareRoutes';
 import notificationRoutes from './routes/notificationRoutes';
 import walletCustomizationRoutes from './routes/walletCustomizationRoutes';
 import inviteCodeRoutes from './routes/inviteCodeRoutes';
+// Drift and Perps routes
+import driftAccountRoutes from './routes/driftAccountRoutes';
+import positionHistoryRoutes from './routes/positionHistoryRoutes';
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -61,6 +64,9 @@ app.use('/api/social-share', socialShareRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/wallet', walletCustomizationRoutes);
 app.use('/api/invite', inviteCodeRoutes);
+// Drift and Perps routes
+app.use('/api/drift', driftAccountRoutes);
+app.use('/api/perps', positionHistoryRoutes);
 // General catch-all route should be last
 
 // Add profile routes that map to user controller functions

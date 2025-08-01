@@ -139,3 +139,78 @@ CREATE INDEX IF NOT EXISTS users_username_idx ON users(username);
 CREATE INDEX IF NOT EXISTS users_provider_idx ON users(provider); 
 ```
 
+## create_drift_accounts_table.sql
+```sql
+-- Create drift_accounts table for tracking user drift account status
+CREATE TABLE IF NOT EXISTS drift_accounts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  wallet_address TEXT NOT NULL,
+  account_exists BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  
+  UNIQUE(user_id, wallet_address)
+);
+
+-- Create indexes for performance
+CREATE INDEX IF NOT EXISTS idx_drift_accounts_user_id ON drift_accounts(user_id);
+CREATE INDEX IF NOT EXISTS idx_drift_accounts_wallet_address ON drift_accounts(wallet_address);
+CREATE INDEX IF NOT EXISTS idx_drift_accounts_exists ON drift_accounts(account_exists);
+
+-- Add RLS policies
+ALTER TABLE drift_accounts ENABLE ROW LEVEL SECURITY;
+
+-- Allow users to read their own drift accounts
+CREATE POLICY drift_accounts_read_policy ON drift_accounts
+  FOR SELECT
+  USING (auth.uid()::text = user_id);
+
+-- Allow users to update their own drift accounts
+CREATE POLICY drift_accounts_update_policy ON drift_accounts
+  FOR ALL
+  USING (auth.uid()::text = user_id);
+```
+
+## create_position_history_table.sql
+```sql
+-- Create position_history table for tracking closed perps positions with PnL
+CREATE TABLE IF NOT EXISTS position_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  wallet_address TEXT NOT NULL,
+  market_index INTEGER NOT NULL,
+  market_symbol TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('LONG', 'SHORT')),
+  entry_price DECIMAL NOT NULL,
+  close_price DECIMAL NOT NULL,
+  size DECIMAL NOT NULL,
+  leverage DECIMAL NOT NULL,
+  realized_pnl DECIMAL NOT NULL,
+  opened_at TIMESTAMPTZ NOT NULL,
+  closed_at TIMESTAMPTZ NOT NULL,
+  close_transaction_signature TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create indexes for performance
+CREATE INDEX IF NOT EXISTS idx_position_history_user_id ON position_history(user_id);
+CREATE INDEX IF NOT EXISTS idx_position_history_wallet_address ON position_history(wallet_address);
+CREATE INDEX IF NOT EXISTS idx_position_history_market_index ON position_history(market_index);
+CREATE INDEX IF NOT EXISTS idx_position_history_closed_at ON position_history(closed_at);
+CREATE INDEX IF NOT EXISTS idx_position_history_direction ON position_history(direction);
+
+-- Add RLS policies
+ALTER TABLE position_history ENABLE ROW LEVEL SECURITY;
+
+-- Allow users to read their own position history
+CREATE POLICY position_history_read_policy ON position_history
+  FOR SELECT
+  USING (auth.uid()::text = user_id);
+
+-- Allow users to insert their own position history
+CREATE POLICY position_history_insert_policy ON position_history
+  FOR INSERT
+  WITH CHECK (auth.uid()::text = user_id);
+```
+

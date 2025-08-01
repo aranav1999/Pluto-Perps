@@ -760,6 +760,27 @@ class UnifiedDriftManager {
   ): Promise<void> {
     console.log('🗑️ UnifiedDriftManager: Handling account deletion with coordinated state refresh...');
 
+    // ✅ NEW: Sync account deletion with backend
+    try {
+      console.log('📤 Syncing account deletion with backend...');
+      fetch('/api/drift/account-status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          userId: data.walletAddress,
+          walletAddress: data.walletAddress,
+          accountExists: false,
+          action: 'account_deleted'
+        })
+      }).catch(error => {
+        console.warn('⚠️ Failed to sync account deletion with backend:', error);
+      });
+    } catch (error) {
+      console.warn('⚠️ Error syncing account deletion with backend:', error);
+    }
+
           // Step 1: Dispatch account deletion actions to all relevant Redux slices
       store.dispatch(handlePortfolioAccountDeletion({
         deletedSubAccountId: data.subAccountId,
@@ -889,6 +910,27 @@ class UnifiedDriftManager {
     walletAddress: string
   ): Promise<void> {
     console.log('🎉 UnifiedDriftManager: Handling account creation with comprehensive state refresh...');
+
+    // ✅ NEW: Sync account creation with backend
+    try {
+      console.log('📤 Syncing account creation with backend...');
+      fetch('/api/drift/account-status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          userId: data.walletAddress,
+          walletAddress: data.walletAddress,
+          accountExists: true,
+          action: 'account_created'
+        })
+      }).catch(error => {
+        console.warn('⚠️ Failed to sync account creation with backend:', error);
+      });
+    } catch (error) {
+      console.warn('⚠️ Error syncing account creation with backend:', error);
+    }
 
     try {
       // Give the blockchain a moment to process the transaction

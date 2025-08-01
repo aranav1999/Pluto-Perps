@@ -334,6 +334,48 @@ export class PositionPollingManager {
           console.error('❌ Error showing PnL modal:', modalError);
         }
       }
+
+      // ✅ NEW: Store closed position data in backend
+      if (closingInfo?.positionData) {
+        try {
+          console.log('📤 Storing closed position data in backend...');
+          
+          // Get current market price for close price (fallback to currentPrice if not available)
+          const closePrice = finalPositionData?.currentPrice || closingInfo.positionData.currentPrice;
+          
+          fetch('/api/perps/position-closed', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              userId: walletAddress,
+              walletAddress: walletAddress,
+              marketIndex: closingInfo.positionData.marketIndex,
+              marketSymbol: closingInfo.positionData.market,
+              direction: closingInfo.positionData.direction,
+              entryPrice: closingInfo.positionData.entryPrice,
+              closePrice: closePrice,
+              size: Math.abs(closingInfo.positionData.baseAssetAmount),
+              leverage: closingInfo.positionData.leverage,
+              realizedPnl: closingInfo.positionData.pnlValue,
+              openedAt: new Date(Date.now() - (24 * 60 * 60 * 1000)).toISOString(), // Fallback: 24h ago
+              closedAt: new Date().toISOString(),
+              closeTransactionSignature: null // Will be populated if available
+            })
+          }).then(response => {
+            if (response.ok) {
+              console.log('✅ Position history stored in backend successfully');
+            } else {
+              console.warn('⚠️ Failed to store position history in backend:', response.status);
+            }
+          }).catch(error => {
+            console.warn('⚠️ Error storing position history in backend:', error);
+          });
+        } catch (backendError) {
+          console.warn('⚠️ Error preparing position data for backend:', backendError);
+        }
+      }
       
       // ✅ FIXED: Cleanup with better timing and error handling
       setTimeout(() => {
