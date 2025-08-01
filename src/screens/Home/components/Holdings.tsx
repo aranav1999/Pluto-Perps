@@ -831,7 +831,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
     if (positions && positions.length > 0) {
       return (
-        <View style={[styles.tokensContainer, { flex: 1 }]}>
+        <View style={[styles.perpPositionCard, { flex: 1 }]}>
           {positions.map((position: any, index: number) => (
             <PerpPositionCard
               key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
