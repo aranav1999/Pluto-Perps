@@ -152,6 +152,36 @@ export default function HomeScreen() {
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
 
+  // ✅ NEW: Clear closing position info when new positions are detected
+  useEffect(() => {
+    if (closingPositionInfo && positions && positions.length > 0) {
+      // Check if the position that was being closed is no longer in the positions list
+      // This means it was successfully closed
+      const positionStillExists = positions.some(pos => 
+        pos.marketIndex === closingPositionInfo.marketIndex && 
+        !pos.isOptimistic // Only consider real positions, not optimistic ones
+      );
+      
+      if (!positionStillExists) {
+        console.log('✅ HomeScreen: Position closed successfully, clearing closing status');
+        setClosingPositionInfo(null);
+      }
+    }
+  }, [positions, closingPositionInfo]);
+
+  // ✅ NEW: Clear closing position info when a new position is opened
+  useEffect(() => {
+    if (positions && positions.length > 0) {
+      // Check if there are any optimistic positions (newly opened positions)
+      const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
+      
+      if (hasOptimisticPositions && closingPositionInfo) {
+        console.log('✅ HomeScreen: New position opened, clearing old closing status');
+        setClosingPositionInfo(null);
+      }
+    }
+  }, [positions, closingPositionInfo]);
+
   // Animation values for smooth transition
   const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
   const netWorthOpacity = useRef(new Animated.Value(0)).current;

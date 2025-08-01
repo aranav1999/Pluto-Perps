@@ -38,8 +38,8 @@ interface PerpPositionCardProps {
   position: Position;
   index: number;
   isLast: boolean;
-  onClosePosition: (marketIndex: number) => Promise<{ 
-    success: boolean; 
+  onClosePosition: (marketIndex: number) => Promise<{
+    success: boolean;
     message?: string;
   }>;
   formatUsd: (value: number) => string;
@@ -95,19 +95,19 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 }) => {
   const navigation = useNavigation();
   const walletAddress = useAppSelector((state) => state.auth.address);
-  
+
   // ✅ FIXED: Get position closing state with error handling
   const positionClosingState = useAppSelector((state) => {
     try {
-      return walletAddress && position?.marketIndex != null 
-        ? selectPositionClosingState(state, walletAddress, position.marketIndex) 
+      return walletAddress && position?.marketIndex != null
+        ? selectPositionClosingState(state, walletAddress, position.marketIndex)
         : null;
     } catch (error) {
       console.warn('⚠️ Error accessing position closing state in PerpPositionCard');
       return null;
     }
   });
-  
+
   // ✅ SIMPLIFIED: Local state only for UI feedback during API call
   const [isApiCallInProgress, setIsApiCallInProgress] = useState(false);
 
@@ -116,18 +116,20 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const orderStatus = position.orderStatus;
 
   // ✅ ENHANCED: Determine if position is in any closing state OR if it's an optimistic position being confirmed
-  const isPositionClosing = isApiCallInProgress || 
+  // ✅ FIXED: Don't consider newly opened positions as "closing"
+  const isNewlyOpenedPosition = !isOptimistic && !positionClosingState;
+  const isPositionClosing = isApiCallInProgress ||
     (positionClosingState && [
       PositionClosingState.INITIATING,
       PositionClosingState.PENDING,
       PositionClosingState.CONFIRMING
     ].includes(positionClosingState.state)) ||
-    !!closingStatus;
+    (!isNewlyOpenedPosition && !!closingStatus);
 
   // ✅ NEW: Check if this is an optimistic position that's being confirmed/merged
   const isOptimisticBeingConfirmed = isOptimistic && (
-    orderStatus === 'filling' || 
-    orderStatus === 'processing' || 
+    orderStatus === 'filling' ||
+    orderStatus === 'processing' ||
     orderStatus === 'confirmed'
   );
 
@@ -142,7 +144,23 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         default: return 'Order Pending';
       }
     }
-    
+
+    // ✅ FIXED: Check if this is a newly opened position that shouldn't show closing status
+    // A position is considered "newly opened" if it's not optimistic and doesn't have a positionClosingState
+    const isNewlyOpenedPosition = !isOptimistic && !positionClosingState;
+
+    // ✅ FIXED: Only show closing status if this position is actually being closed
+    // AND it's not a newly opened position
+    if (!isNewlyOpenedPosition && closingStatus) {
+      switch (closingStatus) {
+        case 'closing': return 'Closing...';
+        case 'processing': return 'Processing...';
+        case 'finalizing': return 'Finalizing...';
+        // case 'updating': return 'Position Closed - Tap to Refresh';
+        default: return 'Processing...';
+      }
+    }
+
     if (positionClosingState) {
       switch (positionClosingState.state) {
         case PositionClosingState.INITIATING: return 'Closing...';
@@ -151,18 +169,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         default: return 'Processing...';
       }
     }
-    
-    if (closingStatus) {
-      switch (closingStatus) {
-        case 'closing': return 'Closing Position...';
-        case 'processing': return 'Processing Close...';
-        case 'finalizing': return 'Finalizing Close...';
-        case 'updating': return 'Position Closed - Tap to Refresh';
-        default: return 'Processing...';
-      }
-    }
-    
-    return 'Closing...';
+
+    // ✅ FIXED: For newly opened positions, show "Close Position" instead of "Closing..."
+    return isNewlyOpenedPosition ? 'Close Position' : 'Closing...';
   };
 
   // ✅ REMOVED: Complex PnL modal handling - now handled by PositionPollingManager
@@ -195,9 +204,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     positionClosingState: positionClosingState?.state,
     closingStatus,
     statusText: getStatusText(),
-    buttonState: isOptimistic && orderStatus === 'placing' ? 'shimmer' : 
-                 isOptimistic && isOptimisticBeingConfirmed ? 'confirming' : 
-                 isPositionClosing ? 'closing' : 'normal',
+    buttonState: isOptimistic && orderStatus === 'placing' ? 'shimmer' :
+      isOptimistic && isOptimisticBeingConfirmed ? 'confirming' :
+        isPositionClosing ? 'closing' : 'normal',
     dataFlow: 'Redux state → UI component'
   });
 
@@ -237,15 +246,15 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       // ✅ SIMPLIFIED: Just call the parent close handler - no complex success handling
       const result = await onClosePosition(position.marketIndex);
       console.log('🔴 onClosePosition result:', result);
-      
+
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle the rest');
-        
+
         // Show success toast for position close with market logo and current price
         const closeMessage = `Closed ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
         const tokenImageUri = getTokenImageUrl(position.market);
         showToast(closeMessage, false, true, tokenImageUri);
-        
+
         // ✅ No immediate success feedback - wait for polling confirmation
         // The PositionPollingManager will handle showing the PnL modal when confirmed
       } else {
