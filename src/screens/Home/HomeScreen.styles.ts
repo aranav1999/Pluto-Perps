@@ -1282,15 +1282,53 @@ export const styles = StyleSheet.create({
     borderRadius: 16,
   },
   noPositionsContainer: {
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 24,
-    paddingHorizontal: 20,
+    padding: 20,
+  },
+  noPositionsCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    marginTop: 10,
+  },
+  noPositionsImage: {
+    width: 80,
+    height: 80,
+    marginBottom: 16,
+  },
+  noPositionsTitle: {
+    // fontFamily: TYPOGRAPHY.primary,
+    fontSize: 20,
+    fontWeight: '600',
+    color: COLORS.white,
+    marginBottom: 12,
   },
   noPositionsText: {
+    // fontFamily: TYPOGRAPHY.primary,
+    fontSize: 16,
     color: COLORS.greyMid,
-    fontSize: TYPOGRAPHY.size.md,
     textAlign: 'center',
-    lineHeight: 20,
+  },
+  makeTradeButton: {
+    borderRadius: 100,
+    overflow: 'hidden',
+    marginTop: 20,
+    width: '85%',
+    height: 48,
+    justifyContent: 'center',
+  },
+  makeTradeButtonGradient: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  makeTradeButtonText: {
+    // fontFamily: TYPOGRAPHY.medium,
+    fontSize: 17,
+    fontWeight: '600',
+    color: COLORS.background,
   },
   // Token image styles for perp position cards
   perpTokenImageContainer: {

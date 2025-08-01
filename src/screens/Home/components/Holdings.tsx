@@ -1,11 +1,12 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, Animated, Easing } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated, Easing, Image } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect } from '@react-navigation/native';
 import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
 import { BalanceSection, BalanceSectionRef } from './BalanceSection';
@@ -14,12 +15,14 @@ import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import meanPluto from '@/assets/images/mean_pluto.png';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
 
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
@@ -106,6 +109,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const navigation = useAppNavigation();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const holdingsOpacity = useRef(new Animated.Value(1)).current; // Opacity for holdings content
   const perpsOpacity = useRef(new Animated.Value(0)).current; // Opacity for perps content
@@ -120,9 +124,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const balanceSectionRotateX = useRef(new Animated.Value(90)).current; // Vertical flip from outward (+90° to 0°)
   const balanceSectionTranslateY = useRef(new Animated.Value(-10)).current;
   const holdingsContentTranslateY = useRef(new Animated.Value(0)).current;
-  
+
   // Removed: BalanceSection tab switching animations - now handled internally by BalanceSection
-  
+
   const [shouldShowBalanceSection, setShouldShowBalanceSection] = useState(false);
 
   // Gesture handling state
@@ -314,7 +318,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     if (showBalanceSection && !shouldShowBalanceSection) {
       // Account just became available - trigger entrance animation
       setShouldShowBalanceSection(true);
-      
+
       // Synchronized animation: balance section unfolds as holdings slide down
       Animated.parallel([
         // Holdings content slides down to make space
@@ -324,7 +328,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        
+
         // Balance section unfolds from top with vertical half-flip
         Animated.sequence([
           // Small delay to start unfolding slightly after holdings begin moving
@@ -673,7 +677,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const holdingsContentStyle = useMemo(() => ({
     opacity: holdingsOpacity,
     transform: [
-      { translateX: holdingsSlide }, 
+      { translateX: holdingsSlide },
       // FIXED: Always apply balance section spacing for holdings since balance section appears on both tabs
       { translateY: shouldShowBalanceSection ? holdingsContentTranslateY : 0 }
     ],
@@ -695,10 +699,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     transform: [
       { perspective: 1000 }, // Add perspective for 3D depth
       { scale: balanceSectionScale },
-      { rotateX: balanceSectionRotateX.interpolate({
-        inputRange: [0, 90],
-        outputRange: ['0deg', '90deg']
-      }) },
+      {
+        rotateX: balanceSectionRotateX.interpolate({
+          inputRange: [0, 90],
+          outputRange: ['0deg', '90deg']
+        })
+      },
       { translateY: balanceSectionTranslateY }
     ],
   }), [balanceSectionOpacity, balanceSectionScale, balanceSectionRotateX, balanceSectionTranslateY]);
@@ -706,7 +712,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const perpsContentStyle = useMemo(() => ({
     opacity: perpsOpacity,
     transform: [
-      { translateX: perpsSlide }, 
+      { translateX: perpsSlide },
       // FIXED: Apply balance section spacing when balance section is visible (affects both tabs)
       { translateY: shouldShowBalanceSection ? holdingsContentTranslateY : 0 }
     ],
@@ -798,6 +804,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     );
   }, [balanceSectionLoading, tokens, visibleTokens, onTokenPress, onManageTokens, t]);
 
+  const handleMakeTrade = useCallback(() => {
+    // @ts-ignore - Perps tab exists but not in type definition
+    navigation.navigate('MainTabs', { screen: 'Perps' });
+  }, [navigation]);
+
   // Memoize the perps positions content - only render when drift service is ready
   const perpsPositionsContent = useMemo(() => {
     // 🔍 LOG: Perps positions in Holdings component
@@ -870,13 +881,22 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
 
     return (
-      <View style={[styles.noPositionsContainer, { flex: 1, justifyContent: 'center' }]}>
-        <Text style={styles.noPositionsText}>
-          {isLoadingPositions && driftServiceReady ? 'Loading positions...' : 'No open positions. Start trading to see your positions here.'}
-        </Text>
+      <View style={styles.noPositionsContainer}>
+        <Image source={meanPluto} style={styles.noPositionsImage} />
+        <Text style={styles.noPositionsTitle}>No open positions!</Text>
+        <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+          <LinearGradient
+            colors={['#3E63DD', '#00A3FF']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.makeTradeButtonGradient}
+          >
+            <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+          </LinearGradient>
+        </TouchableOpacity>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -902,33 +922,53 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               </Text>
             </View>
           ) : hasDriftUserAccount ? (
-            // Show Open Positions section only when account exists
-            <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
-              <View style={styles.cashHeader}>
-                <Text style={styles.cashTitle}>Open Positions</Text>
-                <TouchableOpacity
-                  style={styles.refreshButton}
-                  onPress={handleRefreshPositions}
-                  disabled={isLoadingPositions}
-                >
-                  <Text style={[
-                    styles.refreshButtonText,
-                    { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                  ]}>
-                    ↻
-                  </Text>
-                </TouchableOpacity>
-              </View>
+            positions && positions.length > 0 ? (
+              // Show Open Positions section only when account exists and there are positions
+              <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
+                <View style={styles.cashHeader}>
+                  <Text style={styles.cashTitle}>Open Positions</Text>
+                  <TouchableOpacity
+                    style={styles.refreshButton}
+                    onPress={handleRefreshPositions}
+                    disabled={isLoadingPositions}
+                  >
+                    <Text style={[
+                      styles.refreshButtonText,
+                      { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
+                    ]}>
+                      ↻
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-              <View style={{ marginTop: 16, flex: 1 }}>
-                {perpsPositionsContent}
+                <View style={{ marginTop: 16, flex: 1 }}>
+                  {perpsPositionsContent}
+                </View>
               </View>
-            </View>
+            ) : (
+              // Show "No open positions" card when there are no positions
+              <View style={styles.noPositionsCard}>
+                <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
+                  <Image source={meanPluto} style={styles.noPositionsImage} />
+                  <Text style={styles.noPositionsTitle}>No open positions!</Text>
+                  <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+                    <LinearGradient
+                      colors={[COLORS.brandPrimary, COLORS.brandBlue]}
+                      start={{ x: 0, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={styles.makeTradeButtonGradient}
+                    >
+                      <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </BlurView>
+              </View>
+            )
           ) : null
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, handleRefreshPositions, isLoadingPositions, perpsPositionsContent]);
+  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, handleRefreshPositions, isLoadingPositions, perpsPositionsContent, positions, handleMakeTrade]);
 
   return (
     <View style={styles.additionalTokensSection}>
@@ -985,11 +1025,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         <View style={{ flex: 1, position: 'relative' }}>
           {/* Conditional BalanceSection - Only when user has drift account */}
           {shouldShowBalanceSection && (
-            <Animated.View style={[{ 
-              position: 'absolute', 
-              top: 0, 
-              left: 0, 
-              right: 0, 
+            <Animated.View style={[{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
               zIndex: 20,
               backgroundColor: 'transparent', // Ensure no white background from container
               overflow: 'hidden' as const // Clip any white edges during rotation

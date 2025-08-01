@@ -58,6 +58,23 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '500',
     },
+    noPositionsContainer: {
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+        marginTop: 20,
+    },
+    noPositionsImage: {
+        width: 80,
+        height: 80,
+        marginBottom: 16,
+    },
+    noPositionsTitle: {
+        fontSize: 20,
+        fontWeight: '600',
+        color: COLORS.white,
+        marginBottom: 12,
+    },
     positionCard: {
         backgroundColor: '#374151', // Darker teal background to match image
         borderRadius: 12,

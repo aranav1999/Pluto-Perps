@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+import meanPluto from '@/assets/images/mean_pluto.png';
 
 interface Position {
   marketIndex: number;
@@ -286,8 +287,9 @@ const Positions: React.FC<PositionsProps> = ({
           ) : (
             // ✅ STABLE UI: Only show "No positions" when truly no positions and not loading
             !isLoadingPositions && !isWaitingForNewPosition ? (
-              <View style={styles.noPositions}>
-                <Text style={styles.noPositionsText}>No open positions</Text>
+              <View style={styles.noPositionsContainer}>
+                <Image source={meanPluto} style={styles.noPositionsImage} />
+                <Text style={styles.noPositionsTitle}>No open positions!</Text>
               </View>
             ) : null
           )}
