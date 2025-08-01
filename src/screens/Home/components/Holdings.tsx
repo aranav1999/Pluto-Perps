@@ -809,6 +809,74 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     navigation.navigate('MainTabs', { screen: 'Perps' });
   }, [navigation]);
 
+  // ✅ NEW: Animation values for smooth transitions
+  const shimmerOpacity = useRef(new Animated.Value(1)).current;
+  const contentOpacity = useRef(new Animated.Value(0)).current;
+  const contentScale = useRef(new Animated.Value(0.95)).current;
+
+  // ✅ NEW: Animation function for smooth transitions
+  const animateTransition = useCallback((showContent: boolean) => {
+    const duration = 300;
+    const easing = Easing.out(Easing.cubic);
+
+    if (showContent) {
+      // Fade out shimmer and fade in content
+      Animated.parallel([
+        Animated.timing(shimmerOpacity, {
+          toValue: 0,
+          duration: duration * 0.6, // Shimmer fades out faster
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.sequence([
+          Animated.delay(duration * 0.3), // Start content animation slightly after shimmer starts fading
+          Animated.parallel([
+            Animated.timing(contentOpacity, {
+              toValue: 1,
+              duration: duration * 0.8,
+              easing,
+              useNativeDriver: true,
+            }),
+            Animated.timing(contentScale, {
+              toValue: 1,
+              duration: duration * 0.8,
+              easing,
+              useNativeDriver: true,
+            }),
+          ]),
+        ]),
+      ]).start();
+    } else {
+      // Show shimmer, hide content
+      Animated.parallel([
+        Animated.timing(shimmerOpacity, {
+          toValue: 1,
+          duration: duration * 0.5,
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.timing(contentOpacity, {
+          toValue: 0,
+          duration: duration * 0.3,
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.timing(contentScale, {
+          toValue: 0.95,
+          duration: duration * 0.3,
+          easing,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [shimmerOpacity, contentOpacity, contentScale]);
+
+  // ✅ NEW: Trigger animations based on loading state
+  useEffect(() => {
+    const shouldShowContent = !isLoadingPositions && hasDriftUserAccount && driftServiceReady;
+    animateTransition(shouldShowContent);
+  }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, animateTransition]);
+
   // Memoize the perps positions content - only render when drift service is ready
   const perpsPositionsContent = useMemo(() => {
     // 🔍 LOG: Perps positions in Holdings component
@@ -922,53 +990,105 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               </Text>
             </View>
           ) : hasDriftUserAccount ? (
-            positions && positions.length > 0 ? (
-              // Show Open Positions section only when account exists and there are positions
-              <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
-                <View style={styles.cashHeader}>
-                  <Text style={styles.cashTitle}>Open Positions</Text>
-                  <TouchableOpacity
-                    style={styles.refreshButton}
-                    onPress={handleRefreshPositions}
-                    disabled={isLoadingPositions}
-                  >
-                    <Text style={[
-                      styles.refreshButtonText,
-                      { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                    ]}>
-                      ↻
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View style={{ marginTop: 16, flex: 1 }}>
-                  {perpsPositionsContent}
-                </View>
-              </View>
-            ) : (
-              // Show "No open positions" card when there are no positions
-              <View style={styles.noPositionsCard}>
-                <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
-                  <Image source={meanPluto} style={styles.noPositionsImage} />
-                  <Text style={styles.noPositionsTitle}>No open positions!</Text>
-                  <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
-                    <LinearGradient
-                      colors={[COLORS.brandPrimary, COLORS.brandBlue]}
-                      start={{ x: 0, y: 0.5 }}
-                      end={{ x: 1, y: 0.5 }}
-                      style={styles.makeTradeButtonGradient}
+            <View style={{ flex: 1, position: 'relative' }}>
+              {/* ✅ SHIMMER LAYER: Always render but animate opacity */}
+              <Animated.View
+                style={[
+                  {
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    opacity: shimmerOpacity,
+                    zIndex: isLoadingPositions && (!positions || positions.length === 0) ? 2 : 0,
+                  }
+                ]}
+                pointerEvents={isLoadingPositions && (!positions || positions.length === 0) ? 'auto' : 'none'}
+              >
+                <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
+                  <View style={styles.cashHeader}>
+                    <Text style={styles.cashTitle}>Open Positions</Text>
+                    <TouchableOpacity
+                      style={styles.refreshButton}
+                      onPress={handleRefreshPositions}
+                      disabled={isLoadingPositions}
                     >
-                      <Text style={styles.makeTradeButtonText}>Make a trade</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-                </BlurView>
-              </View>
-            )
+                      <Text style={[
+                        styles.refreshButtonText,
+                        { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
+                      ]}>
+                        ↻
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  <View style={{ marginTop: 16, flex: 1 }}>
+                    <HoldingsListShimmer />
+                  </View>
+                </View>
+              </Animated.View>
+
+              {/* ✅ CONTENT LAYER: Animated content that appears when loading completes */}
+              <Animated.View
+                style={[
+                  {
+                    flex: 1,
+                    opacity: contentOpacity,
+                    transform: [{ scale: contentScale }],
+                    zIndex: !isLoadingPositions ? 2 : 0,
+                  }
+                ]}
+                pointerEvents={!isLoadingPositions ? 'auto' : 'none'}
+              >
+                {positions && positions.length > 0 ? (
+                  // Show Open Positions section when there are positions
+                  <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
+                    <View style={styles.cashHeader}>
+                      <Text style={styles.cashTitle}>Open Positions</Text>
+                      <TouchableOpacity
+                        style={styles.refreshButton}
+                        onPress={handleRefreshPositions}
+                        disabled={isLoadingPositions}
+                      >
+                        <Text style={[
+                          styles.refreshButtonText,
+                          { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
+                        ]}>
+                          ↻
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={{ marginTop: 16, flex: 1 }}>
+                      {perpsPositionsContent}
+                    </View>
+                  </View>
+                ) : (
+                  // Show "No open positions" card when not loading and there are no positions
+                  <View style={styles.noPositionsCard}>
+                    <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
+                      <Image source={meanPluto} style={styles.noPositionsImage} />
+                      <Text style={styles.noPositionsTitle}>No open positions!</Text>
+                      <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+                        <LinearGradient
+                          colors={[COLORS.brandPrimary, COLORS.brandBlue]}
+                          start={{ x: 0, y: 0.5 }}
+                          end={{ x: 1, y: 0.5 }}
+                          style={styles.makeTradeButtonGradient}
+                        >
+                          <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </BlurView>
+                  </View>
+                )}
+              </Animated.View>
+            </View>
           ) : null
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, handleRefreshPositions, isLoadingPositions, perpsPositionsContent, positions, handleMakeTrade]);
+  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale]);
 
   return (
     <View style={styles.additionalTokensSection}>
