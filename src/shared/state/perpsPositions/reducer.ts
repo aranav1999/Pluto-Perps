@@ -105,7 +105,7 @@ export const fetchUserPositions = createAsyncThunk(
       }
 
       // Get drift service with timeout - always try to wait
-      let driftService = null;
+      let driftService: any = null;
       try {
         // Always try to wait for drift service, with a reasonable timeout
         driftService = await Promise.race([
@@ -115,7 +115,7 @@ export const fetchUserPositions = createAsyncThunk(
           )
         ]);
       } catch (error) {
-        console.log('Drift service not available or timeout:', error.message);
+        console.log('Drift service not available or timeout:', (error as Error).message);
         return {
           walletAddress,
           positions: [],
@@ -206,7 +206,7 @@ export const fetchUserPositions = createAsyncThunk(
 
       // Filter and convert positions to display format
       const formattedPositions = await Promise.all(
-        perpPositions.map(async (position) => {
+        perpPositions.map(async (position: any) => {
           const marketIndex = position.marketIndex;
           const perpMarket = driftService.getPerpMarketAccount(marketIndex);
 
@@ -485,7 +485,7 @@ export const closePosition = createAsyncThunk(
   async ({ walletAddress, marketIndex }: ClosePositionPayload, { rejectWithValue }) => {
     try {
       // Get drift service with timeout - always try to wait
-      let driftService = null;
+      let driftService: any = null;
       try {
         driftService = await Promise.race([
           unifiedDriftManager.waitForDriftService(),
@@ -494,7 +494,7 @@ export const closePosition = createAsyncThunk(
           )
         ]);
       } catch (error) {
-        return rejectWithValue('Service not ready or timeout: ' + error.message);
+        return rejectWithValue('Service not ready or timeout: ' + (error as Error).message);
       }
 
       if (!driftService) {
