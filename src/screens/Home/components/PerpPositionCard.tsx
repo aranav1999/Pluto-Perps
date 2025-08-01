@@ -115,7 +115,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const isOptimistic = position.isOptimistic || false;
   const orderStatus = position.orderStatus;
 
-  // ✅ NEW: Determine if position is in any closing state
+  // ✅ ENHANCED: Determine if position is in any closing state OR if it's an optimistic position being confirmed
   const isPositionClosing = isApiCallInProgress || 
     (positionClosingState && [
       PositionClosingState.INITIATING,
@@ -124,13 +124,21 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     ].includes(positionClosingState.state)) ||
     !!closingStatus;
 
-  // ✅ NEW: Get appropriate status text
+  // ✅ NEW: Check if this is an optimistic position that's being confirmed/merged
+  const isOptimisticBeingConfirmed = isOptimistic && (
+    orderStatus === 'filling' || 
+    orderStatus === 'processing' || 
+    orderStatus === 'confirmed'
+  );
+
+  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states
   const getStatusText = (): string => {
     if (isOptimistic) {
       switch (position.orderStatus) {
         case 'placing': return 'Placing Order...';
-        case 'filling': return 'Order Filling...';
-        case 'processing': return 'Processing...';
+        case 'filling': return 'Confirming Order...';
+        case 'processing': return 'Merging Position...';
+        case 'confirmed': return 'Position Confirmed';
         default: return 'Order Pending';
       }
     }
@@ -183,10 +191,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     isOptimistic,
     orderStatus,
     isPositionClosing,
+    isOptimisticBeingConfirmed,
     positionClosingState: positionClosingState?.state,
     closingStatus,
     statusText: getStatusText(),
-    showShimmerCloseButton: isOptimistic && (orderStatus === 'placing' || orderStatus === 'filling' || orderStatus === 'processing'),
+    buttonState: isOptimistic && orderStatus === 'placing' ? 'shimmer' : 
+                 isOptimistic && isOptimisticBeingConfirmed ? 'confirming' : 
+                 isPositionClosing ? 'closing' : 'normal',
     dataFlow: 'Redux state → UI component'
   });
 
@@ -316,20 +327,30 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
           {/* Close Position Button */}
           <View style={styles.perpCloseButton}>
-            {/* ✅ NEW: Show shimmer when position is being placed/confirmed */}
-            {isOptimistic && (orderStatus === 'placing' || orderStatus === 'filling' || orderStatus === 'processing') ? (
+            {/* ✅ ENHANCED: Show different states for optimistic positions */}
+            {isOptimistic && orderStatus === 'placing' ? (
+              // Initial placement - show shimmer
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Shimmer width={20} height={20} borderRadius={10} />
                 <Shimmer width={80} height={16} borderRadius={8} />
               </View>
+            ) : isOptimistic && isOptimisticBeingConfirmed ? (
+              // Position is being confirmed/merged - show loading with status
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                <Text style={styles.perpCloseButtonText}>
+                  {getStatusText()}
+                </Text>
+              </View>
             ) : (
+              // Normal position or confirmed optimistic position - show close button
               <TouchableOpacity
                 style={[
                   { flex: 1, justifyContent: 'center', alignItems: 'center' },
-                  isPositionClosing && { opacity: 0.7 }
+                  (isPositionClosing || isOptimisticBeingConfirmed) && { opacity: 0.7 }
                 ]}
                 onPress={handleClosePosition}
-                disabled={isPositionClosing}
+                disabled={isPositionClosing || isOptimisticBeingConfirmed}
               >
                 {isPositionClosing ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
