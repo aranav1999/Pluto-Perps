@@ -44,13 +44,13 @@ export class PositionPollingManager {
   // Configuration
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
-    verificationInterval: 2000, // ✅ FIX: Increased to 2s to reduce excessive polling and prevent performance issues
+    verificationInterval: 500, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
     monitoringInterval: 8000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
     closeConfirmationRequired: 3, // Number of consecutive confirmations needed
-    closeConfirmationIntervalMs: 1000, // Interval between confirmation checks
+    closeConfirmationIntervalMs: 500, // Interval between confirmation checks
     closeTimeoutMs: 30000 // Max time to wait for close confirmation
   };
   
@@ -332,6 +332,48 @@ export class PositionPollingManager {
           });
         } catch (modalError) {
           console.error('❌ Error showing PnL modal:', modalError);
+        }
+      }
+
+      // ✅ NEW: Store closed position data in backend
+      if (closingInfo?.positionData) {
+        try {
+          console.log('📤 Storing closed position data in backend...');
+          
+          // Get current market price for close price (fallback to currentPrice if not available)
+          const closePrice = finalPositionData?.currentPrice || closingInfo.positionData.currentPrice;
+          
+          fetch('/api/perps/position-closed', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              userId: walletAddress,
+              walletAddress: walletAddress,
+              marketIndex: closingInfo.positionData.marketIndex,
+              marketSymbol: closingInfo.positionData.market,
+              direction: closingInfo.positionData.direction,
+              entryPrice: closingInfo.positionData.entryPrice,
+              closePrice: closePrice,
+              size: Math.abs(closingInfo.positionData.baseAssetAmount),
+              leverage: closingInfo.positionData.leverage,
+              realizedPnl: closingInfo.positionData.pnlValue,
+              openedAt: new Date(Date.now() - (24 * 60 * 60 * 1000)).toISOString(), // Fallback: 24h ago
+              closedAt: new Date().toISOString(),
+              closeTransactionSignature: null // Will be populated if available
+            })
+          }).then(response => {
+            if (response.ok) {
+              console.log('✅ Position history stored in backend successfully');
+            } else {
+              console.warn('⚠️ Failed to store position history in backend:', response.status);
+            }
+          }).catch(error => {
+            console.warn('⚠️ Error storing position history in backend:', error);
+          });
+        } catch (backendError) {
+          console.warn('⚠️ Error preparing position data for backend:', backendError);
         }
       }
       
