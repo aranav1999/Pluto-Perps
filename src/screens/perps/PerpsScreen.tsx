@@ -703,7 +703,7 @@ const PerpsScreen = () => {
         timestamp: new Date().toISOString()
       });
 
-      // ✅ NEW: Create optimistic position immediately
+      // ✅ NEW: Create optimistic position immediately for ALL orders (including opposite direction)
       const orderAmount = parseFloat(amount) || 15;
       const positionSize = orderAmount * leverage;
       const price = currentPrice || 154.54;
@@ -714,6 +714,7 @@ const PerpsScreen = () => {
 
       const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
+      // ✅ ENHANCED: Always create optimistic position regardless of existing positions
       const optimisticPosition: Position = {
         marketIndex: selectedMarket?.contract_index || 0,
         market: selectedMarket?.base_currency || 'SOL',
@@ -736,13 +737,37 @@ const PerpsScreen = () => {
         orderStatus: 'placing'
       };
 
-      // Add optimistic position to Redux immediately
-      if (walletAddress) {
+      // ✅ ENHANCED: Always add optimistic position with detailed logging
+      if (walletAddress && selectedMarket) {
+        console.log('🚀 Creating optimistic position for order:', {
+          marketIndex: selectedMarket.contract_index,
+          market: selectedMarket.base_currency,
+          direction: leverageDrawerIsLong ? 'LONG' : 'SHORT',
+          orderAmount,
+          leverage,
+          optimisticId,
+          scenario: 'Order placement - optimistic position creation',
+          timestamp: Date.now()
+        });
+
         dispatch(addOptimisticPosition({
           walletAddress,
           position: optimisticPosition
         }));
-        console.log('✅ Added optimistic position to Redux:', optimisticId);
+        
+        console.log('✅ Successfully added optimistic position to Redux:', {
+          optimisticId,
+          marketIndex: optimisticPosition.marketIndex,
+          direction: optimisticPosition.direction,
+          market: optimisticPosition.market,
+          walletAddress: `${walletAddress.substring(0, 8)}...`
+        });
+      } else {
+        console.error('❌ Cannot create optimistic position - missing requirements:', {
+          hasWalletAddress: !!walletAddress,
+          hasSelectedMarket: !!selectedMarket,
+          selectedMarketIndex: selectedMarket?.contract_index
+        });
       }
 
       // ✅ REMOVED: Complex polling and pending order state management

@@ -1115,9 +1115,14 @@ class UnifiedDriftManager {
         
         console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh}) - time since last callback: ${timeSinceLastCallback}ms`);
         
-        // ✅ SAFETY: Alert if callback is being called too frequently
-        if (timeSinceLastCallback > 0 && timeSinceLastCallback < 4000) {
+        // ✅ ENHANCED: Rate limiting with proper thresholds
+        if (timeSinceLastCallback > 0 && timeSinceLastCallback < 1500) {
           console.warn(`⚠️ Position polling callback called too frequently! ${timeSinceLastCallback}ms since last call - this may indicate multiple polling sources`);
+          // ✅ NEW: Skip callback if called too frequently to prevent performance issues
+          if (timeSinceLastCallback < 500) {
+            console.log('🚫 Skipping callback due to rate limiting (< 500ms since last call)');
+            return;
+          }
         }
         
         // ✅ NEW: Add detailed logging for verification states
@@ -1151,8 +1156,8 @@ class UnifiedDriftManager {
         }
       },
       {
-        verificationInterval: 500,    // ✅ FIXED: Match the 500ms interval from PollingManager
-        monitoringInterval: 5000,     // ✅ FIXED: 5 seconds for position monitoring (as requested)
+        verificationInterval: 2000,    // ✅ FIXED: Increased to 2s to reduce excessive polling and prevent re-render loops
+        monitoringInterval: 8000,     // ✅ FIXED: 8 seconds for position monitoring (matches PollingManager)
         verificationTimeoutMs: 30000  // 30 second timeout
       }
     );

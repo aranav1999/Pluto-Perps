@@ -1207,26 +1207,51 @@ const perpsPositionsSlice = createSlice({
         const remainingOptimisticPositions = remainingExistingPositions.filter(pos => pos.isOptimistic);
         const remainingClosingPositions = remainingExistingPositions.filter(pos => (pos as any).isClosing);
         
-        // Merge logic: Replace optimistic positions with real ones when they match, preserve unmatched optimistic
+        // ✅ ENHANCED: Smart merge logic with position netting support for opposite direction orders
         const mergedPositions: Position[] = [];
         const usedOptimisticIndices = new Set<number>();
         
         // First, add all real positions (they take priority)
         realPositions.forEach(realPos => {
-          // Check if this real position matches any optimistic position
-          const matchingOptimisticIndex = remainingOptimisticPositions.findIndex(optPos => 
+          // ✅ ENHANCED: Check for exact match first (same direction)
+          const exactMatchIndex = remainingOptimisticPositions.findIndex(optPos => 
             optPos.marketIndex === realPos.marketIndex && 
             optPos.direction === realPos.direction &&
             Math.abs(optPos.baseAssetAmount) > 0.001 // Ensure meaningful position size
           );
           
-          if (matchingOptimisticIndex !== -1) {
-            // Real position matches optimistic - mark optimistic as used and add real position
-            usedOptimisticIndices.add(matchingOptimisticIndex);
-            console.log('✅ Replacing optimistic position with real position:', {
-              optimistic: remainingOptimisticPositions[matchingOptimisticIndex].optimisticId,
+          if (exactMatchIndex !== -1) {
+            // Exact match found - mark optimistic as used
+            usedOptimisticIndices.add(exactMatchIndex);
+            console.log('✅ Replacing optimistic position with exact match:', {
+              optimistic: remainingOptimisticPositions[exactMatchIndex].optimisticId,
               real: { marketIndex: realPos.marketIndex, direction: realPos.direction }
             });
+          } else {
+            // ✅ NEW: Check for position netting scenario (opposite direction optimistic position)
+            const nettingOptimisticIndex = remainingOptimisticPositions.findIndex(optPos => 
+              optPos.marketIndex === realPos.marketIndex && 
+              optPos.direction !== realPos.direction && // Opposite direction
+              Math.abs(optPos.baseAssetAmount) > 0.001
+            );
+            
+            if (nettingOptimisticIndex !== -1) {
+              // Position netting detected - Drift combined positions internally
+              usedOptimisticIndices.add(nettingOptimisticIndex);
+              console.log('🔄 Position netting detected - removing opposite direction optimistic position:', {
+                optimistic: {
+                  id: remainingOptimisticPositions[nettingOptimisticIndex].optimisticId,
+                  direction: remainingOptimisticPositions[nettingOptimisticIndex].direction,
+                  marketIndex: remainingOptimisticPositions[nettingOptimisticIndex].marketIndex
+                },
+                real: { 
+                  marketIndex: realPos.marketIndex, 
+                  direction: realPos.direction,
+                  baseAssetAmount: realPos.baseAssetAmount
+                },
+                explanation: 'Drift Protocol netted positions internally, optimistic position cleaned up'
+              });
+            }
           }
           
           // ✅ NEW: Don't add positions that are marked as closing and still exist
@@ -1254,14 +1279,39 @@ const perpsPositionsSlice = createSlice({
           }
         });
         
-        // Then, add optimistic positions that don't have real counterparts yet
+        // ✅ ENHANCED: Handle orphaned optimistic positions with additional cleanup logic
         remainingOptimisticPositions.forEach((optPos, index) => {
           if (!usedOptimisticIndices.has(index)) {
-            // This optimistic position doesn't have a real counterpart yet
-            mergedPositions.unshift(optPos); // Add at beginning to maintain order
-            console.log('✅ Preserving unmatched optimistic position:', optPos.optimisticId);
+            // Check if this optimistic position is orphaned due to position netting
+            const hasRealPositionInSameMarket = realPositions.some(realPos => 
+              realPos.marketIndex === optPos.marketIndex
+            );
+            
+            if (hasRealPositionInSameMarket) {
+              // ✅ FIX: Orphaned optimistic position due to netting - remove it
+              console.log('🧹 Removing orphaned optimistic position due to position netting:', {
+                optimisticId: optPos.optimisticId,
+                marketIndex: optPos.marketIndex,
+                direction: optPos.direction,
+                reason: 'Real position exists in same market but different direction - likely netted by Drift'
+              });
+              // Don't add this optimistic position to merged array
+            } else {
+              // This optimistic position doesn't have a real counterpart yet - preserve it
+              mergedPositions.unshift(optPos); // Add at beginning to maintain order
+              console.log('✅ Preserving unmatched optimistic position:', {
+                optimisticId: optPos.optimisticId,
+                marketIndex: optPos.marketIndex,
+                direction: optPos.direction,
+                reason: 'No real position in same market yet'
+              });
+            }
           }
         });
+        
+        // ✅ FINAL SAFETY CHECK: Count optimistic positions that were preserved vs cleaned up
+        const optimisticPositionsPreserved = mergedPositions.filter(pos => pos.isOptimistic).length;
+        const optimisticPositionsCleaned = remainingOptimisticPositions.length - optimisticPositionsPreserved;
         
         console.log('🔄 Smart merge completed:', {
           existingOptimistic: remainingOptimisticPositions.length,
@@ -1269,7 +1319,15 @@ const perpsPositionsSlice = createSlice({
           successfullyClosed: successfullyClosedPositions.length,
           newReal: realPositions.length,
           merged: mergedPositions.length,
-          preservedOptimistic: remainingOptimisticPositions.length
+          optimisticPreserved: optimisticPositionsPreserved,
+          optimisticCleaned: optimisticPositionsCleaned,
+          // ✅ NEW: Position netting detection stats
+          positionNettingScenarios: remainingOptimisticPositions.filter(optPos => 
+            realPositions.some(realPos => 
+              realPos.marketIndex === optPos.marketIndex && 
+              realPos.direction !== optPos.direction
+            )
+          ).length
         });
         
         state.positions[walletAddress] = mergedPositions;
