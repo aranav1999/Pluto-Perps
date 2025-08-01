@@ -7,7 +7,7 @@ import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
-import { BalanceSection } from './BalanceSection';
+import { BalanceSection, BalanceSectionRef } from './BalanceSection';
 import { PerpPositionCard } from './PerpPositionCard';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
@@ -113,6 +113,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const [containerWidth, setContainerWidth] = useState(0);
   const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
 
+  // NEW: BalanceSection animation states
+  const balanceSectionOpacity = useRef(new Animated.Value(0.5)).current; // Start with more opacity to show content clearly
+  const balanceSectionScale = useRef(new Animated.Value(0.95)).current;
+  const balanceSectionRotateX = useRef(new Animated.Value(90)).current; // Vertical flip from outward (+90° to 0°)
+  const balanceSectionTranslateY = useRef(new Animated.Value(-10)).current;
+  const holdingsContentTranslateY = useRef(new Animated.Value(0)).current;
+  
+  // Removed: BalanceSection tab switching animations - now handled internally by BalanceSection
+  
+  const [shouldShowBalanceSection, setShouldShowBalanceSection] = useState(false);
+
   // Gesture handling state
   const [isGestureActive, setIsGestureActive] = useState(false);
   const isTabSwitching = useRef(false);
@@ -130,6 +141,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ CONSERVATIVE APPROACH: Only trust Redux state for account status
   // This prevents the "Create Account" button from disappearing incorrectly
   // when drift service is available but user doesn't actually have an account
+
+  // NEW: Determine if BalanceSection should be shown (only when user has drift account)
+  const showBalanceSection = hasDriftUserAccount && driftServiceReady;
 
   // Get balance refresh functions
   const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
@@ -294,6 +308,104 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [activeTab, realPositionCount]);
 
+  // NEW: BalanceSection entrance animation with smooth vertical half-flip effect
+  useEffect(() => {
+    if (showBalanceSection && !shouldShowBalanceSection) {
+      // Account just became available - trigger entrance animation
+      setShouldShowBalanceSection(true);
+      
+      // Synchronized animation: balance section unfolds as holdings slide down
+      Animated.parallel([
+        // Holdings content slides down to make space
+        Animated.timing(holdingsContentTranslateY, {
+          toValue: 80, // Height of BalanceSection + margin
+          duration: 600,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        
+        // Balance section unfolds from top with vertical half-flip
+        Animated.sequence([
+          // Small delay to start unfolding slightly after holdings begin moving
+          Animated.delay(100),
+          Animated.parallel([
+            // Smooth opacity fade-in
+            Animated.timing(balanceSectionOpacity, {
+              toValue: 1,
+              duration: 500,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+            // Gentle scale animation
+            Animated.timing(balanceSectionScale, {
+              toValue: 1,
+              duration: 600,
+              easing: Easing.out(Easing.back(1.1)),
+              useNativeDriver: true,
+            }),
+            // Vertical half-flip (unfold from top)
+            Animated.timing(balanceSectionRotateX, {
+              toValue: 0,
+              duration: 600,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            // Y-translation for smooth entrance
+            Animated.timing(balanceSectionTranslateY, {
+              toValue: 0,
+              duration: 500,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ])
+        ])
+      ]).start();
+    } else if (!showBalanceSection && shouldShowBalanceSection) {
+      // Account was removed - trigger smooth exit animation
+      Animated.parallel([
+        // Balance section folds back up
+        Animated.timing(balanceSectionOpacity, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(balanceSectionScale, {
+          toValue: 0.95,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(balanceSectionRotateX, {
+          toValue: 90,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(balanceSectionTranslateY, {
+          toValue: -10,
+          duration: 300,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        // Holdings content moves back up
+        Animated.timing(holdingsContentTranslateY, {
+          toValue: 0,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setShouldShowBalanceSection(false);
+        // Reset to initial state for next animation
+        balanceSectionOpacity.setValue(0.5);
+        balanceSectionRotateX.setValue(90);
+        balanceSectionScale.setValue(0.95);
+        balanceSectionTranslateY.setValue(-10);
+      });
+    }
+  }, [showBalanceSection, shouldShowBalanceSection, balanceSectionOpacity, balanceSectionScale, balanceSectionRotateX, balanceSectionTranslateY, holdingsContentTranslateY]);
+
   // Memoize the tab animation effect
   useEffect(() => {
     if (containerWidth > 0) {
@@ -345,6 +457,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             tension: 100,
             friction: 8,
           }),
+          // BalanceSection animations are now handled internally
         ]).start(() => {
           isTabSwitching.current = false;
         });
@@ -375,12 +488,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             tension: 100,
             friction: 8,
           }),
+          // BalanceSection animations are now handled internally
         ]).start(() => {
           isTabSwitching.current = false;
         });
       }
     }
-  }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, isGestureActive]);
+  }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, shouldShowBalanceSection, isGestureActive]);
+
+  // NEW: Track gesture progress for BalanceSection
+  const [gestureProgress, setGestureProgress] = useState(0);
+  const balanceSectionRef = useRef<BalanceSectionRef>(null);
 
   // Pan gesture handler for smooth cross-fade
   const onGestureEvent = useCallback((event: any) => {
@@ -403,6 +521,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       if (translationX > 0) {
         progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
       }
+    }
+
+    // Update gesture progress for BalanceSection (fallback)
+    setGestureProgress(progress);
+
+    // NEW: Direct update to BalanceSection for maximum responsiveness
+    if (balanceSectionRef.current) {
+      balanceSectionRef.current.updateGesture(progress, activeTab);
     }
 
     // ✅ REMOVED: Artificial damping for fast swipes - let gestures be natural and responsive
@@ -430,6 +556,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       setIsGestureActive(true);
     } else if (state === State.END || state === State.CANCELLED || state === State.FAILED) {
       setIsGestureActive(false);
+      setGestureProgress(0); // Reset gesture progress
 
       // Note: activeOffsetX already ensures we only get substantial gestures > 35px
 
@@ -493,6 +620,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               tension: 120,
               friction: 8,
             }),
+            // BalanceSection restore animations are now handled internally
           ]).start();
         } else {
           Animated.parallel([
@@ -520,11 +648,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               tension: 120,
               friction: 8,
             }),
+            // BalanceSection restore animations are now handled internally
           ]).start();
         }
       }
     }
-  }, [activeTab, setActiveTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide]);
+  }, [activeTab, setActiveTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, shouldShowBalanceSection]);
 
   const panGestureHandler = useMemo(() => ({
     onGestureEvent,
@@ -540,7 +669,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Cross-fade animated styles with subtle slide
   const holdingsContentStyle = useMemo(() => ({
     opacity: holdingsOpacity,
-    transform: [{ translateX: holdingsSlide }],
+    transform: [
+      { translateX: holdingsSlide }, 
+      // FIXED: Always apply balance section spacing for holdings since balance section appears on both tabs
+      { translateY: shouldShowBalanceSection ? holdingsContentTranslateY : 0 }
+    ],
     position: 'absolute' as const,
     top: 0,
     left: 0,
@@ -548,11 +681,32 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     bottom: 0,
     zIndex: activeTab === 'holdings' ? 10 : 1, // Ensure active tab is on top
     pointerEvents: (activeTab === 'holdings' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
-  }), [holdingsOpacity, holdingsSlide, activeTab, isGestureActive]);
+  }), [holdingsOpacity, holdingsSlide, holdingsContentTranslateY, activeTab, isGestureActive, shouldShowBalanceSection]);
+
+  // NEW: BalanceSection animated style with vertical half-flip effect
+  const balanceSectionStyle = useMemo(() => ({
+    opacity: balanceSectionOpacity, // Entrance/exit opacity only - tab switching handled internally
+    backgroundColor: 'transparent', // Maintain transparent background during animation
+    transformOrigin: 'top center', // Flip from top edge
+    backfaceVisibility: 'hidden' as const, // Hide back face during rotation
+    transform: [
+      { perspective: 1000 }, // Add perspective for 3D depth
+      { scale: balanceSectionScale },
+      { rotateX: balanceSectionRotateX.interpolate({
+        inputRange: [0, 90],
+        outputRange: ['0deg', '90deg']
+      }) },
+      { translateY: balanceSectionTranslateY }
+    ],
+  }), [balanceSectionOpacity, balanceSectionScale, balanceSectionRotateX, balanceSectionTranslateY]);
 
   const perpsContentStyle = useMemo(() => ({
     opacity: perpsOpacity,
-    transform: [{ translateX: perpsSlide }],
+    transform: [
+      { translateX: perpsSlide }, 
+      // FIXED: Apply balance section spacing when balance section is visible (affects both tabs)
+      { translateY: shouldShowBalanceSection ? holdingsContentTranslateY : 0 }
+    ],
     position: 'absolute' as const,
     top: 0,
     left: 0,
@@ -560,7 +714,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     bottom: 0,
     zIndex: activeTab === 'perps' ? 10 : 1, // Ensure active tab is on top
     pointerEvents: (activeTab === 'perps' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
-  }), [perpsOpacity, perpsSlide, activeTab, isGestureActive]);
+  }), [perpsOpacity, perpsSlide, holdingsContentTranslateY, activeTab, isGestureActive, shouldShowBalanceSection]);
 
   // Memoize the layout handler
   const handleLayout = useCallback((event: any) => {
@@ -798,7 +952,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               styles.tabText,
               activeTab === 'perps' && styles.activeTabText,
             ]}>
-            Open Positions
+            Perps Account
           </Text>
         </TouchableOpacity>
       </View>
@@ -816,56 +970,52 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         enabled={true}
       >
         <View style={{ flex: 1, position: 'relative' }}>
+          {/* Conditional BalanceSection - Only when user has drift account */}
+          {shouldShowBalanceSection && (
+            <Animated.View style={[{ 
+              position: 'absolute', 
+              top: 0, 
+              left: 0, 
+              right: 0, 
+              zIndex: 20,
+              backgroundColor: 'transparent', // Ensure no white background from container
+              overflow: 'hidden' as const // Clip any white edges during rotation
+            }, balanceSectionStyle]}>
+              <BalanceSection
+                ref={balanceSectionRef}
+                activeTab={activeTab}
+                spotBalance={spotBalance}
+                perpBalance={perpBalance}
+                availableCollateral={driftAvailableCollateral}
+                isLoading={balanceSectionLoading}
+                onTransferToSpot={onTransferToSpot}
+                // Smart conditional props
+                hasDriftUserAccount={hasDriftUserAccount}
+                onTransferToPerps={
+                  hasDriftUserAccount ? onDriftDeposit : undefined
+                }
+                onCreateAccount={
+                  !hasDriftUserAccount ? onCreateAccount : undefined
+                }
+                isCreatingAccount={isCreatingAccount}
+                accountCreationStep={accountCreationStep}
+                solBalance={solBalance}
+                driftServiceReady={driftServiceReady}
+                // NEW: Gesture support props
+                isGestureActive={isGestureActive}
+                gestureProgress={gestureProgress}
+              />
+            </Animated.View>
+          )}
+
           {/* Holdings Tab Content - Cross-fade */}
           <Animated.View style={holdingsContentStyle}>
-            {/* Holdings Balance Section */}
-            <BalanceSection
-              activeTab="holdings"
-              spotBalance={spotBalance}
-              perpBalance={perpBalance}
-              availableCollateral={driftAvailableCollateral}
-              isLoading={balanceSectionLoading}
-              onTransferToSpot={onTransferToSpot}
-              // Smart conditional props for holdings tab
-              hasDriftUserAccount={hasDriftUserAccount}
-              onTransferToPerps={
-                hasDriftUserAccount ? onDriftDeposit : undefined
-              }
-              onCreateAccount={
-                !hasDriftUserAccount ? onCreateAccount : undefined
-              }
-              isCreatingAccount={isCreatingAccount}
-              accountCreationStep={accountCreationStep}
-              solBalance={solBalance}
-              driftServiceReady={driftServiceReady}
-            />
             {/* Holdings Content */}
             {holdingsContent}
           </Animated.View>
 
           {/* Perps Tab Content - Cross-fade */}
           <Animated.View style={perpsContentStyle}>
-            {/* Perps Balance Section */}
-            <BalanceSection
-              activeTab="perps"
-              spotBalance={spotBalance}
-              perpBalance={perpBalance}
-              availableCollateral={driftAvailableCollateral}
-              isLoading={balanceSectionLoading}
-              onTransferToSpot={onTransferToSpot}
-              // Smart conditional props for perps tab
-              hasDriftUserAccount={hasDriftUserAccount}
-              onTransferToPerps={
-                hasDriftUserAccount ? onDriftDeposit : undefined
-              }
-              onCreateAccount={
-                !hasDriftUserAccount ? onCreateAccount : undefined
-              }
-              isCreatingAccount={isCreatingAccount}
-              accountCreationStep={accountCreationStep}
-              solBalance={solBalance}
-              driftServiceReady={driftServiceReady}
-            />
             {/* Perps Content */}
             {perpsTabContent}
           </Animated.View>
@@ -874,48 +1024,56 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           <View style={{ opacity: 0, pointerEvents: 'none', position: 'relative', zIndex: -1 }}>
             {activeTab === 'holdings' ? (
               <>
-                <BalanceSection
-                  activeTab="holdings"
-                  spotBalance={spotBalance}
-                  perpBalance={perpBalance}
-                  availableCollateral={driftAvailableCollateral}
-                  isLoading={balanceSectionLoading}
-                  onTransferToSpot={onTransferToSpot}
-                  hasDriftUserAccount={hasDriftUserAccount}
-                  onTransferToPerps={
-                    hasDriftUserAccount ? onDriftDeposit : undefined
-                  }
-                  onCreateAccount={
-                    !hasDriftUserAccount ? onCreateAccount : undefined
-                  }
-                  isCreatingAccount={isCreatingAccount}
-                  accountCreationStep={accountCreationStep}
-                  solBalance={solBalance}
-                  driftServiceReady={driftServiceReady}
-                />
+                {shouldShowBalanceSection && (
+                  <BalanceSection
+                    activeTab="holdings"
+                    spotBalance={spotBalance}
+                    perpBalance={perpBalance}
+                    availableCollateral={driftAvailableCollateral}
+                    isLoading={balanceSectionLoading}
+                    onTransferToSpot={onTransferToSpot}
+                    hasDriftUserAccount={hasDriftUserAccount}
+                    onTransferToPerps={
+                      hasDriftUserAccount ? onDriftDeposit : undefined
+                    }
+                    onCreateAccount={
+                      !hasDriftUserAccount ? onCreateAccount : undefined
+                    }
+                    isCreatingAccount={isCreatingAccount}
+                    accountCreationStep={accountCreationStep}
+                    solBalance={solBalance}
+                    driftServiceReady={driftServiceReady}
+                    isGestureActive={false}
+                    gestureProgress={0}
+                  />
+                )}
                 {holdingsContent}
               </>
             ) : (
               <>
-                <BalanceSection
-                  activeTab="perps"
-                  spotBalance={spotBalance}
-                  perpBalance={perpBalance}
-                  availableCollateral={driftAvailableCollateral}
-                  isLoading={balanceSectionLoading}
-                  onTransferToSpot={onTransferToSpot}
-                  hasDriftUserAccount={hasDriftUserAccount}
-                  onTransferToPerps={
-                    hasDriftUserAccount ? onDriftDeposit : undefined
-                  }
-                  onCreateAccount={
-                    !hasDriftUserAccount ? onCreateAccount : undefined
-                  }
-                  isCreatingAccount={isCreatingAccount}
-                  accountCreationStep={accountCreationStep}
-                  solBalance={solBalance}
-                  driftServiceReady={driftServiceReady}
-                />
+                {shouldShowBalanceSection && (
+                  <BalanceSection
+                    activeTab="perps"
+                    spotBalance={spotBalance}
+                    perpBalance={perpBalance}
+                    availableCollateral={driftAvailableCollateral}
+                    isLoading={balanceSectionLoading}
+                    onTransferToSpot={onTransferToSpot}
+                    hasDriftUserAccount={hasDriftUserAccount}
+                    onTransferToPerps={
+                      hasDriftUserAccount ? onDriftDeposit : undefined
+                    }
+                    onCreateAccount={
+                      !hasDriftUserAccount ? onCreateAccount : undefined
+                    }
+                    isCreatingAccount={isCreatingAccount}
+                    accountCreationStep={accountCreationStep}
+                    solBalance={solBalance}
+                    driftServiceReady={driftServiceReady}
+                    isGestureActive={false}
+                    gestureProgress={0}
+                  />
+                )}
                 {perpsTabContent}
               </>
             )}

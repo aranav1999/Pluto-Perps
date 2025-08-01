@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useRef, useEffect, useImperativeHandle, forwardRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -21,9 +21,17 @@ interface BalanceSectionProps {
     accountCreationStep?: string;
     solBalance?: number;
     driftServiceReady?: boolean;
+    // NEW: Gesture support props
+    isGestureActive?: boolean;
+    gestureProgress?: number;
 }
 
-export function BalanceSection({
+// NEW: Ref interface for direct gesture control
+export interface BalanceSectionRef {
+    updateGesture: (progress: number, activeTab: 'holdings' | 'perps') => void;
+}
+
+export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>(({
     activeTab,
     spotBalance,
     perpBalance,
@@ -38,7 +46,99 @@ export function BalanceSection({
     accountCreationStep,
     solBalance = 0,
     driftServiceReady,
-}: BalanceSectionProps) {
+    // NEW: Gesture support props
+    isGestureActive = false,
+    gestureProgress = 0,
+}, ref) => {
+    // Cross-dissolve animation states - match main content values
+    const holdingsOpacity = useRef(new Animated.Value(activeTab === 'holdings' ? 1 : 0)).current;
+    const perpsOpacity = useRef(new Animated.Value(activeTab === 'perps' ? 1 : 0)).current;
+    const holdingsSlide = useRef(new Animated.Value(activeTab === 'holdings' ? 0 : -20)).current; // Match main content
+    const perpsSlide = useRef(new Animated.Value(activeTab === 'perps' ? 0 : 20)).current; // Match main content
+
+    // NEW: Imperative handle for direct gesture control (maximum responsiveness)
+    useImperativeHandle(ref, () => ({
+        updateGesture: (progress: number, currentTab: 'holdings' | 'perps') => {
+            // Direct setValue calls for maximum responsiveness - matches main content exactly
+            if (currentTab === 'holdings') {
+                // Transitioning from holdings to perps
+                holdingsOpacity.setValue(1 - progress);
+                perpsOpacity.setValue(progress);
+                holdingsSlide.setValue(-progress * 15);
+                perpsSlide.setValue(20 - (progress * 20));
+            } else {
+                // Transitioning from perps to holdings
+                perpsOpacity.setValue(1 - progress);
+                holdingsOpacity.setValue(progress);
+                perpsSlide.setValue(progress * 15);
+                holdingsSlide.setValue(-20 + (progress * 20));
+            }
+        },
+    }), [holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide]);
+
+    // Note: Real-time gesture interactions are now handled via ref.updateGesture() for maximum responsiveness
+
+    // Animate between tabs with cross-dissolve (when not gesturing)
+    useEffect(() => {
+        if (!isGestureActive) {
+            if (activeTab === 'holdings') {
+                Animated.parallel([
+                    Animated.spring(holdingsOpacity, {
+                        toValue: 1,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(perpsOpacity, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(holdingsSlide, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(perpsSlide, {
+                        toValue: 20, // Match main content
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                ]).start();
+            } else {
+                Animated.parallel([
+                    Animated.spring(holdingsOpacity, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(perpsOpacity, {
+                        toValue: 1,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(holdingsSlide, {
+                        toValue: -20, // Match main content
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                    Animated.spring(perpsSlide, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        tension: 100,
+                        friction: 8,
+                    }),
+                ]).start();
+            }
+        }
+    }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, isGestureActive]);
+
     // Show shimmer when truly loading (no cached data available) OR when drift service is initializing for perps tab
     const showShimmer = (isLoading && spotBalance === 0 && availableCollateral === 0) || 
                        (activeTab === 'perps' && !driftServiceReady);
@@ -110,81 +210,124 @@ export function BalanceSection({
         <View style={styles.container}>
             <View style={styles.balanceCard}>
                 <BlurView intensity={10} style={styles.blurView} />
-                <View style={styles.balanceContent}>
-                    <View style={styles.balanceInfo}>
-                        <Text style={styles.balanceLabel}>
-                            {activeTab === 'holdings' ? 'Spot Holdings' : 'Perps Balance'}
-                        </Text>
-                        <Text style={styles.balanceAmount}>
-                            {activeTab === 'holdings'
-                                ? `$${spotBalance.toFixed(2)}`
-                                : `$${availableCollateral.toFixed(2)}`
-                            }
-                        </Text>
+                
+                {/* Cross-fade content container */}
+                <View style={styles.contentContainer}>
+                    {/* Invisible height reference - maintains original height */}
+                    <View style={[styles.balanceContent, { opacity: 0 }]}>
+                        <View style={styles.balanceInfo}>
+                            <Text style={styles.balanceLabel}>
+                                {activeTab === 'holdings' ? 'Spot Holdings' : 'Perps Balance'}
+                            </Text>
+                            <Text style={styles.balanceAmount}>
+                                {activeTab === 'holdings'
+                                    ? `$${spotBalance.toFixed(2)}`
+                                    : `$${availableCollateral.toFixed(2)}`
+                                }
+                            </Text>
+                        </View>
+                        {/* Invisible button placeholder */}
+                        <View style={styles.transferButton}>
+                            <Text style={styles.transferButtonText}>Reference Height</Text>
+                        </View>
                     </View>
 
-                    {/* Smart button rendering based on tab and account status */}
-                    {activeTab === 'holdings' ? (
-                        // Smart holdings tab button - create account or transfer based on account status
-                        !driftServiceReady ? (
-                            <Shimmer width={120} height={20} borderRadius={10} />
-                        ) : hasDriftUserAccount && onTransferToPerps ? (
-                            <TouchableOpacity
-                                style={styles.transferButton}
-                                onPress={onTransferToPerps}
-                            >
-                                <Icons.arrowRIght width={12} height={12} color="#3AC1E1" />
-                                <Text style={styles.transferButtonText}>Deposit to Perps</Text>
-                            </TouchableOpacity>
-                        ) : solBalance < 0.035 ? (
-                            <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
-                                <Text style={[styles.transferButtonText, styles.warningText]}>
-                                    Need 0.035 SOL for Account
-                                </Text>
-                            </TouchableOpacity>
-                        ) : onCreateAccount ? (
-                            <TouchableOpacity 
-                                style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
-                                onPress={onCreateAccount}
-                                disabled={isCreatingAccount}
-                            >
-                                {isCreatingAccount ? (
-                                    <>
-                                        <ActivityIndicator size="small" color={COLORS.white} />
-                                        <Text style={styles.transferButtonText}>
-                                            {accountCreationStep || 'Creating Account...'}
-                                        </Text>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Text style={styles.transferButtonText}>Create Perps Account</Text>
-                                    </>
-                                )}
-                            </TouchableOpacity>
-                        ) : null
-                    ) : activeTab === 'perps' ? (
-                        hasDriftUserAccount && onTransferToSpot ? (
-                            <TouchableOpacity
-                                style={styles.transferButton}
-                                onPress={onTransferToSpot}
-                            >
-                                <Icons.arrowRIght 
-                                    width={12} 
-                                    height={12} 
-                                    color="#3AC1E1" 
-                                    style={styles.rotatedArrow} 
-                                />
-                                <Text style={styles.transferButtonText}>Transfer to Spot</Text>
-                            </TouchableOpacity>
-                        ) : (
-                            renderPerpsButton()
-                        )
-                    ) : null}
+                    {/* Holdings Content - Animated */}
+                    <Animated.View style={[
+                        styles.animatedContent,
+                        {
+                            opacity: holdingsOpacity,
+                            transform: [{ translateX: holdingsSlide }],
+                            zIndex: activeTab === 'holdings' ? 10 : 1,
+                        }
+                    ]}>
+                        <View style={styles.balanceContent}>
+                            <View style={styles.balanceInfo}>
+                                <Text style={styles.balanceLabel}>Spot Holdings</Text>
+                                <Text style={styles.balanceAmount}>${spotBalance.toFixed(2)}</Text>
+                            </View>
+                            
+                            {/* Holdings Button */}
+                            {!driftServiceReady ? (
+                                <Shimmer width={120} height={20} borderRadius={10} />
+                            ) : hasDriftUserAccount && onTransferToPerps ? (
+                                <TouchableOpacity
+                                    style={styles.transferButton}
+                                    onPress={onTransferToPerps}
+                                >
+                                    <Icons.arrowRIght width={12} height={12} color="#3AC1E1" />
+                                    <Text style={styles.transferButtonText}>Deposit to Perps</Text>
+                                </TouchableOpacity>
+                            ) : solBalance < 0.035 ? (
+                                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
+                                    <Text style={[styles.transferButtonText, styles.warningText]}>
+                                        Need 0.035 SOL for Account
+                                    </Text>
+                                </TouchableOpacity>
+                            ) : onCreateAccount ? (
+                                <TouchableOpacity 
+                                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
+                                    onPress={onCreateAccount}
+                                    disabled={isCreatingAccount}
+                                >
+                                    {isCreatingAccount ? (
+                                        <>
+                                            <ActivityIndicator size="small" color={COLORS.white} />
+                                            <Text style={styles.transferButtonText}>
+                                                {accountCreationStep || 'Creating Account...'}
+                                            </Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
+                                        </>
+                                    )}
+                                </TouchableOpacity>
+                            ) : null}
+                        </View>
+                    </Animated.View>
+
+                    {/* Perps Content - Animated */}
+                    <Animated.View style={[
+                        styles.animatedContent,
+                        {
+                            opacity: perpsOpacity,
+                            transform: [{ translateX: perpsSlide }],
+                            zIndex: activeTab === 'perps' ? 10 : 1,
+                        }
+                    ]}>
+                        <View style={styles.balanceContent}>
+                            <View style={styles.balanceInfo}>
+                                <Text style={styles.balanceLabel}>Perps Balance</Text>
+                                <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
+                            </View>
+                            
+                            {/* Perps Button */}
+                            {hasDriftUserAccount && onTransferToSpot ? (
+                                <TouchableOpacity
+                                    style={styles.transferButton}
+                                    onPress={onTransferToSpot}
+                                >
+                                    <Icons.arrowRIght 
+                                        width={12} 
+                                        height={12} 
+                                        color="#3AC1E1" 
+                                        style={styles.rotatedArrow} 
+                                    />
+                                    <Text style={styles.transferButtonText}>Transfer to Spot</Text>
+                                </TouchableOpacity>
+                            ) : (
+                                renderPerpsButton()
+                            )}
+                        </View>
+                    </Animated.View>
                 </View>
             </View>
         </View>
     );
-}
+});
+
+BalanceSection.displayName = 'BalanceSection';
 
 const styles = StyleSheet.create({
     container: {
@@ -193,7 +336,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 0,
     },
     balanceCard: {
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        backgroundColor: 'rgba(12, 16, 26, 0.3)',
         borderRadius: 16,
         paddingVertical: 12,
         paddingHorizontal: 16,
@@ -205,6 +348,17 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.2,
         shadowRadius: 24,
         elevation: 12,
+    },
+    // NEW: Cross-fade content container with proper height
+    contentContainer: {
+        position: 'relative',
+    },
+    animatedContent: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
     },
     balanceContent: {
         flexDirection: 'row',

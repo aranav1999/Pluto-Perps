@@ -228,6 +228,7 @@ export const styles = StyleSheet.create({
     borderRadius: 0,
   },
   tokensContainer: {
+    marginTop: 16,
     borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
