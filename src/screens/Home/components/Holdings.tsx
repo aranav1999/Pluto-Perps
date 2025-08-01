@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useFocusEffect } from '@react-navigation/native';
 import LottieView from 'lottie-react-native';
 import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
 import { BalanceSection, BalanceSectionRef } from './BalanceSection';
@@ -590,6 +591,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
 
       if (shouldSwitchTab) {
+        // Add haptic feedback for gesture-based tab switching
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         // Switch tab - cross-fade will be handled by useEffect
         setActiveTab(newTab);
       } else {
@@ -935,7 +938,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}
-          onPress={() => setActiveTab('holdings')}>
+          onPress={() => {
+            if (activeTab !== 'holdings') {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }
+            setActiveTab('holdings');
+          }}>
           <Text
             style={[
               styles.tabText,
@@ -946,7 +954,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.tab}
-          onPress={() => setActiveTab('perps')}>
+          onPress={() => {
+            if (activeTab !== 'perps') {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }
+            setActiveTab('perps');
+          }}>
           <Text
             style={[
               styles.tabText,
