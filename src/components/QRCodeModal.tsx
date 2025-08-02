@@ -10,6 +10,7 @@ import {
     StatusBar,
     Share,
     Alert,
+    Image,
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +20,7 @@ import * as Clipboard from 'expo-clipboard';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import meanPlutoLogo from '@/assets/images/mean_pluto.png';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
@@ -309,19 +311,26 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                             <View style={styles.qrWrapper}>
                                 <QRCode
                                     data={walletAddress}
-                                    style={{
-                                        backgroundColor: COLORS.white,
-                                        padding: 8,
+                                    style={{ backgroundColor: 'transparent' }}
+                                    pieceSize={8}
+                                    pieceBorderRadius={4}
+                                    color={COLORS.white}
+                                    logo={{
+                                        hidePieces: true,
+                                        padding: 10,
+                                        scale: 0.25,
+                                        uri: Image.resolveAssetSource(meanPlutoLogo).uri,
                                     }}
-                                    pieceSize={6}
-                                    pieceBorderRadius={0}
-                                    isPiecesGlued={true}
-                                    color={COLORS.black}
+                                    outerEyesOptions={{
+                                        borderRadius: 18,
+                                        color: COLORS.white,
+                                    }}
+                                    innerEyesOptions={{
+                                        borderRadius: 12,
+                                        color: COLORS.white,
+                                    }}
                                 />
                             </View>
-
-                            {/* Glow effect */}
-                            <View style={styles.qrGlow} />
                         </Animated.View>
 
                         <Text style={styles.qrDescription}>
@@ -363,7 +372,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                                 opacity: copyIconOpacity,
                                                 transform: [
                                                     { scale: copyIconScale },
-                                                    { 
+                                                    {
                                                         rotate: copyIconRotation.interpolate({
                                                             inputRange: [0, 1, 2],
                                                             outputRange: ['0deg', '180deg', '360deg']
@@ -379,7 +388,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                                 opacity: checkIconOpacity,
                                                 transform: [
                                                     { scale: checkIconScale },
-                                                    { 
+                                                    {
                                                         rotate: checkIconRotation.interpolate({
                                                             inputRange: [0, 1, 2],
                                                             outputRange: ['0deg', '360deg', '720deg']
@@ -471,29 +480,20 @@ const styles = StyleSheet.create({
         marginBottom: 16,
     },
     qrWrapper: {
-        backgroundColor: COLORS.white,
         overflow: 'hidden',
-        width: 240,
-        height: 240,
+        width: 320,
+        height: 320,
         justifyContent: 'center',
         alignItems: 'center',
-        shadowColor: COLORS.black,
-        shadowOffset: {
-            width: 0,
-            height: 8,
-        },
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
-        elevation: 12,
     },
     qrGlow: {
         position: 'absolute',
         top: -8,
         left: -8,
-        right: -8,
-        bottom: -8,
-        backgroundColor: COLORS.brandPrimary,
-        opacity: 0.08,
+        width: 336,
+        height: 336,
+        borderRadius: 168,
+        backgroundColor: 'rgba(30, 35, 43, 0.2)',
         zIndex: -1,
     },
     qrDescription: {
