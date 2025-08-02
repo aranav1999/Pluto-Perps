@@ -1339,7 +1339,7 @@ export const styles = StyleSheet.create({
     borderRadius: 20,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: COLORS.borderDarkColor,
     marginTop: 10,
   },
   noPositionsImage: {

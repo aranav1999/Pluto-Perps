@@ -5,7 +5,7 @@ import TYPOGRAPHY from '@/assets/typography';
 const styles = StyleSheet.create({
   controlsContainer: {
     padding: 16,
-    paddingTop: 12, 
+    paddingTop: 12,
     paddingBottom: 16,
   },
   // Compact Header Styles
@@ -38,11 +38,6 @@ const styles = StyleSheet.create({
   balanceAmountClickable: {
     color: COLORS.brandPrimary,
   },
-  // Sophisticated loading states
-  shimmerContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   shimmerBalance: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -61,6 +56,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   shimmerBase: {
     position: 'absolute',
@@ -78,7 +75,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: '100%',
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    transform: [{ skewX: '-20deg' }],
+    transform: [{skewX: '-20deg'}],
   },
   syncingContainer: {
     flexDirection: 'row',
@@ -206,7 +203,7 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   placeholderText: {
-    color: COLORS.greyMid,
+    color: COLORS.errorRed,
     fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
@@ -539,7 +536,7 @@ const styles = StyleSheet.create({
     borderRadius: 50,
   },
   liquidGlow: {
-    transform: [{ scale: 1.2 }],
+    transform: [{scale: 1.2}],
     opacity: 0.6,
   },
   liquidOverlay: {
