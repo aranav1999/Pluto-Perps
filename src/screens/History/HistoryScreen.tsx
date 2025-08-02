@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { SafeAreaView, StyleSheet, View, Animated, Text, TouchableOpacity } from 'react-native';
+import { SafeAreaView, View, Animated, Text, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -21,6 +21,8 @@ import DepositModal from '@/screens/perps/components/DepositModal/DepositModal';
 import { selectHasDriftUserAccount, selectIsDriftServiceReady } from '@/shared/state/driftService/selectors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import Icons from '@/assets/svgs';
+import { styles } from './styles';
+import EmptyState from './components/EmptyState';
 
 // Animated skeleton item component
 const SkeletonItem = ({ index }: { index: number }) => {
@@ -530,6 +532,10 @@ export default function HistoryScreen() {
   const error = activeTab === 'Wallet' ? walletError : perpError;
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
 
+  // Check if we should show empty state for each tab
+  const shouldShowWalletEmptyState = !loadingWallet && walletActions.length === 0 && !refreshing;
+  const shouldShowPerpsEmptyState = !perpLoading && perpActions.length === 0 && !refreshing && !shouldShowCreateAccountButton && !shouldShowDepositButton;
+
   console.log('🔍 Render state:', {
     activeTab,
     loading,
@@ -562,14 +568,18 @@ export default function HistoryScreen() {
 
       {shouldShowSkeleton ? (
         <HistorySkeleton />
+      ) : activeTab === 'Wallet' && shouldShowWalletEmptyState ? (
+        <EmptyState activeTab={activeTab} />
+      ) : activeTab === 'Perps' && shouldShowPerpsEmptyState ? (
+        <EmptyState activeTab={activeTab} />
       ) : activeTab === 'Perps' && (shouldShowCreateAccountButton || shouldShowDepositButton) ? (
-        <View style={styles.emptyStateContainer}>
-          <View style={styles.emptyStateContent}>
-            <GraphIcon width={64} height={64} color={'white'} style={styles.emptyStateIcon} />
-            <Text style={styles.emptyStateTitle}>
+        <View style={styles.perpsEmptyStateContainer}>
+          <View style={styles.perpsEmptyStateContent}>
+            <GraphIcon width={64} height={64} color={'white'} style={styles.perpsEmptyStateIcon} />
+            <Text style={styles.perpsEmptyStateTitle}>
               {shouldShowCreateAccountButton ? 'No Perps Account' : 'No Perps Balance'}
             </Text>
-            <Text style={styles.emptyStateDescription}>
+            <Text style={styles.perpsEmptyStateDescription}>
               {shouldShowCreateAccountButton 
                 ? 'Create a perps account to start trading perpetuals and view your trade history.'
                 : 'Deposit funds to your perps account to start trading and view your trade history.'
@@ -644,147 +654,4 @@ export default function HistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginTop: 55,
-    marginBottom: 15,
-    gap: 3,
-  },
-  tab: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-  },
-  activeTab: {
-    backgroundColor: COLORS.lighterBackground,
-  },
-  inactiveTab: {
-    backgroundColor: 'transparent',
-  },
-  tabIcon: {
-    marginRight: 8,
-  },
-  tabText: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    color: COLORS.greyMid,
-  },
-  activeTabText: {
-    color: COLORS.brandPrimary,
-    fontWeight: TYPOGRAPHY.weights.bold,
-  },
-  skeletonContainer: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    paddingTop: 2, 
-  },
-  skeletonItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
-    padding: 16,
-    marginVertical: 6,
-  },
-  skeletonIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.greyBorderdark,
-    marginRight: 14,
-  },
-  skeletonContent: {
-    flex: 1,
-    marginRight: 8,
-  },
-  skeletonTitle: {
-    width: '70%',
-    height: 16,
-    backgroundColor: COLORS.greyBorderdark,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  skeletonSubtitle: {
-    width: '40%',
-    height: 12,
-    backgroundColor: COLORS.greyBorderdark,
-    borderRadius: 6,
-  },
-  skeletonAmount: {
-    alignItems: 'flex-end',
-  },
-  skeletonAmountText: {
-    width: 60,
-    height: 16,
-    backgroundColor: COLORS.greyBorderdark,
-    borderRadius: 8,
-    marginBottom: 4,
-  },
-  skeletonSymbol: {
-    width: 30,
-    height: 12,
-    backgroundColor: COLORS.greyBorderdark,
-    borderRadius: 6,
-  },
-  emptyStateContainer: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 60,
-  },
-  emptyStateContent: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    maxHeight: 400,
-  },
-  emptyStateIcon: {
-    marginBottom: 24,
-    opacity: 0.6,
-  },
-  emptyStateTitle: {
-    fontSize: 24,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  emptyStateDescription: {
-    fontSize: 16,
-    color: COLORS.greyMid,
-    textAlign: 'center',
-    lineHeight: 24,
-    marginBottom: 32,
-    paddingHorizontal: 16,
-  },
-  actionButton: {
-    backgroundColor: COLORS.brandPrimary,
-    paddingVertical: 16,
-    paddingHorizontal: 32,
-    borderRadius: 16,
-    shadowColor: COLORS.brandPrimary,
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  actionButtonText: {
-    color: COLORS.background,
-    fontSize: 16,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    textAlign: 'center',
-  },
-}); 
+ 
