@@ -28,7 +28,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
+import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -143,13 +144,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ FIXED: Use proper drift service state selectors
   const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
   const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
+  
+  // ✅ NEW: Get server-side account status (source of truth for UI)
+  const serverHasAccount = useAppSelector(selectServerDriftAccountStatus);
 
-  // ✅ CONSERVATIVE APPROACH: Only trust Redux state for account status
-  // This prevents the "Create Account" button from disappearing incorrectly
-  // when drift service is available but user doesn't actually have an account
-
-  // NEW: Determine if BalanceSection should be shown (only when user has drift account)
-  const showBalanceSection = hasDriftUserAccount && driftServiceReady;
+  // ✅ CENTRALIZED: BalanceSection visibility based ONLY on server API response
+  // This ensures BalanceSection only appears when our server confirms account existence
+  const showBalanceSection = useAppSelector(selectShouldShowBalanceSection);
 
   // Get balance refresh functions
   const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
@@ -178,11 +179,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     positionCount
   } = usePerpsPositions();
 
-  // Simple shimmer logic - show during drift initialization or while loading positions
-  const showPerpsTabSkeleton = activeTab === 'perps' && (
-    isDriftInitializing ||
-    (!driftServiceReady && (!positions || positions.length === 0))
-  );
+  // ✅ UPDATED: Only show skeleton during initial drift initialization, not for service readiness
+  // BalanceSection should appear regardless of drift service status (it handles its own loading)
+  const showPerpsTabSkeleton = activeTab === 'perps' && isDriftInitializing;
 
   // Show loading shimmer during initial fetch
   const showPositionsLoadingShimmer = activeTab === 'perps' &&
@@ -314,12 +313,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [activeTab, realPositionCount]);
 
-  // NEW: BalanceSection entrance animation with smooth vertical half-flip effect
+  // NEW: BalanceSection entrance animation trigger with 500ms delay
   useEffect(() => {
     if (showBalanceSection && !shouldShowBalanceSection) {
-      // Account just became available - trigger entrance animation
-      setShouldShowBalanceSection(true);
+      // Account just became available - trigger entrance animation with 500ms delay
+      const timer = setTimeout(() => {
+        setShouldShowBalanceSection(true);
+      }, 500); // 500ms delay for smoother user experience
 
+      return () => clearTimeout(timer);
+    }
+  }, [showBalanceSection, shouldShowBalanceSection]);
+
+  // NEW: BalanceSection entrance animation with smooth vertical half-flip effect
+  useEffect(() => {
+    if (showBalanceSection && shouldShowBalanceSection) {
       // Synchronized animation: balance section unfolds as holdings slide down
       Animated.parallel([
         // Holdings content slides down to make space
@@ -858,6 +866,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
         // Success
         setAccountCreationState({ isCreating: false, step: 'completed', error: null });
+
+        // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
+        if (walletAddress) {
+          console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
+          // 1. Optimistic update for instant UI feedback
+          dispatch(updateServerAccountStatus({ hasAccount: true, walletAddress }));
+          
+          // 2. Confirm with server (in background)
+          console.log('🌐 Holdings: Confirming account status with server...');
+          dispatch(fetchDriftAccountFromServer(walletAddress));
+        }
 
         // Show success toast
         showToast('Trading account created successfully! You can now deposit and trade.', false, true);

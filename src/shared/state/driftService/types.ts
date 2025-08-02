@@ -8,9 +8,17 @@ export interface DriftServiceState {
   isReady: boolean;
   isInitializing: boolean;
   
-  // User account status
+  // User account status (local drift client)
   hasUserAccount: boolean;
   hasSwiftAccount: boolean;
+  
+  // Server-side account status (persistent, source of truth for UI)
+  serverAccountStatus: {
+    hasAccount: boolean;
+    isLoading: boolean;
+    lastChecked: number | null;
+    error: string | null;
+  };
   
   // ✅ Account deletion tracking to prevent race conditions
   isDeletingAccount: boolean;

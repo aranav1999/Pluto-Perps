@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { DriftServiceState, DriftServiceStatus, InitializeDriftServicePayload } from './types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { fetchDriftAccountStatus } from '@/shared/services/driftAccountService';
 import { RootState } from '../store';
 
 // Constants
@@ -15,6 +16,13 @@ const initialState: DriftServiceState = {
   isInitializing: false,
   hasUserAccount: false,
   hasSwiftAccount: false,
+  // Server-side account status (source of truth for UI)
+  serverAccountStatus: {
+    hasAccount: false,
+    isLoading: false,
+    lastChecked: null,
+    error: null,
+  },
   // ✅ Account deletion tracking
   isDeletingAccount: false,
   deletionInProgress: {
@@ -139,6 +147,45 @@ export const cleanupDriftService = createAsyncThunk(
   }
 );
 
+// Async thunk to fetch drift account status from server
+export const fetchDriftAccountFromServer = createAsyncThunk(
+  'driftService/fetchAccountFromServer',
+  async (walletAddress: string, { rejectWithValue }) => {
+    try {
+      console.log('🌐 Fetching drift account status from server for:', walletAddress.substring(0, 8) + '...');
+      
+      const result = await fetchDriftAccountStatus(walletAddress);
+      
+      if (result.success) {
+        console.log('✅ Server account status fetched successfully:', {
+          hasAccount: result.hasAnyAccount,
+          walletAddress: walletAddress.substring(0, 8) + '...'
+        });
+        
+        return {
+          hasAccount: result.hasAnyAccount,
+          walletAddress,
+          timestamp: Date.now()
+        };
+      } else {
+        console.error('❌ Server returned error:', result.error);
+        return rejectWithValue({
+          message: result.error || 'Failed to fetch account status from server',
+          code: 'SERVER_ERROR',
+          timestamp: Date.now()
+        });
+      }
+    } catch (error: any) {
+      console.error('❌ Failed to fetch drift account from server:', error);
+      return rejectWithValue({
+        message: error.message || 'Network error while fetching account status',
+        code: 'NETWORK_ERROR',
+        timestamp: Date.now()
+      });
+    }
+  }
+);
+
 const driftServiceSlice = createSlice({
   name: 'driftService',
   initialState,
@@ -152,6 +199,18 @@ const driftServiceSlice = createSlice({
     updateUserAccountStatus: (state, action: PayloadAction<{ hasUserAccount: boolean; hasSwiftAccount: boolean }>) => {
       state.hasUserAccount = action.payload.hasUserAccount;
       state.hasSwiftAccount = action.payload.hasSwiftAccount;
+    },
+    
+    // ✅ NEW: Optimistically update server account status (for immediate UI feedback)
+    updateServerAccountStatus: (state, action: PayloadAction<{ hasAccount: boolean; walletAddress: string }>) => {
+      state.serverAccountStatus.hasAccount = action.payload.hasAccount;
+      state.serverAccountStatus.lastChecked = Date.now();
+      state.serverAccountStatus.error = null;
+      
+      console.log('✅ Optimistically updated server account status:', {
+        hasAccount: action.payload.hasAccount,
+        walletAddress: action.payload.walletAddress.substring(0, 8) + '...'
+      });
     },
     
     // Clear errors
@@ -288,12 +347,38 @@ const driftServiceSlice = createSlice({
         state.isInitializing = false;
         state.currentWallet = null;
       });
+      
+    // Fetch drift account status from server
+    builder
+      .addCase(fetchDriftAccountFromServer.pending, (state) => {
+        state.serverAccountStatus.isLoading = true;
+        state.serverAccountStatus.error = null;
+      })
+      .addCase(fetchDriftAccountFromServer.fulfilled, (state, action) => {
+        state.serverAccountStatus.isLoading = false;
+        state.serverAccountStatus.hasAccount = action.payload.hasAccount;
+        state.serverAccountStatus.lastChecked = action.payload.timestamp;
+        state.serverAccountStatus.error = null;
+        
+        console.log('✅ Server account status updated in Redux:', {
+          hasAccount: action.payload.hasAccount,
+          timestamp: action.payload.timestamp
+        });
+      })
+      .addCase(fetchDriftAccountFromServer.rejected, (state, action) => {
+        state.serverAccountStatus.isLoading = false;
+        const error = action.payload as any;
+        state.serverAccountStatus.error = error?.message || 'Failed to fetch account status';
+        
+        console.error('❌ Server account status fetch failed:', error?.message);
+      });
   }
 });
 
 export const {
   resetDriftService,
   updateUserAccountStatus,
+  updateServerAccountStatus,
   clearDriftServiceError,
   resetCircuitBreaker,
   forceSetReady,

@@ -31,7 +31,8 @@ import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
+import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -332,6 +333,14 @@ export default function HomeScreen() {
       return () => clearTimeout(timer);
     }
   }, [isInitialAppLoad, isInitialized, loading, perpBalanceLoading]);
+
+  // ✅ NEW: Fetch drift account status from server immediately when HomeScreen appears
+  React.useEffect(() => {
+    if (isInitialized && !loading && walletAddress) {
+      console.log('🌐 HomeScreen: HomeScreen loaded, immediately fetching drift account status from server for:', walletAddress.substring(0, 8) + '...');
+      dispatch(fetchDriftAccountFromServer(walletAddress));
+    }
+  }, [isInitialized, loading, walletAddress, dispatch]);
 
   // ✅ Use Redux values directly as single source of truth with safeguards
   const stableSpotBalance = typeof spotWalletValue === 'number' ? spotWalletValue : 0;
