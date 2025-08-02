@@ -533,8 +533,11 @@ export default function HistoryScreen() {
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
 
   // Check if we should show empty state for each tab
-  const shouldShowWalletEmptyState = !loadingWallet && walletActions.length === 0 && !refreshing;
-  const shouldShowPerpsEmptyState = !perpLoading && perpActions.length === 0 && !refreshing && !shouldShowCreateAccountButton && !shouldShowDepositButton;
+  // const shouldShowWalletEmptyState = !loadingWallet && walletActions.length === 0 && !refreshing;
+  // const shouldShowPerpsEmptyState = !perpLoading && perpActions.length === 0 && !refreshing && !shouldShowCreateAccountButton && !shouldShowDepositButton;
+  const shouldShowWalletEmptyState =true;
+  const shouldShowPerpsEmptyState =true
+
 
   console.log('🔍 Render state:', {
     activeTab,

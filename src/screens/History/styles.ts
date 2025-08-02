@@ -100,7 +100,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    bottom: 130,
+    paddingBottom: '70%',
   },
   emptyStateImage: {
     width: 70,
