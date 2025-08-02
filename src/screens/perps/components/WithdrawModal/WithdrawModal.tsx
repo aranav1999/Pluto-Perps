@@ -33,6 +33,12 @@ interface WithdrawModalProps {
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription?: string | null;
   clearWithdrawState?: () => void;
+  // ✅ NEW: Token-specific balances for proper display
+  tokenBalances?: {
+    SOL: number;
+    USDC: number;
+    SEND: number;
+  };
 }
 
 // Component for token icon with fallback colors
@@ -111,6 +117,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription,
   clearWithdrawState,
+  // ✅ NEW: Token-specific balances for proper display
+  tokenBalances,
 }) => {
   const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -280,13 +288,37 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
   // Function to format the withdraw amount for better UI display
   const formatWithdrawAmount = useCallback((amount: string): string => {
-    if (!amount || amount === '0') return '0';
+    if (!amount) return '0';
 
-    const numericAmount = parseFloat(amount);
+    // Handle special cases for user input preservation
+    if (amount === '.') return '0.';
+    if (amount === '0') return '0';
+
+    // If input starts with decimal point, add leading zero
+    let formattedAmount = amount;
+    if (amount.startsWith('.')) {
+      formattedAmount = '0' + amount;
+    }
+
+    // Remove leading zeros except for the one before decimal point
+    formattedAmount = formattedAmount.replace(/^0+(?=\d)/, '');
+    if (formattedAmount.startsWith('.')) {
+      formattedAmount = '0' + formattedAmount;
+    }
+
+    // Parse to check if it's a valid number
+    const numericAmount = parseFloat(formattedAmount);
     if (isNaN(numericAmount)) return '0';
 
+    // If the formatted amount is the same as user input (or very close), preserve user input
+    // This prevents reformatting during active typing
+    if (Math.abs(parseFloat(amount.startsWith('.') ? '0' + amount : amount) - numericAmount) < 0.0000001) {
+      return formattedAmount;
+    }
+
+    // Only apply extensive formatting for calculated/final values
     // For very small amounts (< 0.001), show more decimals
-    if (numericAmount < 0.001) {
+    if (numericAmount < 0.001 && numericAmount > 0) {
       return numericAmount.toFixed(6);
     }
     // For small amounts (< 1), show 4 decimals
@@ -297,7 +329,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     else if (numericAmount < 100) {
       return numericAmount.toFixed(2);
     }
-    // For large amounts (>= 100), show 1 decimal or no decimals
+    // For large amounts (< 1000), show 1 decimal
     else if (numericAmount < 1000) {
       return numericAmount.toFixed(1);
     }
@@ -326,14 +358,14 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     // If price is already available in props or dynamic state, don't fetch
     const propsPrice = tokenPrices[token.symbol];
     const dynamicPrice = dynamicTokenPrices[token.symbol];
-    
+
     if (propsPrice > 0 || dynamicPrice > 0 || fetchingPrice) {
       return;
     }
 
     console.log(`[WithdrawModal] Fetching real-time price for ${token.symbol} using Birdeye API`);
     setFetchingPrice(true);
-    
+
     try {
       const price = await fetchTokenPrice(token);
       if (price && price > 0) {
@@ -369,25 +401,53 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   // Get token price from props or dynamic fetch
   const tokenPrice = getCurrentTokenPrice(selectedWithdrawToken);
 
+  // Function to get the appropriate balance for the selected token
+  const getTokenBalance = useCallback((): { balance: number; symbol: string } => {
+    const symbol = selectedWithdrawToken.symbol;
+
+    // For USDC withdrawals from perps, use the perps balance
+    if (symbol === 'USDC') {
+      return { balance, symbol: 'USDC' };
+    }
+
+    // For other tokens, use wallet balances if available
+    if (tokenBalances) {
+      switch (symbol) {
+        case 'SOL':
+        case 'Solana':
+          return { balance: tokenBalances.SOL, symbol: 'SOL' };
+        case 'SEND':
+          return { balance: tokenBalances.SEND, symbol: 'SEND' };
+        default:
+          // Fallback to USDC balance for unknown tokens
+          return { balance, symbol: 'USDC' };
+      }
+    }
+
+    // Fallback to original balance (USDC equivalent)
+    return { balance, symbol: 'USDC' };
+  }, [selectedWithdrawToken.symbol, balance, tokenBalances]);
+
   const handleKeypadPress = useCallback(
     (key: string) => {
       if (operationInProgressRef.current) return; // Prevent input during operation
 
-      let newAmount = '';
       if (key === 'backspace') {
-        newAmount = withdrawAmount.slice(0, -1);
+        setWithdrawAmount(prev => prev.slice(0, -1));
       } else if (key === '.') {
-        newAmount = withdrawAmount.includes('.')
-          ? withdrawAmount
-          : withdrawAmount + key;
+        setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
       } else {
-        newAmount =
-          withdrawAmount === '0' && key !== '.' ? key : withdrawAmount + key;
+        setWithdrawAmount(prev => {
+          // If current value is '0' and user types a non-decimal digit, replace it
+          if (prev === '0' && key !== '.') {
+            return key;
+          }
+          // For all other cases, just append
+          return prev + key;
+        });
       }
-
-      setWithdrawAmount(newAmount);
     },
-    [withdrawAmount],
+    [],
   );
 
   const handleMaxAmount = () => {
@@ -431,7 +491,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
           fetchTokenPriceIfNeeded(selectedWithdrawToken);
         }
-        
+
         // For now, fallback to showing USDC amount (existing behavior)
         console.warn(
           'No token price available for MAX calculation, using USDC amount',
@@ -479,7 +539,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
           fetchTokenPriceIfNeeded(selectedWithdrawToken);
         }
-        
+
         // For now, fallback to showing USDC amount (existing behavior)
         console.warn(
           `No token price available for ${percentage * 100}% calculation, using USDC amount`,
@@ -536,7 +596,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     // ✅ ENHANCED: Multiple timeout layers for different scenarios
     const timeouts: NodeJS.Timeout[] = [];
-    
+
     // Primary timeout for normal operations
     const primaryTimeoutId = safeSetTimeout(() => {
       if (isMountedRef.current && operationInProgressRef.current) {
@@ -575,7 +635,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       }, 100); // Small delay to ensure state is cleared
 
       console.log('🔄 Calling onWithdraw function...');
-      
+
       // ✅ ENHANCED: Wrap the withdraw call with additional error handling
       let success: boolean = false;
       try {
@@ -589,13 +649,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         console.error('❌ onWithdraw threw an error:', withdrawError);
         // Clear timeouts since operation completed (with error)
         timeouts.forEach(clearTimeout);
-        
+
         // Check if component is still mounted
         if (!isMountedRef.current || !operationInProgressRef.current) {
           console.log('⚠️ Component unmounted or operation cancelled during error handling');
           return;
         }
-        
+
         // Re-throw to be caught by outer catch block
         throw withdrawError;
       }
@@ -700,12 +760,12 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     // Clear all timeouts
     timeoutRefs.current.forEach(clearTimeout);
     timeoutRefs.current = [];
-    
+
     // ✅ NEW: Clear withdrawal flow state when modal closes
     if (clearWithdrawState) {
       clearWithdrawState();
     }
-    
+
     onClose();
   };
 
@@ -778,8 +838,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   styles.usdConversionText,
                   // Use the enhanced isWithdrawInProgress logic for consistent styling
                   withdrawAmountNum > 0 &&
-                    usdEquivalent > balanceForValidation &&
-                    !isWithdrawInProgress && { color: COLORS.errorRed },
+                  usdEquivalent > balanceForValidation &&
+                  !isWithdrawInProgress && { color: COLORS.errorRed },
                 ]}>
                 {calculateUsdValue(withdrawAmount, tokenPrice)}
               </Text>
@@ -787,7 +847,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: {(balance || 0).toFixed(2)} USDC
+              Available Balance: {(() => {
+                const { balance: tokenBalance, symbol } = getTokenBalance();
+                return `${(tokenBalance || 0).toFixed(symbol === 'USDC' ? 2 : 6)} ${symbol}`;
+              })()}
             </Text>
 
             {/* Token Selector */}
@@ -930,12 +993,12 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                     {isWithdrawInProgress || withdrawStateDescription
                       ? withdrawStateDescription || 'Processing Withdrawal...'
                       : withdrawAmountNum === 0
-                      ? 'Enter Amount'
-                      : exceedsBalance
-                      ? 'Insufficient Balance'
-                      : isLoadingTokenPrice
-                      ? 'Loading Price...'
-                      : 'Enter Amount'}
+                        ? 'Enter Amount'
+                        : exceedsBalance
+                          ? 'Insufficient Balance'
+                          : isLoadingTokenPrice
+                            ? 'Loading Price...'
+                            : 'Enter Amount'}
                   </Text>
                 </TouchableOpacity>
               )}

@@ -110,7 +110,7 @@ const PerpsScreen = () => {
 
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
-  
+
   // ✅ NEW: Ref for TradeControls to handle keyboard interactions
   const tradeControlsRef = useRef<View>(null);
 
@@ -275,7 +275,7 @@ const PerpsScreen = () => {
       (event) => {
         setKeyboardHeight(event.endCoordinates.height);
         setIsKeyboardVisible(true);
-        
+
         // Smooth scroll to keep input visible - optimized timing to reduce white flash
         setTimeout(() => {
           handleKeyboardAwareScroll(event.endCoordinates.height);
@@ -791,7 +791,7 @@ const PerpsScreen = () => {
           walletAddress,
           position: optimisticPosition
         }));
-        
+
         console.log('✅ Successfully added optimistic position to Redux:', {
           optimisticId,
           marketIndex: optimisticPosition.marketIndex,
@@ -949,26 +949,26 @@ const PerpsScreen = () => {
         scrollRef.current.getScrollableNode(),
         (x, y, width, height) => {
           const screenHeight = Dimensions.get('window').height;
-          
+
           // Calculate available space above keyboard
           // Account for: keyboard height + bottom slider (~80px) + tab bar (~83px) + padding
           const bottomElementsHeight = Platform.OS === 'ios' ? 80 + 83 : 80 + 56; // Different tab bar heights
           const availableHeight = screenHeight - keyboardHeight - bottomElementsHeight;
-          
+
           // Input field position (approximate middle of TradeControls)
           const inputFieldY = y + (height * 0.4); // Input is roughly 40% down in TradeControls
-          
+
           // Check if input will be obscured
           if (inputFieldY > availableHeight - 60) { // 60px buffer for comfortable viewing
             // Calculate how much to scroll up
             const scrollOffset = inputFieldY - availableHeight + 120; // Extra 120px for comfortable padding
-            
+
             // Get current scroll position
             scrollRef.current?.scrollTo({
               y: Math.max(0, scrollOffset),
               animated: true,
             });
-            
+
             console.log('✅ Keyboard-aware scroll applied:', {
               inputFieldY,
               availableHeight,
@@ -1241,6 +1241,12 @@ const PerpsScreen = () => {
         // ✅ NEW: Enhanced withdrawal flow state
         withdrawStateDescription={withdrawStateDescription}
         clearWithdrawState={clearWithdrawState}
+        // ✅ NEW: Token-specific balances for proper display
+        tokenBalances={{
+          SOL: actualSolBalance,
+          USDC: parseFloat(actualUsdcBalance) || 0,
+          SEND: parseFloat(actualSendBalance) || 0
+        }}
       />
 
       <TokenSelectionModal
@@ -1309,11 +1315,11 @@ const PerpsScreen = () => {
         >
           <ScrollView
             contentContainerStyle={[
-              styles.scrollContainer, 
-              { 
+              styles.scrollContainer,
+              {
                 backgroundColor: COLORS.background,
                 // Adjust bottom padding when keyboard is visible to prevent layout shift
-                paddingBottom: isKeyboardVisible ? 100 : 180 
+                paddingBottom: isKeyboardVisible ? 100 : 180
               }
             ]}
             style={{ flex: 1, backgroundColor: COLORS.background }}
