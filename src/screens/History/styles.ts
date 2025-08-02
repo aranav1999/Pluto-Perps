@@ -10,8 +10,7 @@ export const styles = StyleSheet.create({
   tabContainer: {
     flexDirection: 'row',
     marginHorizontal: 16,
-    marginTop: 55,
-    marginBottom: 15,
+    marginTop: '18%',
     gap: 3,
   },
   tab: {
