@@ -183,7 +183,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } else if (key === '.') {
       setDepositAmount(prev => prev.includes('.') ? prev : prev + key);
     } else {
-      setDepositAmount(prev => (prev === '0' && key !== '.') ? key : prev + key);
+      setDepositAmount(prev => {
+        // If current value is '0' and user types a non-decimal digit, replace it
+        if (prev === '0' && key !== '.') {
+          return key;
+        }
+        // For all other cases, just append
+        return prev + key;
+      });
     }
   }, []);
 
@@ -194,13 +201,37 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   // Function to format the deposit amount for better UI display
   const formatDepositAmount = useCallback((amount: string): string => {
-    if (!amount || amount === '0') return '0';
+    if (!amount) return '0';
 
-    const numericAmount = parseFloat(amount);
+    // Handle special cases for user input preservation
+    if (amount === '.') return '0.';
+    if (amount === '0') return '0';
+
+    // If input starts with decimal point, add leading zero
+    let formattedAmount = amount;
+    if (amount.startsWith('.')) {
+      formattedAmount = '0' + amount;
+    }
+
+    // Remove leading zeros except for the one before decimal point
+    formattedAmount = formattedAmount.replace(/^0+(?=\d)/, '');
+    if (formattedAmount.startsWith('.')) {
+      formattedAmount = '0' + formattedAmount;
+    }
+
+    // Parse to check if it's a valid number
+    const numericAmount = parseFloat(formattedAmount);
     if (isNaN(numericAmount)) return '0';
 
+    // If the formatted amount is the same as user input (or very close), preserve user input
+    // This prevents reformatting during active typing
+    if (Math.abs(parseFloat(amount.startsWith('.') ? '0' + amount : amount) - numericAmount) < 0.0000001) {
+      return formattedAmount;
+    }
+
+    // Only apply extensive formatting for calculated/final values
     // For very small amounts (< 0.001), show more decimals
-    if (numericAmount < 0.001) {
+    if (numericAmount < 0.001 && numericAmount > 0) {
       return numericAmount.toFixed(6);
     }
     // For small amounts (< 1), show 4 decimals
