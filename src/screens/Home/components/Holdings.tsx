@@ -15,6 +15,7 @@ import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
 import meanPluto from '@/assets/images/mean_pluto.png';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
@@ -1050,20 +1051,44 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     return (
       <View style={styles.noPositionsContainer}>
         <Image source={meanPluto} style={styles.noPositionsImage} />
-        <Text style={styles.noPositionsTitle}>No open positions!</Text>
-        <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+        <Text style={styles.noPositionsTitle}>
+          {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+        </Text>
+        {driftAvailableCollateral === 0 && (
+          <Text style={{
+            fontSize: TYPOGRAPHY.size.xs,
+            color: COLORS.greyMid,
+            fontFamily: TYPOGRAPHY.fontFamily,
+            fontWeight: TYPOGRAPHY.weights.regular,
+            textAlign: 'center',
+            marginHorizontal: 20,
+            marginTop: 4,
+            lineHeight: TYPOGRAPHY.lineHeight.xs
+          }}>
+            Deposit funds into perps account to start trading
+          </Text>
+        )}
+        <TouchableOpacity 
+          style={[
+            styles.makeTradeButton, 
+            driftAvailableCollateral === 0 && { marginTop: 8 }
+          ]} 
+          onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+        >
           <LinearGradient
             colors={['#3E63DD', '#00A3FF']}
             start={{ x: 0, y: 0.5 }}
             end={{ x: 1, y: 0.5 }}
             style={styles.makeTradeButtonGradient}
           >
-            <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+            <Text style={styles.makeTradeButtonText}>
+              {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+            </Text>
           </LinearGradient>
         </TouchableOpacity>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade, driftAvailableCollateral, onDriftDeposit]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -1201,15 +1226,40 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   <View style={styles.noPositionsCard}>
                     <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
                       <Image source={meanPluto} style={styles.noPositionsImage} />
-                      <Text style={styles.noPositionsTitle}>No open positions!</Text>
-                      <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+                      <Text style={styles.noPositionsTitle}>
+                        {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+                      </Text>
+                      {driftAvailableCollateral === 0 && (
+                        <Text style={{
+                          fontSize: TYPOGRAPHY.size.xs,
+                          color: COLORS.greyMid,
+                          fontFamily: TYPOGRAPHY.fontFamily,
+                          fontWeight: TYPOGRAPHY.weights.regular,
+                          textAlign: 'center',
+                          marginHorizontal: 20,
+                          marginTop: 4,
+                          marginBottom: 8,
+                          lineHeight: TYPOGRAPHY.lineHeight.xs
+                        }}>
+                          Deposit funds into perps account to start trading
+                        </Text>
+                      )}
+                      <TouchableOpacity 
+                        style={[
+                          styles.makeTradeButton, 
+                          driftAvailableCollateral === 0 && { marginTop: 8 }
+                        ]} 
+                        onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+                      >
                         <LinearGradient
                           colors={[COLORS.brandPrimary, COLORS.brandBlue]}
                           start={{ x: 0, y: 0.5 }}
                           end={{ x: 1, y: 0.5 }}
                           style={styles.makeTradeButtonGradient}
                         >
-                          <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+                          <Text style={styles.makeTradeButtonText}>
+                            {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+                          </Text>
                         </LinearGradient>
                       </TouchableOpacity>
                     </BlurView>
@@ -1221,7 +1271,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale]);
+  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale, driftAvailableCollateral, onDriftDeposit]);
 
   return (
     <View style={styles.additionalTokensSection}>
