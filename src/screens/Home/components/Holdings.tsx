@@ -64,10 +64,7 @@ interface HoldingsProps {
   getClosingStatusForPosition: (marketIndex: number) => 'closing' | 'processing' | 'finalizing' | 'updating' | undefined;
   onDismissClosingStatus: () => void;
   onRefreshClosingStatus: () => Promise<void>;
-  // NEW: Account creation props
-  onCreateAccount: () => void;
-  isCreatingAccount: boolean;
-  accountCreationStep?: string;
+  // Account creation props (now only solBalance needed for validation)
   solBalance: number;
 }
 
@@ -101,10 +98,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   getClosingStatusForPosition,
   onDismissClosingStatus,
   onRefreshClosingStatus,
-  // NEW: Account creation props
-  onCreateAccount,
-  isCreatingAccount,
-  accountCreationStep,
+  // Account creation props (now only solBalance needed for validation)
   solBalance,
 }) => {
   const { t } = useTranslation();
@@ -132,6 +126,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Gesture handling state
   const [isGestureActive, setIsGestureActive] = useState(false);
   const isTabSwitching = useRef(false);
+
+  // NEW: Internal account creation state
+  const [accountCreationState, setAccountCreationState] = useState({
+    isCreating: false,
+    step: 'idle' as 'idle' | 'validating' | 'creating' | 'verifying' | 'completed',
+    error: null as string | null
+  });
 
   // ✅ Get wallet address from Redux  
   const walletAddress = useAppSelector(state => state.auth.address);
@@ -809,6 +810,85 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     navigation.navigate('MainTabs', { screen: 'Perps' });
   }, [navigation]);
 
+  // NEW: Direct account creation handler
+  const handleCreateAccountDirectly = useCallback(async (): Promise<boolean> => {
+    try {
+      // Validate SOL balance first
+      if (solBalance < 0.035) {
+        return false;
+      }
+
+      setAccountCreationState({ isCreating: true, step: 'validating', error: null });
+
+      // Step 1: Validation
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Step 2: Creating account
+      setAccountCreationState(prev => ({ ...prev, step: 'creating' }));
+
+      // Get the active drift service
+      const activeDriftService = unifiedDriftManager.getDriftService();
+      if (!activeDriftService) {
+        throw new Error('Trading service not available. Please try again.');
+      }
+
+      // Set up callback for automatic coordination completion
+      const coordinationPromise = new Promise<boolean>((resolve, reject) => {
+        const callback = (success: boolean, error?: any) => {
+          unifiedDriftManager.removeAccountCreationCallback(callback);
+          if (success) {
+            resolve(true);
+          } else {
+            reject(error || new Error('Account creation coordination failed'));
+          }
+        };
+        unifiedDriftManager.setAccountCreationCallback(callback);
+      });
+
+      // Create the account using drift service (this will trigger automatic coordination)
+      const accountResult = await activeDriftService.initializeUserAccount();
+      console.log('✅ Account creation result:', accountResult);
+
+      if (accountResult?.userAccountTxSig) {
+        // Step 3: Verification - wait for automatic coordination
+        setAccountCreationState(prev => ({ ...prev, step: 'verifying' }));
+
+        // Wait for automatic coordination instead of manual refresh
+        await coordinationPromise;
+
+        // Success
+        setAccountCreationState({ isCreating: false, step: 'completed', error: null });
+
+        // Show success toast
+        showToast('Trading account created successfully! You can now deposit and trade.', false, true);
+
+        return true;
+      } else {
+        throw new Error('Account creation failed - no transaction signature returned');
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      setAccountCreationState({
+        isCreating: false,
+        step: 'idle',
+        error: errorMessage
+      });
+
+      // Smart error handling with toast
+      if (errorMessage.includes('insufficient')) {
+        showToast('Insufficient SOL for account creation. You need 0.035 SOL (refundable).', true);
+      } else if (errorMessage.includes('network')) {
+        showToast('Network error. Please check your connection and try again.', true);
+      } else if (errorMessage.includes('coordination')) {
+        showToast('Account created but setup incomplete. Please refresh the app.', true);
+      } else {
+        showToast(`Account creation failed: ${errorMessage}`, true);
+      }
+
+      return false;
+    }
+  }, [solBalance, showToast]);
+
   // ✅ NEW: Animation values for smooth transitions
   const shimmerOpacity = useRef(new Animated.Value(1)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
@@ -1002,8 +1082,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     styles.makeTradeButton,
                     { opacity: solBalance < 0.04 ? 0.5 : 1 }
                   ]} 
-                  onPress={onCreateAccount}
-                  disabled={isCreatingAccount || solBalance < 0.04}
+                  onPress={handleCreateAccountDirectly}
+                  disabled={accountCreationState.isCreating || solBalance < 0.04}
                 >
                   <LinearGradient
                     colors={solBalance < 0.04 ? [COLORS.greyMid, COLORS.greyMid] : [COLORS.brandPrimary, COLORS.brandBlue]}
@@ -1012,7 +1092,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     style={styles.makeTradeButtonGradient}
                   >
                     <Text style={styles.makeTradeButtonText}>
-                      {isCreatingAccount ? 'Creating Account...' : 
+                      {accountCreationState.isCreating ? 
+                        (accountCreationState.step === 'validating' ? 'Validating...' :
+                         accountCreationState.step === 'creating' ? 'Creating Account...' :
+                         accountCreationState.step === 'verifying' ? 'Verifying...' : 'Creating Account...') : 
                        solBalance < 0.04 ? 'Insufficient SOL balance' : 
                        'Create Account'}
                     </Text>
@@ -1204,10 +1287,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   hasDriftUserAccount ? onDriftDeposit : undefined
                 }
                 onCreateAccount={
-                  !hasDriftUserAccount ? onCreateAccount : undefined
+                  !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                 }
-                isCreatingAccount={isCreatingAccount}
-                accountCreationStep={accountCreationStep}
+                isCreatingAccount={accountCreationState.isCreating}
+                accountCreationStep={accountCreationState.step}
                 solBalance={solBalance}
                 driftServiceReady={driftServiceReady}
                 // NEW: Gesture support props
@@ -1252,10 +1335,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                       hasDriftUserAccount ? onDriftDeposit : undefined
                     }
                     onCreateAccount={
-                      !hasDriftUserAccount ? onCreateAccount : undefined
+                      !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                     }
-                    isCreatingAccount={isCreatingAccount}
-                    accountCreationStep={accountCreationStep}
+                    isCreatingAccount={accountCreationState.isCreating}
+                    accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
                     isGestureActive={false}
@@ -1279,10 +1362,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                       hasDriftUserAccount ? onDriftDeposit : undefined
                     }
                     onCreateAccount={
-                      !hasDriftUserAccount ? onCreateAccount : undefined
+                      !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                     }
-                    isCreatingAccount={isCreatingAccount}
-                    accountCreationStep={accountCreationStep}
+                    isCreatingAccount={accountCreationState.isCreating}
+                    accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
                     isGestureActive={false}
