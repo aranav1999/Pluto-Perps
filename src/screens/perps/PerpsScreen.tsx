@@ -276,10 +276,10 @@ const PerpsScreen = () => {
         setKeyboardHeight(event.endCoordinates.height);
         setIsKeyboardVisible(true);
         
-        // Smooth scroll to keep input visible
+        // Smooth scroll to keep input visible - optimized timing to reduce white flash
         setTimeout(() => {
           handleKeyboardAwareScroll(event.endCoordinates.height);
-        }, Platform.OS === 'ios' ? 0 : 100); // iOS has smooth transition, Android needs slight delay
+        }, Platform.OS === 'ios' ? 50 : 100); // Slightly delayed on iOS to sync with keyboard animation
       }
     );
 
@@ -1301,15 +1301,22 @@ const PerpsScreen = () => {
         driftService={driftService}
       />
 
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, backgroundColor: COLORS.background }}>
         <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0} // Our custom handler manages this
+          style={{ flex: 1, backgroundColor: COLORS.background }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined} // Disable on Android, use our custom handler
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
         >
           <ScrollView
-            contentContainerStyle={styles.scrollContainer}
-            style={{ flex: 1 }}
+            contentContainerStyle={[
+              styles.scrollContainer, 
+              { 
+                backgroundColor: COLORS.background,
+                // Adjust bottom padding when keyboard is visible to prevent layout shift
+                paddingBottom: isKeyboardVisible ? 100 : 180 
+              }
+            ]}
+            style={{ flex: 1, backgroundColor: COLORS.background }}
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
             onScrollBeginDrag={() => {
