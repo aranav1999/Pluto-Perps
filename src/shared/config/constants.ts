@@ -4,6 +4,7 @@ import {
   CLUSTER,
   HELIUS_RPC_CLUSTER,
   JUPITER_ULTRA_REFERRAL_ACCOUNT,
+  JUPITER_API_KEY,
   // Other env values (e.g. PRIVY_APP_ID, etc.) can be imported as needed.
 } from '@env';
 
@@ -61,6 +62,7 @@ export const JUPITER_CONFIG = {
   referralAccount: JUPITER_ULTRA_REFERRAL_ACCOUNT,
   // 0.5% referral fee in basis points (50 bps)
   referralFeeBps: 50,
+  apiKey: JUPITER_API_KEY,
 };
 
 export const DEFAULT_IMAGES: Record<string, any> = {

@@ -720,6 +720,7 @@ class UnifiedDriftManager {
         previousSubAccountId?: number;
         txSignature?: string;
         message?: string;
+
       };
     },
     walletAddress: string
@@ -758,45 +759,38 @@ class UnifiedDriftManager {
       previousSubAccountId?: number;
       txSignature?: string;
       message?: string;
+
     },
     walletAddress: string
   ): Promise<void> {
     console.log('🗑️ UnifiedDriftManager: Handling account deletion with coordinated state refresh...');
 
-    // ✅ NEW: Sync account deletion with backend
+    // ✅ NEW: Sync account deletion with backend using wallet address
     try {
-      console.log('📤 Syncing account deletion with backend...');
+      console.log('📤 Syncing account deletion with backend using wallet address...');
       
-      // Get drift account address for backend sync
-      let driftAccountAddress = '';
-      try {
-        if (this.driftService) {
-          driftAccountAddress = this.driftService.getDriftAccountAddress();
-        }
-      } catch (driftError) {
-        console.warn('⚠️ Could not get drift account address, skipping backend sync:', driftError);
-        // Continue with Redux cleanup even if backend sync fails
-      }
+      const response = await fetch(`${SERVER_URL}/api/drift/account-status`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          walletAddress: data.walletAddress,  // User's main wallet address
+          accountExists: false,
+          action: 'account_deleted'
+        })
+      });
       
-      // Only sync with backend if we have the drift account address
-      if (driftAccountAddress) {
-        fetch(`${SERVER_URL}/api/drift/account-status`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            walletAddress: data.walletAddress,        // User's main wallet address
-            driftAccountAddress: driftAccountAddress, // Drift protocol account address
-            accountExists: false,
-            action: 'account_deleted'
-          })
-        }).catch(error => {
-          console.warn('⚠️ Failed to sync account deletion with backend:', error);
-        });
+      if (response.ok) {
+        const result = await response.json();
+        console.log('✅ Successfully synced account deletion with backend:', result.message);
+      } else {
+        console.error('❌ Backend sync failed with status:', response.status);
+        const errorText = await response.text();
+        console.error('❌ Backend error details:', errorText);
       }
     } catch (error) {
-      console.warn('⚠️ Error syncing account deletion with backend:', error);
+      console.error('❌ Failed to sync account deletion with backend:', error);
     }
 
           // Step 1: Dispatch account deletion actions to all relevant Redux slices
@@ -1221,7 +1215,27 @@ class UnifiedDriftManager {
     try {
       console.log('🗑️ UnifiedDriftManager: Starting account deletion process...');
       
+      // No need to get drift account address - we'll delete based on wallet address
+      
       const result = await this.driftService.deleteSubAccount(subAccountId, options);
+      
+      // ✅ CRITICAL: Trigger account lifecycle event for proper coordination
+      if (result.txSignature && result.deletedSubAccountId !== undefined) {
+        console.log('✅ UnifiedDriftManager: Account deleted successfully, triggering lifecycle event...');
+        
+        await this.handleAccountLifecycleEvent(
+          {
+            type: 'account_deleted',
+            data: {
+              subAccountId: result.deletedSubAccountId,
+              walletAddress: this.walletAddress,
+              txSignature: result.txSignature,
+              message: result.message
+            }
+          },
+          this.walletAddress
+        );
+      }
       
       return {
         success: true,

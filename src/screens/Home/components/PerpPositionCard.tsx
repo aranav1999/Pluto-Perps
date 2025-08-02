@@ -215,11 +215,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     (navigation as any).navigate('StopLossScreen', {
       marketIndex: position.marketIndex,
       currentPrice: position.currentPrice,
+      entryPrice: position.entryPrice,
       positionSize: position.baseAssetAmount,
       isLong: position.direction === 'LONG',
       symbol: position.market,
       existingStopLoss: position.stopLossPrice,
       existingTakeProfit: position.takeProfitPrice,
+      liquidationPrice: position.liquidationPrice,
       onPricesSet: (stopLoss: number | null, takeProfit: number | null) => {
         console.log('Prices set in StopLossScreen:', { stopLoss, takeProfit });
         if (onPricesUpdated) {

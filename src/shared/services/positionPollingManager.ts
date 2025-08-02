@@ -45,13 +45,13 @@ export class PositionPollingManager {
   // Configuration
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
-    verificationInterval: 500, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
+    verificationInterval: 1000, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
     monitoringInterval: 8000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
     closeConfirmationRequired: 3, // Number of consecutive confirmations needed
-    closeConfirmationIntervalMs: 500, // Interval between confirmation checks
+    closeConfirmationIntervalMs: 1000, // Interval between confirmation checks
     closeTimeoutMs: 30000 // Max time to wait for close confirmation
   };
   

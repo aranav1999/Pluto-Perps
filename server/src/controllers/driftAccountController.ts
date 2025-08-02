@@ -10,10 +10,10 @@ export async function updateAccountStatus(req: Request, res: Response) {
     const { walletAddress, driftAccountAddress, accountExists, action } = req.body;
 
     // Validate required parameters
-    if (!walletAddress || !driftAccountAddress) {
+    if (!walletAddress) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameters: walletAddress and driftAccountAddress'
+        error: 'Missing required parameter: walletAddress'
       });
     }
 
@@ -24,9 +24,50 @@ export async function updateAccountStatus(req: Request, res: Response) {
       });
     }
 
+    // Handle account deletion by wallet address (delete all accounts for wallet)
+    if (action === 'account_deleted' && accountExists === false) {
+      console.log(`Deleting all drift accounts for wallet ${walletAddress}`);
+
+      // Update all drift accounts for this wallet to set account_exists = false
+      const { data, error } = await supabase
+        .from('drift_accounts')
+        .update({
+          account_exists: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('wallet_address', walletAddress)
+        .select();
+
+      if (error) {
+        console.error('Error deleting drift accounts by wallet:', error);
+        return res.status(500).json({
+          success: false,
+          error: 'Failed to delete drift accounts',
+          details: error.message
+        });
+      }
+
+      console.log(`✅ Successfully deleted ${data?.length || 0} drift accounts for wallet ${walletAddress}`);
+
+      return res.status(200).json({
+        success: true,
+        data,
+        message: `All drift accounts deleted for wallet ${walletAddress}`,
+        deletedCount: data?.length || 0
+      });
+    }
+
+    // Handle account creation/update - requires drift account address
+    if (!driftAccountAddress) {
+      return res.status(400).json({
+        success: false,
+        error: 'driftAccountAddress is required for account creation/update'
+      });
+    }
+
     console.log(`Updating drift account status for wallet ${walletAddress} (${driftAccountAddress}): ${accountExists ? 'EXISTS' : 'DELETED'}`);
 
-    // Upsert drift account status
+    // Upsert drift account status for specific drift account
     const { data, error } = await supabase
       .from('drift_accounts')
       .upsert({

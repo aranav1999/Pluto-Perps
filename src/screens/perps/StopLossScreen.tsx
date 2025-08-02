@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -42,12 +42,13 @@ import { showErrorNotification } from '@/shared/state/notification/reducer';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
-const PRICE_RANGE_FACTOR = 0.15; // 15% above and below current price
+const DEFAULT_PRICE_RANGE_FACTOR = 0.04; // 4% above and below current price
 const PRICE_SCALE_WIDTH = 80;
 
 interface StopLossScreenParams {
   marketIndex: number;
   currentPrice: number;
+  entryPrice?: number;
   positionSize: number;
   isLong: boolean;
   symbol: string;
@@ -55,6 +56,7 @@ interface StopLossScreenParams {
   existingTakeProfit?: number | null;
   onPricesSet?: (stopLoss: number | null, takeProfit: number | null) => void;
   isFromLeverageDrawer?: boolean;
+  liquidationPrice?: number;
 }
 
 const DashedLine = () => {
@@ -83,6 +85,7 @@ export default function StopLossScreen() {
   const {
     marketIndex,
     currentPrice,
+    entryPrice,
     positionSize,
     isLong,
     symbol,
@@ -90,29 +93,47 @@ export default function StopLossScreen() {
     existingTakeProfit,
     onPricesSet,
     isFromLeverageDrawer,
+    liquidationPrice,
   } = (route.params as StopLossScreenParams) || {};
+
+  // Use entry price if available, otherwise fall back to current price
+  const referencePrice = entryPrice || currentPrice;
 
   const { driftService } = useDrift();
   const [isProcessing, setIsProcessing] = useState(false);
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [priceRangeFactor, setPriceRangeFactor] = useState(DEFAULT_PRICE_RANGE_FACTOR);
 
-  const maxPrice = currentPrice * (1 + PRICE_RANGE_FACTOR);
-  const minPrice = currentPrice * (1 - PRICE_RANGE_FACTOR);
+  // Ensure symmetric range around entry price for perfect centering
+  const priceRange = referencePrice * priceRangeFactor;
+  const maxPrice = referencePrice + priceRange;
+  const minPrice = referencePrice - priceRange;
+
+  // Calculate exact center Y position for constraints and entry line
+  const centerY = CHART_HEIGHT / 2;
 
   const priceToY = useCallback(
     (price: number) => {
       'worklet';
+      // Force entry price to be exactly at center
+      if (Math.abs(price - referencePrice) < 0.0001) {
+        return centerY;
+      }
       const y =
         CHART_HEIGHT -
         ((price - minPrice) / (maxPrice - minPrice)) * CHART_HEIGHT;
       return Math.max(0, Math.min(CHART_HEIGHT, y));
     },
-    [minPrice, maxPrice],
+    [minPrice, maxPrice, referencePrice, centerY],
   );
 
   const yToPrice = (y: number) => {
     'worklet';
+    // Force center Y to return exactly the entry price
+    if (Math.abs(y - centerY) < 0.1) {
+      return referencePrice;
+    }
     return (
       ((CHART_HEIGHT - y) / CHART_HEIGHT) * (maxPrice - minPrice) + minPrice
     );
@@ -125,13 +146,14 @@ export default function StopLossScreen() {
     existingTakeProfit || null,
   );
 
-  const defaultStopLossPrice = useMemo(
-    () => currentPrice * (isLong ? 0.95 : 1.05),
-    [currentPrice, isLong],
-  );
+  const defaultStopLossPrice = useMemo(() => {
+    // Set default stop loss relative to current price to respect new constraints
+    const baseFactor = isLong ? 0.985 : 1.015; // 1.5% away from current price
+    return currentPrice * baseFactor;
+  }, [currentPrice, isLong]);
   const defaultTakeProfitPrice = useMemo(
-    () => currentPrice * (isLong ? 1.05 : 0.95),
-    [currentPrice, isLong],
+    () => referencePrice * (isLong ? 1.015 : 0.985),
+    [referencePrice, isLong],
   );
 
   const stopLossY = useSharedValue(
@@ -141,10 +163,26 @@ export default function StopLossScreen() {
     priceToY(existingTakeProfit || defaultTakeProfitPrice),
   );
 
-  const marketPriceY = useMemo(
+  const entryPriceY = useMemo(
+    () => priceToY(referencePrice), // This will now return centerY due to our override
+    [referencePrice, priceToY],
+  );
+
+  const currentPriceY = useMemo(
     () => priceToY(currentPrice),
     [currentPrice, priceToY],
   );
+
+  const liquidationPriceY = useMemo(
+    () => liquidationPrice ? priceToY(liquidationPrice) : null,
+    [liquidationPrice, priceToY],
+  );
+
+  // Update shared values when zoom changes
+  useEffect(() => {
+    stopLossY.value = withTiming(priceToY(stopLossPrice || defaultStopLossPrice));
+    takeProfitY.value = withTiming(priceToY(takeProfitPrice || defaultTakeProfitPrice));
+  }, [priceRangeFactor, stopLossPrice, takeProfitPrice, defaultStopLossPrice, defaultTakeProfitPrice, priceToY]);
 
   const updateStopLoss = (price: number) => {
     setStopLossPrice(price);
@@ -153,10 +191,22 @@ export default function StopLossScreen() {
     setTakeProfitPrice(price);
   };
 
+  const zoomIn = () => {
+    setPriceRangeFactor(prev => Math.max(0.01, prev * 0.7)); // Zoom in by 30%
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const zoomOut = () => {
+    setPriceRangeFactor(prev => Math.min(0.2, prev * 1.4)); // Zoom out by 40%
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
   type GestureContext = { startY: number };
   const createPanGestureHandler = (
     yValue: Animated.SharedValue<number>,
     priceUpdater: (price: number) => void,
+    minY?: number,
+    maxY?: number,
   ) => {
     return useAnimatedGestureHandler<
       PanGestureHandlerGestureEvent,
@@ -168,7 +218,11 @@ export default function StopLossScreen() {
       },
       onActive: (event, ctx) => {
         const newY = ctx.startY + event.translationY;
-        yValue.value = Math.max(0, Math.min(CHART_HEIGHT, newY));
+        const constrainedY = Math.max(
+          minY ?? 0, 
+          Math.min(maxY ?? CHART_HEIGHT, newY)
+        );
+        yValue.value = constrainedY;
       },
       onEnd: () => {
         const newPrice = yToPrice(yValue.value);
@@ -180,6 +234,7 @@ export default function StopLossScreen() {
 
   const clearStopLoss = () => {
     setStopLossPrice(null);
+    // Reset to default position based on current price
     stopLossY.value = withTiming(priceToY(defaultStopLossPrice));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
@@ -190,13 +245,48 @@ export default function StopLossScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
+  // Calculate constraints for gesture handlers
+  // ✅ NEW CONSTRAINT LOGIC: Stop Loss can cross entry price but NOT current price
+  const getStopLossConstraints = () => {
+    if (isLong) {
+      // For LONG positions: SL can go below entry price but can't go above current price
+      const minY = currentPriceY; // Can't go above current price (higher Y = lower price)
+      const maxY = liquidationPriceY !== null ? Math.min(CHART_HEIGHT, liquidationPriceY) : CHART_HEIGHT; // Can't go below liquidation price
+      return { minY, maxY };
+    } else {
+      // For SHORT positions: SL can go above entry price but can't go below current price
+      const minY = liquidationPriceY !== null ? Math.max(0, liquidationPriceY) : 0; // Can't go above liquidation price  
+      const maxY = currentPriceY; // Can't go below current price (lower Y = higher price)
+      return { minY, maxY };
+    }
+  };
+
+  const getTakeProfitConstraints = () => {
+    if (isLong) {
+      const minY = 0; // Can go anywhere above entry price
+      const maxY = entryPriceY; // Can't go below entry price
+      return { minY, maxY };
+    } else {
+      const minY = liquidationPriceY !== null ? Math.max(0, liquidationPriceY) : entryPriceY; // Can't go above liquidation price
+      const maxY = CHART_HEIGHT; // Can go anywhere below entry price
+      return { minY, maxY };
+    }
+  };
+
+  const stopLossConstraints = getStopLossConstraints();
+  const takeProfitConstraints = getTakeProfitConstraints();
+
   const stopLossGestureHandler = createPanGestureHandler(
     stopLossY,
     updateStopLoss,
+    stopLossConstraints.minY,
+    stopLossConstraints.maxY,
   );
   const takeProfitGestureHandler = createPanGestureHandler(
     takeProfitY,
     updateTakeProfit,
+    takeProfitConstraints.minY,
+    takeProfitConstraints.maxY,
   );
 
   const derivedStopLossPrice = useDerivedValue(() => yToPrice(stopLossY.value));
@@ -302,10 +392,10 @@ export default function StopLossScreen() {
     }
   };
 
-  const getPercentageFromCurrent_worklet = (price: number) => {
+  const getPercentageFromEntry_worklet = (price: number) => {
     'worklet';
-    if (!currentPrice) return '';
-    const percentage = ((price - currentPrice) / currentPrice) * 100;
+    if (!referencePrice) return '';
+    const percentage = ((price - referencePrice) / referencePrice) * 100;
     return `${percentage > 0 ? '+' : ''}${percentage.toFixed(2)}%`;
   };
 
@@ -336,6 +426,17 @@ export default function StopLossScreen() {
     />
   );
 
+  const ZoomControls = () => (
+    <View style={styles.zoomControls}>
+      <TouchableOpacity onPress={zoomOut} style={styles.zoomButton}>
+        <Text style={styles.zoomButtonText}>−</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={zoomIn} style={styles.zoomButton}>
+        <Text style={styles.zoomButtonText}>+</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   const DraggableLine = ({
     y,
     gestureHandler,
@@ -355,7 +456,7 @@ export default function StopLossScreen() {
 
     const animatedPercentageText = useDerivedValue(() => {
       'worklet';
-      return getPercentageFromCurrent_worklet(derivedPrice.value);
+      return getPercentageFromEntry_worklet(derivedPrice.value);
     });
 
     return (
@@ -388,8 +489,8 @@ export default function StopLossScreen() {
     );
   };
 
-  const MarketLine = () => (
-    <View style={[styles.draggableContainer, { top: marketPriceY, zIndex: -1 }]}>
+  const EntryLine = () => (
+    <View style={[styles.draggableContainer, { top: entryPriceY - 16, zIndex: -1 }]}>
       <View style={styles.line}>
         <View
           style={[
@@ -397,7 +498,7 @@ export default function StopLossScreen() {
             { backgroundColor: 'rgba(136, 142, 158, 0.9)' },
           ]}
         >
-          <Text style={styles.pillLabel}>Market Price</Text>
+          <Text style={styles.pillLabel}>Entry Price</Text>
         </View>
 
         <View style={styles.dashedLineContainer}>
@@ -410,15 +511,41 @@ export default function StopLossScreen() {
             { backgroundColor: 'rgba(136, 142, 158, 0.9)' },
           ]}
         >
-          <Text style={styles.pricePillText}>${currentPrice.toFixed(4)}</Text>
+          <Text style={styles.pricePillText}>${referencePrice.toFixed(4)}</Text>
         </View>
       </View>
     </View>
   );
 
+  const CurrentPriceLine = () => (
+    <View style={[styles.minimalLineContainer, { top: currentPriceY }]}>
+      <View style={[styles.minimalLine, { backgroundColor: COLORS.brandPrimary + '80' }]} />
+      <View style={styles.minimalLabel}>
+        <Text style={[styles.minimalLabelText, { color: COLORS.brandPrimary }]}>
+          Current ${currentPrice.toFixed(2)}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const LiquidationPriceLine = () => {
+    if (!liquidationPrice || liquidationPriceY === null) return null;
+    
+    return (
+      <View style={[styles.minimalLineContainer, { top: liquidationPriceY }]}>
+        <View style={[styles.minimalLine, { backgroundColor: COLORS.errorRed + '80' }]} />
+        <View style={styles.minimalLabel}>
+          <Text style={[styles.minimalLabelText, { color: COLORS.errorRed }]}>
+            Liquidation ${liquidationPrice.toFixed(2)}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+
   const takeProfitZoneStyle = useAnimatedStyle(() => {
     const height =
-      takeProfitPrice !== null ? marketPriceY - takeProfitY.value : 0;
+      takeProfitPrice !== null ? entryPriceY - takeProfitY.value : 0;
     return {
       position: 'absolute',
       top: takeProfitY.value,
@@ -433,10 +560,10 @@ export default function StopLossScreen() {
 
   const stopLossZoneStyle = useAnimatedStyle(() => {
     const height =
-      stopLossPrice !== null ? stopLossY.value - marketPriceY : 0;
+      stopLossPrice !== null ? stopLossY.value - entryPriceY : 0;
     return {
       position: 'absolute',
-      top: marketPriceY,
+      top: entryPriceY,
       width: '100%',
       height: height > 0 ? height : 0,
       backgroundColor: isLong
@@ -478,7 +605,9 @@ export default function StopLossScreen() {
           <Animated.View style={takeProfitZoneStyle} />
           <Animated.View style={stopLossZoneStyle} />
 
-          <MarketLine />
+          <EntryLine />
+          <CurrentPriceLine />
+          <LiquidationPriceLine />
 
           <DraggableLine
             y={takeProfitY}
@@ -500,63 +629,81 @@ export default function StopLossScreen() {
       </View>
 
       <View style={styles.bottomSection}>
-        <View style={styles.summaryContainer}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Stop Loss</Text>
-            <View style={styles.summaryValueContainer}>
-              <Text
-                style={[
-                  styles.summaryValue,
-                  { color: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR },
-                ]}
-              >
-                {stopLossPrice !== null
-                  ? `$${stopLossPrice.toFixed(2)}`
-                  : 'Not set'}
-              </Text>
-              {stopLossPrice !== null && (
-                <TouchableOpacity
-                  onPress={clearStopLoss}
-                  style={styles.clearButton}
-                >
-                  <Icons.CloseIcon size={16} color={COLORS.greyMid} />
-                </TouchableOpacity>
-              )}
-            </View>
+        {/* Clean Header with Entry Price & Zoom */}
+        <View style={styles.cleanHeader}>
+          <View style={styles.entryPriceContainer}>
+            <Text style={styles.entryLabel}>Entry Price</Text>
+            <Text style={styles.entryValue}>${referencePrice.toFixed(4)}</Text>
           </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Take Profit</Text>
-            <View style={styles.summaryValueContainer}>
-              <Text
-                style={[
-                  styles.summaryValue,
-                  { color: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR },
-                ]}
-              >
-                {takeProfitPrice !== null
-                  ? `$${takeProfitPrice.toFixed(2)}`
-                  : 'Not set'}
-              </Text>
-              {takeProfitPrice !== null && (
-                <TouchableOpacity
-                  onPress={clearTakeProfit}
-                  style={styles.clearButton}
-                >
-                  <Icons.CloseIcon size={16} color={COLORS.greyMid} />
-                </TouchableOpacity>
-              )}
-            </View>
+          <View style={styles.zoomSection}>
+            <Text style={styles.zoomLabel}>Scale</Text>
+            <ZoomControls />
           </View>
         </View>
+
+        {/* Elegant SL/TP Cards Row */}
+        <View style={styles.elegantCardsRow}>
+          {/* Stop Loss Card */}
+          <View style={[styles.elegantCard, { borderColor: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR }]}>
+            <View style={styles.cardHeader}>
+              <View style={[styles.elegantIcon, { backgroundColor: isLong ? STOP_LOSS_COLOR : TAKE_PROFIT_COLOR }]}>
+                <Text style={styles.elegantIconText}>SL</Text>
+              </View>
+              <Text style={styles.cardLabel}>Stop Loss</Text>
+            </View>
+            <View style={styles.cardContent}>
+              <Text style={[styles.elegantPrice, { color: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR }]}>
+                {stopLossPrice !== null ? `$${stopLossPrice.toFixed(4)}` : 'Not set'}
+              </Text>
+              {stopLossPrice !== null && (
+                <Text style={styles.elegantPercent}>
+                  {((stopLossPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                </Text>
+              )}
+            </View>
+            {stopLossPrice !== null && (
+              <TouchableOpacity onPress={clearStopLoss} style={styles.elegantClearButton}>
+                <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Take Profit Card */}
+          <View style={[styles.elegantCard, { borderColor: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR }]}>
+            <View style={styles.cardHeader}>
+              <View style={[styles.elegantIcon, { backgroundColor: isLong ? TAKE_PROFIT_COLOR : STOP_LOSS_COLOR }]}>
+                <Text style={styles.elegantIconText}>TP</Text>
+              </View>
+              <Text style={styles.cardLabel}>Take Profit</Text>
+            </View>
+            <View style={styles.cardContent}>
+              <Text style={[styles.elegantPrice, { color: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR }]}>
+                {takeProfitPrice !== null ? `$${takeProfitPrice.toFixed(4)}` : 'Not set'}
+              </Text>
+              {takeProfitPrice !== null && (
+                <Text style={styles.elegantPercent}>
+                  {((takeProfitPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                </Text>
+              )}
+            </View>
+            {takeProfitPrice !== null && (
+              <TouchableOpacity onPress={clearTakeProfit} style={styles.elegantClearButton}>
+                <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* Elegant Done Button */}
         <TouchableOpacity
-          style={[styles.doneButton, isProcessing && styles.doneButtonDisabled]}
+          style={[styles.elegantDoneButton, isProcessing && styles.doneButtonDisabled]}
           onPress={handleDone}
           disabled={isProcessing}
         >
           {isProcessing ? (
-            <ActivityIndicator color="#4DD0E1" size="small" />
+            <ActivityIndicator color={COLORS.brandPrimary} size="small" />
           ) : (
-            <Text style={styles.doneButtonText}>Done</Text>
+            <Text style={styles.elegantDoneButtonText}>Done</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -575,7 +722,8 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     position: 'relative',
-    marginTop: 20,
+    marginTop: 80, // Increased to account for header height
+    paddingTop: 20,
   },
   chartContainer: {
     position: 'absolute',
@@ -667,55 +815,134 @@ const styles = StyleSheet.create({
   },
   bottomSection: {
     padding: 20,
-    paddingTop: 10,
+    paddingTop: 16,
     borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: COLORS.borderDarkColor,
     backgroundColor: COLORS.background,
   },
-  summaryContainer: {
-    marginBottom: 20,
-    // backgroundColor: COLORS.brandTertiary,
-    borderRadius: 12,
-    padding: 16,
-  },
-  summaryRow: {
+  cleanHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 8,
+    marginBottom: 16,
+    paddingHorizontal: 4,
   },
-  summaryLabel: {
-    color: COLORS.greyLight,
-    fontSize: TYPOGRAPHY.size.md,
+  entryPriceContainer: {
+    alignItems: 'flex-start',
   },
-  summaryValueContainer: {
+  entryLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  entryValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
+  zoomSection: {
+    alignItems: 'flex-end',
+  },
+  zoomLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  elegantCardsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 20,
+  },
+  elegantCard: {
+    flex: 1,
+    backgroundColor: COLORS.lightBackground,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 8,
   },
-  summaryValue: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: 'bold',
-  },
-  clearButton: {
-    padding: 4,
-    marginLeft: 12,
-  },
-  doneButton: {
+  elegantIcon: {
+    width: 24,
+    height: 24,
     borderRadius: 12,
-    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(77, 208, 225, 0.15)',
+    marginRight: 8,
+  },
+  elegantIconText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xxs,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  cardLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '500',
+    flex: 1,
+  },
+  cardContent: {
+    marginBottom: 4,
+  },
+  elegantPrice: {
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    marginBottom: 2,
+  },
+  elegantPercent: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '500',
+  },
+  elegantClearButton: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.borderDarkColor,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  elegantDoneButton: {
+    borderRadius: 12,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.brandPrimaryLight,
     borderWidth: 1,
-    borderColor: 'rgba(77, 208, 225, 0.3)',
+    borderColor: COLORS.brandPrimaryBorder,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
   doneButtonDisabled: {
     opacity: 0.5,
   },
-  doneButtonText: {
-    fontSize: TYPOGRAPHY.size.lg,
+  elegantDoneButtonText: {
+    fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.bold,
-    color: '#4DD0E1',
+    color: COLORS.brandPrimary,
   },
   toastContainer: {
     position: 'absolute',
@@ -750,5 +977,48 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.size.md,
     fontWeight: TYPOGRAPHY.weights.medium,
     flex: 1,
+  },
+  zoomControls: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  zoomButton: {
+    width: 32,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: COLORS.lightBackground,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomButtonText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    lineHeight: 16,
+  },
+  minimalLineContainer: {
+    position: 'absolute',
+    width: '100%',
+    height: 1,
+    zIndex: -2,
+  },
+  minimalLine: {
+    width: '100%',
+    height: 1,
+  },
+  minimalLabel: {
+    position: 'absolute',
+    right: PRICE_SCALE_WIDTH + 8,
+    top: -8,
+    backgroundColor: COLORS.background + 'E6', // 90% opacity background
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  minimalLabelText: {
+    fontSize: TYPOGRAPHY.size.xxs,
+    fontWeight: TYPOGRAPHY.weights.medium,
   },
 });
