@@ -29,7 +29,7 @@ import { Position } from '@/shared/state/perpsPositions/types';
 import { store } from '@/shared/state/store';
 
 // Import components
-import PerpsHeader from './components/PerpsHeader';
+import PerpsHeader, { AnimatedHeaderBlur } from './components/PerpsHeader';
 import PriceInfoModal from './components/PriceInfoModal';
 import MarketSelectModal from './components/MarketSelectModal';
 import DepositModal from './components/DepositModal';
@@ -107,6 +107,9 @@ const PerpsScreen = () => {
   const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
   const isFocused = useIsFocused();
+
+  // ✅ NEW: Animated scroll value for header blur effect
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
@@ -980,8 +983,8 @@ const PerpsScreen = () => {
             console.log('📍 Input field already visible, no scroll needed');
           }
         },
-        (error) => {
-          console.warn('⚠️ Failed to measure TradeControls position:', error);
+        () => {
+          console.warn('⚠️ Failed to measure TradeControls position');
         }
       );
     } catch (error) {
@@ -991,6 +994,15 @@ const PerpsScreen = () => {
 
   return (
     <View style={styles.container}>
+      {/* ✅ NEW: Animated blur background for header */}
+      <AnimatedHeaderBlur
+        scrollY={scrollY}
+        enabled={true}
+        intensityMultiplier={1.0}
+        startThreshold={30}
+        fullBlurDistance={100}
+      />
+
       <PerpsHeader
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
@@ -1313,7 +1325,7 @@ const PerpsScreen = () => {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined} // Disable on Android, use our custom handler
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
         >
-          <ScrollView
+          <Animated.ScrollView
             contentContainerStyle={[
               styles.scrollContainer,
               {
@@ -1331,6 +1343,20 @@ const PerpsScreen = () => {
                 Keyboard.dismiss();
               }
             }}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              {
+                useNativeDriver: false, // Required for BlurView animations
+                listener: (event: any) => {
+                  // Preserve any existing scroll handling logic
+                  const offsetY = event?.nativeEvent?.contentOffset?.y || 0;
+                  if (__DEV__ && offsetY % 100 === 0) {
+                    console.log('📊 PerpsScreen scroll position:', offsetY);
+                  }
+                }
+              }
+            )}
+            scrollEventThrottle={16} // 60fps for smooth animations
           >
             <PerpsChart
               selectedMarket={selectedMarket}
@@ -1385,7 +1411,7 @@ const PerpsScreen = () => {
                 isScreenFocused={isFocused}
               />
             </View>
-          </ScrollView>
+          </Animated.ScrollView>
         </KeyboardAvoidingView>
       </View>
 

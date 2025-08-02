@@ -17,6 +17,7 @@ import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
 import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 
 interface WithdrawModalProps {
@@ -1014,7 +1015,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             left: 0,
             right: 0,
             bottom: 0,
-            zIndex: 99999,
+            zIndex: Z_INDEX_LAYERS.TOAST_NOTIFICATIONS,
             pointerEvents: toastVisible ? 'auto' : 'none', // Allow interaction when toast is visible
           }}>
           <CustomToast

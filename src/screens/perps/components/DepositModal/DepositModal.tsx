@@ -15,6 +15,7 @@ import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
 import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
+import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -793,7 +794,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 99999,
+          zIndex: Z_INDEX_LAYERS.TOAST_NOTIFICATIONS,
           pointerEvents: toastVisible ? 'auto' : 'none', // Allow interaction when toast is visible
         }}>
           <CustomToast
