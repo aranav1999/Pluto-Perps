@@ -348,7 +348,7 @@ export class JupiterService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          
+          'x-api-key': JUPITER_CONFIG.apiKey,
         },
         body: JSON.stringify(executeRequest),
       });
