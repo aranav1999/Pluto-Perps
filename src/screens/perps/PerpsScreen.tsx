@@ -991,7 +991,7 @@ const PerpsScreen = () => {
                 color: 'rgba(255, 255, 255, 0.8)',
                 lineHeight: 20,
               }}>
-                - Your unused wallet funds may be used to support your position.{'\n'}
+                Your unused wallet funds may be used to support your position.{'\n'}
                 This helps reduce liquidation risk through cross margin.
               </Text>
 

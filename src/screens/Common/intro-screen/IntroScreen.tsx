@@ -285,7 +285,7 @@ export default function IntroScreen() {
                 COLORS.background,
                 COLORS.background
               ]}
-              locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
+              locations={[0, 0.5, 0.65, 0.78, 0.88, 0.94, 0.97, 0.99, 0.995, 1]}
               style={styles.gradientOverlay}
             />
           </Animated.View>
@@ -296,12 +296,12 @@ export default function IntroScreen() {
           <LinearGradient
             colors={[
               'transparent',
+              'rgba(12, 16, 26, 0.1)',
               'rgba(12, 16, 26, 0.3)',
-              'rgba(12, 16, 26, 0.7)',
-              'rgba(12, 16, 26, 0.9)',
+              'rgba(12, 16, 26, 0.6)',
               COLORS.background
             ]}
-            locations={[0, 0.3, 0.6, 0.85, 1]}
+            locations={[0, 0.6, 0.8, 0.95, 1]}
             style={styles.bottomFade}
           />
         </Animated.View>
@@ -373,7 +373,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: screenHeight * 0.25,
+    height: screenHeight * 0.07,
     zIndex: 2,
   },
   bottomFade: {

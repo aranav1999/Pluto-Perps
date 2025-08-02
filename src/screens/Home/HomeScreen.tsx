@@ -22,7 +22,7 @@ import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer, AccountCreationDrawer } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
 import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
@@ -31,7 +31,8 @@ import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
+import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -86,8 +87,7 @@ export default function HomeScreen() {
   // State for cash details drawer
   const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
 
-  // State for account creation drawer
-  const [isAccountCreationDrawerVisible, setIsAccountCreationDrawerVisible] = useState(false);
+  // Account creation state (removed - now handled in Holdings component)
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -152,11 +152,35 @@ export default function HomeScreen() {
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
 
-  // ✅ NEW: Clear closing position info when new positions are detected
+
+
+  // Animation values for smooth transition
+  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
+  const netWorthOpacity = useRef(new Animated.Value(0)).current;
+  const netWorthScale = useRef(new Animated.Value(0.8)).current;
+
+  // Use the auth hook to get the logout function
+  const { logout } = useAuth();
+
+  // Privy Solana funding hook
+  const { fundWallet } = useFundSolanaWallet();
+
+  // Drift hook
+  const { driftService, isInitializing: isDriftInitializing } = useDrift();
+
+  // Perps positions hook for closing positions (moved before useEffect hooks)
+  const {
+    handleClosePosition: handleClosePositionHook,
+    positions,
+    pollingState,
+    positionCount,
+    realPositionCount
+  } = usePerpsPositions();
+
+  // ✅ Monitor position changes to clear closing status when position is truly closed
   useEffect(() => {
-    if (closingPositionInfo && positions && positions.length > 0) {
-      // Check if the position that was being closed is no longer in the positions list
-      // This means it was successfully closed
+    if (closingPositionInfo && positions) {
+      // Check if the position we're tracking is still in the positions array
       const positionStillExists = positions.some(pos => 
         pos.marketIndex === closingPositionInfo.marketIndex && 
         !pos.isOptimistic // Only consider real positions, not optimistic ones
@@ -181,29 +205,6 @@ export default function HomeScreen() {
       }
     }
   }, [positions, closingPositionInfo]);
-
-  // Animation values for smooth transition
-  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
-  const netWorthOpacity = useRef(new Animated.Value(0)).current;
-  const netWorthScale = useRef(new Animated.Value(0.8)).current;
-
-  // Use the auth hook to get the logout function
-  const { logout } = useAuth();
-
-  // Privy Solana funding hook
-  const { fundWallet } = useFundSolanaWallet();
-
-  // Drift hook
-  const { driftService, isInitializing: isDriftInitializing } = useDrift();
-
-  // Perps positions hook for closing positions
-  const {
-    handleClosePosition: handleClosePositionHook,
-    positions,
-    pollingState,
-    positionCount,
-    realPositionCount
-  } = usePerpsPositions();
 
   // ✅ REMOVED: Old polling state tracking - now using Redux for PnL modal
 
@@ -332,6 +333,14 @@ export default function HomeScreen() {
       return () => clearTimeout(timer);
     }
   }, [isInitialAppLoad, isInitialized, loading, perpBalanceLoading]);
+
+  // ✅ NEW: Fetch drift account status from server immediately when HomeScreen appears
+  React.useEffect(() => {
+    if (isInitialized && !loading && walletAddress) {
+      console.log('🌐 HomeScreen: HomeScreen loaded, immediately fetching drift account status from server for:', walletAddress.substring(0, 8) + '...');
+      dispatch(fetchDriftAccountFromServer(walletAddress));
+    }
+  }, [isInitialized, loading, walletAddress, dispatch]);
 
   // ✅ Use Redux values directly as single source of truth with safeguards
   const stableSpotBalance = typeof spotWalletValue === 'number' ? spotWalletValue : 0;
@@ -682,105 +691,9 @@ export default function HomeScreen() {
     }
   };
 
-  // Show account creation drawer
-  const handleShowAccountCreationDrawer = useCallback(() => {
-    setIsAccountCreationDrawerVisible(true);
-  }, []);
+  // Account creation handlers (removed - now handled in Holdings component)
 
-  // Close account creation drawer
-  const handleCloseAccountCreationDrawer = useCallback(() => {
-    setIsAccountCreationDrawerVisible(false);
-  }, []);
-
-  // Account creation handler (called from drawer)
-  const handleCreateAccount = useCallback(async (): Promise<boolean> => {
-    try {
-      // Validate SOL balance first
-      if (solBalance < 0.035) {
-        return false;
-      }
-
-      setAccountCreationState({ isCreating: true, step: 'validating', error: null });
-
-      // Step 1: Validation
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      // Step 2: Creating account
-      setAccountCreationState(prev => ({ ...prev, step: 'creating' }));
-
-      // Get the active drift service
-      const activeDriftService = unifiedDriftManager.getDriftService();
-      if (!activeDriftService) {
-        throw new Error('Trading service not available. Please try again.');
-      }
-
-      // ✅ ENHANCED: Set up callback for automatic coordination completion
-      const coordinationPromise = new Promise<boolean>((resolve, reject) => {
-        const callback = (success: boolean, error?: any) => {
-          unifiedDriftManager.removeAccountCreationCallback(callback);
-          if (success) {
-            resolve(true);
-          } else {
-            reject(error || new Error('Account creation coordination failed'));
-          }
-        };
-        unifiedDriftManager.setAccountCreationCallback(callback);
-      });
-
-      // Create the account using drift service (this will trigger automatic coordination)
-      const accountResult = await activeDriftService.initializeUserAccount();
-      console.log('✅ Account creation result:', accountResult);
-
-      if (accountResult?.userAccountTxSig) {
-        // Step 3: Verification - wait for automatic coordination
-        setAccountCreationState(prev => ({ ...prev, step: 'verifying' }));
-
-        // ✅ IMPROVED: Wait for automatic coordination instead of manual refresh
-        await coordinationPromise;
-
-        // Success
-        setAccountCreationState({ isCreating: false, step: 'completed', error: null });
-
-        // Close the drawer and show success toast
-        setIsAccountCreationDrawerVisible(false);
-        showToast('Trading account created successfully! You can now deposit and trade.', false, true);
-
-        return true;
-      } else {
-        throw new Error('Account creation failed - no transaction signature returned');
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      setAccountCreationState({
-        isCreating: false,
-        step: 'idle',
-        error: errorMessage
-      });
-
-      // Smart error handling with toast
-      if (errorMessage.includes('insufficient')) {
-        showToast('Insufficient SOL for account creation. You need 0.035 SOL (refundable).', true);
-      } else if (errorMessage.includes('network')) {
-        showToast('Network error. Please check your connection and try again.', true);
-      } else if (errorMessage.includes('coordination')) {
-        showToast('Account created but setup incomplete. Please refresh the app.', true);
-      } else {
-        showToast(`Account creation failed: ${errorMessage}`, true);
-      }
-
-      return false;
-    }
-  }, [solBalance, showToast]);
-
-  // Step description helper
-  const getAccountCreationStepDescription = (step: string): string => {
-    switch (step) {
-      case 'validating': return 'Checking requirements...';
-      case 'creating': return 'Creating account (0.035 SOL)...';
-      case 'verifying': return 'Finalizing setup...';
-      default: return 'Processing...';
-    }
-  };
+  // Account creation logic (moved to Holdings component)
 
   const handleCashPress = () => {
     setIsCashDrawerVisible(true);
@@ -1137,10 +1050,7 @@ export default function HomeScreen() {
                 getClosingStatusForPosition={getClosingStatusForPosition}
                 onDismissClosingStatus={handleDismissClosingStatus}
                 onRefreshClosingStatus={handleRefreshClosingStatus}
-                // NEW: Account creation props
-                onCreateAccount={handleShowAccountCreationDrawer}
-                isCreatingAccount={accountCreationState.isCreating}
-                accountCreationStep={getAccountCreationStepDescription(accountCreationState.step)}
+                // Account creation (now handled internally by Holdings)
                 solBalance={solBalance}
               />
             </Animated.View>
@@ -1226,15 +1136,7 @@ export default function HomeScreen() {
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
       {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
 
-      {/* Account Creation Drawer */}
-      <AccountCreationDrawer
-        visible={isAccountCreationDrawerVisible}
-        onClose={handleCloseAccountCreationDrawer}
-        onContinue={handleCreateAccount}
-        solBalance={solBalance}
-        isCreating={accountCreationState.isCreating}
-        creationStep={getAccountCreationStepDescription(accountCreationState.step)}
-      />
+      {/* Account Creation Drawer (removed - now handled in Holdings component) */}
     </View>
   );
 }

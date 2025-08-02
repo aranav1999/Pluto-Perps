@@ -16,7 +16,7 @@ import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
-import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeScreen, WebViewScreen, QrScannerScreen, ReferralScreen, LeverageScreen } from '@/screens';
+import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeScreen, WebViewScreen, QrScannerScreen, ReferralScreen } from '@/screens';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 import { StopLossScreen } from '@/screens/perps';
@@ -251,7 +251,6 @@ export default function RootNavigator() {
           <Stack.Screen name="SendFundsScreen" component={SendFundsScreen} />
           <Stack.Screen name="ReferralScreen" component={ReferralScreen} />
           <Stack.Screen name="WalletCustomizeScreen" component={WalletCustomizeScreen} />
-          <Stack.Screen name="LeverageScreen" component={LeverageScreen} />
           <Stack.Screen name="StopLossScreen" component={StopLossScreen} />
         </>
       );

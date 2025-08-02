@@ -348,6 +348,7 @@ export class JupiterService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          
         },
         body: JSON.stringify(executeRequest),
       });

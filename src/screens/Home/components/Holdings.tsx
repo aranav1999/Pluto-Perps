@@ -15,6 +15,7 @@ import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
 import meanPluto from '@/assets/images/mean_pluto.png';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
@@ -28,7 +29,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
+import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -64,10 +66,7 @@ interface HoldingsProps {
   getClosingStatusForPosition: (marketIndex: number) => 'closing' | 'processing' | 'finalizing' | 'updating' | undefined;
   onDismissClosingStatus: () => void;
   onRefreshClosingStatus: () => Promise<void>;
-  // NEW: Account creation props
-  onCreateAccount: () => void;
-  isCreatingAccount: boolean;
-  accountCreationStep?: string;
+  // Account creation props (now only solBalance needed for validation)
   solBalance: number;
 }
 
@@ -101,10 +100,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   getClosingStatusForPosition,
   onDismissClosingStatus,
   onRefreshClosingStatus,
-  // NEW: Account creation props
-  onCreateAccount,
-  isCreatingAccount,
-  accountCreationStep,
+  // Account creation props (now only solBalance needed for validation)
   solBalance,
 }) => {
   const { t } = useTranslation();
@@ -133,6 +129,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const [isGestureActive, setIsGestureActive] = useState(false);
   const isTabSwitching = useRef(false);
 
+  // NEW: Internal account creation state
+  const [accountCreationState, setAccountCreationState] = useState({
+    isCreating: false,
+    step: 'idle' as 'idle' | 'validating' | 'creating' | 'verifying' | 'completed',
+    error: null as string | null
+  });
+
   // ✅ Get wallet address from Redux  
   const walletAddress = useAppSelector(state => state.auth.address);
 
@@ -142,13 +145,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ FIXED: Use proper drift service state selectors
   const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
   const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
+  
+  // ✅ NEW: Get server-side account status (source of truth for UI)
+  const serverHasAccount = useAppSelector(selectServerDriftAccountStatus);
 
-  // ✅ CONSERVATIVE APPROACH: Only trust Redux state for account status
-  // This prevents the "Create Account" button from disappearing incorrectly
-  // when drift service is available but user doesn't actually have an account
-
-  // NEW: Determine if BalanceSection should be shown (only when user has drift account)
-  const showBalanceSection = hasDriftUserAccount && driftServiceReady;
+  // ✅ CENTRALIZED: BalanceSection visibility based ONLY on server API response
+  // This ensures BalanceSection only appears when our server confirms account existence
+  const showBalanceSection = useAppSelector(selectShouldShowBalanceSection);
 
   // Get balance refresh functions
   const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
@@ -177,11 +180,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     positionCount
   } = usePerpsPositions();
 
-  // Simple shimmer logic - show during drift initialization or while loading positions
-  const showPerpsTabSkeleton = activeTab === 'perps' && (
-    isDriftInitializing ||
-    (!driftServiceReady && (!positions || positions.length === 0))
-  );
+  // ✅ UPDATED: Only show skeleton during initial drift initialization, not for service readiness
+  // BalanceSection should appear regardless of drift service status (it handles its own loading)
+  const showPerpsTabSkeleton = activeTab === 'perps' && isDriftInitializing;
 
   // Show loading shimmer during initial fetch
   const showPositionsLoadingShimmer = activeTab === 'perps' &&
@@ -313,12 +314,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [activeTab, realPositionCount]);
 
-  // NEW: BalanceSection entrance animation with smooth vertical half-flip effect
+  // NEW: BalanceSection entrance animation trigger with 500ms delay
   useEffect(() => {
     if (showBalanceSection && !shouldShowBalanceSection) {
-      // Account just became available - trigger entrance animation
-      setShouldShowBalanceSection(true);
+      // Account just became available - trigger entrance animation with 500ms delay
+      const timer = setTimeout(() => {
+        setShouldShowBalanceSection(true);
+      }, 500); // 500ms delay for smoother user experience
 
+      return () => clearTimeout(timer);
+    }
+  }, [showBalanceSection, shouldShowBalanceSection]);
+
+  // NEW: BalanceSection entrance animation with smooth vertical half-flip effect
+  useEffect(() => {
+    if (showBalanceSection && shouldShowBalanceSection) {
       // Synchronized animation: balance section unfolds as holdings slide down
       Animated.parallel([
         // Holdings content slides down to make space
@@ -814,6 +824,170 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const contentScale = useRef(new Animated.Value(0.95)).current;
 
+  // ✅ NEW: Button text animation values for cross dissolve bottom-to-top sliding
+  const buttonTextOpacity = useRef(new Animated.Value(1)).current;
+  const buttonTextTranslateY = useRef(new Animated.Value(0)).current;
+  const [currentButtonText, setCurrentButtonText] = useState(() => {
+    // Initialize with the correct text based on initial state
+    if (solBalance < 0.04) return 'Insufficient SOL balance';
+    return 'Create Account';
+  });
+
+  // ✅ NEW: Button text cross dissolve animation function with bouncy spring
+  const animateButtonTextTransition = useCallback((newText: string) => {
+    if (currentButtonText === newText) return;
+
+    // Animate current text out (up and fade out) - very smooth and fast
+    Animated.parallel([
+      Animated.spring(buttonTextOpacity, {
+        toValue: 0,
+        tension: 300, // Higher tension for snappier response
+        friction: 12,
+        useNativeDriver: true,
+      }),
+      Animated.spring(buttonTextTranslateY, {
+        toValue: -25, // Slide up more for dramatic effect
+        tension: 200,
+        friction: 10,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      // Switch the text and reset position for new text entrance
+      setCurrentButtonText(newText);
+      buttonTextTranslateY.setValue(30); // Start new text from further below
+
+      // Animate new text in (up from bottom and fade in) - very bouncy spring
+      Animated.parallel([
+        Animated.spring(buttonTextOpacity, {
+          toValue: 1,
+          tension: 140,
+          friction: 5, // Even lower friction for more bounce
+          useNativeDriver: true,
+        }),
+        Animated.spring(buttonTextTranslateY, {
+          toValue: 0, // Slide to final position with delicious bounce
+          tension: 80, // Lower tension for more dramatic bounce
+          friction: 5, // Very low friction for maximum bounciness
+          useNativeDriver: true,
+        }),
+      ]).start();
+    });
+  }, [currentButtonText, buttonTextOpacity, buttonTextTranslateY]);
+
+  // NEW: Direct account creation handler
+  const handleCreateAccountDirectly = useCallback(async (): Promise<boolean> => {
+    try {
+      // Validate SOL balance first
+      if (solBalance < 0.035) {
+        return false;
+      }
+
+      // ✅ NEW: Start animation immediately on button press
+      animateButtonTextTransition('Validating...');
+      
+      setAccountCreationState({ isCreating: true, step: 'validating', error: null });
+
+      // Step 1: Validation
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Step 2: Creating account
+      animateButtonTextTransition('Creating Account...');
+      setAccountCreationState(prev => ({ ...prev, step: 'creating' }));
+
+      // Get the active drift service
+      const activeDriftService = unifiedDriftManager.getDriftService();
+      if (!activeDriftService) {
+        throw new Error('Trading service not available. Please try again.');
+      }
+
+      // Set up callback for automatic coordination completion
+      const coordinationPromise = new Promise<boolean>((resolve, reject) => {
+        const callback = (success: boolean, error?: any) => {
+          unifiedDriftManager.removeAccountCreationCallback(callback);
+          if (success) {
+            resolve(true);
+          } else {
+            reject(error || new Error('Account creation coordination failed'));
+          }
+        };
+        unifiedDriftManager.setAccountCreationCallback(callback);
+      });
+
+      // Create the account using drift service (this will trigger automatic coordination)
+      const accountResult = await activeDriftService.initializeUserAccount();
+      console.log('✅ Account creation result:', accountResult);
+
+      if (accountResult?.userAccountTxSig) {
+        // Step 3: Verification - wait for automatic coordination
+        animateButtonTextTransition('Verifying...');
+        setAccountCreationState(prev => ({ ...prev, step: 'verifying' }));
+
+        // Wait for automatic coordination instead of manual refresh
+        await coordinationPromise;
+
+        // Success
+        animateButtonTextTransition('Account Created!');
+        setAccountCreationState({ isCreating: false, step: 'completed', error: null });
+        
+        // Reset to normal state after a brief success message
+        setTimeout(() => {
+          if (!accountCreationState.isCreating) {
+            animateButtonTextTransition('Create Account');
+          }
+        }, 1500);
+
+        // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
+        if (walletAddress) {
+          console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
+          // 1. Optimistic update for instant UI feedback
+          dispatch(updateServerAccountStatus({ hasAccount: true, walletAddress }));
+          
+          // 2. Confirm with server (in background)
+          console.log('🌐 Holdings: Confirming account status with server...');
+          dispatch(fetchDriftAccountFromServer(walletAddress));
+        }
+
+        // Show success toast
+        showToast('Trading account created successfully! You can now deposit and trade.', false, true);
+
+        return true;
+      } else {
+        throw new Error('Account creation failed - no transaction signature returned');
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      
+      // Animate to error state first
+      animateButtonTextTransition('Error - Try Again');
+      
+      setAccountCreationState({
+        isCreating: false,
+        step: 'idle',
+        error: errorMessage
+      });
+      
+      // Reset to normal state after showing error
+      setTimeout(() => {
+        if (!accountCreationState.isCreating) {
+          animateButtonTextTransition('Create Account');
+        }
+      }, 2500);
+
+      // Smart error handling with toast
+      if (errorMessage.includes('insufficient')) {
+        showToast('Insufficient SOL for account creation. You need 0.035 SOL (refundable).', true);
+      } else if (errorMessage.includes('network')) {
+        showToast('Network error. Please check your connection and try again.', true);
+      } else if (errorMessage.includes('coordination')) {
+        showToast('Account created but setup incomplete. Please refresh the app.', true);
+      } else {
+        showToast(`Account creation failed: ${errorMessage}`, true);
+      }
+
+      return false;
+    }
+  }, [solBalance, showToast, animateButtonTextTransition, dispatch, walletAddress, accountCreationState.isCreating]);
+
   // ✅ NEW: Animation function for smooth transitions
   const animateTransition = useCallback((showContent: boolean) => {
     const duration = 300;
@@ -876,6 +1050,37 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     const shouldShowContent = !isLoadingPositions && hasDriftUserAccount && driftServiceReady;
     animateTransition(shouldShowContent);
   }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, animateTransition]);
+
+  // ✅ NEW: Get button text based on account creation state
+  const getButtonText = useCallback(() => {
+    if (accountCreationState.isCreating) {
+      switch (accountCreationState.step) {
+        case 'validating':
+          return 'Validating...';
+        case 'creating':
+          return 'Creating Account...';
+        case 'verifying':
+          return 'Verifying...';
+        default:
+          return 'Creating Account...';
+      }
+    }
+    
+    if (solBalance < 0.04) {
+      return 'Insufficient SOL balance';
+    }
+    
+    return 'Create Account';
+  }, [accountCreationState.isCreating, accountCreationState.step, solBalance]);
+
+  // ✅ NEW: Trigger button text animation when state changes (only for non-creation states)
+  useEffect(() => {
+    // Only trigger automatic animation for non-creation states to avoid conflicts
+    if (!accountCreationState.isCreating) {
+      const newText = getButtonText();
+      animateButtonTextTransition(newText);
+    }
+  }, [getButtonText, animateButtonTextTransition, accountCreationState.isCreating]);
 
   // Memoize the perps positions content - only render when drift service is ready
   const perpsPositionsContent = useMemo(() => {
@@ -951,20 +1156,44 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     return (
       <View style={styles.noPositionsContainer}>
         <Image source={meanPluto} style={styles.noPositionsImage} />
-        <Text style={styles.noPositionsTitle}>No open positions!</Text>
-        <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+        <Text style={styles.noPositionsTitle}>
+          {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+        </Text>
+        {driftAvailableCollateral === 0 && (
+          <Text style={{
+            fontSize: TYPOGRAPHY.size.xs,
+            color: COLORS.greyMid,
+            fontFamily: TYPOGRAPHY.fontFamily,
+            fontWeight: TYPOGRAPHY.weights.regular,
+            textAlign: 'center',
+            marginHorizontal: 20,
+            marginTop: 4,
+            lineHeight: TYPOGRAPHY.lineHeight.xs
+          }}>
+            Deposit funds into perps account to start trading
+          </Text>
+        )}
+        <TouchableOpacity 
+          style={[
+            styles.makeTradeButton, 
+            driftAvailableCollateral === 0 && { marginTop: 8 }
+          ]} 
+          onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+        >
           <LinearGradient
             colors={['#3E63DD', '#00A3FF']}
             start={{ x: 0, y: 0.5 }}
             end={{ x: 1, y: 0.5 }}
             style={styles.makeTradeButtonGradient}
           >
-            <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+            <Text style={styles.makeTradeButtonText}>
+              {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+            </Text>
           </LinearGradient>
         </TouchableOpacity>
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade]);
+  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade, driftAvailableCollateral, onDriftDeposit]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -983,11 +1212,48 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         {/* Account Creation or Positions Section */}
         {walletAddress && (
           !hasDriftUserAccount && driftServiceReady ? (
-            // Show Create Account section when no account exists - simplified since BalanceSection handles the button
-            <View style={styles.noAccountContainer}>
-              <Text style={styles.noAccountText}>
-                Start trading perps
-              </Text>
+            // Show Create Account section when no account exists - styled like no positions card
+            <View style={styles.noPositionsCard}>
+              <BlurView intensity={20} tint="dark" style={styles.createAccountContainer}>
+                <View style={styles.createAccountIcon}>
+                  <Icons.walletIcon width={32} height={32} color={COLORS.brandPrimary} />
+                </View>
+                <Text style={styles.createAccountTitle}>Create Perps Account</Text>
+                <Text style={styles.createAccountDescription}>
+                  A reclaimable fee of ~0.04 SOL is{'\n'}deducted for account creation.
+                </Text>
+                <View style={styles.solBalanceInfo}>
+                  <Text style={styles.solBalanceLabel}>Your SOL balance: </Text>
+                  <Text style={styles.solBalanceValue}>{solBalance.toFixed(3)} SOL</Text>
+                </View>
+                <TouchableOpacity 
+                  style={[
+                    styles.makeTradeButton,
+                    { opacity: solBalance < 0.04 ? 0.5 : 1 }
+                  ]} 
+                  onPress={handleCreateAccountDirectly}
+                  disabled={accountCreationState.isCreating || solBalance < 0.04}
+                >
+                  <LinearGradient
+                    colors={solBalance < 0.04 ? [COLORS.greyMid, COLORS.greyMid] : [COLORS.brandPrimary, COLORS.brandBlue]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.makeTradeButtonGradient}
+                  >
+                    <Animated.Text 
+                      style={[
+                        styles.makeTradeButtonText,
+                        {
+                          opacity: buttonTextOpacity,
+                          transform: [{ translateY: buttonTextTranslateY }]
+                        }
+                      ]}
+                    >
+                      {currentButtonText}
+                    </Animated.Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </BlurView>
             </View>
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
@@ -1068,15 +1334,40 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   <View style={styles.noPositionsCard}>
                     <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
                       <Image source={meanPluto} style={styles.noPositionsImage} />
-                      <Text style={styles.noPositionsTitle}>No open positions!</Text>
-                      <TouchableOpacity style={styles.makeTradeButton} onPress={handleMakeTrade}>
+                      <Text style={styles.noPositionsTitle}>
+                        {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+                      </Text>
+                      {driftAvailableCollateral === 0 && (
+                        <Text style={{
+                          fontSize: TYPOGRAPHY.size.xs,
+                          color: COLORS.greyMid,
+                          fontFamily: TYPOGRAPHY.fontFamily,
+                          fontWeight: TYPOGRAPHY.weights.regular,
+                          textAlign: 'center',
+                          marginHorizontal: 20,
+                          marginTop: 4,
+                          marginBottom: 8,
+                          lineHeight: TYPOGRAPHY.lineHeight.xs
+                        }}>
+                          Deposit funds into perps account to start trading
+                        </Text>
+                      )}
+                      <TouchableOpacity 
+                        style={[
+                          styles.makeTradeButton, 
+                          driftAvailableCollateral === 0 && { marginTop: 8 }
+                        ]} 
+                        onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+                      >
                         <LinearGradient
                           colors={[COLORS.brandPrimary, COLORS.brandBlue]}
                           start={{ x: 0, y: 0.5 }}
                           end={{ x: 1, y: 0.5 }}
                           style={styles.makeTradeButtonGradient}
                         >
-                          <Text style={styles.makeTradeButtonText}>Make a trade</Text>
+                          <Text style={styles.makeTradeButtonText}>
+                            {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+                          </Text>
                         </LinearGradient>
                       </TouchableOpacity>
                     </BlurView>
@@ -1088,13 +1379,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale]);
+  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale, driftAvailableCollateral, onDriftDeposit]);
 
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
-      <View style={[styles.tabContainer, { position: 'relative' }]} onLayout={handleLayout}>
-        <BlurView intensity={10} style={styles.buttonBlurView} />
+      <View
+        style={[styles.tabContainer, {position: 'relative'}]}
+        onLayout={handleLayout}>
+        <BlurView intensity={10} tint="dark" style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}
@@ -1140,20 +1433,23 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         minPointers={1}
         maxPointers={1}
         avgTouches={false}
-        enabled={true}
-      >
-        <View style={{ flex: 1, position: 'relative' }}>
+        enabled={true}>
+        <View style={{flex: 1, position: 'relative'}}>
           {/* Conditional BalanceSection - Only when user has drift account */}
           {shouldShowBalanceSection && (
-            <Animated.View style={[{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              zIndex: 20,
-              backgroundColor: 'transparent', // Ensure no white background from container
-              overflow: 'hidden' as const // Clip any white edges during rotation
-            }, balanceSectionStyle]}>
+            <Animated.View
+              style={[
+                {
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  zIndex: 20,
+                  backgroundColor: 'transparent', // Ensure no white background from container
+                  overflow: 'hidden' as const, // Clip any white edges during rotation
+                },
+                balanceSectionStyle,
+              ]}>
               <BalanceSection
                 ref={balanceSectionRef}
                 activeTab={activeTab}
@@ -1168,10 +1464,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   hasDriftUserAccount ? onDriftDeposit : undefined
                 }
                 onCreateAccount={
-                  !hasDriftUserAccount ? onCreateAccount : undefined
+                  !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                 }
-                isCreatingAccount={isCreatingAccount}
-                accountCreationStep={accountCreationStep}
+                isCreatingAccount={accountCreationState.isCreating}
+                accountCreationStep={accountCreationState.step}
                 solBalance={solBalance}
                 driftServiceReady={driftServiceReady}
                 // NEW: Gesture support props
@@ -1194,7 +1490,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           </Animated.View>
 
           {/* Invisible content for height calculation - always render the visible tab's content */}
-          <View style={{ opacity: 0, pointerEvents: 'none', position: 'relative', zIndex: -1 }}>
+          <View
+            style={{
+              opacity: 0,
+              pointerEvents: 'none',
+              position: 'relative',
+              zIndex: -1,
+            }}>
             {activeTab === 'holdings' ? (
               <>
                 {shouldShowBalanceSection && (
@@ -1210,10 +1512,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                       hasDriftUserAccount ? onDriftDeposit : undefined
                     }
                     onCreateAccount={
-                      !hasDriftUserAccount ? onCreateAccount : undefined
+                      !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                     }
-                    isCreatingAccount={isCreatingAccount}
-                    accountCreationStep={accountCreationStep}
+                    isCreatingAccount={accountCreationState.isCreating}
+                    accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
                     isGestureActive={false}
@@ -1237,10 +1539,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                       hasDriftUserAccount ? onDriftDeposit : undefined
                     }
                     onCreateAccount={
-                      !hasDriftUserAccount ? onCreateAccount : undefined
+                      !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                     }
-                    isCreatingAccount={isCreatingAccount}
-                    accountCreationStep={accountCreationStep}
+                    isCreatingAccount={accountCreationState.isCreating}
+                    accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
                     isGestureActive={false}

@@ -24,5 +24,6 @@ declare module '@env' {
   export const MOONPAY_API_KEY: string;
   export const COMMISSION_WALLET: string;
   export const JUPITER_ULTRA_REFERRAL_ACCOUNT: string;
+  export const JUPITER_API_KEY: string;
   export const SENDSHOT_API_KEY: string;
 }

@@ -75,13 +75,14 @@ const SwapCacheManager = () => {
   return null;
 };
 
-export default function App() {
-  const config = DefaultCustomizationConfig;
-  // Initialize services
+// Component that handles service initialization (must be inside Privy provider)
+const ServiceInitializer = () => {
   useEffect(() => {
     const initServices = async () => {
       try {
-        // Start drift background initialization immediately
+        console.log('🔐 Privy initialized, starting other services...');
+        
+        // Start drift background initialization after Privy is ready
         driftBackgroundInitializer.startBackgroundInit();
         console.log('🚀 Drift background initialization started');
 
@@ -111,6 +112,12 @@ export default function App() {
       driftBackgroundInitializer.stop();
     };
   }, []);
+
+  return null;
+};
+
+export default function App() {
+  const config = DefaultCustomizationConfig;
 
   useEffect(() => {
     const setupApp = async () => {
@@ -252,6 +259,7 @@ export default function App() {
                     },
                   },
                 }}>
+                <ServiceInitializer />
                 <PortfolioInitializer />
                 <SwapCacheManager />
                 <NotificationTokenManager />

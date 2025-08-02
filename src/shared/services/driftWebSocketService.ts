@@ -90,220 +90,220 @@ export class DriftWebSocketService {
 
   constructor() {
     console.log('🚀 Initializing DriftWebSocketService...');
-    this.initWebSocket();
+    // this.initWebSocket();
   }
 
-  private initWebSocket() {
-    try {
-      console.log(`🔌 Attempting to connect to ${this.WS_URL}...`);
-      this.ws = new WebSocket(this.WS_URL);
+  // private initWebSocket() {
+  //   try {
+  //     console.log(`🔌 Attempting to connect to ${this.WS_URL}...`);
+  //     this.ws = new WebSocket(this.WS_URL);
       
-      this.ws.onopen = () => {
-        console.log('✅ Connected to Drift WebSocket');
-        this.isConnected = true;
-        this.reconnectAttempts = 0;
+  //     this.ws.onopen = () => {
+  //       console.log('✅ Connected to Drift WebSocket');
+  //       this.isConnected = true;
+  //       this.reconnectAttempts = 0;
         
-        // Re-subscribe to all previous subscriptions
-        console.log(`📋 Re-subscribing to ${this.subscriptions.size} existing subscriptions`);
-        this.subscriptions.forEach(subscription => {
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            console.log(`📤 Sending subscription: ${subscription}`);
-            this.ws.send(subscription);
-          }
-        });
-      };
+  //       // Re-subscribe to all previous subscriptions
+  //       console.log(`📋 Re-subscribing to ${this.subscriptions.size} existing subscriptions`);
+  //       this.subscriptions.forEach(subscription => {
+  //         if (this.ws?.readyState === WebSocket.OPEN) {
+  //           console.log(`📤 Sending subscription: ${subscription}`);
+  //           this.ws.send(subscription);
+  //         }
+  //       });
+  //     };
 
-      this.ws.onmessage = (event) => {
-        try {
-          const rawMessage = JSON.parse(event.data);
+  //     this.ws.onmessage = (event) => {
+  //       try {
+  //         const rawMessage = JSON.parse(event.data);
           
-          // Parse the message based on actual Drift WebSocket format
-          const parsedMessage = this.parseWebSocketMessage(rawMessage);
+  //         // Parse the message based on actual Drift WebSocket format
+  //         const parsedMessage = this.parseWebSocketMessage(rawMessage);
           
-          if (parsedMessage) {
-            this.handleMessage(parsedMessage);
-          } else {
-            console.log('❌ Could not parse message format');
-          }
-        } catch (error) {
-          console.error('❌ Error parsing WebSocket message:', error);
-          console.error('Raw message:', event.data);
-        }
-      };
+  //         if (parsedMessage) {
+  //           this.handleMessage(parsedMessage);
+  //         } else {
+  //           console.log('❌ Could not parse message format');
+  //         }
+  //       } catch (error) {
+  //         console.error('❌ Error parsing WebSocket message:', error);
+  //         console.error('Raw message:', event.data);
+  //       }
+  //     };
 
-      this.ws.onclose = (event) => {
-        console.log(`🔌 Drift WebSocket connection closed. Code: ${event.code}, Reason: ${event.reason}`);
-        this.isConnected = false;
-        this.attemptReconnect();
-      };
+  //     this.ws.onclose = (event) => {
+  //       console.log(`🔌 Drift WebSocket connection closed. Code: ${event.code}, Reason: ${event.reason}`);
+  //       this.isConnected = false;
+  //       this.attemptReconnect();
+  //     };
 
-      this.ws.onerror = (error) => {
-        console.error('❌ Drift WebSocket error:', error);
-        this.isConnected = false;
-      };
-    } catch (error) {
-      console.error('❌ Error initializing WebSocket:', error);
-      this.attemptReconnect();
-    }
-  }
+  //     this.ws.onerror = (error) => {
+  //       console.error('❌ Drift WebSocket error:', error);
+  //       this.isConnected = false;
+  //     };
+  //   } catch (error) {
+  //     console.error('❌ Error initializing WebSocket:', error);
+  //     this.attemptReconnect();
+  //   }
+  // }
 
-  private parseWebSocketMessage(rawMessage: any): DriftWebSocketMessage | null {
-    // Handle heartbeat messages
-    if (rawMessage.channel === 'heartbeat') {
-      return {
-        channel: 'heartbeat',
-        data: rawMessage,
-        marketType: 'perp', // Default for heartbeat
-        market: 'heartbeat'
-      };
-    }
+  // private parseWebSocketMessage(rawMessage: any): DriftWebSocketMessage | null {
+  //   // Handle heartbeat messages
+  //   if (rawMessage.channel === 'heartbeat') {
+  //     return {
+  //       channel: 'heartbeat',
+  //       data: rawMessage,
+  //       marketType: 'perp', // Default for heartbeat
+  //       market: 'heartbeat'
+  //     };
+  //   }
 
-    // Handle subscription confirmation messages
-    if (rawMessage.type === 'subscription') {
-      console.log('✅ Subscription confirmed:', rawMessage.message);
-      return null; // Don't forward subscription confirmations to listeners
-    }
+  //   // Handle subscription confirmation messages
+  //   if (rawMessage.type === 'subscription') {
+  //     console.log('✅ Subscription confirmed:', rawMessage.message);
+  //     return null; // Don't forward subscription confirmations to listeners
+  //   }
 
-    // Handle new Drift WebSocket format (candle updates with trades)
-    if (rawMessage.type === 'update' && rawMessage.candle && rawMessage.candle.symbol) {
-      const symbol = rawMessage.candle.symbol;
-      const marketType = symbol.includes('-PERP') ? 'perp' : 'spot';
+  //   // Handle new Drift WebSocket format (candle updates with trades)
+  //   if (rawMessage.type === 'update' && rawMessage.candle && rawMessage.candle.symbol) {
+  //     const symbol = rawMessage.candle.symbol;
+  //     const marketType = symbol.includes('-PERP') ? 'perp' : 'spot';
       
-      console.log(`📊 Received candle update for ${symbol}`);
+  //     console.log(`📊 Received candle update for ${symbol}`);
       
-      return {
-        channel: 'trades',
-        data: rawMessage,
-        marketType: marketType as 'perp' | 'spot',
-        market: symbol
-      };
-    }
+  //     return {
+  //       channel: 'trades',
+  //       data: rawMessage,
+  //       marketType: marketType as 'perp' | 'spot',
+  //       market: symbol
+  //     };
+  //   }
 
-    // Handle individual trade messages (if they come separately)
-    if (rawMessage.symbol && rawMessage.price && rawMessage.baseAssetAmountFilled) {
-      const symbol = rawMessage.symbol;
-      const marketType = symbol.includes('-PERP') ? 'perp' : 'spot';
+  //   // Handle individual trade messages (if they come separately)
+  //   if (rawMessage.symbol && rawMessage.price && rawMessage.baseAssetAmountFilled) {
+  //     const symbol = rawMessage.symbol;
+  //     const marketType = symbol.includes('-PERP') ? 'perp' : 'spot';
       
-      console.log(`💱 Received individual trade for ${symbol}: $${rawMessage.price}`);
+  //     console.log(`💱 Received individual trade for ${symbol}: $${rawMessage.price}`);
       
-      return {
-        channel: 'trades',
-        data: rawMessage,
-        marketType: marketType as 'perp' | 'spot',
-        market: symbol
-      };
-    }
+  //     return {
+  //       channel: 'trades',
+  //       data: rawMessage,
+  //       marketType: marketType as 'perp' | 'spot',
+  //       market: symbol
+  //     };
+  //   }
 
-    // Handle channel-based messages (e.g., trades_perp_0, orderbook_perp_0)
-    if (rawMessage.channel && typeof rawMessage.channel === 'string') {
-      const channelParts = rawMessage.channel.split('_');
+  //   // Handle channel-based messages (e.g., trades_perp_0, orderbook_perp_0)
+  //   if (rawMessage.channel && typeof rawMessage.channel === 'string') {
+  //     const channelParts = rawMessage.channel.split('_');
       
-      if (channelParts.length >= 3) {
-        const [channelType, marketType, marketIndex] = channelParts;
+  //     if (channelParts.length >= 3) {
+  //       const [channelType, marketType, marketIndex] = channelParts;
         
-        // Map market index to market name using centralized mapping
-        const marketIndexNum = parseInt(marketIndex);
-        const symbol = getSymbolByMarketIndex(marketIndexNum);
+  //       // Map market index to market name using centralized mapping
+  //       const marketIndexNum = parseInt(marketIndex);
+  //       const symbol = getSymbolByMarketIndex(marketIndexNum);
         
-        const marketName = symbol || `${marketType.toUpperCase()}-${marketIndex}`;
+  //       const marketName = symbol || `${marketType.toUpperCase()}-${marketIndex}`;
         
-        return {
-          channel: channelType,
-          data: rawMessage.data || rawMessage,
-          marketType: marketType as 'perp' | 'spot',
-          market: marketName
-        };
-      }
-    }
+  //       return {
+  //         channel: channelType,
+  //         data: rawMessage.data || rawMessage,
+  //         marketType: marketType as 'perp' | 'spot',
+  //         market: marketName
+  //       };
+  //     }
+  //   }
 
-    // Handle legacy format (if any)
-    if (rawMessage.marketType && rawMessage.market) {
-      return {
-        channel: rawMessage.channel || 'unknown',
-        data: rawMessage.data || rawMessage,
-        marketType: rawMessage.marketType,
-        market: rawMessage.market
-      };
-    }
+  //   // Handle legacy format (if any)
+  //   if (rawMessage.marketType && rawMessage.market) {
+  //     return {
+  //       channel: rawMessage.channel || 'unknown',
+  //       data: rawMessage.data || rawMessage,
+  //       marketType: rawMessage.marketType,
+  //       market: rawMessage.market
+  //     };
+  //   }
 
-    console.log('⚠️ Unhandled message format:', rawMessage);
-    return null;
-  }
+  //   console.log('⚠️ Unhandled message format:', rawMessage);
+  //   return null;
+  // }
 
-  private handleMessage(message: DriftWebSocketMessage) {
-    const eventKey = `${message.channel}_${message.marketType}_${message.market}`;
-    const listeners = this.eventListeners.get(eventKey);
+  // private handleMessage(message: DriftWebSocketMessage) {
+  //   const eventKey = `${message.channel}_${message.marketType}_${message.market}`;
+  //   const listeners = this.eventListeners.get(eventKey);
     
-    // Parse the data field if it's a JSON string (which it often is)
-    let parsedData = message.data;
-    if (typeof message.data === 'string') {
-      try {
-        parsedData = JSON.parse(message.data);
-      } catch (error) {
-        console.error('❌ Failed to parse data JSON string:', error);
-      }
-    }
+  //   // Parse the data field if it's a JSON string (which it often is)
+  //   let parsedData = message.data;
+  //   if (typeof message.data === 'string') {
+  //     try {
+  //       parsedData = JSON.parse(message.data);
+  //     } catch (error) {
+  //       console.error('❌ Failed to parse data JSON string:', error);
+  //     }
+  //   }
     
-    if (listeners) {
-      listeners.forEach(listener => {
-        try {
-          listener(parsedData);  // Pass the parsed data instead of raw data
-        } catch (error) {
-          console.error('Error in WebSocket message handler:', error);
-        }
-      });
-    }
+  //   if (listeners) {
+  //     listeners.forEach(listener => {
+  //       try {
+  //         listener(parsedData);  // Pass the parsed data instead of raw data
+  //       } catch (error) {
+  //         console.error('Error in WebSocket message handler:', error);
+  //       }
+  //     });
+  //   }
 
-    // Also trigger generic channel listeners
-    const channelListeners = this.eventListeners.get(message.channel);
-    if (channelListeners) {
-      channelListeners.forEach(listener => {
-        try {
-          listener({ ...message, data: parsedData });  // Pass parsed data here too
-        } catch (error) {
-          console.error('Error in WebSocket channel handler:', error);
-        }
-      });
-    }
-  }
+  //   // Also trigger generic channel listeners
+  //   const channelListeners = this.eventListeners.get(message.channel);
+  //   if (channelListeners) {
+  //     channelListeners.forEach(listener => {
+  //       try {
+  //         listener({ ...message, data: parsedData });  // Pass parsed data here too
+  //       } catch (error) {
+  //         console.error('Error in WebSocket channel handler:', error);
+  //       }
+  //     });
+  //   }
+  // }
 
-  private attemptReconnect() {
-    if (this.reconnectAttempts < this.maxReconnectAttempts) {
-      const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts);
-      console.log(`Attempting to reconnect in ${delay}ms...`);
+  // private attemptReconnect() {
+  //   if (this.reconnectAttempts < this.maxReconnectAttempts) {
+  //     const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts);
+  //     console.log(`Attempting to reconnect in ${delay}ms...`);
       
-      setTimeout(() => {
-        this.reconnectAttempts++;
-        this.initWebSocket();
-      }, delay);
-    } else {
-      console.error('Max reconnection attempts reached');
-    }
-  }
+  //     setTimeout(() => {
+  //       this.reconnectAttempts++;
+  //       this.initWebSocket();
+  //     }, delay);
+  //   } else {
+  //     console.error('Max reconnection attempts reached');
+  //   }
+  // }
 
-  public subscribeToOrderbook(marketType: 'perp' | 'spot', market: string) {
-    const subscription = JSON.stringify({
-      type: 'subscribe',
-      marketType,
-      channel: 'orderbook',
-      market,
-    });
+  // public subscribeToOrderbook(marketType: 'perp' | 'spot', market: string) {
+  //   const subscription = JSON.stringify({
+  //     type: 'subscribe',
+  //     marketType,
+  //     channel: 'orderbook',
+  //     market,
+  //   });
 
-    // Check if already subscribed to prevent duplicate subscriptions
-    if (this.subscriptions.has(subscription)) {
-      console.log(`Already subscribed to orderbook: ${marketType} ${market}`);
-      return;
-    }
+  //   // Check if already subscribed to prevent duplicate subscriptions
+  //   if (this.subscriptions.has(subscription)) {
+  //     console.log(`Already subscribed to orderbook: ${marketType} ${market}`);
+  //     return;
+  //   }
 
-    this.subscriptions.add(subscription);
+  //   this.subscriptions.add(subscription);
 
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(subscription);
-      console.log(`Subscribed to orderbook: ${marketType} ${market}`);
-    } else {
-      console.log(`Queued subscription for orderbook: ${marketType} ${market} (WebSocket not ready)`);
-    }
-  }
+  //   if (this.ws?.readyState === WebSocket.OPEN) {
+  //     this.ws.send(subscription);
+  //     console.log(`Subscribed to orderbook: ${marketType} ${market}`);
+  //   } else {
+  //     console.log(`Queued subscription for orderbook: ${marketType} ${market} (WebSocket not ready)`);
+  //   }
+  // }
 
   public subscribeToTrades(marketType: 'perp' | 'spot', market: string) {
     const subscription = JSON.stringify({
@@ -341,37 +341,37 @@ export class DriftWebSocketService {
     }
   }
 
-  public unsubscribeFromOrderbook(marketType: 'perp' | 'spot', market: string) {
-    const subscribeMsg = JSON.stringify({
-      type: 'subscribe',
-      marketType,
-      channel: 'orderbook',
-      market,
-    });
+  // public unsubscribeFromOrderbook(marketType: 'perp' | 'spot', market: string) {
+  //   const subscribeMsg = JSON.stringify({
+  //     type: 'subscribe',
+  //     marketType,
+  //     channel: 'orderbook',
+  //     market,
+  //   });
 
-    // Only unsubscribe if actually subscribed
-    if (!this.subscriptions.has(subscribeMsg)) {
-      console.log(`Not subscribed to orderbook: ${marketType} ${market} - skipping unsubscribe`);
-      return;
-    }
+  //   // Only unsubscribe if actually subscribed
+  //   if (!this.subscriptions.has(subscribeMsg)) {
+  //     console.log(`Not subscribed to orderbook: ${marketType} ${market} - skipping unsubscribe`);
+  //     return;
+  //   }
 
-    const unsubscribeMsg = JSON.stringify({
-      type: 'unsubscribe',
-      marketType,
-      channel: 'orderbook',
-      market,
-    });
+  //   const unsubscribeMsg = JSON.stringify({
+  //     type: 'unsubscribe',
+  //     marketType,
+  //     channel: 'orderbook',
+  //     market,
+  //   });
 
-    // Remove from subscriptions
-    this.subscriptions.delete(subscribeMsg);
+  //   // Remove from subscriptions
+  //   this.subscriptions.delete(subscribeMsg);
 
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(unsubscribeMsg);
-      console.log(`Unsubscribed from orderbook: ${marketType} ${market}`);
-    } else {
-      console.log(`Queued unsubscription from orderbook: ${marketType} ${market} (WebSocket not ready)`);
-    }
-  }
+  //   if (this.ws?.readyState === WebSocket.OPEN) {
+  //     this.ws.send(unsubscribeMsg);
+  //     console.log(`Unsubscribed from orderbook: ${marketType} ${market}`);
+  //   } else {
+  //     console.log(`Queued unsubscription from orderbook: ${marketType} ${market} (WebSocket not ready)`);
+  //   }
+  // }
 
   public unsubscribeFromTrades(marketType: 'perp' | 'spot', market: string) {
     const subscribeMsg = JSON.stringify({
@@ -453,14 +453,14 @@ export class DriftWebSocketService {
     }
   }
 
-  public forceReconnect() {
-    console.log('🔄 Force reconnecting WebSocket...');
-    this.disconnect();
-    this.reconnectAttempts = 0;
-    setTimeout(() => {
-      this.initWebSocket();
-    }, 1000);
-  }
+  // public forceReconnect() {
+  //   console.log('🔄 Force reconnecting WebSocket...');
+  //   this.disconnect();
+  //   this.reconnectAttempts = 0;
+  //   setTimeout(() => {
+  //     this.initWebSocket();
+  //   }, 1000);
+  // }
 
   public getSubscribedMarkets(): Set<string> {
     return new Set(this.subscriptions);

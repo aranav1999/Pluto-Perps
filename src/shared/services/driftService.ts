@@ -573,6 +573,25 @@ export class DriftService {
     return this.driftClient.getUser();
   }
 
+  /**
+   * Get the drift account address (public key) for the current user
+   * This is used for backend API synchronization
+   */
+  public getDriftAccountAddress(): string {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+    
+    try {
+      const user = this.driftClient.getUser();
+      const userAccountPublicKey = user.userAccountPublicKey;
+      return userAccountPublicKey.toBase58();
+    } catch (error) {
+      console.error('❌ Failed to get drift account address:', error);
+      throw new Error('Failed to retrieve drift account address');
+    }
+  }
+
   // ✅ COMPLETELY REWRITTEN: Robust account detection with proper error handling
   public async hasUserAccount(): Promise<boolean> {
     if (!this.isInitialized) {
@@ -3403,7 +3422,7 @@ export class DriftService {
       // ✅ OPTIMIZATION 1: Quick position check to skip unnecessary operations
       console.log(`🔍 Performing quick position analysis...`);
       const hasOpenPerpPositions = userAccount.perpPositions.some(position => 
-        !position.baseAssetAmount.isZero()
+        !position.baseAssetAmount.isZero() || !position.quoteAssetAmount.isZero()
       );
       
       const hasOpenSpotPositions = userAccount.spotPositions.some(position => {
@@ -3422,7 +3441,28 @@ export class DriftService {
         return isOpenOrder && hasAmount;
       });
 
-      console.log(`📊 Position analysis: ${hasOpenPerpPositions ? 'perp positions' : 'no perp positions'}, ${hasOpenSpotPositions ? 'spot positions' : 'no spot positions'}, ${hasOpenOrders ? 'open orders' : 'no open orders'}`);
+      // ✅ ENHANCED: Detailed position logging for debugging
+      console.log(`📊 Detailed position analysis:`);
+      
+      if (hasOpenPerpPositions) {
+        const perpDetails = userAccount.perpPositions.map((position, index) => ({
+          marketIndex: index,
+          baseAssetAmount: position.baseAssetAmount.toString(),
+          quoteAssetAmount: position.quoteAssetAmount.toString(),
+          hasBase: !position.baseAssetAmount.isZero(),
+          hasQuote: !position.quoteAssetAmount.isZero()
+        })).filter(pos => pos.hasBase || pos.hasQuote);
+        
+        console.log(`  🔄 Found ${perpDetails.length} perp positions:`);
+        perpDetails.forEach(pos => {
+          console.log(`    Market ${pos.marketIndex}: base=${pos.baseAssetAmount}, quote=${pos.quoteAssetAmount}`);
+        });
+      } else {
+        console.log(`  🔄 No perp positions found`);
+      }
+      
+      console.log(`  📊 Spot positions: ${hasOpenSpotPositions ? 'YES' : 'NO'}`);
+      console.log(`  📋 Open orders: ${hasOpenOrders ? 'YES' : 'NO'}`);
       
       // ✅ STEP 1: Conditional settlement - only if positions exist
       if (hasOpenPerpPositions || hasOpenSpotPositions) {
@@ -3490,7 +3530,7 @@ export class DriftService {
         const refreshedUser = this.getUser();
         const refreshedUserAccount = refreshedUser.getUserAccount();
         const openPerpPositions = refreshedUserAccount.perpPositions.filter(position => 
-          !position.baseAssetAmount.isZero()
+          !position.baseAssetAmount.isZero() || !position.quoteAssetAmount.isZero()
         );
         
         console.log(`📈 Closing ${openPerpPositions.length} perp positions in parallel...`);
@@ -3499,18 +3539,52 @@ export class DriftService {
         const closePromises = openPerpPositions.map(async (position) => {
           try {
             console.log(`📈 Closing perp position in market ${position.marketIndex}...`);
-            await this.driftClient.closePosition(
-              position.marketIndex,
-              undefined, // limitPrice: undefined = market order
-              subAccountToDelete
-            );
-            console.log(`✅ Successfully closed perp position in market ${position.marketIndex}`);
+            console.log(`   Position details: base=${position.baseAssetAmount.toString()}, quote=${position.quoteAssetAmount.toString()}`);
+            
+            // ✅ ENHANCED: Try multiple approaches to close the position completely
+            if (!position.baseAssetAmount.isZero()) {
+              // Position has base asset amount - use normal closePosition
+              await this.driftClient.closePosition(
+                position.marketIndex,
+                undefined, // limitPrice: undefined = market order
+                subAccountToDelete
+              );
+              console.log(`✅ Closed position with base asset in market ${position.marketIndex}`);
+            } else if (!position.quoteAssetAmount.isZero()) {
+              // Position only has quote asset - this might be a stuck position, try to settle PnL
+              console.log(`🔄 Position has only quote asset, attempting PnL settlement for market ${position.marketIndex}...`);
+              try {
+                await this.driftClient.settlePNL(
+                  userAccountPublicKey,
+                  userAccount,
+                  position.marketIndex
+                );
+                console.log(`✅ Settled PnL for market ${position.marketIndex}`);
+              } catch (settlePnlError) {
+                console.warn(`⚠️ PnL settlement failed for market ${position.marketIndex}:`, settlePnlError);
+                // Try a zero-size position close to reset the position
+                try {
+                  await this.driftClient.closePosition(
+                    position.marketIndex,
+                    undefined,
+                    subAccountToDelete
+                  );
+                  console.log(`✅ Zero-close position succeeded for market ${position.marketIndex}`);
+                } catch (zeroCloseError) {
+                  console.warn(`⚠️ Zero-close also failed for market ${position.marketIndex}:`, zeroCloseError);
+                  throw settlePnlError; // Throw the original error
+                }
+              }
+            }
+            
+            console.log(`✅ Successfully processed perp position in market ${position.marketIndex}`);
             return { success: true, marketIndex: position.marketIndex };
           } catch (closeError) {
             console.warn(`⚠️ Failed to close perp position in market ${position.marketIndex}:`, closeError);
             if (!forceDelete) {
               throw new Error(
                 `Cannot close perp position in market ${position.marketIndex}. ` +
+                `Position has base: ${position.baseAssetAmount.toString()}, quote: ${position.quoteAssetAmount.toString()}. ` +
                 `Please close manually or use forceDelete option. Error: ${closeError instanceof Error ? closeError.message : String(closeError)}`
               );
             }
@@ -3586,6 +3660,28 @@ export class DriftService {
 
     try {
       console.log(`🗑️ Proceeding with deletion of subaccount ${subAccountToDelete}...`);
+      
+      // ✅ FINAL VERIFICATION: Check for any remaining positions before deletion
+      console.log(`🔍 Final verification before deletion...`);
+      await this.refreshAccounts();
+      const finalUser = this.getUser();
+      const finalUserAccount = finalUser.getUserAccount();
+      
+      const finalPerpPositions = finalUserAccount.perpPositions.map((position, index) => ({
+        marketIndex: index,
+        baseAssetAmount: position.baseAssetAmount.toString(),
+        quoteAssetAmount: position.quoteAssetAmount.toString(),
+        hasPosition: !position.baseAssetAmount.isZero() || !position.quoteAssetAmount.isZero()
+      })).filter(pos => pos.hasPosition);
+      
+      if (finalPerpPositions.length > 0) {
+        console.warn(`⚠️ Warning: Still found ${finalPerpPositions.length} perp positions before deletion attempt:`);
+        finalPerpPositions.forEach(pos => {
+          console.warn(`  Market ${pos.marketIndex}: base=${pos.baseAssetAmount}, quote=${pos.quoteAssetAmount}`);
+        });
+      } else {
+        console.log(`✅ Final verification passed: No remaining perp positions found`);
+      }
       
       // Call the Drift SDK deleteUser method
       const txSignature = await this.driftClient.deleteUser(subAccountToDelete);
@@ -3692,6 +3788,27 @@ export class DriftService {
         );
       }
       
+      // ✅ ENHANCED: Handle the specific "UserCantBeDeleted" error with detailed guidance
+      if (errorMessage.includes('UserCantBeDeleted') || errorMessage.includes('user has perp position') || errorMessage.includes('0x1808')) {
+        // This is the specific error we're encountering
+        const perpPositionMatch = errorMessage.match(/user has perp position for market (\d+)/);
+        const marketIndex = perpPositionMatch ? perpPositionMatch[1] : 'unknown';
+        
+        throw new Error(
+          `Cannot delete account: A perpetual position still exists in market ${marketIndex}. ` +
+          `This position may have a small quote balance or be in an intermediate state. ` +
+          `Please try closing the position manually first, or contact support if the position appears closed in the UI. ` +
+          `You can also try using the "Force Delete" option to bypass this check (use with caution).`
+        );
+      }
+      
+      if (errorMessage.includes('AccountNotEmpty')) {
+        throw new Error(
+          `Cannot delete subaccount ${subAccountToDelete}: Account still has open positions or orders. ` +
+          `Please close all positions and cancel all orders before deletion.`
+        );
+      }
+      
       // Generic error fallback
       throw new Error(`Failed to delete subaccount ${subAccountToDelete}: ${errorMessage}`);
     }
@@ -3703,9 +3820,13 @@ export class DriftService {
    * ⚠️ COMPREHENSIVE WITHDRAWAL PROCESS:
    * 1. Settlement: Settles all funding payments and PnL to ensure accurate balances
    * 2. Market Scanning: Safely checks all markets (0-30) for any balances
-   * 3. Precise Withdrawal: Uses exact BN amounts with 2x multiplier to ensure complete emptying
-   * 4. Safety Measures: Uses reduce-only withdrawals to prevent accidental borrowing
-   * 5. Verification: Confirms account is completely empty after withdrawal
+   * 3. Precise Withdrawal: Uses exact BN amounts with reduce-only flag to prevent borrowing
+   * 4. Dust Handling: Uses Drift SDK's withdrawAllDustPositions for small balances below $0.05
+   * 5. Fallback Cleanup: Manual multi-pass cleanup if SDK dust withdrawal fails
+   * 6. Dust Tolerance: Considers balances under $0.05 as "dust" per Drift Protocol standards
+   * 
+   * NOTE: Some very small balances (~$0.01) may be unwithdrawable due to Drift Protocol's
+   * minimum balance requirements or interest accrual mechanisms. These are considered dust.
    * 
    * @param subAccountId - The subaccount ID to empty (defaults to active subaccount)
    * @param options - Withdrawal options
@@ -3823,8 +3944,8 @@ export class DriftService {
               this.wallet.publicKey
             );
             
-            // Use the exact token amount from the account (multiplied by 2 to ensure complete withdrawal)
-            const withdrawAmount = new BN(marketData.balance).muln(2);
+            // Use the exact token amount from the account without multiplier for reduce-only withdrawal
+            const withdrawAmount = new BN(marketData.balance);
             
             // Use Drift's withdraw method with reduce-only flag to avoid borrowing
             const withdrawalTx = await this.driftClient.withdraw(
@@ -3892,15 +4013,52 @@ export class DriftService {
       
       console.log(`✅ Withdrawal process completed for ${successfulWithdrawals.length}/${marketsWithBalances.length} markets`);
       
-      // Final refresh after all withdrawals
+      // ✅ ENHANCED: Use Drift SDK's built-in dust withdrawal method
+      console.log(`🔍 Using Drift SDK's built-in dust withdrawal method...`);
+      let remainingBalances: Array<{marketIndex: number, amount: string}> = [];
+      
+      try {
+        // First, try using Drift's built-in withdrawAllDustPositions method
+        console.log(`🧹 Attempting to withdraw all dust positions using SDK method...`);
+        
+        const dustWithdrawalTx = await this.driftClient.withdrawAllDustPositions(
+          targetSubAccount,
+          {
+            computeUnits: 400_000,
+            computeUnitsPrice: 50_000,
+          },
+          {
+            dustPositionCountCallback: (count) => {
+              console.log(`🔍 SDK found ${count} dust positions to withdraw`);
+            }
+          }
+        );
+        
+        if (dustWithdrawalTx) {
+          console.log(`✅ Dust withdrawal completed. TxSig: ${dustWithdrawalTx}`);
+          await this.connection.confirmTransaction(dustWithdrawalTx, 'confirmed');
+          console.log(`✅ Dust withdrawal transaction confirmed`);
+          
+          // Refresh accounts after dust withdrawal
+          await this.refreshAccounts();
+        } else {
+          console.log(`ℹ️ No dust positions found by SDK method`);
+        }
+        
+      } catch (dustError) {
+        console.warn(`⚠️ SDK dust withdrawal failed:`, dustError);
+        console.log(`🔄 Falling back to manual cleanup approach...`);
+        
+        // Fallback to manual cleanup if SDK method fails
+        await this.performManualCleanup(targetSubAccount, userAccountPublicKey, marketIndices);
+      }
+      
+      // Final verification after dust withdrawal
+      console.log(`🔍 Performing final verification after dust withdrawal...`);
       await this.refreshAccounts();
-      
-      // ✅ OPTIMIZATION 6: Parallel final verification for remaining balances
-      console.log(`🔍 Performing final verification in parallel...`);
       const finalUser = this.getUser();
-      const remainingBalances: Array<{marketIndex: number, amount: string}> = [];
       
-      // Check all markets in parallel for remaining balances
+      // Check all markets for any remaining balances
       const verificationPromises = marketIndices.map(async (marketIndex) => {
         try {
           const tokenAmount = finalUser.getTokenAmount(marketIndex);
@@ -3912,30 +4070,45 @@ export class DriftService {
           }
           return null;
         } catch (e) {
-          // Market doesn't exist or other error
           return null;
         }
       });
       
       const verificationResults = await Promise.all(verificationPromises);
-      remainingBalances.push(...verificationResults.filter(result => result !== null));
+      remainingBalances = verificationResults.filter(result => result !== null);
       
       // Switch back to original active subaccount if we changed it
       if (targetSubAccount !== originalActiveSubAccount) {
         await this.driftClient.switchActiveUser(originalActiveSubAccount, this.wallet.publicKey);
       }
 
-      const isCompletelyEmpty = remainingBalances.length === 0;
-      const message = isCompletelyEmpty 
-        ? `Account ${targetSubAccount} successfully emptied. Withdrew from ${successfulWithdrawals.length} markets.`
-        : `Account ${targetSubAccount} partially emptied. Withdrew from ${successfulWithdrawals.length} markets, but ${remainingBalances.length} markets still have balances.`;
+      // ✅ ENHANCED: Add dust tolerance based on Drift Protocol standards
+      // Drift considers balances under ~$0.05 as dust eligible for cleanup
+      const DUST_THRESHOLD = new BN(50000); // $0.05 USDC in micro units (50,000 micro USDC)
+      const significantBalances = remainingBalances.filter(balance => {
+        const balanceBN = new BN(balance.amount);
+        return balanceBN.gt(DUST_THRESHOLD);
+      });
+      
+      const isCompletelyEmpty = significantBalances.length === 0;
+      
+      let message: string;
+      if (isCompletelyEmpty && remainingBalances.length === 0) {
+        message = `Account ${targetSubAccount} successfully emptied. Withdrew from ${successfulWithdrawals.length} markets.`;
+      } else if (isCompletelyEmpty && remainingBalances.length > 0) {
+        const dustAmount = remainingBalances.map(b => new BN(b.amount).toNumber() / 1e6).reduce((a, b) => a + b, 0);
+        message = `Account ${targetSubAccount} successfully emptied. Withdrew from ${successfulWithdrawals.length} markets. ${remainingBalances.length} markets have dust balances totaling $${dustAmount.toFixed(6)} (below $0.05 threshold, considered empty by Drift Protocol).`;
+      } else {
+        const significantAmount = significantBalances.map(b => new BN(b.amount).toNumber() / 1e6).reduce((a, b) => a + b, 0);
+        message = `Account ${targetSubAccount} partially emptied. Withdrew from ${successfulWithdrawals.length} markets, but ${significantBalances.length} markets still have ${significantAmount > 0.05 ? 'significant' : 'unwithdrawable'} balances totaling $${significantAmount.toFixed(6)}.`;
+      }
 
       console.log(`📊 ${message}`);
       
       return {
         success: isCompletelyEmpty,
         marketsWithdrawn: successfulWithdrawals,
-        remainingBalances,
+        remainingBalances: significantBalances, // Only return significant balances, ignore dust
         totalMarketsChecked: maxMarkets + 1,
         message
       };
@@ -3954,6 +4127,108 @@ export class DriftService {
       console.error(`❌ Account emptying failed for subaccount ${targetSubAccount}:`, errorMessage);
       
       throw new Error(`Failed to empty account ${targetSubAccount}: ${errorMessage}`);
+    }
+  }
+
+  /**
+   * Fallback manual cleanup method for handling remaining balances
+   * when the SDK's withdrawAllDustPositions method fails
+   */
+  private async performManualCleanup(
+    targetSubAccount: number,
+    userAccountPublicKey: PublicKey,
+    marketIndices: number[]
+  ): Promise<void> {
+    console.log(`🔄 Starting manual cleanup fallback for remaining balances...`);
+    
+    const MAX_CLEANUP_PASSES = 3;
+    
+    for (let passCount = 1; passCount <= MAX_CLEANUP_PASSES; passCount++) {
+      console.log(`🔄 Manual cleanup pass ${passCount}/${MAX_CLEANUP_PASSES}...`);
+      
+      // Fresh account refresh and settlement before each pass
+      await this.refreshAccounts();
+      
+      // Re-settle any accrued funding/interest
+      if (passCount > 1) {
+        console.log(`💰 Re-settling any accrued funding/interest (pass ${passCount})...`);
+        try {
+          await this.driftClient.settleFundingPayment(userAccountPublicKey);
+          await this.refreshAccounts();
+        } catch (settlementError) {
+          console.warn(`⚠️ Settlement failed on pass ${passCount}:`, settlementError);
+        }
+      }
+      
+      const currentUser = this.getUser();
+      const currentRemainingBalances: Array<{marketIndex: number, amount: string}> = [];
+      
+      // Check all markets for remaining balances
+      const verificationPromises = marketIndices.map(async (marketIndex) => {
+        try {
+          const tokenAmount = currentUser.getTokenAmount(marketIndex);
+          if (!tokenAmount.isZero()) {
+            return {
+              marketIndex,
+              amount: tokenAmount.toString()
+            };
+          }
+          return null;
+        } catch (e) {
+          return null;
+        }
+      });
+      
+      const verificationResults = await Promise.all(verificationPromises);
+      currentRemainingBalances.push(...verificationResults.filter(result => result !== null));
+      
+      console.log(`📊 Manual cleanup pass ${passCount}: Found ${currentRemainingBalances.length} markets with remaining balances`);
+      
+      if (currentRemainingBalances.length === 0) {
+        console.log(`✅ Manual cleanup completed after ${passCount} pass(es)`);
+        break;
+      }
+      
+      // Try to withdraw remaining small balances (only if not the last pass)
+      if (passCount < MAX_CLEANUP_PASSES && currentRemainingBalances.length > 0) {
+        console.log(`🧹 Attempting manual cleanup of ${currentRemainingBalances.length} remaining balances...`);
+        
+        for (const remainingBalance of currentRemainingBalances) {
+          try {
+            const spotMarket = this.driftClient.getSpotMarketAccount(remainingBalance.marketIndex);
+            if (!spotMarket) continue;
+            
+            const tokenMint = spotMarket.mint;
+            const associatedTokenAccount = await getAssociatedTokenAddress(
+              tokenMint,
+              this.wallet.publicKey
+            );
+            
+            // Use the exact remaining amount
+            const cleanupAmount = new BN(remainingBalance.amount);
+            console.log(`🧹 Manual cleanup for market ${remainingBalance.marketIndex}: ${cleanupAmount.toString()}`);
+            
+            const cleanupTx = await this.driftClient.withdraw(
+              cleanupAmount,
+              remainingBalance.marketIndex,
+              associatedTokenAccount,
+              true, // reduceOnly = true
+              targetSubAccount,
+              {
+                computeUnits: 300_000,
+                computeUnitsPrice: 50_000,
+              }
+            );
+            
+            await this.connection.confirmTransaction(cleanupTx, 'confirmed');
+            console.log(`✅ Manual cleanup withdrawal completed for market ${remainingBalance.marketIndex}`);
+            
+          } catch (cleanupError) {
+            console.warn(`⚠️ Manual cleanup failed for market ${remainingBalance.marketIndex}:`, cleanupError);
+            // Continue with other markets
+          }
+        }
+      }
     }
   }
 

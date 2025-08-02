@@ -18,7 +18,7 @@
     "@ai-sdk/react": "^1.2.9",
     "@babel/runtime": "^7.27.0",
     "@coral-xyz/anchor": "^0.30.1",
-    "@drift-labs/sdk": "2.126.0-beta.6",
+    "@drift-labs/sdk": "^2.129.0",
     "@dynamic-labs/client": "4.0.0-alpha.52",
     "@dynamic-labs/react-native-extension": "4.0.0-alpha.52",
     "@dynamic-labs/solana-extension": "4.0.0-alpha.52",

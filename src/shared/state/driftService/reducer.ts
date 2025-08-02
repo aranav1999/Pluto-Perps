@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { DriftServiceState, DriftServiceStatus, InitializeDriftServicePayload } from './types';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { fetchDriftAccountStatus } from '@/shared/services/driftAccountService';
 import { RootState } from '../store';
 
 // Constants
@@ -15,6 +16,13 @@ const initialState: DriftServiceState = {
   isInitializing: false,
   hasUserAccount: false,
   hasSwiftAccount: false,
+  // Server-side account status (source of truth for UI)
+  serverAccountStatus: {
+    hasAccount: false,
+    isLoading: false,
+    lastChecked: null,
+    error: null,
+  },
   // ✅ Account deletion tracking
   isDeletingAccount: false,
   deletionInProgress: {
@@ -139,6 +147,112 @@ export const cleanupDriftService = createAsyncThunk(
   }
 );
 
+// Async thunk to fetch drift account status from server
+export const fetchDriftAccountFromServer = createAsyncThunk(
+  'driftService/fetchAccountFromServer',
+  async (walletAddress: string, { rejectWithValue }) => {
+    try {
+      console.log('🌐 Fetching drift account status from server for:', walletAddress.substring(0, 8) + '...');
+      
+      const result = await fetchDriftAccountStatus(walletAddress);
+      
+      if (result.success) {
+        console.log('✅ Server account status fetched successfully:', {
+          hasAccount: result.hasAnyAccount,
+          walletAddress: walletAddress.substring(0, 8) + '...'
+        });
+        
+        return {
+          hasAccount: result.hasAnyAccount,
+          walletAddress,
+          timestamp: Date.now()
+        };
+      } else {
+        console.error('❌ Server returned error:', result.error);
+        return rejectWithValue({
+          message: result.error || 'Failed to fetch account status from server',
+          code: 'SERVER_ERROR',
+          timestamp: Date.now()
+        });
+      }
+    } catch (error: any) {
+      console.error('❌ Failed to fetch drift account from server:', error);
+      return rejectWithValue({
+        message: error.message || 'Network error while fetching account status',
+        code: 'NETWORK_ERROR',
+        timestamp: Date.now()
+      });
+    }
+  }
+);
+
+// ✅ NEW: Async thunk for coordinated account deletion with backend sync
+export const deletePerpsAccount = createAsyncThunk(
+  'driftService/deleteAccount',
+  async (
+    {
+      subAccountId,
+      options = {}
+    }: {
+      subAccountId?: number;
+      options?: {
+        forceDelete?: boolean;
+        allowActiveSubaccountDeletion?: boolean;
+      };
+    },
+    { dispatch, rejectWithValue }
+  ) => {
+    try {
+      console.log('🗑️ Redux: Starting coordinated account deletion...');
+      
+      // Start deletion tracking
+      const targetSubAccountId = subAccountId || 0; // Default to primary account
+      dispatch(startAccountDeletion({ subAccountId: targetSubAccountId }));
+      
+      // Use unifiedDriftManager for coordinated deletion (includes backend sync)
+      const result = await unifiedDriftManager.deleteAccount(subAccountId, {
+        allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
+        forceDelete: false, // Keep safety checks
+        ...options
+      });
+      
+      if (result.success) {
+        console.log('✅ Redux: Account deletion completed successfully:', {
+          txSignature: result.txSignature,
+          deletedSubAccountId: result.deletedSubAccountId,
+          message: result.message
+        });
+        
+        // The unifiedDriftManager will handle:
+        // 1. Backend sync via account lifecycle events
+        // 2. Redux state updates via handleAccountDeletion action
+        // 3. Cache clearing and data refresh
+        
+        return {
+          success: true,
+          txSignature: result.txSignature,
+          deletedSubAccountId: result.deletedSubAccountId,
+          message: result.message,
+          timestamp: Date.now()
+        };
+      } else {
+        throw new Error(result.message);
+      }
+    } catch (error: any) {
+      console.error('❌ Redux: Account deletion failed:', error);
+      
+      // Clear deletion tracking on failure
+      dispatch(endAccountDeletion());
+      
+      return rejectWithValue({
+        message: error.message || 'Failed to delete perps account',
+        code: 'DELETION_FAILED',
+        timestamp: Date.now()
+      });
+    }
+  }
+);
+
 const driftServiceSlice = createSlice({
   name: 'driftService',
   initialState,
@@ -152,6 +266,18 @@ const driftServiceSlice = createSlice({
     updateUserAccountStatus: (state, action: PayloadAction<{ hasUserAccount: boolean; hasSwiftAccount: boolean }>) => {
       state.hasUserAccount = action.payload.hasUserAccount;
       state.hasSwiftAccount = action.payload.hasSwiftAccount;
+    },
+    
+    // ✅ NEW: Optimistically update server account status (for immediate UI feedback)
+    updateServerAccountStatus: (state, action: PayloadAction<{ hasAccount: boolean; walletAddress: string }>) => {
+      state.serverAccountStatus.hasAccount = action.payload.hasAccount;
+      state.serverAccountStatus.lastChecked = Date.now();
+      state.serverAccountStatus.error = null;
+      
+      console.log('✅ Optimistically updated server account status:', {
+        hasAccount: action.payload.hasAccount,
+        walletAddress: action.payload.walletAddress.substring(0, 8) + '...'
+      });
     },
     
     // Clear errors
@@ -288,12 +414,69 @@ const driftServiceSlice = createSlice({
         state.isInitializing = false;
         state.currentWallet = null;
       });
+      
+    // Fetch drift account status from server
+    builder
+      .addCase(fetchDriftAccountFromServer.pending, (state) => {
+        state.serverAccountStatus.isLoading = true;
+        state.serverAccountStatus.error = null;
+      })
+      .addCase(fetchDriftAccountFromServer.fulfilled, (state, action) => {
+        state.serverAccountStatus.isLoading = false;
+        state.serverAccountStatus.hasAccount = action.payload.hasAccount;
+        state.serverAccountStatus.lastChecked = action.payload.timestamp;
+        state.serverAccountStatus.error = null;
+        
+        console.log('✅ Server account status updated in Redux:', {
+          hasAccount: action.payload.hasAccount,
+          timestamp: action.payload.timestamp
+        });
+      })
+      .addCase(fetchDriftAccountFromServer.rejected, (state, action) => {
+        state.serverAccountStatus.isLoading = false;
+        const error = action.payload as any;
+        state.serverAccountStatus.error = error?.message || 'Failed to fetch account status';
+        
+        console.error('❌ Server account status fetch failed:', error?.message);
+      });
+      
+    // ✅ NEW: Delete perps account
+    builder
+      .addCase(deletePerpsAccount.pending, (state) => {
+        state.isDeletingAccount = true;
+        state.error = null;
+      })
+      .addCase(deletePerpsAccount.fulfilled, (state, action) => {
+        state.isDeletingAccount = false;
+        
+        // Mark account as deleted - the unifiedDriftManager will handle detailed state updates
+        // via the handleAccountDeletion action through account lifecycle events
+        console.log('✅ Redux: Account deletion thunk completed:', action.payload.message);
+        
+        // Clear account status immediately for UI responsiveness
+        state.hasUserAccount = false;
+        state.hasSwiftAccount = false;
+        
+        // ✅ CRITICAL: Update server account status to hide BalanceSection immediately
+        state.serverAccountStatus.hasAccount = false;
+        state.serverAccountStatus.lastChecked = Date.now();
+        
+        console.log('✅ Redux: BalanceSection will now be hidden due to server account status = false');
+      })
+      .addCase(deletePerpsAccount.rejected, (state, action) => {
+        state.isDeletingAccount = false;
+        const error = action.payload as any;
+        state.error = error?.message || 'Failed to delete account';
+        
+        console.error('❌ Redux: Account deletion thunk failed:', error?.message);
+      });
   }
 });
 
 export const {
   resetDriftService,
   updateUserAccountStatus,
+  updateServerAccountStatus,
   clearDriftServiceError,
   resetCircuitBreaker,
   forceSetReady,
@@ -301,5 +484,13 @@ export const {
   endAccountDeletion,
   handleAccountDeletion
 } = driftServiceSlice.actions;
+
+// Export async thunks
+export {
+  initializeDriftService,
+  cleanupDriftService,
+  fetchDriftAccountFromServer,
+  deletePerpsAccount
+};
 
 export default driftServiceSlice.reducer; 

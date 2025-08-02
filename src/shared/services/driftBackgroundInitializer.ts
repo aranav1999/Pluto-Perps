@@ -34,7 +34,7 @@ class DriftBackgroundInitializer {
     // Start checking for wallet availability immediately
     this.checkInterval = setInterval(() => {
       this.checkForWallet();
-    }, 100); // Check every 100ms for wallet
+    }, 2000); // Check every 2000ms for wallet
     
     // Also run once immediately
     this.checkForWallet();

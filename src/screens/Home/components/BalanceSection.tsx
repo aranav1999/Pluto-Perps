@@ -139,9 +139,9 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
         }
     }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, isGestureActive]);
 
-    // Show shimmer when truly loading (no cached data available) OR when drift service is initializing for perps tab
-    const showShimmer = (isLoading && spotBalance === 0 && availableCollateral === 0) || 
-                       (activeTab === 'perps' && !driftServiceReady);
+    // ✅ UPDATED: Only show shimmer when truly loading with no cached data available
+    // BalanceSection should always show with cached balance, only individual text elements show loaders
+    const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
@@ -249,7 +249,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                             
                             {/* Holdings Button */}
                             {!driftServiceReady ? (
-                                <Shimmer width={120} height={20} borderRadius={10} />
+                                <Shimmer width={120} height={16} borderRadius={12} />
                             ) : hasDriftUserAccount && onTransferToPerps ? (
                                 <TouchableOpacity
                                     style={styles.transferButton}
@@ -299,22 +299,36 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         <View style={styles.balanceContent}>
                             <View style={styles.balanceInfo}>
                                 <Text style={styles.balanceLabel}>Perps Balance</Text>
-                                <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
+                                {/* ✅ Show loading shimmer for balance text when drift service not ready, otherwise show cached balance */}
+                                {!driftServiceReady ? (
+                                    <Shimmer width={80} height={18} borderRadius={12} />
+                                ) : (
+                                    <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
+                                )}
                             </View>
                             
                             {/* Perps Button */}
                             {hasDriftUserAccount && onTransferToSpot ? (
                                 <TouchableOpacity
-                                    style={styles.transferButton}
-                                    onPress={onTransferToSpot}
+                                    style={[
+                                        styles.transferButton,
+                                        (!driftServiceReady || availableCollateral <= 0) && { opacity: 0.4 }
+                                    ]}
+                                    onPress={(!driftServiceReady || availableCollateral <= 0) ? undefined : onTransferToSpot}
+                                    disabled={!driftServiceReady || availableCollateral <= 0}
                                 >
                                     <Icons.arrowRIght 
                                         width={12} 
                                         height={12} 
-                                        color="#3AC1E1" 
+                                        color={(!driftServiceReady || availableCollateral <= 0) ? COLORS.greyMid : "#3AC1E1"}
                                         style={styles.rotatedArrow} 
                                     />
-                                    <Text style={styles.transferButtonText}>Transfer to Spot</Text>
+                                    <Text style={[
+                                        styles.transferButtonText,
+                                        { color: (!driftServiceReady || availableCollateral <= 0) ? COLORS.greyMid : "#3AC1E1" }
+                                    ]}>
+                                        Transfer to Spot
+                                    </Text>
                                 </TouchableOpacity>
                             ) : (
                                 renderPerpsButton()

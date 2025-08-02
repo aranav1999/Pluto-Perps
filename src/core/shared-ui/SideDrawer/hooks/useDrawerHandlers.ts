@@ -7,7 +7,7 @@ import { changeLanguage } from '@/shared/i18n';
 import { deletePrivyUser } from '../services/privyDeleteUser';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { startAccountDeletion, endAccountDeletion } from '@/shared/state/driftService/reducer';
+import { startAccountDeletion, endAccountDeletion, deletePerpsAccount } from '@/shared/state/driftService/reducer';
 
 const DRAG_THRESHOLD = 150;
 
@@ -169,20 +169,22 @@ export const useDrawerHandlers = (
     }
 
     try {
-      console.log('🚀 OPTIMIZED: Starting immediate account deletion with visual progress...');
+      console.log('🚀 COORDINATED: Starting account deletion with backend sync...');
       
       // Switch to progress state
       setDeleteModalState('progress');
       
-      // Track deletion in Redux to prevent race conditions
+      // Get the active subaccount ID for deletion
       const subAccountId = driftService.getActiveSubAccountId();
-      dispatch(startAccountDeletion({ subAccountId }));
 
-      // ✅ OPTIMIZATION: Start actual deletion immediately in parallel with visual progress
-      const deletionPromise = driftService.deleteSubAccount(undefined, {
-        allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
-        forceDelete: false // Keep safety checks but allow active account deletion
-      });
+      // ✅ CRITICAL: Use Redux thunk for coordinated deletion (includes backend sync)
+      const deletionPromise = dispatch(deletePerpsAccount({
+        subAccountId,
+        options: {
+          allowActiveSubaccountDeletion: true, // Allow deletion of active subaccount
+          forceDelete: false // Keep safety checks but allow active account deletion
+        }
+      })).unwrap(); // unwrap() to get the actual promise result
 
       // ✅ VISUAL PROGRESS: Show nice loading steps for UX (runs parallel to deletion)
       const visualProgressPromise = (async () => {
@@ -210,10 +212,7 @@ export const useDrawerHandlers = (
         visualProgressPromise
       ]);
 
-      console.log('✅ Account deletion completed:', deletionResult.message);
-
-      // Clear deletion loading state
-      dispatch(endAccountDeletion());
+      console.log('✅ Coordinated account deletion completed:', deletionResult.message);
 
       // Show success state
       if (deleteModalActiveRef.current) {
@@ -233,9 +232,6 @@ export const useDrawerHandlers = (
 
     } catch (error: any) {
       console.error('Error deleting perps account:', error);
-      
-      // Clear deletion loading state on error
-      dispatch(endAccountDeletion());
       
       // Show error state only if modal is still active
       if (deleteModalActiveRef.current) {

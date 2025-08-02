@@ -27,11 +27,11 @@ export async function storeClosedPosition(req: Request, res: Response) {
     console.log('📥 Position close request body:', req.body);
 
     // Validate required parameters (fix: marketIndex can be 0)
-    if (!userId || !walletAddress || typeof marketIndex !== 'number' || !marketSymbol || !direction) {
-      console.log('❌ Validation failed:', { userId, walletAddress, marketIndex, marketSymbol, direction });
+    if (!walletAddress || typeof marketIndex !== 'number' || !marketSymbol || !direction) {
+      console.log('❌ Validation failed:', { walletAddress, marketIndex, marketSymbol, direction });
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameters: userId, walletAddress, marketIndex, marketSymbol, direction'
+        error: 'Missing required parameters: walletAddress, marketIndex, marketSymbol, direction'
       });
     }
 
@@ -51,13 +51,13 @@ export async function storeClosedPosition(req: Request, res: Response) {
       });
     }
 
-    console.log(`Storing closed position for user ${userId}: ${direction} ${size} ${marketSymbol} @ ${closePrice} | PnL: ${realizedPnl}`);
+    console.log(`Storing closed position for wallet ${walletAddress}: ${direction} ${size} ${marketSymbol} @ ${closePrice} | PnL: ${realizedPnl}`);
 
     // Insert position history record
     const { data, error } = await supabase
       .from('position_history')
       .insert({
-        user_id: userId,
+        user_id: walletAddress, // Use wallet address as user identifier
         wallet_address: walletAddress,
         market_index: marketIndex,
         market_symbol: marketSymbol,
@@ -83,7 +83,7 @@ export async function storeClosedPosition(req: Request, res: Response) {
       });
     }
 
-    console.log(`✅ Successfully stored closed position for ${userId} | ID: ${data.id}`);
+    console.log(`✅ Successfully stored closed position for ${walletAddress} | ID: ${data.id}`);
 
     res.status(201).json({
       success: true,
@@ -102,14 +102,14 @@ export async function storeClosedPosition(req: Request, res: Response) {
 }
 
 /**
- * Get position history for a user
- * GET /api/perps/history/:userId
+ * Get position history for a wallet
+ * GET /api/perps/history/:walletAddress
  */
 export async function getPositionHistory(req: Request, res: Response) {
   try {
-    const { userId } = req.params;
+    const { walletAddress } = req.params;
     const { 
-      walletAddress, 
+      driftAccountAddress, 
       marketIndex, 
       direction, 
       limit = '50', 
@@ -118,23 +118,23 @@ export async function getPositionHistory(req: Request, res: Response) {
       sortOrder = 'desc'
     } = req.query;
 
-    if (!userId) {
+    if (!walletAddress) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameter: userId'
+        error: 'Missing required parameter: walletAddress'
       });
     }
 
-    console.log(`Fetching position history for user ${userId}`);
+    console.log(`Fetching position history for wallet ${walletAddress}`);
 
     let query = supabase
       .from('position_history')
       .select('*')
-      .eq('user_id', userId);
+      .eq('user_id', walletAddress);
 
     // Apply filters if provided
-    if (walletAddress && typeof walletAddress === 'string') {
-      query = query.eq('wallet_address', walletAddress);
+    if (driftAccountAddress && typeof driftAccountAddress === 'string') {
+      query = query.eq('wallet_address', driftAccountAddress);
     }
 
     if (marketIndex && typeof marketIndex === 'string') {
@@ -192,7 +192,7 @@ export async function getPositionHistory(req: Request, res: Response) {
       },
       summary,
       filters: {
-        walletAddress: walletAddress || null,
+        walletAddress: driftAccountAddress || null,
         marketIndex: marketIndex ? parseInt(marketIndex as string) : null,
         direction: direction || null
       }
@@ -209,22 +209,22 @@ export async function getPositionHistory(req: Request, res: Response) {
 }
 
 /**
- * Get trading statistics for a user
- * GET /api/perps/stats/:userId
+ * Get trading statistics for a wallet
+ * GET /api/perps/stats/:walletAddress
  */
 export async function getTradingStats(req: Request, res: Response) {
   try {
-    const { userId } = req.params;
-    const { walletAddress, days = '30' } = req.query;
+    const { walletAddress } = req.params;
+    const { driftAccountAddress, days = '30' } = req.query;
 
-    if (!userId) {
+    if (!walletAddress) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameter: userId'
+        error: 'Missing required parameter: walletAddress'
       });
     }
 
-    console.log(`Fetching trading stats for user ${userId} (last ${days} days)`);
+    console.log(`Fetching trading stats for wallet ${walletAddress} (last ${days} days)`);
 
     const daysNum = Math.min(parseInt(days as string) || 30, 365); // Max 1 year
     const startDate = new Date();
@@ -233,11 +233,11 @@ export async function getTradingStats(req: Request, res: Response) {
     let query = supabase
       .from('position_history')
       .select('*')
-      .eq('user_id', userId)
+      .eq('user_id', walletAddress)
       .gte('closed_at', startDate.toISOString());
 
-    if (walletAddress && typeof walletAddress === 'string') {
-      query = query.eq('wallet_address', walletAddress);
+    if (driftAccountAddress && typeof driftAccountAddress === 'string') {
+      query = query.eq('wallet_address', driftAccountAddress);
     }
 
     const { data, error } = await query;
@@ -314,7 +314,7 @@ export async function getTradingStats(req: Request, res: Response) {
         startDate: startDate.toISOString(),
         endDate: new Date().toISOString()
       },
-      walletAddress: walletAddress || null
+      walletAddress: driftAccountAddress || null
     });
 
   } catch (error: any) {
