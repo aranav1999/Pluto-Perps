@@ -261,7 +261,7 @@ export const BackgroundEffects = () => {
               COLORS.background,
               COLORS.background
             ]}
-            locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
+            locations={[0, 0.5, 0.65, 0.78, 0.88, 0.94, 0.97, 0.99, 0.995, 1]}
             style={styles.gradientOverlay}
             pointerEvents="none"
           />
@@ -271,12 +271,12 @@ export const BackgroundEffects = () => {
         <LinearGradient
           colors={[
             'transparent',
+            'rgba(12, 16, 26, 0.1)',
             'rgba(12, 16, 26, 0.3)',
-            'rgba(12, 16, 26, 0.7)',
-            'rgba(12, 16, 26, 0.9)',
+            'rgba(12, 16, 26, 0.6)',
             COLORS.background
           ]}
-          locations={[0, 0.3, 0.6, 0.85, 1]}
+          locations={[0, 0.6, 0.8, 0.95, 1]}
           style={styles.bottomFade}
           pointerEvents="none"
         />

@@ -983,11 +983,42 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         {/* Account Creation or Positions Section */}
         {walletAddress && (
           !hasDriftUserAccount && driftServiceReady ? (
-            // Show Create Account section when no account exists - simplified since BalanceSection handles the button
-            <View style={styles.noAccountContainer}>
-              <Text style={styles.noAccountText}>
-                Start trading perps
-              </Text>
+            // Show Create Account section when no account exists - styled like no positions card
+            <View style={styles.noPositionsCard}>
+              <BlurView intensity={20} tint="dark" style={styles.createAccountContainer}>
+                <View style={styles.createAccountIcon}>
+                  <Icons.walletIcon width={32} height={32} color={COLORS.brandPrimary} />
+                </View>
+                <Text style={styles.createAccountTitle}>Create Perps Account</Text>
+                <Text style={styles.createAccountDescription}>
+                  A reclaimable fee of ~0.04 SOL is{'\n'}deducted for account creation.
+                </Text>
+                <View style={styles.solBalanceInfo}>
+                  <Text style={styles.solBalanceLabel}>Your SOL balance: </Text>
+                  <Text style={styles.solBalanceValue}>{solBalance.toFixed(3)} SOL</Text>
+                </View>
+                <TouchableOpacity 
+                  style={[
+                    styles.makeTradeButton,
+                    { opacity: solBalance < 0.04 ? 0.5 : 1 }
+                  ]} 
+                  onPress={onCreateAccount}
+                  disabled={isCreatingAccount || solBalance < 0.04}
+                >
+                  <LinearGradient
+                    colors={solBalance < 0.04 ? [COLORS.greyMid, COLORS.greyMid] : [COLORS.brandPrimary, COLORS.brandBlue]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.makeTradeButtonGradient}
+                  >
+                    <Text style={styles.makeTradeButtonText}>
+                      {isCreatingAccount ? 'Creating Account...' : 
+                       solBalance < 0.04 ? 'Insufficient SOL balance' : 
+                       'Create Account'}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </BlurView>
             </View>
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
@@ -1093,8 +1124,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
-      <View style={[styles.tabContainer, { position: 'relative' }]} onLayout={handleLayout}>
-        <BlurView intensity={10} style={styles.buttonBlurView} />
+      <View
+        style={[styles.tabContainer, {position: 'relative'}]}
+        onLayout={handleLayout}>
+        <BlurView intensity={10} tint="dark" style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}
@@ -1140,20 +1173,23 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         minPointers={1}
         maxPointers={1}
         avgTouches={false}
-        enabled={true}
-      >
-        <View style={{ flex: 1, position: 'relative' }}>
+        enabled={true}>
+        <View style={{flex: 1, position: 'relative'}}>
           {/* Conditional BalanceSection - Only when user has drift account */}
           {shouldShowBalanceSection && (
-            <Animated.View style={[{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              zIndex: 20,
-              backgroundColor: 'transparent', // Ensure no white background from container
-              overflow: 'hidden' as const // Clip any white edges during rotation
-            }, balanceSectionStyle]}>
+            <Animated.View
+              style={[
+                {
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  zIndex: 20,
+                  backgroundColor: 'transparent', // Ensure no white background from container
+                  overflow: 'hidden' as const, // Clip any white edges during rotation
+                },
+                balanceSectionStyle,
+              ]}>
               <BalanceSection
                 ref={balanceSectionRef}
                 activeTab={activeTab}
@@ -1194,7 +1230,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           </Animated.View>
 
           {/* Invisible content for height calculation - always render the visible tab's content */}
-          <View style={{ opacity: 0, pointerEvents: 'none', position: 'relative', zIndex: -1 }}>
+          <View
+            style={{
+              opacity: 0,
+              pointerEvents: 'none',
+              position: 'relative',
+              zIndex: -1,
+            }}>
             {activeTab === 'holdings' ? (
               <>
                 {shouldShowBalanceSection && (
