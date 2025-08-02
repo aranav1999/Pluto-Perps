@@ -96,12 +96,12 @@ export default StyleSheet.create({
   },
   keypad: {
     justifyContent: 'center',
-    marginBottom: 10, // Small margin for visual separation while keeping close to button
+    marginBottom: 5, // Minimal margin for tighter visual connection to button section
   },
   keypadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 28,
+    marginBottom: 38,
   },
   keypadButton: {
     width: 80,
@@ -136,8 +136,8 @@ export default StyleSheet.create({
     paddingHorizontal: 0,
   },
   actionContainer: {
-    paddingTop: 20, // Increased to position button higher within the taller bottom section
-    paddingBottom: 40, // Balanced padding for proper centering
+    paddingTop: 16, // Reduced padding to minimize space
+    paddingBottom: 24, // Reduced bottom padding for tighter layout
     paddingHorizontal: 20,
   },
   minimumButton: {
@@ -176,7 +176,7 @@ export default StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 160, // Increased height to bring button closer to keypad
+    height: 120, // Reduced height to minimize unnecessary space
     backgroundColor: COLORS.background,
     borderTopLeftRadius: 35,
     borderTopRightRadius: 35,
