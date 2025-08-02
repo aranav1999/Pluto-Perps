@@ -13,7 +13,7 @@ import { navigationRef } from './src/shared/hooks/useAppNavigation';
 import { store, persistor } from './src/shared/state/store';
 import './src/shared/utils/polyfills';
 import COLORS from './src/assets/colors';
-import { View, ActivityIndicator, StatusBar, Alert } from 'react-native';
+import { View, ActivityIndicator, StatusBar, Alert, AppState } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
 import { PrivyProvider } from '@privy-io/expo';
@@ -47,6 +47,8 @@ import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
 import { ToastProvider, useToast } from './src/shared/contexts/ToastContext';
+import { biometricAuthService } from './src/shared/services/biometricAuthService';
+import AppStateHandler from './src/shared/components/AppStateHandler';
 
 // Loading component for PersistGate
 const PersistLoading = () => (
@@ -265,6 +267,7 @@ export default function App() {
                           captureTouches: true,
                           captureScreens: true,
                         }}>
+                        <AppStateHandler />
                         <RootNavigator />
                       </PostHogProvider>
                     </NavigationContainer>

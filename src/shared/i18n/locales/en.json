@@ -371,6 +371,7 @@
         "confirm": "Delete Permanently"
       }
     },
-    "language": "Language"
+    "language": "Language",
+    "biometricAuth": "Face ID Auth"
   }
 } 

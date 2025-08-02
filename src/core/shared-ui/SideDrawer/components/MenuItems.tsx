@@ -10,16 +10,17 @@ const MenuItems: React.FC<MenuItemsProps> = ({
   onOpenManageWalletDrawer,
   onNavigateToExplorer,
   onOpenTokenOptionsDrawer,
-  onPrivacyPolicy,
-  onTermsOfUse,
   onLanguageToggle,
   currentLanguage,
+  onBiometricToggle,
+  isBiometricEnabled,
+  isBiometricSupported,
 }) => {
   const { t } = useTranslation();
 
   return (
     <View style={styles.menuSection}>
-      {/* Launch Token Button - Now first */}
+      {/* Main Actions */}
       <TouchableOpacity
         style={styles.menuItem}
         onPress={onOpenTokenOptionsDrawer}
@@ -48,56 +49,55 @@ const MenuItems: React.FC<MenuItemsProps> = ({
         </View>
       </TouchableOpacity>
 
-      {/* Language Toggle */}
-      <View style={styles.menuItem}>
-        <View style={styles.menuLeft}>
-          <Icons.WebsiteIcon width={20} height={20} color={COLORS.white} />
-          <Text style={styles.menuText}>{t('sideDrawer.language')}</Text>
-        </View>
-        <View style={styles.languageToggleContainer}>
-          <Text style={[styles.languageLabel, { opacity: currentLanguage === 'en' ? 1 : 0.5 }]}>
-            EN
-          </Text>
-          <Switch
-            value={currentLanguage === 'zh'}
-            onValueChange={onLanguageToggle}
-            trackColor={{
-              false: COLORS.borderDarkColor,
-              true: COLORS.brandPrimary
-            }}
-            thumbColor={COLORS.white}
-            ios_backgroundColor={COLORS.borderDarkColor}
-            style={styles.languageSwitch}
-          />
-          <Text style={[styles.languageLabel, { opacity: currentLanguage === 'zh' ? 1 : 0.5 }]}>
-            中文
-          </Text>
-        </View>
-      </View>
-
-      {/* Privacy Policy and Terms of Use - Horizontal Layout */}
-      <View style={styles.horizontalMenuContainer}>
-        <TouchableOpacity
-          style={styles.horizontalMenuItem}
-          onPress={onPrivacyPolicy}>
-          <View style={styles.horizontalMenuLeft}>
-            <Icons.PrivacyIcon
-              width={18}
-              height={18}
-              color={COLORS.white}
+      {/* Settings Section */}
+      <View style={styles.settingsSection}>
+        {/* Biometric Authentication Toggle - Only show if supported */}
+        {isBiometricSupported && (
+          <View style={styles.settingsMenuItem}>
+            <View style={styles.menuLeft}>
+              <Icons.FaceIdIcon width={18} height={18} color={COLORS.white} />
+              <Text style={styles.menuText}>{t('sideDrawer.biometricAuth')}</Text>
+            </View>
+            <Switch
+              value={isBiometricEnabled}
+              onValueChange={onBiometricToggle}
+              trackColor={{
+                false: COLORS.borderDarkColor,
+                true: COLORS.brandPrimary
+              }}
+              thumbColor={COLORS.white}
+              ios_backgroundColor={COLORS.borderDarkColor}
+              style={styles.languageSwitch}
             />
-            <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
           </View>
-        </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.horizontalMenuItem}
-          onPress={onTermsOfUse}>
-          <View style={styles.horizontalMenuLeft}>
-            <Icons.TermsIcon width={18} height={18} color={COLORS.white} />
-            <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
+        {/* Language Toggle */}
+        <View style={styles.settingsMenuItem}>
+          <View style={styles.menuLeft}>
+            <Icons.WebsiteIcon width={18} height={18} color={COLORS.white} />
+            <Text style={styles.menuText}>{t('sideDrawer.language')}</Text>
           </View>
-        </TouchableOpacity>
+          <View style={styles.languageToggleContainer}>
+            <Text style={[styles.languageLabel, { opacity: currentLanguage === 'en' ? 1 : 0.5 }]}>
+              EN
+            </Text>
+            <Switch
+              value={currentLanguage === 'zh'}
+              onValueChange={onLanguageToggle}
+              trackColor={{
+                false: COLORS.borderDarkColor,
+                true: COLORS.brandPrimary
+              }}
+              thumbColor={COLORS.white}
+              ios_backgroundColor={COLORS.borderDarkColor}
+              style={styles.languageSwitch}
+            />
+            <Text style={[styles.languageLabel, { opacity: currentLanguage === 'zh' ? 1 : 0.5 }]}>
+              中文
+            </Text>
+          </View>
+        </View>
       </View>
     </View>
   );

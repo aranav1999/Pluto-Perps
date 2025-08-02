@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler } from 'react-native';
+import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler, Text, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -8,6 +8,8 @@ import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
 import { SERVER_URL } from '@env';
+import { biometricAuthService } from '@/shared/services/biometricAuthService';
+import Icons from '@/assets/svgs';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -15,6 +17,8 @@ const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 export default function IntroScreen() {
   const navigation = useAppNavigation();
   const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' | null>(null);
+  const [biometricAuthCompleted, setBiometricAuthCompleted] = useState(false);
+  const [showBiometricPrompt, setShowBiometricPrompt] = useState(false);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
 
@@ -76,11 +80,79 @@ export default function IntroScreen() {
     });
   };
 
+  const handleBiometricAuth = async (): Promise<boolean> => {
+    try {
+      const shouldRequire = await biometricAuthService.shouldRequireBiometric();
+      
+      if (!shouldRequire) {
+        console.log('[IntroScreen] Biometric auth not required');
+        return true;
+      }
+
+      console.log('[IntroScreen] Biometric auth required, prompting user');
+      setShowBiometricPrompt(true);
+      
+      const biometricType = await biometricAuthService.getBiometricType();
+      const result = await biometricAuthService.authenticate(`Use ${biometricType} to unlock Pluto Wallet`);
+      
+      setShowBiometricPrompt(false);
+      
+      if (result.success) {
+        console.log('[IntroScreen] Biometric auth successful');
+        return true;
+      } else {
+        console.log('[IntroScreen] Biometric auth failed:', result.error);
+        
+        // Show retry alert
+        Alert.alert(
+          'Authentication Required',
+          `${biometricType} authentication is required to access the app.`,
+          [
+            {
+              text: 'Try Again',
+              onPress: async () => {
+                const retryResult = await handleBiometricAuth();
+                setBiometricAuthCompleted(retryResult);
+              }
+            },
+            {
+              text: 'Exit App',
+              onPress: () => {
+                // On React Native, we can't truly exit the app, but we can minimize it
+                BackHandler.exitApp();
+              },
+              style: 'destructive'
+            }
+          ]
+        );
+        
+        return false;
+      }
+    } catch (error) {
+      console.error('[IntroScreen] Biometric auth error:', error);
+      setShowBiometricPrompt(false);
+      return true; // Allow access if there's an error with biometric setup
+    }
+  };
+
   useEffect(() => {
     const checkAuthStatus = async () => {
       console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
 
-      // Determine authentication status first
+      // First check biometric authentication if user is logged in
+      if (isLoggedIn && walletAddress) {
+        const biometricSuccess = await handleBiometricAuth();
+        if (!biometricSuccess) {
+          // Stop here if biometric auth failed
+          return;
+        }
+        setBiometricAuthCompleted(true);
+      } else {
+        // No biometric needed for non-logged-in users
+        setBiometricAuthCompleted(true);
+      }
+
+      // Determine authentication status
       let isAuthenticated = isLoggedIn && !!walletAddress;
       if (!isAuthenticated) {
         try {
@@ -235,6 +307,18 @@ export default function IntroScreen() {
         </Animated.View>
       </Animated.View>
 
+      {/* Biometric Authentication Prompt Overlay */}
+      {showBiometricPrompt && (
+        <View style={styles.biometricOverlay}>
+          <View style={styles.biometricPromptContainer}>
+            {/* <View style={styles.biometricIconContainer}>
+              <Icons.FaceIdIcon width={32} height={32} color={COLORS.brandPrimary} />
+            </View> */}
+          
+          </View>
+        </View>
+      )}
+
       {/* Background color that shows after image animates */}
       <View style={styles.backgroundFill} />
     </View>
@@ -307,5 +391,55 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: COLORS.background,
     zIndex: -2,
+  },
+  biometricOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    // backgroundColor: 'rgba(12, 16, 26, 0.95)',
+    // justifyContent: 'center',
+    // alignItems: 'center',
+    zIndex: 10,
+  },
+  biometricPromptContainer: {
+    // backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    padding: 40,
+    borderRadius: 24,
+    alignItems: 'center',
+    marginHorizontal: 40,
+    borderWidth: 1,
+    // borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: COLORS.brandPrimary,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 20,
+  },
+  biometricIconContainer: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(60, 193, 225, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(60, 193, 225, 0.3)',
+  },
+  biometricPromptText: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.white,
+    textAlign: 'center',
+    marginBottom: 12,
+    letterSpacing: 0.5,
+  },
+  biometricSubText: {
+    fontSize: 16,
+    color: 'rgba(255, 255, 255, 0.7)',
+    textAlign: 'center',
+    lineHeight: 22,
   },
 });

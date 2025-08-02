@@ -58,10 +58,11 @@ export interface MenuItemsProps {
   onOpenManageWalletDrawer: () => void;
   onNavigateToExplorer: () => void;
   onOpenTokenOptionsDrawer: () => void;
-  onPrivacyPolicy: () => void;
-  onTermsOfUse: () => void;
   onLanguageToggle: (value: boolean) => void;
   currentLanguage: string;
+  onBiometricToggle: (enabled: boolean) => void;
+  isBiometricEnabled: boolean;
+  isBiometricSupported: boolean;
 }
 
 export interface SocialLinksProps {

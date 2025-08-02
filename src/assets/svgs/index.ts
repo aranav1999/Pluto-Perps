@@ -51,6 +51,7 @@ import ExternalLinkIcon from './ExternalLinkIcon';
 import EmptyWalletIcon from './EmptyWalletIcon';
 import EmptyWalletDog from './EmptyWalletDog';
 import TrashIcon from './TrashIcon';
+import FaceIdIcon from './FaceIdIcon';
 import CloseIcon from './CloseIcon';
 import SendIcon from './SendIcon';
 import ReceiveNewIcon from './ReceiveNewIcon';
@@ -106,6 +107,7 @@ export default {
   EmptyWalletIcon,
   EmptyWalletDog,
   TrashIcon,
+  FaceIdIcon,
   SolanaDot,
   CoinStack,
   CheckCircle,

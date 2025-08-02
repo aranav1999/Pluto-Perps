@@ -29,8 +29,8 @@ export const styles = StyleSheet.create({
     },
     headerSection: {
         paddingHorizontal: 20,
-        paddingTop: isSmallScreen ? 12 : 20,
-        paddingBottom: isSmallScreen ? 20 : 30,
+        paddingTop: isSmallScreen ? 8 : 12,
+        paddingBottom: isSmallScreen ? 12 : 16,
         borderBottomWidth: 1,
         borderBottomColor: COLORS.borderDarkColor,
     },
@@ -41,7 +41,7 @@ export const styles = StyleSheet.create({
         backgroundColor: COLORS.brandPrimary,
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: isSmallScreen ? 12 : 16,
+        marginBottom: isSmallScreen ? 8 : 10,
     },
     walletInitials: {
         fontSize: isSmallScreen ? 16 : 18,
@@ -57,14 +57,14 @@ export const styles = StyleSheet.create({
         fontWeight: '700',
         color: COLORS.brandPrimary,
         fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: isSmallScreen ? 6 : 8,
+        marginBottom: isSmallScreen ? 4 : 6,
     },
     walletBalance: {
         fontSize: isSmallScreen ? 18 : 20,
         fontWeight: '600',
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
-        marginBottom: isSmallScreen ? 12 : 16,
+        marginBottom: isSmallScreen ? 8 : 10,
     },
     addressContainer: {
         flexDirection: 'row',
@@ -95,7 +95,7 @@ export const styles = StyleSheet.create({
     },
     menuSection: {
         flex: 1,
-        paddingTop: isSmallScreen ? 12 : 20,
+        paddingTop: isSmallScreen ? 8 : 12,
         minHeight: 0, // Allow flex shrinking
     },
     menuItem: {
@@ -103,12 +103,12 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 20,
-        paddingVertical: isSmallScreen ? 12 : 16,
+        paddingVertical: isSmallScreen ? 8 : 10,
     },
     menuLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: isSmallScreen ? 12 : 16,
+        gap: isSmallScreen ? 10 : 12,
     },
     menuText: {
         fontSize: isSmallScreen ? 15 : 16,
@@ -116,14 +116,28 @@ export const styles = StyleSheet.create({
         color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
+    // Settings section styles
+    settingsSection: {
+        marginTop: isSmallScreen ? 6 : 8,
+        paddingTop: isSmallScreen ? 6 : 8,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    },
+    settingsMenuItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 20,
+        paddingVertical: isSmallScreen ? 6 : 8,
+    },
     // Logout-specific styles to make it stand out
     logoutMenuItem: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 20,
-        paddingVertical: isSmallScreen ? 12 : 16,
-        marginTop: isSmallScreen ? 8 : 12,
+        paddingVertical: isSmallScreen ? 10 : 12,
+        marginTop: isSmallScreen ? 6 : 8,
         marginHorizontal: 16,
         borderRadius: 12,
         backgroundColor: 'rgba(239, 68, 68, 0.1)', // Red background with transparency
@@ -137,12 +151,12 @@ export const styles = StyleSheet.create({
         fontFamily: TYPOGRAPHY.fontFamily,
     },
     logoutSection: {
-        paddingBottom: isSmallScreen ? 12 : 20,
-        paddingTop: isSmallScreen ? 8 : 10,
+        paddingBottom: isSmallScreen ? 8 : 12,
+        paddingTop: isSmallScreen ? 6 : 8,
     },
     bottomSection: {
         paddingHorizontal: 20,
-        paddingBottom: Platform.OS === 'ios' ? (isSmallScreen ? 20 : 30) : (isSmallScreen ? 12 : 20),
+        paddingBottom: Platform.OS === 'ios' ? (isSmallScreen ? 12 : 16) : (isSmallScreen ? 8 : 12),
         borderTopWidth: 1,
         borderTopColor: COLORS.borderDarkColor,
     },
@@ -167,7 +181,7 @@ export const styles = StyleSheet.create({
     socialLinks: {
         flexDirection: 'row',
         justifyContent: 'space-around',
-        paddingTop: isSmallScreen ? 12 : 16,
+        paddingTop: isSmallScreen ? 8 : 12,
     },
     socialButton: {
         padding: isSmallScreen ? 6 : 8,
@@ -493,7 +507,7 @@ export const styles = StyleSheet.create({
     horizontalMenuContainer: {
         flexDirection: 'row',
         paddingHorizontal: 20,
-        paddingVertical: isSmallScreen ? 8 : 12,
+        paddingVertical: isSmallScreen ? 6 : 8,
         gap: isSmallScreen ? 8 : 12,
     },
     horizontalMenuItem: {

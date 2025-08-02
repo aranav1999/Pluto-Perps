@@ -10,7 +10,9 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import Icons from '@/assets/svgs';
+import COLORS from '@/assets/colors';
 import { styles } from './SideDrawer.styles';
 import { SideDrawerProps } from './types';
 import { useDrawerAnimations } from './hooks/useDrawerAnimations';
@@ -38,6 +40,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const [showTokenOptionsDrawer, setShowTokenOptionsDrawer] = useState(false);
   const [showManageWalletDrawer, setShowManageWalletDrawer] = useState(false);
   const [showDeleteWarningDrawer, setShowDeleteWarningDrawer] = useState(false);
+  const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
+  const [isBiometricSupported, setIsBiometricSupported] = useState(false);
 
   // ✅ Toast state for elegant UX feedback
   const [toastVisible, setToastVisible] = useState(false);
@@ -66,6 +70,45 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     setToastVisible(false);
     setToastShowLoading(false);
   }, []);
+
+  // Initialize biometric settings
+  useEffect(() => {
+    const initBiometricSettings = async () => {
+      try {
+        const supported = await biometricAuthService.isBiometricSupported();
+        const enabled = await biometricAuthService.isBiometricEnabled();
+        setIsBiometricSupported(supported);
+        setIsBiometricEnabled(enabled);
+      } catch (error) {
+        console.error('Error initializing biometric settings:', error);
+      }
+    };
+
+    initBiometricSettings();
+  }, []);
+
+  const handleBiometricToggle = async (enabled: boolean) => {
+    try {
+      if (enabled) {
+        // Enabling biometric auth requires authentication
+        const result = await biometricAuthService.enableBiometricAuth();
+        if (result.success) {
+          setIsBiometricEnabled(true);
+          showToast('Biometric authentication enabled', false, false, true);
+        } else {
+          showToast(result.error || 'Failed to enable biometric authentication', true);
+        }
+      } else {
+        // Disabling is immediate
+        await biometricAuthService.disableBiometricAuth();
+        setIsBiometricEnabled(false);
+        showToast('Biometric authentication disabled', false, false, true);
+      }
+    } catch (error) {
+      console.error('Error toggling biometric auth:', error);
+      showToast('Failed to update biometric settings', true);
+    }
+  };
 
   // Custom hooks
   const {
@@ -332,11 +375,37 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
             onOpenManageWalletDrawer={handleOpenManageWalletDrawer}
             onNavigateToExplorer={handleNavigateToExplorer}
             onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
-            onPrivacyPolicy={handlePrivacyPolicy}
-            onTermsOfUse={handleTermsOfUse}
             onLanguageToggle={handleLanguageToggle}
             currentLanguage={i18n.language}
+            onBiometricToggle={handleBiometricToggle}
+            isBiometricEnabled={isBiometricEnabled}
+            isBiometricSupported={isBiometricSupported}
           />
+
+          {/* Privacy Policy and Terms of Use - Right above Logout */}
+          <View style={styles.horizontalMenuContainer}>
+            <TouchableOpacity
+              style={styles.horizontalMenuItem}
+              onPress={handlePrivacyPolicy}>
+              <View style={styles.horizontalMenuLeft}>
+                <Icons.PrivacyIcon
+                  width={16}
+                  height={16}
+                  color={COLORS.white}
+                />
+                <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.horizontalMenuItem}
+              onPress={handleTermsOfUse}>
+              <View style={styles.horizontalMenuLeft}>
+                <Icons.TermsIcon width={16} height={16} color={COLORS.white} />
+                <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
 
           {/* Logout Section */}
           <View style={styles.logoutSection}>
