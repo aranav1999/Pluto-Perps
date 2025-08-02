@@ -4,6 +4,21 @@
 // Common Screens
 export * from './Common';
 
+// Home Screens
+export * from './Home';
+
+// History Screens
+export * from './History';
+
+// Search Screens
+export * from './Search';
+
+// SendFunds Screens
+export * from './SendFunds';
+
+// Transfer Screens
+export * from './Transfer';
+
 // Referral Screens
 export * from './Referral';
 

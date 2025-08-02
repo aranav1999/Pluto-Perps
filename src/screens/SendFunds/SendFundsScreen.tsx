@@ -550,7 +550,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     pasteButtonText: {
-        color: COLORS.white,
+        color: COLORS.background,
         fontSize: TYPOGRAPHY.size.xs,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
     },
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
         borderRadius: 12,
     },
     changeTokenText: {
-        color: COLORS.white,
+        color: COLORS.background,
         fontSize: TYPOGRAPHY.size.xs,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
     },
@@ -700,7 +700,7 @@ const styles = StyleSheet.create({
         minHeight: 56,
     },
     sendButtonText: {
-        color: COLORS.white,
+        color: COLORS.background,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
         fontSize: TYPOGRAPHY.size.lg,
     },
