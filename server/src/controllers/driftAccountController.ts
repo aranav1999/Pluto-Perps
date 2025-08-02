@@ -2,18 +2,18 @@ import { Request, Response } from 'express';
 import supabase from '../db/supabase';
 
 /**
- * Update drift account status for a user
+ * Update drift account status for a wallet
  * POST /api/drift/account-status
  */
 export async function updateAccountStatus(req: Request, res: Response) {
   try {
-    const { userId, walletAddress, accountExists, action } = req.body;
+    const { walletAddress, driftAccountAddress, accountExists, action } = req.body;
 
     // Validate required parameters
-    if (!userId || !walletAddress) {
+    if (!walletAddress || !driftAccountAddress) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameters: userId and walletAddress'
+        error: 'Missing required parameters: walletAddress and driftAccountAddress'
       });
     }
 
@@ -24,18 +24,19 @@ export async function updateAccountStatus(req: Request, res: Response) {
       });
     }
 
-    console.log(`Updating drift account status for user ${userId} (${walletAddress}): ${accountExists ? 'EXISTS' : 'DELETED'}`);
+    console.log(`Updating drift account status for wallet ${walletAddress} (${driftAccountAddress}): ${accountExists ? 'EXISTS' : 'DELETED'}`);
 
     // Upsert drift account status
     const { data, error } = await supabase
       .from('drift_accounts')
       .upsert({
-        user_id: userId,
         wallet_address: walletAddress,
+        drift_account_address: driftAccountAddress,
         account_exists: accountExists,
         updated_at: new Date().toISOString()
       }, {
-        onConflict: 'user_id,wallet_address'
+        onConflict: 'wallet_address,drift_account_address',
+        ignoreDuplicates: false
       })
       .select()
       .single();
@@ -49,7 +50,7 @@ export async function updateAccountStatus(req: Request, res: Response) {
       });
     }
 
-    console.log(`✅ Successfully updated drift account status for ${userId}`);
+    console.log(`✅ Successfully updated drift account status for ${walletAddress}`);
 
     res.status(200).json({
       success: true,
@@ -68,31 +69,31 @@ export async function updateAccountStatus(req: Request, res: Response) {
 }
 
 /**
- * Get drift account status for a user
- * GET /api/drift/account/:userId
+ * Get drift account status for a wallet
+ * GET /api/drift/account/:walletAddress
  */
 export async function getDriftAccount(req: Request, res: Response) {
   try {
-    const { userId } = req.params;
-    const { walletAddress } = req.query;
+    const { walletAddress } = req.params;
+    const { driftAccountAddress } = req.query;
 
-    if (!userId) {
+    if (!walletAddress) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required parameter: userId'
+        error: 'Missing required parameter: walletAddress'
       });
     }
 
-    console.log(`Fetching drift account for user ${userId}${walletAddress ? ` (${walletAddress})` : ''}`);
+    console.log(`Fetching drift account for wallet ${walletAddress}${driftAccountAddress ? ` (${driftAccountAddress})` : ''}`);
 
     let query = supabase
       .from('drift_accounts')
       .select('*')
-      .eq('user_id', userId);
+      .eq('wallet_address', walletAddress);
 
-    // If wallet address is provided, filter by it
-    if (walletAddress && typeof walletAddress === 'string') {
-      query = query.eq('wallet_address', walletAddress);
+    // If drift account address is provided, filter by it
+    if (driftAccountAddress && typeof driftAccountAddress === 'string') {
+      query = query.eq('drift_account_address', driftAccountAddress);
     }
 
     const { data, error } = await query;
@@ -106,8 +107,8 @@ export async function getDriftAccount(req: Request, res: Response) {
       });
     }
 
-    // If wallet address was specified, return single record
-    if (walletAddress) {
+    // If drift account address was specified, return single record
+    if (driftAccountAddress) {
       const account = data?.[0] || null;
       return res.status(200).json({
         success: true,
@@ -116,7 +117,7 @@ export async function getDriftAccount(req: Request, res: Response) {
       });
     }
 
-    // Return all accounts for the user
+    // Return all accounts for the wallet
     res.status(200).json({
       success: true,
       data,

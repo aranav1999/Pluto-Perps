@@ -22,6 +22,7 @@ import {
   showPnLModal
 } from '@/shared/state/perpsPositions/reducer';
 import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
+import { SERVER_URL } from '@env';
 
 /**
  * Centralized Position Polling Manager with Enhanced Closing State Machine
@@ -343,14 +344,13 @@ export class PositionPollingManager {
           // Get current market price for close price (fallback to currentPrice if not available)
           const closePrice = finalPositionData?.currentPrice || closingInfo.positionData.currentPrice;
           
-          fetch('/api/perps/position-closed', {
+          fetch(`${SERVER_URL}/api/perps/position-closed`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-              userId: walletAddress,
-              walletAddress: walletAddress,
+              walletAddress: walletAddress, // User's main wallet address (primary identifier)
               marketIndex: closingInfo.positionData.marketIndex,
               marketSymbol: closingInfo.positionData.market,
               direction: closingInfo.positionData.direction,

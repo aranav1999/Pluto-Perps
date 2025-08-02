@@ -152,11 +152,35 @@ export default function HomeScreen() {
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
 
-  // ✅ NEW: Clear closing position info when new positions are detected
+
+
+  // Animation values for smooth transition
+  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
+  const netWorthOpacity = useRef(new Animated.Value(0)).current;
+  const netWorthScale = useRef(new Animated.Value(0.8)).current;
+
+  // Use the auth hook to get the logout function
+  const { logout } = useAuth();
+
+  // Privy Solana funding hook
+  const { fundWallet } = useFundSolanaWallet();
+
+  // Drift hook
+  const { driftService, isInitializing: isDriftInitializing } = useDrift();
+
+  // Perps positions hook for closing positions (moved before useEffect hooks)
+  const {
+    handleClosePosition: handleClosePositionHook,
+    positions,
+    pollingState,
+    positionCount,
+    realPositionCount
+  } = usePerpsPositions();
+
+  // ✅ Monitor position changes to clear closing status when position is truly closed
   useEffect(() => {
-    if (closingPositionInfo && positions && positions.length > 0) {
-      // Check if the position that was being closed is no longer in the positions list
-      // This means it was successfully closed
+    if (closingPositionInfo && positions) {
+      // Check if the position we're tracking is still in the positions array
       const positionStillExists = positions.some(pos => 
         pos.marketIndex === closingPositionInfo.marketIndex && 
         !pos.isOptimistic // Only consider real positions, not optimistic ones
@@ -181,29 +205,6 @@ export default function HomeScreen() {
       }
     }
   }, [positions, closingPositionInfo]);
-
-  // Animation values for smooth transition
-  const dogAnimationOpacity = useRef(new Animated.Value(1)).current;
-  const netWorthOpacity = useRef(new Animated.Value(0)).current;
-  const netWorthScale = useRef(new Animated.Value(0.8)).current;
-
-  // Use the auth hook to get the logout function
-  const { logout } = useAuth();
-
-  // Privy Solana funding hook
-  const { fundWallet } = useFundSolanaWallet();
-
-  // Drift hook
-  const { driftService, isInitializing: isDriftInitializing } = useDrift();
-
-  // Perps positions hook for closing positions
-  const {
-    handleClosePosition: handleClosePositionHook,
-    positions,
-    pollingState,
-    positionCount,
-    realPositionCount
-  } = usePerpsPositions();
 
   // ✅ REMOVED: Old polling state tracking - now using Redux for PnL modal
 

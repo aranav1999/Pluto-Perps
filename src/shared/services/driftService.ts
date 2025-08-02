@@ -573,6 +573,25 @@ export class DriftService {
     return this.driftClient.getUser();
   }
 
+  /**
+   * Get the drift account address (public key) for the current user
+   * This is used for backend API synchronization
+   */
+  public getDriftAccountAddress(): string {
+    if (!this.isInitialized) {
+      throw new Error('DriftService not initialized. Call init() first.');
+    }
+    
+    try {
+      const user = this.driftClient.getUser();
+      const userAccountPublicKey = user.userAccountPublicKey;
+      return userAccountPublicKey.toBase58();
+    } catch (error) {
+      console.error('❌ Failed to get drift account address:', error);
+      throw new Error('Failed to retrieve drift account address');
+    }
+  }
+
   // ✅ COMPLETELY REWRITTEN: Robust account detection with proper error handling
   public async hasUserAccount(): Promise<boolean> {
     if (!this.isInitialized) {

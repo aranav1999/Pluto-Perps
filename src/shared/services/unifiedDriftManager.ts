@@ -1,6 +1,6 @@
 import { Connection, PublicKey, Transaction } from '@solana/web3.js';
 import { DriftService } from '@/shared/services/driftService';
-import { HELIUS_STAKED_URL } from '@env';
+import { HELIUS_STAKED_URL, SERVER_URL } from '@env';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
@@ -448,6 +448,9 @@ class UnifiedDriftManager {
         }
       }
       
+      // ✅ NEW: Sync account status with backend after local detection
+      await this.syncAccountStatusWithBackend(hasUserAccount);
+
       // Check if Swift account exists (for advanced trading features)
       let hasSwiftAccount = false;
       if (hasUserAccount) {
@@ -763,20 +766,35 @@ class UnifiedDriftManager {
     // ✅ NEW: Sync account deletion with backend
     try {
       console.log('📤 Syncing account deletion with backend...');
-      fetch('/api/drift/account-status', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId: data.walletAddress,
-          walletAddress: data.walletAddress,
-          accountExists: false,
-          action: 'account_deleted'
-        })
-      }).catch(error => {
-        console.warn('⚠️ Failed to sync account deletion with backend:', error);
-      });
+      
+      // Get drift account address for backend sync
+      let driftAccountAddress = '';
+      try {
+        if (this.driftService) {
+          driftAccountAddress = this.driftService.getDriftAccountAddress();
+        }
+      } catch (driftError) {
+        console.warn('⚠️ Could not get drift account address, skipping backend sync:', driftError);
+        // Continue with Redux cleanup even if backend sync fails
+      }
+      
+      // Only sync with backend if we have the drift account address
+      if (driftAccountAddress) {
+        fetch(`${SERVER_URL}/api/drift/account-status`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            walletAddress: data.walletAddress,        // User's main wallet address
+            driftAccountAddress: driftAccountAddress, // Drift protocol account address
+            accountExists: false,
+            action: 'account_deleted'
+          })
+        }).catch(error => {
+          console.warn('⚠️ Failed to sync account deletion with backend:', error);
+        });
+      }
     } catch (error) {
       console.warn('⚠️ Error syncing account deletion with backend:', error);
     }
@@ -914,14 +932,26 @@ class UnifiedDriftManager {
     // ✅ NEW: Sync account creation with backend
     try {
       console.log('📤 Syncing account creation with backend...');
-      fetch('/api/drift/account-status', {
+      
+      // Get drift account address for backend sync
+      let driftAccountAddress = '';
+      try {
+        if (this.driftService) {
+          driftAccountAddress = this.driftService.getDriftAccountAddress();
+        }
+      } catch (driftError) {
+        console.warn('⚠️ Could not get drift account address, skipping backend sync:', driftError);
+        return; // Skip backend sync if we can't get the drift account address
+      }
+      
+      fetch(`${SERVER_URL}/api/drift/account-status`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          userId: data.walletAddress,
-          walletAddress: data.walletAddress,
+          walletAddress: data.walletAddress,        // User's main wallet address
+          driftAccountAddress: driftAccountAddress, // Drift protocol account address
           accountExists: true,
           action: 'account_created'
         })
@@ -954,6 +984,82 @@ class UnifiedDriftManager {
       
       // ✅ NEW: Notify UI components of account creation coordination failure
       this.notifyAccountCreationComplete(false, error);
+    }
+  }
+
+  /**
+   * ✅ NEW: Sync account status with backend during initialization
+   * This ensures existing accounts are properly tracked in the backend database
+   */
+  private async syncAccountStatusWithBackend(hasLocalAccount: boolean): Promise<void> {
+    if (!this.walletAddress || !this.driftService) {
+      console.warn('⚠️ Cannot sync account status: missing wallet address or drift service');
+      return;
+    }
+
+    try {
+      console.log('🔄 Syncing account status with backend...', {
+        walletAddress: this.walletAddress.substring(0, 8) + '...',
+        hasLocalAccount
+      });
+
+      // Step 1: Check if account exists in backend
+      const response = await fetch(`${SERVER_URL}/api/drift/account/${this.walletAddress}`);
+      
+      if (!response.ok) {
+        console.warn('⚠️ Could not check backend account status:', response.status);
+        return;
+      }
+
+      const backendData = await response.json();
+      const hasBackendAccount = backendData.hasAnyAccount || false;
+
+      console.log('📊 Account status comparison:', {
+        hasLocalAccount,
+        hasBackendAccount,
+        needsSync: hasLocalAccount !== hasBackendAccount
+      });
+
+      // Step 2: Sync if there's a mismatch
+      if (hasLocalAccount && !hasBackendAccount) {
+        // User has local account but not in backend - create backend record
+        console.log('➕ Creating backend record for existing local account...');
+        
+        try {
+          const driftAccountAddress = this.driftService.getDriftAccountAddress();
+          
+          const syncResponse = await fetch(`${SERVER_URL}/api/drift/account-status`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              walletAddress: this.walletAddress,
+              driftAccountAddress: driftAccountAddress,
+              accountExists: true,
+              action: 'account_sync_initialization'
+            })
+          });
+
+          if (syncResponse.ok) {
+            console.log('✅ Successfully synced existing account to backend');
+          } else {
+            console.warn('⚠️ Failed to sync existing account to backend:', syncResponse.status);
+          }
+        } catch (syncError) {
+          console.warn('⚠️ Error syncing existing account to backend:', syncError);
+        }
+      } else if (!hasLocalAccount && hasBackendAccount) {
+        // Backend has record but no local account - this could indicate a deleted account
+        console.log('ℹ️ Backend has account record but no local account - may indicate previous deletion');
+        // We don't automatically update backend in this case to avoid false positives
+      } else {
+        console.log('✅ Account status already synchronized between local and backend');
+      }
+
+    } catch (error) {
+      console.warn('⚠️ Error during account status sync:', error);
+      // Don't throw - this is a background sync operation that shouldn't break initialization
     }
   }
 
