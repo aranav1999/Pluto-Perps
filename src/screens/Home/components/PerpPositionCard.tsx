@@ -348,7 +348,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             ) : isOptimistic && isOptimisticBeingConfirmed ? (
               // Position is being confirmed/merged - show loading with status
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                {/* <ActivityIndicator size="small" color={COLORS.brandPrimary} /> */}
                 <Text style={styles.perpCloseButtonText}>
                   {getStatusText()}
                 </Text>
@@ -365,7 +365,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               >
                 {isPositionClosing ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                    {/* <ActivityIndicator size="small" color={COLORS.brandPrimary} /> */}
                     <Text style={styles.perpCloseButtonText}>
                       {getStatusText()}
                     </Text>

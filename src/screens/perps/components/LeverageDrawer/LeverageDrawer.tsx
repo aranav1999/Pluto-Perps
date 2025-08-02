@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
     View,
     Text,
@@ -22,6 +22,7 @@ import ReanimatedAnimated, {
     withTiming,
     interpolate,
     Extrapolate,
+    runOnJS,
 } from 'react-native-reanimated';
 import COLORS from '../../../../assets/colors';
 import Icons from '../../../../assets/svgs';
@@ -51,6 +52,21 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
 
     return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
+
+// Enhanced Button State Machine Types
+interface ButtonState {
+    id: string;
+    text: string;
+    duration: number;
+    hapticFeedback: boolean;
+    style: {
+        animation: 'slide' | 'fade' | 'scale' | 'pulse';
+        direction: 'up' | 'down' | 'none';
+        easing: (value: number) => number;
+    };
+}
+
+type ButtonStateName = 'idle' | 'confirming' | 'sending' | 'filling' | 'processing' | 'complete';
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -165,7 +181,286 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
     );
 });
 
-// Remove CustomToast component definition since it's no longer used
+// Enhanced Button Animation Hook with State Machine
+const useButtonStateMachine = (isLong: boolean, isProcessingOrder: boolean) => {
+    const [currentState, setCurrentState] = useState<ButtonStateName>('idle');
+    const [isTransitioning, setIsTransitioning] = useState(false);
+    const sequenceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const transitionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+    // Define state machine with predictable transitions
+    const stateMachine = useMemo((): Record<ButtonStateName, ButtonState> => ({
+        idle: {
+            id: 'idle',
+            text: `Place ${isLong ? 'Long' : 'Short'} Order`,
+            duration: 0,
+            hapticFeedback: false,
+            style: {
+                animation: 'fade',
+                direction: 'none',
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+            }
+        },
+        confirming: {
+            id: 'confirming',
+            text: 'Confirming Order...',
+            duration: 1800,
+            hapticFeedback: true,
+            style: {
+                animation: 'slide',
+                direction: 'up',
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+            }
+        },
+        sending: {
+            id: 'sending',
+            text: 'Sending to Network...',
+            duration: 2200,
+            hapticFeedback: true,
+            style: {
+                animation: 'slide',
+                direction: 'up',
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+            }
+        },
+        filling: {
+            id: 'filling',
+            text: 'Filling Orders...',
+            duration: 1600,
+            hapticFeedback: true,
+            style: {
+                animation: 'slide',
+                direction: 'up',
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+            }
+        },
+        processing: {
+            id: 'processing',
+            text: 'Processing Position...',
+            duration: 1400,
+            hapticFeedback: false,
+            style: {
+                animation: 'slide',
+                direction: 'up',
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+            }
+        },
+        complete: {
+            id: 'complete',
+            text: 'Check Your Positions...',
+            duration: 800,
+            hapticFeedback: true,
+            style: {
+                animation: 'scale',
+                direction: 'none',
+                easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
+            }
+        }
+    }), [isLong]);
+
+    // State progression sequence
+    const stateSequence: ButtonStateName[] = ['confirming', 'sending', 'filling', 'processing', 'complete'];
+
+    // Cleanup function
+    const cleanup = useCallback(() => {
+        if (sequenceTimeoutRef.current) {
+            clearTimeout(sequenceTimeoutRef.current);
+            sequenceTimeoutRef.current = null;
+        }
+        if (transitionTimeoutRef.current) {
+            clearTimeout(transitionTimeoutRef.current);
+            transitionTimeoutRef.current = null;
+        }
+    }, []);
+
+    // Start processing sequence
+    const startProcessingSequence = useCallback(() => {
+        cleanup();
+        setCurrentState('confirming');
+
+        let currentIndex = 0;
+
+        const progressToNextState = () => {
+            if (currentIndex < stateSequence.length - 1) {
+                currentIndex++;
+                const nextState = stateSequence[currentIndex];
+                const currentStateData = stateMachine[stateSequence[currentIndex - 1]];
+
+                // Set transition flag
+                setIsTransitioning(true);
+
+                // Trigger haptic feedback if required
+                if (currentStateData.hapticFeedback) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+
+                // Transition to next state
+                transitionTimeoutRef.current = setTimeout(() => {
+                    setCurrentState(nextState);
+                    setIsTransitioning(false);
+                }, 200); // Brief transition time
+
+                // Schedule next progression
+                const nextStateData = stateMachine[nextState];
+                sequenceTimeoutRef.current = setTimeout(progressToNextState, nextStateData.duration);
+            }
+        };
+
+        // Start the sequence after initial state duration
+        const initialState = stateMachine['confirming'];
+        sequenceTimeoutRef.current = setTimeout(progressToNextState, initialState.duration);
+    }, [stateMachine, stateSequence, cleanup]);
+
+    // Reset to idle state
+    const resetToIdle = useCallback(() => {
+        cleanup();
+        setIsTransitioning(false);
+        setCurrentState('idle');
+    }, [cleanup]);
+
+    // Effect to handle processing state changes
+    useEffect(() => {
+        if (isProcessingOrder && currentState === 'idle') {
+            startProcessingSequence();
+        } else if (!isProcessingOrder && currentState !== 'idle') {
+            resetToIdle();
+        }
+    }, [isProcessingOrder, currentState, startProcessingSequence, resetToIdle]);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        return cleanup;
+    }, [cleanup]);
+
+    return {
+        currentState,
+        stateMachine,
+        isTransitioning,
+        getCurrentStateData: () => stateMachine[currentState],
+        getNextStateData: () => {
+            const currentIndex = stateSequence.indexOf(currentState);
+            const nextIndex = currentIndex + 1;
+            if (nextIndex < stateSequence.length) {
+                return stateMachine[stateSequence[nextIndex]];
+            }
+            return null;
+        }
+    };
+};
+
+// Enhanced Animated Button Text Component
+const AnimatedButtonText: React.FC<{
+    currentStateData: ButtonState;
+    nextStateData: ButtonState | null;
+    isTransitioning: boolean;
+    isOrderSizeTooSmall: boolean;
+    minOrderSizeText: string | null;
+}> = ({ currentStateData, nextStateData, isTransitioning, isOrderSizeTooSmall, minOrderSizeText }) => {
+    // Animation values - always mounted for smooth transitions
+    const currentTextOpacity = useRef(new Animated.Value(1)).current;
+    const currentTextTranslateY = useRef(new Animated.Value(0)).current;
+    const nextTextOpacity = useRef(new Animated.Value(0)).current;
+    const nextTextTranslateY = useRef(new Animated.Value(30)).current;
+
+    // Handle text transitions
+    useEffect(() => {
+        if (isTransitioning && nextStateData) {
+            // Animate current text out
+            const slideOut = Animated.parallel([
+                Animated.timing(currentTextOpacity, {
+                    toValue: 0,
+                    duration: 250,
+                    easing: currentStateData.style.easing,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(currentTextTranslateY, {
+                    toValue: currentStateData.style.direction === 'up' ? -30 : 30,
+                    duration: 250,
+                    easing: currentStateData.style.easing,
+                    useNativeDriver: true,
+                }),
+            ]);
+
+            // Animate new text in
+            const slideIn = Animated.parallel([
+                Animated.timing(nextTextOpacity, {
+                    toValue: 1,
+                    duration: 250,
+                    easing: nextStateData.style.easing,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(nextTextTranslateY, {
+                    toValue: 0,
+                    duration: 250,
+                    easing: nextStateData.style.easing,
+                    useNativeDriver: true,
+                }),
+            ]);
+
+            // Execute transition
+            slideOut.start(() => {
+                slideIn.start(() => {
+                    // Reset values for next transition
+                    currentTextOpacity.setValue(1);
+                    currentTextTranslateY.setValue(0);
+                    nextTextOpacity.setValue(0);
+                    nextTextTranslateY.setValue(30);
+                });
+            });
+        }
+    }, [isTransitioning, currentStateData, nextStateData, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
+
+    // Reset animations when not transitioning
+    useEffect(() => {
+        if (!isTransitioning) {
+            currentTextOpacity.setValue(1);
+            currentTextTranslateY.setValue(0);
+            nextTextOpacity.setValue(0);
+            nextTextTranslateY.setValue(30);
+        }
+    }, [isTransitioning, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
+
+    if (isOrderSizeTooSmall && minOrderSizeText) {
+        return (
+            <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
+                {minOrderSizeText}
+            </Text>
+        );
+    }
+
+    return (
+        <View style={styles.buttonTextContainer}>
+            {/* Current text layer - always mounted */}
+            <Animated.Text
+                style={[
+                    styles.placeOrderButtonText,
+                    styles.animatedButtonText,
+                    {
+                        opacity: currentTextOpacity,
+                        transform: [{ translateY: currentTextTranslateY }],
+                    },
+                ]}
+            >
+                {currentStateData.text}
+            </Animated.Text>
+
+            {/* Next text layer - always mounted, only visible during transitions */}
+            <Animated.Text
+                style={[
+                    styles.placeOrderButtonText,
+                    styles.animatedButtonText,
+                    styles.nextButtonText,
+                    {
+                        opacity: nextTextOpacity,
+                        transform: [{ translateY: nextTextTranslateY }],
+                    },
+                ]}
+            >
+                {nextStateData?.text || ''}
+            </Animated.Text>
+        </View>
+    );
+};
 
 const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     visible,
@@ -204,43 +499,27 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         confidence: 'low'
     });
 
-    // Enhanced button animation states
-    const [currentStatusIndex, setCurrentStatusIndex] = useState(0);
-    const [isAnimating, setIsAnimating] = useState(false);
-
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
 
     // Add toast functionality
     const { showToast } = useToast();
 
-    // Remove toast state - no longer needed
+    // Enhanced button state management
+    const buttonStateMachine = useButtonStateMachine(isLong, isProcessingOrder);
+
     const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
 
-    // Enhanced button animation refs
-    const currentTextOpacity = useRef(new Animated.Value(1)).current;
-    const currentTextTranslateY = useRef(new Animated.Value(0)).current;
-    const nextTextOpacity = useRef(new Animated.Value(0)).current;
-    const nextTextTranslateY = useRef(new Animated.Value(30)).current;
+    // Enhanced button animation with state machine
     const buttonScale = useRef(new Animated.Value(1)).current;
 
     // Swipe-down gesture handler
     const dragY = useRef(new Animated.Value(0)).current;
     const DRAG_THRESHOLD = 100; // Distance to drag before closing
     const previousLeverage = useRef(1.1);
-
-    // Enhanced status messages for smooth animations
-    const statusMessages = React.useMemo(() => [
-        `Place ${isLong ? 'Long' : 'Short'} Order`, // Initial state
-        'Confirming Order...',                       // Immediate feedback
-        'Sending to Network...',                     // Technical progress
-        'Filling Orders...',                         // Core action
-        'Processing Position...',                    // Almost done
-        'Check Your Positions...'                    // Final state
-    ], [isLong]);
 
     const leverageValues = React.useMemo(() => {
         // Ensure maxLeverage is at least 1.1
@@ -471,45 +750,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     }, [leverageValues, scrollX]);
 
-    // Enhanced button animation system
-    const animateToNextStatus = React.useCallback(() => {
-        if (isAnimating) return;
-
-        setIsAnimating(true);
-
-        // Animate current text out (slide up and fade)
-        const slideOut = Animated.parallel([
-            Animated.timing(currentTextOpacity, {
-                toValue: 0,
-                duration: 300,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-            Animated.timing(currentTextTranslateY, {
-                toValue: -30,
-                duration: 300,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-        ]);
-
-        // Animate new text in (slide up from below and fade in)
-        const slideIn = Animated.parallel([
-            Animated.timing(nextTextOpacity, {
-                toValue: 1,
-                duration: 300,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-            Animated.timing(nextTextTranslateY, {
-                toValue: 0,
-                duration: 300,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-        ]);
-
-        // Subtle button pulse
+    // Enhanced button pulse animation for state transitions
+    const animateButtonPulse = React.useCallback(() => {
+        // Subtle button pulse on state transitions
         const buttonPulse = Animated.sequence([
             Animated.timing(buttonScale, {
                 toValue: 0.98,
@@ -525,60 +768,15 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             }),
         ]);
 
-        // Execute animations with a slight stagger
-        slideOut.start(() => {
-            // Update status index
-            setCurrentStatusIndex(prev => {
-                const nextIndex = (prev + 1) % statusMessages.length;
-                return nextIndex === 0 ? 1 : nextIndex; // Skip the initial "Place Order" text
-            });
-
-            // Start slide in animation
-            slideIn.start(() => {
-                // Swap the animated values for next cycle
-                currentTextOpacity.setValue(1);
-                currentTextTranslateY.setValue(0);
-                nextTextOpacity.setValue(0);
-                nextTextTranslateY.setValue(30);
-
-                setIsAnimating(false);
-            });
-        });
-
-        // Execute button pulse
         buttonPulse.start();
-    }, [isAnimating, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY, buttonScale, statusMessages]);
+    }, [buttonScale]);
 
-    // Handle status cycling during order processing
+    // Enhanced pulse animation when transitioning states
     useEffect(() => {
-        let intervalId: NodeJS.Timeout | null = null;
-
-        if (isProcessingOrder) {
-            // Start with index 1 (Confirming Order...)
-            setCurrentStatusIndex(1);
-
-            // Set up cycling animation every 2 seconds
-            intervalId = setInterval(() => {
-                animateToNextStatus();
-            }, 2000);
-        } else {
-            // Reset to initial state when processing stops
-            setCurrentStatusIndex(0);
-            currentTextOpacity.setValue(1);
-            currentTextTranslateY.setValue(0);
-            nextTextOpacity.setValue(0);
-            nextTextTranslateY.setValue(30);
-            buttonScale.setValue(1);
-            setIsAnimating(false);
+        if (buttonStateMachine.isTransitioning) {
+            animateButtonPulse();
         }
-
-        // Cleanup interval on unmount or when isProcessingOrder changes
-        return () => {
-            if (intervalId) {
-                clearInterval(intervalId);
-            }
-        };
-    }, [isProcessingOrder, animateToNextStatus, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY, buttonScale]);
+    }, [buttonStateMachine.isTransitioning, animateButtonPulse]);
 
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
@@ -1240,44 +1438,13 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 style={styles.placeOrderButtonGradient}
                             >
                                 <View style={styles.buttonTextContainer}>
-                                    {isOrderSizeTooSmall && minOrderSizeText ? (
-                                        <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
-                                            {minOrderSizeText}
-                                        </Text>
-                                    ) : (
-                                        <>
-                                            {/* Current text layer */}
-                                            <Animated.Text
-                                                style={[
-                                                    styles.placeOrderButtonText,
-                                                    styles.animatedButtonText,
-                                                    {
-                                                        opacity: currentTextOpacity,
-                                                        transform: [{ translateY: currentTextTranslateY }],
-                                                    },
-                                                ]}
-                                            >
-                                                {statusMessages[currentStatusIndex]}
-                                            </Animated.Text>
-
-                                            {/* Next text layer (for smooth transitions) */}
-                                            {isProcessingOrder && (
-                                                <Animated.Text
-                                                    style={[
-                                                        styles.placeOrderButtonText,
-                                                        styles.animatedButtonText,
-                                                        styles.nextButtonText,
-                                                        {
-                                                            opacity: nextTextOpacity,
-                                                            transform: [{ translateY: nextTextTranslateY }],
-                                                        },
-                                                    ]}
-                                                >
-                                                    {statusMessages[(currentStatusIndex + 1) % statusMessages.length] || statusMessages[1]}
-                                                </Animated.Text>
-                                            )}
-                                        </>
-                                    )}
+                                    <AnimatedButtonText
+                                        currentStateData={buttonStateMachine.getCurrentStateData()}
+                                        nextStateData={buttonStateMachine.getNextStateData()}
+                                        isTransitioning={buttonStateMachine.isTransitioning}
+                                        isOrderSizeTooSmall={isOrderSizeTooSmall}
+                                        minOrderSizeText={minOrderSizeText}
+                                    />
                                 </View>
                             </LinearGradient>
                         </TouchableOpacity>
