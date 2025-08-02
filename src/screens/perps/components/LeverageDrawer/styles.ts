@@ -1,5 +1,5 @@
 import { StyleSheet, Dimensions } from 'react-native';
-import COLORS from '@/assets/colors';
+import COLORS from '../../../../assets/colors';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -210,20 +210,43 @@ const styles = StyleSheet.create({
   
   // Place Order Button
   placeOrderButton: {
-    paddingVertical: 18,
     borderRadius: 12,
-    alignItems: 'center',
     marginTop: 40,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
+    overflow: 'hidden', // Ensures gradient respects border radius
+  },
+  placeOrderButtonGradient: {
+    paddingVertical: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  buttonTextContainer: {
+    position: 'relative',
+    height: 20, // Fixed height to prevent layout shifts
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
   },
   placeOrderButtonText: {
-    color: COLORS.background,
+    color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  animatedButtonText: {
+    position: 'absolute',
+    textAlign: 'center',
+    width: '100%',
+  },
+  nextButtonText: {
+    position: 'absolute',
+    textAlign: 'center',
+    width: '100%',
   },
   
   // Toast Styles

@@ -9,6 +9,7 @@ import {
     ActivityIndicator,
     TouchableWithoutFeedback,
     FlatList,
+    Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -22,31 +23,31 @@ import ReanimatedAnimated, {
     interpolate,
     Extrapolate,
 } from 'react-native-reanimated';
-import COLORS from '@/assets/colors';
-import Icons from '@/assets/svgs';
+import COLORS from '../../../../assets/colors';
+import Icons from '../../../../assets/svgs';
 import styles from './styles';
 import { Ionicons } from '@expo/vector-icons';
-import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
-import { useAppSelector } from '@/shared/hooks';
-import { useToast } from '@/shared/contexts/ToastContext';
+import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
+import { useAppSelector } from '../../../../shared/hooks';
+import { useToast } from '../../../../shared/contexts/ToastContext';
 import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
 
 // Token image mapping - same as PerpPositionCard
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
+    const tokenImages: Record<string, string> = {
+        'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
+        'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+        'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+        'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
+        'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
+        'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
+        'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
+        'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+        '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
+        'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
+    };
 
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+    return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
 interface LeverageDrawerProps {
@@ -186,14 +187,17 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
-    const [loadingText, setLoadingText] = useState('Filling Orders...');
     const [realLiquidationPrice, setRealLiquidationPrice] = useState<number | null>(null);
     const [hasExistingPosition, setHasExistingPosition] = useState(false);
     const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
 
+    // Enhanced button animation states
+    const [currentStatusIndex, setCurrentStatusIndex] = useState(0);
+    const [isAnimating, setIsAnimating] = useState(false);
+
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
-    
+
     // Add toast functionality
     const { showToast } = useToast();
 
@@ -203,10 +207,27 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
 
+    // Enhanced button animation refs
+    const currentTextOpacity = useRef(new Animated.Value(1)).current;
+    const currentTextTranslateY = useRef(new Animated.Value(0)).current;
+    const nextTextOpacity = useRef(new Animated.Value(0)).current;
+    const nextTextTranslateY = useRef(new Animated.Value(30)).current;
+    const buttonScale = useRef(new Animated.Value(1)).current;
+
     // Swipe-down gesture handler
     const dragY = useRef(new Animated.Value(0)).current;
     const DRAG_THRESHOLD = 100; // Distance to drag before closing
     const previousLeverage = useRef(1.1);
+
+    // Enhanced status messages for smooth animations
+    const statusMessages = React.useMemo(() => [
+        `Place ${isLong ? 'Long' : 'Short'} Order`, // Initial state
+        'Confirming Order...',                       // Immediate feedback
+        'Sending to Network...',                     // Technical progress
+        'Filling Orders...',                         // Core action
+        'Processing Position...',                    // Almost done
+        'Check Your Positions...'                    // Final state
+    ], [isLong]);
 
     const leverageValues = React.useMemo(() => {
         // Ensure maxLeverage is at least 1.1
@@ -340,12 +361,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 try {
                     // First, check if user has an existing position for this market
                     const position = await driftService.getPerpPosition(marketIndex);
-                    
+
                     if (position && !position.baseAssetAmount.isZero()) {
                         // User has existing position - get real liquidation price
                         setHasExistingPosition(true);
                         console.log(`📊 LeverageDrawer: Found existing position for market ${marketIndex}, fetching real liquidation price...`);
-                        
+
                         const liqPrice = await driftService.getLiquidationPrice(marketIndex);
                         if (liqPrice !== null) {
                             console.log(`✅ LeverageDrawer: Real liquidation price: $${liqPrice.toFixed(4)}`);
@@ -359,7 +380,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         setHasExistingPosition(false);
                         console.log(`📊 LeverageDrawer: No existing position for market ${marketIndex}, calculating estimated liquidation price...`);
                         console.log(`📊 LeverageDrawer: Calculation inputs - orderAmount: $${orderAmount}, leverage: ${leverage}x, currentPrice: $${currentPrice}, isLong: ${isLong}`);
-                        
+
                         const user = driftService.getUser();
                         if (await user.exists()) {
                             try {
@@ -403,7 +424,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     setHasExistingPosition(false);
                 } finally {
                     setIsLoadingLiquidationPrice(false);
-                    
+
                     // Debug: Log final state
                     console.log(`📊 LeverageDrawer: Final calculation state - isLoading: false, realLiquidationPrice: ${realLiquidationPrice}`);
                 }
@@ -429,23 +450,105 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     }, [leverageValues, scrollX]);
 
-    // Handle alternating loading text during order processing
+    // Enhanced button animation system
+    const animateToNextStatus = React.useCallback(() => {
+        if (isAnimating) return;
+
+        setIsAnimating(true);
+
+        // Animate current text out (slide up and fade)
+        const slideOut = Animated.parallel([
+            Animated.timing(currentTextOpacity, {
+                toValue: 0,
+                duration: 300,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+            Animated.timing(currentTextTranslateY, {
+                toValue: -30,
+                duration: 300,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+        ]);
+
+        // Animate new text in (slide up from below and fade in)
+        const slideIn = Animated.parallel([
+            Animated.timing(nextTextOpacity, {
+                toValue: 1,
+                duration: 300,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+            Animated.timing(nextTextTranslateY, {
+                toValue: 0,
+                duration: 300,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+        ]);
+
+        // Subtle button pulse
+        const buttonPulse = Animated.sequence([
+            Animated.timing(buttonScale, {
+                toValue: 0.98,
+                duration: 150,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+            Animated.timing(buttonScale, {
+                toValue: 1,
+                duration: 150,
+                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                useNativeDriver: true,
+            }),
+        ]);
+
+        // Execute animations with a slight stagger
+        slideOut.start(() => {
+            // Update status index
+            setCurrentStatusIndex(prev => {
+                const nextIndex = (prev + 1) % statusMessages.length;
+                return nextIndex === 0 ? 1 : nextIndex; // Skip the initial "Place Order" text
+            });
+
+            // Start slide in animation
+            slideIn.start(() => {
+                // Swap the animated values for next cycle
+                currentTextOpacity.setValue(1);
+                currentTextTranslateY.setValue(0);
+                nextTextOpacity.setValue(0);
+                nextTextTranslateY.setValue(30);
+
+                setIsAnimating(false);
+            });
+        });
+
+        // Execute button pulse
+        buttonPulse.start();
+    }, [isAnimating, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY, buttonScale, statusMessages]);
+
+    // Handle status cycling during order processing
     useEffect(() => {
         let intervalId: NodeJS.Timeout | null = null;
 
         if (isProcessingOrder) {
-            // Reset to first text when processing starts
-            setLoadingText('Filling Orders...');
+            // Start with index 1 (Confirming Order...)
+            setCurrentStatusIndex(1);
 
-            // Set up alternating text every 2 seconds
+            // Set up cycling animation every 2 seconds
             intervalId = setInterval(() => {
-                setLoadingText(prev =>
-                    prev === 'Filling Orders...' ? 'Check Your Positions...' : 'Filling Orders...'
-                );
+                animateToNextStatus();
             }, 2000);
         } else {
-            // Reset text when processing stops
-            setLoadingText('Filling Orders...');
+            // Reset to initial state when processing stops
+            setCurrentStatusIndex(0);
+            currentTextOpacity.setValue(1);
+            currentTextTranslateY.setValue(0);
+            nextTextOpacity.setValue(0);
+            nextTextTranslateY.setValue(30);
+            buttonScale.setValue(1);
+            setIsAnimating(false);
         }
 
         // Cleanup interval on unmount or when isProcessingOrder changes
@@ -454,7 +557,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 clearInterval(intervalId);
             }
         };
-    }, [isProcessingOrder]);
+    }, [isProcessingOrder, animateToNextStatus, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY, buttonScale]);
 
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
@@ -602,11 +705,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         if (isLoadingLiquidationPrice) {
             return 'Calculating...';
         }
-        
+
         if (realLiquidationPrice !== null && realLiquidationPrice > 0) {
             return realLiquidationPrice.toFixed(4);
         }
-        
+
         // If we don't have a calculated price, show that it's still calculating
         return 'Calculating...';
     };
@@ -859,7 +962,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         if (freeCollateral && orderAmount > freeCollateral) {
             console.log('❌ LeverageDrawer: Order blocked - insufficient collateral');
             console.log(`❌ Order Amount: $${orderAmount.toFixed(2)}, Free Collateral: $${freeCollateral.toFixed(2)}`);
-            
+
             // Throw user-friendly error message that will be caught by outer try-catch
             const errorMessage = `Insufficient funds. You need $${orderAmount.toFixed(2)} but only have $${freeCollateral.toFixed(2)} available. Try reducing your order amount or depositing more funds.`;
             throw new Error(errorMessage);
@@ -873,21 +976,21 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
             if (result.success) {
                 console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');
-                
+
                 // Close drawer immediately
                 onClose();
-                
+
                 // Show success toast with order details and market logo after drawer closes to avoid conflicts
                 setTimeout(() => {
                     // Try to get price from currentPrice or selectedMarket as fallback
                     const marketPrice = currentPrice || selectedMarket?.price || selectedMarket?.last_price;
-                    console.log('🔍 Toast price debug:', { 
-                        currentPrice, 
-                        selectedMarketPrice: selectedMarket?.price, 
+                    console.log('🔍 Toast price debug:', {
+                        currentPrice,
+                        selectedMarketPrice: selectedMarket?.price,
                         selectedMarketLastPrice: selectedMarket?.last_price,
-                        finalMarketPrice: marketPrice 
+                        finalMarketPrice: marketPrice
                     });
-                    
+
                     // Ensure marketPrice is a valid number before calling toFixed
                     const validPrice = typeof marketPrice === 'number' && !isNaN(marketPrice) && marketPrice > 0;
                     const priceDisplay = validPrice ? ` at ~$${marketPrice.toFixed(2)}` : ' order placed';
@@ -895,7 +998,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
                     showToast(orderMessage, false, true, tokenImageUri);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
-                
+
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
                 // The optimistic position will be visible immediately and the screen will auto-scroll
                 console.log('🟢 LeverageDrawer: Order successful, parent will handle navigation');
@@ -1023,8 +1126,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                     styles.summaryValue,
                                     { color: isLoadingLiquidationPrice ? 'rgba(255, 255, 255, 0.6)' : 'white' }
                                 ]}>
-                                    {displayLiquidationPrice === 'Calculating...' ? 
-                                        displayLiquidationPrice : 
+                                    {displayLiquidationPrice === 'Calculating...' ?
+                                        displayLiquidationPrice :
                                         `$${displayLiquidationPrice}`
                                     }
                                 </Text>
@@ -1090,39 +1193,78 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <View style={styles.spacer} />
 
                     {/* Place Order Button - Fixed at bottom */}
-                    <TouchableOpacity
-                        style={[
-                            styles.placeOrderButton,
-                            { backgroundColor: isLong ? '#34C759' : '#FF3B30' },
-                            (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
-                        ]}
-                        onPress={() => {
-                            console.log(`🔴 Button Press Debug:`, {
-                                isProcessingOrder,
-                                isOrderSizeTooSmall,
-                                disabled: isProcessingOrder || isOrderSizeTooSmall,
-                                positionSize,
-                                minOrderSizeUsd,
-                                canProceed: !isProcessingOrder && !isOrderSizeTooSmall
-                            });
-                            handlePlaceOrder();
-                        }}
-                        disabled={isProcessingOrder || isOrderSizeTooSmall}
-                    >
-                        {isProcessingOrder ? (
-                            <Text style={styles.placeOrderButtonText}>
-                                {loadingText}
-                            </Text>
-                        ) : isOrderSizeTooSmall && minOrderSizeText ? (
-                            <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
-                                {minOrderSizeText}
-                            </Text>
-                        ) : (
-                            <Text style={styles.placeOrderButtonText}>
-                                Place {isLong ? 'Long' : 'Short'} Order
-                            </Text>
-                        )}
-                    </TouchableOpacity>
+                    <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
+                        <TouchableOpacity
+                            style={[
+                                styles.placeOrderButton,
+                                (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
+                            ]}
+                            onPress={() => {
+                                console.log(`🔴 Button Press Debug:`, {
+                                    isProcessingOrder,
+                                    isOrderSizeTooSmall,
+                                    disabled: isProcessingOrder || isOrderSizeTooSmall,
+                                    positionSize,
+                                    minOrderSizeUsd,
+                                    canProceed: !isProcessingOrder && !isOrderSizeTooSmall
+                                });
+                                handlePlaceOrder();
+                            }}
+                            disabled={isProcessingOrder || isOrderSizeTooSmall}
+                        >
+                            <LinearGradient
+                                colors={
+                                    isLong
+                                        ? ['#22c55e', '#16a34a', '#15803d'] // Sophisticated green gradient
+                                        : ['#ef4444', '#dc2626', '#b91c1c'] // Sophisticated red gradient
+                                }
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={styles.placeOrderButtonGradient}
+                            >
+                                <View style={styles.buttonTextContainer}>
+                                    {isOrderSizeTooSmall && minOrderSizeText ? (
+                                        <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
+                                            {minOrderSizeText}
+                                        </Text>
+                                    ) : (
+                                        <>
+                                            {/* Current text layer */}
+                                            <Animated.Text
+                                                style={[
+                                                    styles.placeOrderButtonText,
+                                                    styles.animatedButtonText,
+                                                    {
+                                                        opacity: currentTextOpacity,
+                                                        transform: [{ translateY: currentTextTranslateY }],
+                                                    },
+                                                ]}
+                                            >
+                                                {statusMessages[currentStatusIndex]}
+                                            </Animated.Text>
+
+                                            {/* Next text layer (for smooth transitions) */}
+                                            {isProcessingOrder && (
+                                                <Animated.Text
+                                                    style={[
+                                                        styles.placeOrderButtonText,
+                                                        styles.animatedButtonText,
+                                                        styles.nextButtonText,
+                                                        {
+                                                            opacity: nextTextOpacity,
+                                                            transform: [{ translateY: nextTextTranslateY }],
+                                                        },
+                                                    ]}
+                                                >
+                                                    {statusMessages[(currentStatusIndex + 1) % statusMessages.length] || statusMessages[1]}
+                                                </Animated.Text>
+                                            )}
+                                        </>
+                                    )}
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
                 </Animated.View>
             </PanGestureHandler>
         </Modal>
