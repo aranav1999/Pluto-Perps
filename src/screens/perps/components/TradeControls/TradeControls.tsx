@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, forwardRef } from 'react';
 import {
   View,
   Text,
@@ -31,7 +31,7 @@ interface TradeControlsProps {
 // This component uses the same robust logic as Holdings and other components
 // to ensure "Create Account" button shows consistently when user has no perps account
 // Key principle: Only trust Redux hasUserAccount state, not drift service availability
-const TradeControls: React.FC<TradeControlsProps> = ({
+const TradeControls = forwardRef<View, TradeControlsProps>(({
   amount,
   value,
   balance,
@@ -43,7 +43,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   onAmountChange,
   onOpenCrossMarginModal,
   onDeposit, // Add onDeposit prop
-}) => {
+}, ref) => {
   // Progressive loading messages
   const getLoadingMessage = () => {
     if (!hasUserAccount) {
@@ -206,7 +206,7 @@ const TradeControls: React.FC<TradeControlsProps> = ({
   };
 
   return (
-    <View style={styles.controlsContainer}>
+    <View ref={ref} style={styles.controlsContainer}>
       {/* Compact Header */}
       <View style={styles.compactHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -464,6 +464,8 @@ const TradeControls: React.FC<TradeControlsProps> = ({
       )}
     </View>
   );
-};
+});
+
+TradeControls.displayName = 'TradeControls';
 
 export default TradeControls; 

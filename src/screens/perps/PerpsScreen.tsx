@@ -11,6 +11,7 @@ import {
   Modal,
   Text,
   TouchableOpacity,
+  Keyboard,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -109,6 +110,13 @@ const PerpsScreen = () => {
 
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
+  
+  // ✅ NEW: Ref for TradeControls to handle keyboard interactions
+  const tradeControlsRef = useRef<View>(null);
+
+  // ✅ NEW: Keyboard handling state
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
   // Get wallet address from Redux
   const walletAddress = useAppSelector((state) => state.auth.address);
@@ -259,6 +267,35 @@ const PerpsScreen = () => {
     if (value < 0) return '-';
     return '';
   };
+
+  // ✅ NEW: Keyboard event listeners for smooth UX
+  useEffect(() => {
+    const keyboardWillShowListener = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (event) => {
+        setKeyboardHeight(event.endCoordinates.height);
+        setIsKeyboardVisible(true);
+        
+        // Smooth scroll to keep input visible
+        setTimeout(() => {
+          handleKeyboardAwareScroll(event.endCoordinates.height);
+        }, Platform.OS === 'ios' ? 0 : 100); // iOS has smooth transition, Android needs slight delay
+      }
+    );
+
+    const keyboardWillHideListener = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+        setIsKeyboardVisible(false);
+      }
+    );
+
+    return () => {
+      keyboardWillShowListener.remove();
+      keyboardWillHideListener.remove();
+    };
+  }, []);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -899,6 +936,59 @@ const PerpsScreen = () => {
     }
   }, [scrollToPositions]);
 
+  // ✅ NEW: Keyboard-aware scroll handler for optimal UX
+  const handleKeyboardAwareScroll = useCallback((keyboardHeight: number) => {
+    if (!scrollRef.current || !tradeControlsRef.current) {
+      console.warn('⚠️ Refs not available for keyboard scroll adjustment');
+      return;
+    }
+
+    try {
+      // Measure TradeControls position relative to ScrollView
+      tradeControlsRef.current.measureLayout(
+        scrollRef.current.getScrollableNode(),
+        (x, y, width, height) => {
+          const screenHeight = Dimensions.get('window').height;
+          
+          // Calculate available space above keyboard
+          // Account for: keyboard height + bottom slider (~80px) + tab bar (~83px) + padding
+          const bottomElementsHeight = Platform.OS === 'ios' ? 80 + 83 : 80 + 56; // Different tab bar heights
+          const availableHeight = screenHeight - keyboardHeight - bottomElementsHeight;
+          
+          // Input field position (approximate middle of TradeControls)
+          const inputFieldY = y + (height * 0.4); // Input is roughly 40% down in TradeControls
+          
+          // Check if input will be obscured
+          if (inputFieldY > availableHeight - 60) { // 60px buffer for comfortable viewing
+            // Calculate how much to scroll up
+            const scrollOffset = inputFieldY - availableHeight + 120; // Extra 120px for comfortable padding
+            
+            // Get current scroll position
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, scrollOffset),
+              animated: true,
+            });
+            
+            console.log('✅ Keyboard-aware scroll applied:', {
+              inputFieldY,
+              availableHeight,
+              scrollOffset: Math.max(0, scrollOffset),
+              keyboardHeight,
+              bottomElementsHeight
+            });
+          } else {
+            console.log('📍 Input field already visible, no scroll needed');
+          }
+        },
+        (error) => {
+          console.warn('⚠️ Failed to measure TradeControls position:', error);
+        }
+      );
+    } catch (error) {
+      console.error('❌ Error in keyboard-aware scroll:', error);
+    }
+  }, []);
+
   return (
     <View style={styles.container}>
       <PerpsHeader
@@ -1215,12 +1305,19 @@ const PerpsScreen = () => {
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0} // Our custom handler manages this
         >
           <ScrollView
             contentContainerStyle={styles.scrollContainer}
             style={{ flex: 1 }}
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
+            onScrollBeginDrag={() => {
+              // Dismiss keyboard when user starts scrolling for better UX
+              if (isKeyboardVisible) {
+                Keyboard.dismiss();
+              }
+            }}
           >
             <PerpsChart
               selectedMarket={selectedMarket}
@@ -1231,19 +1328,21 @@ const PerpsScreen = () => {
               onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
             />
 
-            <TradeControls
-              amount={amount}
-              value={value}
-              balance={balance}
-              freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
-              isLoadingBalance={isLoadingBalance}
-              hasInsufficientBalance={hasInsufficientBalance}
-              hasUserAccount={hasUserAccount} // Pass drift user account status
-              onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
-              onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
-              onOpenCrossMarginModal={openCrossMarginModal}
-              onDeposit={handleDeposit} // Pass deposit handler
-            />
+            <View ref={tradeControlsRef}>
+              <TradeControls
+                amount={amount}
+                value={value}
+                balance={balance}
+                freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
+                isLoadingBalance={isLoadingBalance}
+                hasInsufficientBalance={hasInsufficientBalance}
+                hasUserAccount={hasUserAccount} // Pass drift user account status
+                onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
+                onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
+                onOpenCrossMarginModal={openCrossMarginModal}
+                onDeposit={handleDeposit} // Pass deposit handler
+              />
+            </View>
 
             <View ref={positionsRef}>
               <Positions
