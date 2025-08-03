@@ -349,11 +349,23 @@ export class DepositFlowManager extends EventEmitter {
           `Swap succeeded but output amount ${outputAmount} is invalid`);
       }
       
-      // Store validated amount for deposit
-      this.context.finalDepositAmount = outputAmount;
+      // Apply 2 USDC buffer to prevent insufficient balance errors due to slippage
+      const bufferAmount = 1.5; // 2 USDC buffer
+      const finalDepositAmount = Math.max(0.01, outputAmount - bufferAmount); // Ensure minimum 0.01 USDC
+      
+      // Validate that we have enough after buffer
+      if (outputAmount <= bufferAmount) {
+        throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
+          `Swap output amount ${outputAmount} USDC is too small. Need at least ${bufferAmount + 0.01} USDC to account for buffer.`);
+      }
+      
+      console.log(`📊 DepositFlowManager: Applying ${bufferAmount} USDC buffer. Original: ${outputAmount}, Final: ${finalDepositAmount}`);
+      
+      // Store buffered amount for deposit
+      this.context.finalDepositAmount = finalDepositAmount;
       this.context.swapSignature = swapResult.signature;
       
-      console.log(`✅ DepositFlowManager: Swap successful! Final amount: ${outputAmount} USDC`);
+      console.log(`✅ DepositFlowManager: Swap successful! Original: ${outputAmount} USDC, Final (after buffer): ${finalDepositAmount} USDC`);
       
     } catch (error) {
       if (error instanceof DepositFlowError) {

@@ -453,7 +453,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
       const currentAmount = calculateUsdValue();
       console.log('❌ Validation failed: Amount below minimum requirement');
 
-      showToast('Minimum deposit amount is $15.00 USD', true, false, false);
+      const minAmount = getMinimumUsdRequired();
+      showToast(`Minimum deposit amount is $${minAmount}.00 USD`, true, false, false);
       return;
     }
 
@@ -802,7 +803,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
             message={toastMessage}
             isError={toastIsError}
             isSuccess={toastIsSuccess}
-            showLoading={toastShowLoading}
             onHide={hideToast}
             autoHide={!toastShowLoading} // Don't auto-hide when loading
           />
