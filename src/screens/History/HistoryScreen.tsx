@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { SafeAreaView, View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl, Easing } from 'react-native';
+import { View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl, Easing } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import { useTranslation } from 'react-i18next';
@@ -888,7 +889,7 @@ export default function HistoryScreen() {
   }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMore, hasMore, loadingMore]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <AppHeader
         title={t('history.title')}
         showBackButton={false}

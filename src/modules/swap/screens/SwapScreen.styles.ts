@@ -235,7 +235,7 @@ export const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: COLORS.borderDarkColor,
     position: 'absolute',
-    bottom: 60, // Position at bottom
+    bottom: 90, // Position at bottom
     left: 0,
     right: 0,
   },
@@ -834,7 +834,7 @@ export const styles = StyleSheet.create({
   },
   // Responsive SwipeToConfirmSlider positioning
   swipeSliderContainer: {
-    bottom: height < 700 ? 260 : height > 900 ? 320 : 280, // Responsive bottom positioning
+    bottom: height < 700 ? 260 : height > 900 ? 320 : 320, // Responsive bottom positioning
     marginBottom: getResponsiveSpacing(20),
   },
 }); 

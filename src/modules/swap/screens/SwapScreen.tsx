@@ -2,7 +2,6 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
-  SafeAreaView,
   TouchableOpacity,
   StatusBar,
   KeyboardAvoidingView,
@@ -14,6 +13,7 @@ import {
   Animated,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
@@ -344,7 +344,7 @@ export default function SwapScreen() {
     >
       <>
         {Platform.OS === 'android' && <View style={androidStyles.statusBarPlaceholder} />}
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
           <StatusBar barStyle="light-content" />
 
           <AppHeader

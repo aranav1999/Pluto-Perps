@@ -408,25 +408,97 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const searchTab = state.routes.find((route: any) => route.name === 'Search');
 
   return (
-    <View style={[styles.dockContainer, { paddingBottom: Math.max(insets.bottom, 16) }]} pointerEvents="box-none">
+    <View
+      style={[
+        styles.dockContainer,
+        {paddingBottom: Math.max(insets.bottom, 16)},
+      ]}
+      pointerEvents="box-none">
       {/* Main tabs dock */}
-      <Animated.View style={[styles.mainDock, { width: mainDockWidth }]}>
-        <BlurView tint="dark" intensity={90} style={styles.blurContainer}>
+      <Animated.View style={[styles.mainDock, {width: mainDockWidth}]}>
+        <BlurView tint="light" intensity={10}>
           {/* Main glass background */}
           <View style={styles.glassBackground} />
-          {/* Specular highlight - mimics the inset box-shadow effect */}
-          <LinearGradient
-            colors={[
-              'rgba(255, 255, 255, 0.25)',
-              'rgba(255, 255, 255, 0.05)',
-              'transparent',
-              'transparent',
-              'rgba(255, 255, 255, 0.08)'
-            ]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.specularHighlight}
-          />
+
+          {isSearchExpanded ? (
+            // Collapsed circular button shine effects
+            <>
+              {/* Circular top-left shine */}
+              <LinearGradient
+                colors={[
+                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 1)',
+                  'transparent',
+                ]}
+                start={{x: -0.5, y: -0.5}}
+                end={{x: 0.2, y: 0.5}}
+                style={styles.circularTopLeftShine}
+              />
+              {/* Circular bottom-right shine */}
+              <LinearGradient
+                colors={[
+                  'transparent',
+                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 1)',
+                ]}
+                start={{x: 0.5, y: 0.5}}
+                end={{x: 1.5, y: 1.8}}
+                style={styles.circularBottomRightShine}
+              />
+              <LinearGradient
+                colors={[
+                  'rgba(58, 193, 225, 0.15)', // brandPrimary tint
+                  'rgba(58, 193, 225, 0.1)',
+                  'rgba(58, 193, 225, 0.05)',
+                  'transparent',
+                ]}
+                start={{x: 0, y: 1}}
+                end={{x: 0, y: 0}}
+                style={styles.bottomToTopGradient}
+              />
+            </>
+          ) : (
+            // Expanded dock shine effects
+            <>
+              {/* Top-left corner shine */}
+              <LinearGradient
+                colors={[
+                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.8)',
+                  'rgba(255, 255, 255, 0.2)',
+                  'transparent',
+                ]}
+                start={{x: 0, y: 0}}
+                end={{x: 0.05, y: 0.5}}
+                style={styles.topLeftShine}
+              />
+              {/* Bottom-right corner shine */}
+              <LinearGradient
+                colors={[
+                  'transparent',
+                  'rgba(255, 255, 255, 0.2)',
+                  'rgba(255, 255, 255, 0.8)',
+                  'rgba(255, 255, 255, 1)',
+                ]}
+                start={{x: 0.95, y: 0.5}}
+                end={{x: 1, y: 1}}
+                style={styles.bottomRightShine}
+              />
+              {/* Bottom to top gradient overlay */}
+              <LinearGradient
+                colors={[
+                  'rgba(58, 193, 225, 0.15)', // brandPrimary tint
+                  'transparent',
+                ]}
+                start={{x: 0, y: 1}}
+                end={{x: 0, y: 0}}
+                style={styles.bottomToTopGradient}
+              />
+            </>
+          )}
+
           {/* Inner glow border effect */}
           <View style={styles.innerGlow} />
           {isSearchExpanded ? (
@@ -434,13 +506,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
             <TouchableOpacity
               onPress={handleBackPress}
               style={styles.collapsedDockContent}
-              activeOpacity={0.7}
-            >
-              <Icons.GridIcon
-                width={24}
-                height={24}
-                color={COLORS.greyMid}
-              />
+              activeOpacity={0.7}>
+              <Icons.GridIcon width={24} height={24} color={COLORS.greyMid} />
             </TouchableOpacity>
           ) : (
             // Expanded state - show all 3 icons
@@ -451,47 +518,52 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   styles.glassBubble,
                   {
                     width: bubbleWidth,
-                    transform: [{ translateX: bubbleX }, { scale: bubbleScale }],
+                    transform: [{translateX: bubbleX}, {scale: bubbleScale}],
                     opacity: bubbleOpacity,
                   },
-                ]}
-              >
+                ]}>
                 <BlurView
                   tint="light"
-                  intensity={50}
+                  intensity={20}
                   style={styles.bubbleContent}
                 />
                 <LinearGradient
                   colors={[
-                    'rgba(255, 190, 230, 0.3)', // Pinkish
-                    'rgba(170, 220, 255, 0.4)', // Bluish
-                    'rgba(200, 255, 200, 0.3)', // Greenish
-                    'transparent'
+                    'rgba(255, 255, 255, 0.35)',
+                    'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.03)',
+                    'transparent',
                   ]}
-                  start={{ x: 0.1, y: 0.1 }}
-                  end={{ x: 0.9, y: 0.9 }}
-                  style={styles.bubbleHighlight}
+                  start={{x: 0, y: 1}}
+                  end={{x: 0, y: 0}}
+                  style={styles.bottomToTopGradient}
                 />
               </Animated.View>
 
               {mainTabs.map((route: any, index: number) => {
-                const originalIndex = state.routes.findIndex((r: any) => r.name === route.name);
-                const isFocused = state.index === originalIndex && !isCollapsing;
+                const originalIndex = state.routes.findIndex(
+                  (r: any) => r.name === route.name,
+                );
+                const isFocused =
+                  state.index === originalIndex && !isCollapsing;
 
                 return (
                   <TouchableOpacity
                     key={route.key}
-                    onLayout={(event) => {
+                    onLayout={event => {
                       const layout = event.nativeEvent.layout;
-                      if (layout.width > 0 && !isCollapsing) { // Ensure layout is valid and not collapsing
-                        setTabLayouts(layouts => ({ ...layouts, [route.name]: layout }));
+                      if (layout.width > 0 && !isCollapsing) {
+                        // Ensure layout is valid and not collapsing
+                        setTabLayouts(layouts => ({
+                          ...layouts,
+                          [route.name]: layout,
+                        }));
                       }
                     }}
                     onPress={() => handleTabPress(route.name, originalIndex)}
                     style={styles.dockButton}
                     activeOpacity={0.7}
-                    disabled={isCollapsing}
-                  >
+                    disabled={isCollapsing}>
                     {renderTabIcon(route.name, isFocused, 24)}
                   </TouchableOpacity>
                 );
@@ -503,23 +575,93 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
       {/* Search dock */}
       {searchTab && (
-        <Animated.View style={[styles.searchDock, { width: searchDockWidth }]}>
-          <BlurView tint="dark" intensity={90} style={styles.searchBlurContainer}>
+        <Animated.View style={[styles.searchDock, {width: searchDockWidth}]}>
+          <BlurView
+            tint="light"
+            intensity={10}
+            style={styles.searchBlurContainer}>
             {/* Main glass background */}
             <View style={styles.searchGlassBackground} />
-            {/* Specular highlight - mimics the inset box-shadow effect */}
-            <LinearGradient
-              colors={[
-                'rgba(255, 255, 255, 0.25)',
-                'rgba(255, 255, 255, 0.05)',
-                'transparent',
-                'transparent',
-                'rgba(255, 255, 255, 0.08)'
-              ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.searchSpecularHighlight}
-            />
+
+            {isSearchExpanded ? (
+              // Expanded search bar shine effects
+              <>
+                {/* Expanded Top-left corner shine */}
+                <LinearGradient
+                  colors={[
+                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.8)',
+                    'rgba(255, 255, 255, 0.2)',
+                    'transparent',
+                  ]}
+                  start={{x: 0, y: 0}}
+                  end={{x: 0.05, y: 0.5}}
+                  style={styles.topLeftShine}
+                />
+                {/* Expanded Bottom-right corner shine */}
+                <LinearGradient
+                  colors={[
+                    'transparent',
+                    'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.8)',
+                    'rgba(255, 255, 255, 1)',
+                  ]}
+                  start={{x: 0.95, y: 0.5}}
+                  end={{x: 1, y: 1}}
+                  style={styles.bottomRightShine}
+                />
+                {/* Expanded Bottom to top gradient overlay */}
+                <LinearGradient
+                  colors={[
+                    'rgba(58, 193, 225, 0.15)', // brandPrimary tint
+                    'transparent',
+                  ]}
+                  start={{x: 0, y: 1}}
+                  end={{x: 0, y: 0}}
+                  style={styles.bottomToTopGradient}
+                />
+              </>
+            ) : (
+              // Collapsed search icon shine effects
+              <>
+                {/* Circular top-left shine */}
+                <LinearGradient
+                  colors={[
+                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 1)',
+                    'transparent',
+                  ]}
+                  start={{x: -0.5, y: -0.5}}
+                  end={{x: 0.2, y: 0.5}}
+                  style={styles.circularTopLeftShine}
+                />
+                {/* Circular bottom-right shine */}
+                <LinearGradient
+                  colors={[
+                    'transparent',
+                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 1)',
+                  ]}
+                  start={{x: 0.5, y: 0.5}}
+                  end={{x: 1.5, y: 1.8}}
+                  style={styles.circularBottomRightShine}
+                />
+                <LinearGradient
+                  colors={[
+                    'rgba(58, 193, 225, 0.15)', // brandPrimary tint
+                    'rgba(58, 193, 225, 0.1)',
+                    'rgba(58, 193, 225, 0.05)',
+                    'transparent',
+                  ]}
+                  start={{x: 0, y: 1}}
+                  end={{x: 0, y: 0}}
+                  style={styles.bottomToTopGradient}
+                />
+              </>
+            )}
+
             {/* Inner glow border effect */}
             <View style={styles.searchInnerGlow} />
             {isSearchExpanded ? (
@@ -528,7 +670,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 <TouchableOpacity style={styles.searchIconButton}>
                   {renderTabIcon('Search', false, 20)}
                 </TouchableOpacity>
-                <Animated.View style={[styles.searchInputContainer, { opacity: searchInputOpacity }]}>
+                <Animated.View
+                  style={[
+                    styles.searchInputContainer,
+                    {opacity: searchInputOpacity},
+                  ]}>
                   <TextInput
                     style={styles.searchInput}
                     placeholder="Search..."
@@ -542,11 +688,10 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   />
                 </Animated.View>
                 {searchQuery.length > 0 ? (
-                  <TouchableOpacity onPress={handleClearSearch} style={styles.clearSearchButton}>
-                    <Icons.CloseIcon
-                      size={16}
-                      color={COLORS.greyMid}
-                    />
+                  <TouchableOpacity
+                    onPress={handleClearSearch}
+                    style={styles.clearSearchButton}>
+                    <Icons.CloseIcon size={16} color={COLORS.greyMid} />
                   </TouchableOpacity>
                 ) : null}
                 {/* Microphone button commented out
@@ -575,13 +720,19 @@ const CustomTabBar = ({ state, navigation }: any) => {
               // Collapsed search icon
               <TouchableOpacity
                 onPress={() => {
-                  const searchIndex = state.routes.findIndex((r: any) => r.name === 'Search');
+                  const searchIndex = state.routes.findIndex(
+                    (r: any) => r.name === 'Search',
+                  );
                   handleTabPress('Search', searchIndex);
                 }}
                 style={styles.searchButton}
-                activeOpacity={0.7}
-              >
-                {renderTabIcon('Search', state.index === state.routes.findIndex((r: any) => r.name === 'Search'), 24)}
+                activeOpacity={0.7}>
+                {renderTabIcon(
+                  'Search',
+                  state.index ===
+                    state.routes.findIndex((r: any) => r.name === 'Search'),
+                  24,
+                )}
               </TouchableOpacity>
             )}
           </BlurView>
@@ -635,9 +786,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
   },
-  blurContainer: {
-    backgroundColor: 'transparent',
-  },
   searchBlurContainer: {
     backgroundColor: 'transparent',
   },
@@ -659,23 +807,41 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(45, 45, 45, 0.4)',
     borderRadius: 28,
   },
-  specularHighlight: {
+  topLeftShine: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
     borderRadius: 28,
-    opacity: 0.9,
+    opacity: 1,
   },
-  searchSpecularHighlight: {
+  bottomRightShine: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
     borderRadius: 28,
-    opacity: 0.9,
+    opacity: 1,
+  },
+  searchTopLeftShine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
+  },
+  searchBottomRightShine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
   },
   innerGlow: {
     position: 'absolute',
@@ -837,5 +1003,50 @@ const styles = StyleSheet.create({
   bubbleHighlight: {
     ...StyleSheet.absoluteFillObject,
     opacity: 0.8,
+  },
+  bottomToTopGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
+  },
+  searchBottomToTopGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
+  },
+  circularTopLeftShine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
+  },
+  circularBottomRightShine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
+  },
+  circularBottomGlow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 28,
+    opacity: 1,
   },
 }); 

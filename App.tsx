@@ -239,15 +239,17 @@ export default function App() {
 
   return (
     <CustomizationProvider config={config}>
-      <SafeAreaProvider>
-        <StatusBar
-          backgroundColor={COLORS.background}
-          barStyle="light-content"
-          translucent={true}
-        />
-        <ReduxProvider store={store}>
-          <PersistGate loading={<PersistLoading />} persistor={persistor}>
-            <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+        <SafeAreaProvider>
+          <StatusBar
+            backgroundColor="transparent"
+            barStyle="light-content"
+            translucent={true}
+            hidden={false}
+          />
+          <ReduxProvider store={store}>
+            <PersistGate loading={<PersistLoading />} persistor={persistor}>
+              <View style={{ flex: 1, backgroundColor: COLORS.background }}>
               <ToastProvider>
                 <PrivyProvider
                 appId={config.auth.privy.appId}
@@ -292,10 +294,11 @@ export default function App() {
                 />
                 </PrivyProvider>
               </ToastProvider>
-            </View>
-          </PersistGate>
-        </ReduxProvider>
-      </SafeAreaProvider>
+              </View>
+            </PersistGate>
+          </ReduxProvider>
+        </SafeAreaProvider>
+      </View>
     </CustomizationProvider>
   );
 }
