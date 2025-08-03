@@ -544,31 +544,29 @@ export default function StopLossScreen() {
   };
 
   const takeProfitZoneStyle = useAnimatedStyle(() => {
-    const height =
-      takeProfitPrice !== null ? entryPriceY - takeProfitY.value : 0;
+    const height = takeProfitPrice !== null 
+      ? (isLong ? entryPriceY - takeProfitY.value : takeProfitY.value - entryPriceY)
+      : 0;
     return {
       position: 'absolute',
-      top: takeProfitY.value,
+      top: isLong ? takeProfitY.value : entryPriceY,
       width: '100%',
       height: height > 0 ? height : 0,
-      backgroundColor: isLong
-        ? 'rgba(46, 189, 107, 0.15)'
-        : 'rgba(239, 68, 68, 0.15)',
+      backgroundColor: 'rgba(46, 189, 107, 0.15)', // Always green for take profit
       zIndex: -2,
     };
   });
 
   const stopLossZoneStyle = useAnimatedStyle(() => {
-    const height =
-      stopLossPrice !== null ? stopLossY.value - entryPriceY : 0;
+    const height = stopLossPrice !== null 
+      ? (isLong ? stopLossY.value - entryPriceY : entryPriceY - stopLossY.value)
+      : 0;
     return {
       position: 'absolute',
-      top: entryPriceY,
+      top: isLong ? entryPriceY : stopLossY.value,
       width: '100%',
       height: height > 0 ? height : 0,
-      backgroundColor: isLong
-        ? 'rgba(239, 68, 68, 0.15)'
-        : 'rgba(46, 189, 107, 0.15)',
+      backgroundColor: 'rgba(239, 68, 68, 0.15)', // Always red for stop loss
       zIndex: -2,
     };
   });
@@ -612,7 +610,7 @@ export default function StopLossScreen() {
           <DraggableLine
             y={takeProfitY}
             gestureHandler={takeProfitGestureHandler}
-            color={isLong ? TAKE_PROFIT_COLOR : STOP_LOSS_COLOR}
+            color={TAKE_PROFIT_COLOR}
             label="Take Profit"
             derivedPrice={derivedTakeProfitPrice}
             onClear={clearTakeProfit}
@@ -620,7 +618,7 @@ export default function StopLossScreen() {
           <DraggableLine
             y={stopLossY}
             gestureHandler={stopLossGestureHandler}
-            color={isLong ? STOP_LOSS_COLOR : TAKE_PROFIT_COLOR}
+            color={STOP_LOSS_COLOR}
             label="Stop Loss"
             derivedPrice={derivedStopLossPrice}
             onClear={clearStopLoss}
@@ -643,55 +641,111 @@ export default function StopLossScreen() {
 
         {/* Elegant SL/TP Cards Row */}
         <View style={styles.elegantCardsRow}>
-          {/* Stop Loss Card */}
-          <View style={[styles.elegantCard, { borderColor: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR }]}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.elegantIcon, { backgroundColor: isLong ? STOP_LOSS_COLOR : TAKE_PROFIT_COLOR }]}>
-                <Text style={styles.elegantIconText}>SL</Text>
+          {isLong ? (
+            <>
+              {/* Stop Loss Card (Left for Long) */}
+              <View style={[styles.elegantCard, { borderColor: STOP_LOSS_TEXT_COLOR }]}>
+                <View style={styles.cardHeader}>
+                  <View style={[styles.elegantIcon, { backgroundColor: STOP_LOSS_COLOR }]}>
+                    <Text style={styles.elegantIconText}>SL</Text>
+                  </View>
+                  <Text style={styles.cardLabel}>Stop Loss</Text>
+                </View>
+                <View style={styles.cardContent}>
+                  <Text style={[styles.elegantPrice, { color: STOP_LOSS_TEXT_COLOR }]}>
+                    {stopLossPrice !== null ? `$${stopLossPrice.toFixed(4)}` : 'Not set'}
+                  </Text>
+                  {stopLossPrice !== null && (
+                    <Text style={styles.elegantPercent}>
+                      {((stopLossPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                    </Text>
+                  )}
+                </View>
+                {stopLossPrice !== null && (
+                  <TouchableOpacity onPress={clearStopLoss} style={styles.elegantClearButton}>
+                    <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+                  </TouchableOpacity>
+                )}
               </View>
-              <Text style={styles.cardLabel}>Stop Loss</Text>
-            </View>
-            <View style={styles.cardContent}>
-              <Text style={[styles.elegantPrice, { color: isLong ? STOP_LOSS_TEXT_COLOR : TAKE_PROFIT_TEXT_COLOR }]}>
-                {stopLossPrice !== null ? `$${stopLossPrice.toFixed(4)}` : 'Not set'}
-              </Text>
-              {stopLossPrice !== null && (
-                <Text style={styles.elegantPercent}>
-                  {((stopLossPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
-                </Text>
-              )}
-            </View>
-            {stopLossPrice !== null && (
-              <TouchableOpacity onPress={clearStopLoss} style={styles.elegantClearButton}>
-                <Icons.CloseIcon size={12} color={COLORS.greyMid} />
-              </TouchableOpacity>
-            )}
-          </View>
 
-          {/* Take Profit Card */}
-          <View style={[styles.elegantCard, { borderColor: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR }]}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.elegantIcon, { backgroundColor: isLong ? TAKE_PROFIT_COLOR : STOP_LOSS_COLOR }]}>
-                <Text style={styles.elegantIconText}>TP</Text>
+              {/* Take Profit Card (Right for Long) */}
+              <View style={[styles.elegantCard, { borderColor: TAKE_PROFIT_TEXT_COLOR }]}>
+                <View style={styles.cardHeader}>
+                  <View style={[styles.elegantIcon, { backgroundColor: TAKE_PROFIT_COLOR }]}>
+                    <Text style={styles.elegantIconText}>TP</Text>
+                  </View>
+                  <Text style={styles.cardLabel}>Take Profit</Text>
+                </View>
+                <View style={styles.cardContent}>
+                  <Text style={[styles.elegantPrice, { color: TAKE_PROFIT_TEXT_COLOR }]}>
+                    {takeProfitPrice !== null ? `$${takeProfitPrice.toFixed(4)}` : 'Not set'}
+                  </Text>
+                  {takeProfitPrice !== null && (
+                    <Text style={styles.elegantPercent}>
+                      {((takeProfitPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                    </Text>
+                  )}
+                </View>
+                {takeProfitPrice !== null && (
+                  <TouchableOpacity onPress={clearTakeProfit} style={styles.elegantClearButton}>
+                    <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+                  </TouchableOpacity>
+                )}
               </View>
-              <Text style={styles.cardLabel}>Take Profit</Text>
-            </View>
-            <View style={styles.cardContent}>
-              <Text style={[styles.elegantPrice, { color: isLong ? TAKE_PROFIT_TEXT_COLOR : STOP_LOSS_TEXT_COLOR }]}>
-                {takeProfitPrice !== null ? `$${takeProfitPrice.toFixed(4)}` : 'Not set'}
-              </Text>
-              {takeProfitPrice !== null && (
-                <Text style={styles.elegantPercent}>
-                  {((takeProfitPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
-                </Text>
-              )}
-            </View>
-            {takeProfitPrice !== null && (
-              <TouchableOpacity onPress={clearTakeProfit} style={styles.elegantClearButton}>
-                <Icons.CloseIcon size={12} color={COLORS.greyMid} />
-              </TouchableOpacity>
-            )}
-          </View>
+            </>
+          ) : (
+            <>
+              {/* Take Profit Card (Left for Short - profits when price goes down) */}
+              <View style={[styles.elegantCard, { borderColor: TAKE_PROFIT_TEXT_COLOR }]}>
+                <View style={styles.cardHeader}>
+                  <View style={[styles.elegantIcon, { backgroundColor: TAKE_PROFIT_COLOR }]}>
+                    <Text style={styles.elegantIconText}>TP</Text>
+                  </View>
+                  <Text style={styles.cardLabel}>Take Profit</Text>
+                </View>
+                <View style={styles.cardContent}>
+                  <Text style={[styles.elegantPrice, { color: TAKE_PROFIT_TEXT_COLOR }]}>
+                    {takeProfitPrice !== null ? `$${takeProfitPrice.toFixed(4)}` : 'Not set'}
+                  </Text>
+                  {takeProfitPrice !== null && (
+                    <Text style={styles.elegantPercent}>
+                      {((takeProfitPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                    </Text>
+                  )}
+                </View>
+                {takeProfitPrice !== null && (
+                  <TouchableOpacity onPress={clearTakeProfit} style={styles.elegantClearButton}>
+                    <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Stop Loss Card (Right for Short - losses when price goes up) */}
+              <View style={[styles.elegantCard, { borderColor: STOP_LOSS_TEXT_COLOR }]}>
+                <View style={styles.cardHeader}>
+                  <View style={[styles.elegantIcon, { backgroundColor: STOP_LOSS_COLOR }]}>
+                    <Text style={styles.elegantIconText}>SL</Text>
+                  </View>
+                  <Text style={styles.cardLabel}>Stop Loss</Text>
+                </View>
+                <View style={styles.cardContent}>
+                  <Text style={[styles.elegantPrice, { color: STOP_LOSS_TEXT_COLOR }]}>
+                    {stopLossPrice !== null ? `$${stopLossPrice.toFixed(4)}` : 'Not set'}
+                  </Text>
+                  {stopLossPrice !== null && (
+                    <Text style={styles.elegantPercent}>
+                      {((stopLossPrice - referencePrice) / referencePrice * 100).toFixed(2)}%
+                    </Text>
+                  )}
+                </View>
+                {stopLossPrice !== null && (
+                  <TouchableOpacity onPress={clearStopLoss} style={styles.elegantClearButton}>
+                    <Icons.CloseIcon size={12} color={COLORS.greyMid} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            </>
+          )}
         </View>
 
         {/* Elegant Done Button */}

@@ -184,10 +184,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // BalanceSection should appear regardless of drift service status (it handles its own loading)
   const showPerpsTabSkeleton = activeTab === 'perps' && isDriftInitializing;
 
-  // Show loading shimmer during initial fetch
+  // Show loading shimmer during initial fetch, but not during active polling
   const showPositionsLoadingShimmer = activeTab === 'perps' &&
     driftServiceReady &&
-    hasDriftUserAccountFromService;
+    hasDriftUserAccountFromService &&
+    pollingState === PollingState.IDLE; // Only show shimmer when not actively polling
 
   // ✅ REMOVED: PnL modal handling - now fully managed globally
   // The GlobalPnLModalManager handles all modal logic
@@ -1101,11 +1102,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [shimmerOpacity, contentOpacity, contentScale]);
 
-  // ✅ NEW: Trigger animations based on loading state
+  // ✅ NEW: Trigger animations based on loading state, but not during polling
   useEffect(() => {
-    const shouldShowContent = !isLoadingPositions && hasDriftUserAccount && driftServiceReady;
+    const shouldShowContent = (!isLoadingPositions || pollingState !== PollingState.IDLE) && hasDriftUserAccount && driftServiceReady;
     animateTransition(shouldShowContent);
-  }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, animateTransition]);
+  }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, pollingState, animateTransition]);
 
   // ✅ REMOVED: Conflicting getButtonText system that was overriding cycling animation
 
@@ -1138,8 +1139,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
-    // ✅ ENHANCED: Show shimmer during manual refresh or initial fetch
-    if (showPositionsLoadingShimmer && (!positions || positions.length === 0)) {
+    // ✅ ENHANCED: Show shimmer during manual refresh or initial fetch, but not during polling
+    if (showPositionsLoadingShimmer && (!positions || positions.length === 0) && pollingState === PollingState.IDLE) {
       return <HoldingsListShimmer />;
     }
 
@@ -1175,8 +1176,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       );
     }
 
-    // ✅ ENHANCED: Better handling of loading vs empty states
-    if (showPositionsLoadingShimmer) {
+    // ✅ ENHANCED: Better handling of loading vs empty states, but not during polling
+    if (showPositionsLoadingShimmer && pollingState === PollingState.IDLE) {
       return <HoldingsListShimmer />;
     }
 
@@ -1286,7 +1287,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             </View>
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
-              {/* ✅ SHIMMER LAYER: Always render but animate opacity */}
+              {/* ✅ SHIMMER LAYER: Always render but animate opacity, hide during polling */}
               <Animated.View
                 style={[
                   {
@@ -1296,10 +1297,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     right: 0,
                     bottom: 0,
                     opacity: shimmerOpacity,
-                    zIndex: isLoadingPositions && (!positions || positions.length === 0) ? 2 : 0,
+                    zIndex: isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 2 : 0,
                   }
                 ]}
-                pointerEvents={isLoadingPositions && (!positions || positions.length === 0) ? 'auto' : 'none'}
+                pointerEvents={isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 'auto' : 'none'}
               >
                 <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
                   <View style={styles.cashHeader}>
@@ -1323,17 +1324,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 </View>
               </Animated.View>
 
-              {/* ✅ CONTENT LAYER: Animated content that appears when loading completes */}
+              {/* ✅ CONTENT LAYER: Animated content that appears when loading completes or during polling */}
               <Animated.View
                 style={[
                   {
                     flex: 1,
                     opacity: contentOpacity,
                     transform: [{ scale: contentScale }],
-                    zIndex: !isLoadingPositions ? 2 : 0,
+                    zIndex: (!isLoadingPositions || pollingState !== PollingState.IDLE) ? 2 : 0,
                   }
                 ]}
-                pointerEvents={!isLoadingPositions ? 'auto' : 'none'}
+                pointerEvents={(!isLoadingPositions || pollingState !== PollingState.IDLE) ? 'auto' : 'none'}
               >
                 {positions && positions.length > 0 ? (
                   // Show Open Positions section when there are positions
