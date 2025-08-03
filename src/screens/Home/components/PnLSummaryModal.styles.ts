@@ -1,5 +1,6 @@
 import { StyleSheet, Dimensions } from 'react-native';
 import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -33,7 +34,7 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
     elevation: 20,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
+    shadowOffset: {width: 0, height: 10},
     shadowOpacity: 0.5,
     shadowRadius: 20,
   },
@@ -132,17 +133,17 @@ export const styles = StyleSheet.create({
     letterSpacing: -2,
     textAlign: 'left',
     textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 2 },
+    textShadowOffset: {width: 0, height: 2},
     textShadowRadius: 4,
   },
   pnlValue: {
-    fontSize: 24,
+    fontSize: 48,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: -2,
     textAlign: 'left',
-    textShadowColor: 'rgba(0, 0, 0, 0.3)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+    textShadowColor: 'rgba(0, 0, 0, 0.2)',
+    textShadowOffset: {width: 0, height: 2},
+    textShadowRadius: 12,
   },
   priceDetails: {
     flexDirection: 'row',

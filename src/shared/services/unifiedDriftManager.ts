@@ -1305,7 +1305,7 @@ class UnifiedDriftManager {
           const realPositionCount = positions.filter((pos: Position) => !pos.isOptimistic).length;
           
           console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount}`);
-          positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
+          await positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
           
           // Update Redux state for consistency
           store.dispatch(updatePositionCount({ walletAddress, count: realPositionCount }));

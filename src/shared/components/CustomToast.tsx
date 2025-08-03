@@ -12,6 +12,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 
 interface CustomToastProps {
@@ -82,6 +83,8 @@ const CustomToast: React.FC<CustomToastProps> = ({
   useEffect(() => {
     if (isVisible) {
       setIsRendered(true);
+      // Trigger light haptic feedback when toast appears
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       // Show toast with elegant easing animation
       Animated.parallel([
         Animated.timing(translateY, {
@@ -205,7 +208,10 @@ const CustomToast: React.FC<CustomToastProps> = ({
       {/* Blur background */}
       <TouchableOpacity 
         style={styles.touchableContainer}
-        onPress={onHide}
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onHide?.();
+        }}
         activeOpacity={0.9}
       >
         <BlurView intensity={15} style={styles.blurContainer}>
@@ -228,7 +234,10 @@ const CustomToast: React.FC<CustomToastProps> = ({
               {/* Close button */}
               <TouchableOpacity 
                 style={styles.closeButton}
-                onPress={onHide}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  onHide?.();
+                }}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Text style={styles.closeButtonText}>✕</Text>

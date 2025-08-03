@@ -45,13 +45,13 @@ export class PositionPollingManager {
   // Configuration
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
-    verificationInterval: 1000, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
+    verificationInterval: 500, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
     monitoringInterval: 8000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
     closeConfirmationRequired: 3, // Number of consecutive confirmations needed
-    closeConfirmationIntervalMs: 1000, // Interval between confirmation checks
+    closeConfirmationIntervalMs: 500, // Interval between confirmation checks
     closeTimeoutMs: 30000 // Max time to wait for close confirmation
   };
   
@@ -154,7 +154,7 @@ export class PositionPollingManager {
   /**
    * Update position count and trigger state changes if needed
    */
-  public updatePositionCount(walletAddress: string, newCount: number): void {
+  public async updatePositionCount(walletAddress: string, newCount: number): Promise<void> {
     const oldCount = this.positionCounts.get(walletAddress) || 0;
     const currentState = this.getPollingState(walletAddress);
     
@@ -184,7 +184,7 @@ export class PositionPollingManager {
           this.closeConfirmations.delete(walletAddress); // Reset confirmations
           
           // Proceed with normal close handling
-          this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
+          await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
         } else {
           // Not enough confirmations yet, don't update position count
           console.log(`⏳ Waiting for more confirmations before confirming close (${newConfirmations}/${this.requiredCloseConfirmations})`);
@@ -194,7 +194,7 @@ export class PositionPollingManager {
         // Position count stayed same or increased - reset close confirmations
         this.closeConfirmations.delete(walletAddress);
         this.positionCounts.set(walletAddress, newCount);
-        this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
+        await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
       }
     } else {
       console.log(`📊 Position count unchanged (${newCount}) for ${walletAddress.substring(0, 8)}... - checking if polling needs to be started`);
@@ -259,7 +259,7 @@ export class PositionPollingManager {
     this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, context);
   }
 
-  public confirmPositionClose(walletAddress: string, marketIndex: number, finalPositionData?: any): void {
+  public async confirmPositionClose(walletAddress: string, marketIndex: number, finalPositionData?: any): Promise<void> {
     console.log(`✅ Confirming position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`);
     
     try {
@@ -287,14 +287,13 @@ export class PositionPollingManager {
         console.error('❌ Error updating position closing state:', dispatchError);
       }
       
-      // ✅ ENHANCED: Show celebration modal with accurate realized PnL
+      // ✅ ENHANCED: Show celebration modal with accurate realized PnL from fresh API data
       if (closingInfo?.positionData) {
         try {
           const successMessage = `${closingInfo.positionData.market} ${closingInfo.positionData.direction} position closed successfully!`;
           
-          // ✅ NEW: Use position data from before close (contains pre-close PnL)
-          // This is more accurate than trying to calculate it post-close
-          const positionDataForModal = {
+          // ✅ NEW: Fetch fresh position data from API to get accurate entry/exit prices and PnL
+          let positionDataForModal = {
             marketIndex: closingInfo.positionData.marketIndex,
             market: closingInfo.positionData.market,
             direction: closingInfo.positionData.direction,
@@ -302,7 +301,6 @@ export class PositionPollingManager {
             collateral: closingInfo.positionData.collateral,
             entryPrice: closingInfo.positionData.entryPrice,
             currentPrice: closingInfo.positionData.currentPrice,
-            // ✅ Use the PnL that was captured at close initiation time
             pnlValue: closingInfo.positionData.pnlValue,
             pnlPercentage: closingInfo.positionData.pnlPercentage,
             takeProfitPrice: closingInfo.positionData.takeProfitPrice,
@@ -311,6 +309,94 @@ export class PositionPollingManager {
             baseAssetAmount: closingInfo.positionData.baseAssetAmount,
             notionalValue: closingInfo.positionData.notionalValue,
           };
+
+          // ✅ NEW: Fetch accurate position data from positions API
+          try {
+            console.log('📊 Fetching fresh position data from API for accurate PnL display...');
+            const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+            const driftService = unifiedDriftManager.getDriftService();
+            
+            if (driftService) {
+              const positionsApiResponse = await driftService.getUserPositionsFromApi();
+              console.log('📊 Positions API response:', { 
+                hasData: !!positionsApiResponse,
+                isSuccess: positionsApiResponse?.success,
+                recordsCount: positionsApiResponse?.records?.length || 0
+              });
+
+              if (positionsApiResponse?.success && Array.isArray(positionsApiResponse.records)) {
+                // Find the most recent position record for this market
+                const closedPosition = positionsApiResponse.records
+                  .filter((record: any) => {
+                    const recordMarket = record.symbol?.replace('-PERP', '') || record.marketSymbol;
+                    const targetMarket = closingInfo.positionData.market;
+                    return recordMarket === targetMarket;
+                  })
+                  .sort((a: any, b: any) => (b.ts || 0) - (a.ts || 0))[0]; // Most recent first
+
+                if (closedPosition) {
+                  console.log('✅ Found fresh position data:', {
+                    symbol: closedPosition.symbol,
+                    action: closedPosition.action,
+                    entryPrice: closedPosition.takerExistingQuoteEntryAmount && closedPosition.baseAssetAmountFilled 
+                      ? (closedPosition.takerExistingQuoteEntryAmount / closedPosition.baseAssetAmountFilled) : null,
+                    exitPrice: closedPosition.quoteAssetAmountFilled && closedPosition.baseAssetAmountFilled 
+                      ? (closedPosition.quoteAssetAmountFilled / closedPosition.baseAssetAmountFilled) : null,
+                    pnl: closedPosition.pnl
+                  });
+
+                  // Extract accurate prices from API data
+                  const baseAmount = parseFloat(closedPosition.baseAssetAmountFilled) || 0;
+                  const entryQuoteAmount = parseFloat(closedPosition.takerExistingQuoteEntryAmount) || 0;
+                  const exitQuoteAmount = parseFloat(closedPosition.quoteAssetAmountFilled) || 0;
+                  
+                  // Calculate entry and exit prices
+                  const accurateEntryPrice = baseAmount > 0 && entryQuoteAmount > 0 
+                    ? entryQuoteAmount / baseAmount 
+                    : positionDataForModal.entryPrice;
+                  
+                  const accurateExitPrice = baseAmount > 0 && exitQuoteAmount > 0 
+                    ? exitQuoteAmount / baseAmount 
+                    : positionDataForModal.currentPrice;
+                  
+                  // Get PnL from API (more accurate than calculated)
+                  const accuratePnL = parseFloat(closedPosition.pnl) || positionDataForModal.pnlValue;
+                  
+                  // Calculate leverage from API data (notional / collateral)
+                  const notional = Math.abs(exitQuoteAmount || entryQuoteAmount);
+                  const leverage = notional > 0 && positionDataForModal.collateral > 0 
+                    ? notional / positionDataForModal.collateral 
+                    : positionDataForModal.leverage;
+
+                  // Update modal data with fresh API values
+                  positionDataForModal = {
+                    ...positionDataForModal,
+                    entryPrice: accurateEntryPrice,
+                    currentPrice: accurateExitPrice, // This is now the exit price
+                    pnlValue: accuratePnL,
+                    leverage: leverage,
+                    // Keep other fields as they were
+                  };
+
+                  console.log('✅ Updated position data for modal with API values:', {
+                    entryPrice: accurateEntryPrice,
+                    exitPrice: accurateExitPrice,
+                    pnl: accuratePnL,
+                    leverage: leverage
+                  });
+                } else {
+                  console.log('⚠️ No matching position found in API response, using pre-close data');
+                }
+              } else {
+                console.log('⚠️ Invalid API response format, using pre-close data');
+              }
+            } else {
+              console.log('⚠️ Drift service not available, using pre-close data');
+            }
+          } catch (apiError) {
+            console.warn('⚠️ Error fetching fresh position data from API (using fallback):', apiError);
+            // Continue with pre-close data as fallback
+          }
           
           store.dispatch(showPnLModal({
             walletAddress,
@@ -610,7 +696,7 @@ export class PositionPollingManager {
   /**
    * Handle state transitions based on position count changes
    */
-  private handlePositionCountChange(walletAddress: string, oldCount: number, newCount: number): void {
+  private async handlePositionCountChange(walletAddress: string, oldCount: number, newCount: number): Promise<void> {
     const currentState = this.getPollingState(walletAddress);
     
     // Handle position count increase (order filled)
@@ -649,10 +735,15 @@ export class PositionPollingManager {
         .filter(([key]) => key.startsWith(`${walletAddress}:`))
         .filter(([, closingInfo]) => closingInfo.state === PositionClosingState.PENDING);
       
-      closingStates.forEach(([key, closingInfo]) => {
+      // Handle async confirmPositionClose calls
+      for (const [key, closingInfo] of closingStates) {
         console.log(`🎉 Confirming position close for market ${closingInfo.marketIndex}`);
-        this.confirmPositionClose(walletAddress, closingInfo.marketIndex, closingInfo.positionData);
-      });
+        try {
+          await this.confirmPositionClose(walletAddress, closingInfo.marketIndex, closingInfo.positionData);
+        } catch (error) {
+          console.error(`❌ Error confirming position close for market ${closingInfo.marketIndex}:`, error);
+        }
+      }
       
       // ✅ NEW: Trigger balance refresh when position closes to update available collateral
       try {
@@ -707,7 +798,7 @@ export class PositionPollingManager {
   /**
    * Handle confirmed position count changes (after validation)
    */
-  private handleConfirmedPositionCountChange(walletAddress: string, oldCount: number, newCount: number): void {
+  private async handleConfirmedPositionCountChange(walletAddress: string, oldCount: number, newCount: number): Promise<void> {
     // ✅ NEW: Sync with Redux state
     try {
       store.dispatch(updatePositionCount({ walletAddress, count: newCount }));
@@ -725,7 +816,7 @@ export class PositionPollingManager {
     });
     
     // Handle state transitions based on count changes
-    this.handlePositionCountChange(walletAddress, oldCount, newCount);
+    await this.handlePositionCountChange(walletAddress, oldCount, newCount);
   }
   
   /**

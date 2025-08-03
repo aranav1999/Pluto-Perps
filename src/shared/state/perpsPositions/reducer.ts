@@ -1348,7 +1348,8 @@ const perpsPositionsSlice = createSlice({
             try {
               // Import at the top level would cause circular dependency, so we import here
               const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-              positionPollingManager.updatePositionCount(walletAddress, newCount);
+              positionPollingManager.updatePositionCount(walletAddress, newCount)
+                .catch(error => console.error('Error in async updatePositionCount:', error));
               console.log(`✅ Synced position count with PollingManager: ${walletAddress} count=${newCount}`);
             } catch (error) {
               console.error('Error syncing position count with PollingManager:', error);
