@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { SafeAreaView, View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
+import { SafeAreaView, View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl, Easing } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import * as Haptics from 'expo-haptics';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -87,24 +89,41 @@ const TABS: {
   { id: 'Wallet', label: 'Wallet', icon: WalletIcon },
 ];
 
-// Tab Selector Component
+// Tab Selector Component with animation support
 const TabSelector = ({ 
   activeTab, 
-  onTabChange 
+  onTabChange,
+  containerWidth,
+  slideAnim,
+  onLayout
 }: { 
   activeTab: HistoryTab; 
   onTabChange: (tab: HistoryTab) => void; 
+  containerWidth: number;
+  slideAnim: Animated.Value;
+  onLayout: (event: any) => void;
 }) => {
+  const CONTAINER_PADDING = 6; // 3px padding on each side
+  
+  // Memoize the animated style calculation
+  const animatedStyle = useMemo(() => ({
+    transform: [{ translateX: slideAnim }],
+    width: containerWidth > 0 ? (containerWidth - CONTAINER_PADDING) / 2 : 0,
+  }), [slideAnim, containerWidth]);
+
   return (
-    <View style={styles.tabContainer}>
+    <View style={[styles.tabContainer, {position: 'relative'}]} onLayout={onLayout}>
+      <Animated.View style={[styles.activeTab, animatedStyle]} />
       {TABS.map((tab) => (
         <TouchableOpacity
           key={tab.id}
-          style={[
-            styles.tab,
-            activeTab === tab.id ? styles.activeTab : styles.inactiveTab
-          ]}
-          onPress={() => onTabChange(tab.id)}
+          style={styles.tab}
+          onPress={() => {
+            if (activeTab !== tab.id) {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }
+            onTabChange(tab.id);
+          }}
         >
           <tab.icon style={styles.tabIcon} width={16} height={16} fill={activeTab === tab.id ? COLORS.brandPrimary : COLORS.greyMid} />
           <Text style={[
@@ -123,6 +142,19 @@ export default function HistoryScreen() {
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<HistoryTab>('Perps');
+
+  // Animation setup for smooth tab transitions
+  const slideAnim = useRef(new Animated.Value(0)).current;
+  const walletOpacity = useRef(new Animated.Value(0)).current; // Opacity for wallet content
+  const perpsOpacity = useRef(new Animated.Value(1)).current; // Opacity for perps content (starts visible)
+  const walletSlide = useRef(new Animated.Value(20)).current; // Slight horizontal movement for wallet
+  const perpsSlide = useRef(new Animated.Value(0)).current; // Slight horizontal movement for perps (starts in position)
+  const [containerWidth, setContainerWidth] = useState(0);
+  const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
+
+  // Gesture handling state
+  const [isGestureActive, setIsGestureActive] = useState(false);
+  const isTabSwitching = useRef(false);
 
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { driftService } = useDrift();
@@ -415,6 +447,250 @@ export default function HistoryScreen() {
     return sortedActions;
   }, [perpOrders]);
 
+  // Tab animation effect
+  useEffect(() => {
+    if (containerWidth > 0) {
+      // Calculate available width inside the container (excluding padding)
+      const availableWidth = containerWidth - CONTAINER_PADDING;
+      const tabWidth = availableWidth / 2;
+      const targetValue = activeTab === 'Perps' ? 0 : tabWidth;
+
+      Animated.spring(slideAnim, {
+        toValue: targetValue,
+        useNativeDriver: true,
+        tension: 70,
+        friction: 12,
+      }).start();
+    }
+  }, [activeTab, containerWidth, slideAnim]);
+
+  // Cross-fade animation effect
+  useEffect(() => {
+    if (!isGestureActive) {
+      // Set tab switching flag
+      isTabSwitching.current = true;
+
+      // Fast cross-fade with subtle slide between content
+      if (activeTab === 'Perps') {
+        // Fade in perps, fade out wallet - perps slides to center, wallet slides right
+        Animated.parallel([
+          Animated.spring(perpsOpacity, {
+            toValue: 1,
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(walletOpacity, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(perpsSlide, {
+            toValue: 0, // Perps comes to center position
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(walletSlide, {
+            toValue: 20, // Wallet slides right (off-screen)
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+        ]).start(() => {
+          isTabSwitching.current = false;
+        });
+      } else {
+        // Fade in wallet, fade out perps - wallet slides to center, perps slides left
+        Animated.parallel([
+          Animated.spring(walletOpacity, {
+            toValue: 1,
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(perpsOpacity, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(walletSlide, {
+            toValue: 0, // Wallet comes to center position
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+          Animated.spring(perpsSlide, {
+            toValue: -20, // Perps slides left (off-screen)
+            useNativeDriver: true,
+            tension: 100,
+            friction: 8,
+          }),
+        ]).start(() => {
+          isTabSwitching.current = false;
+        });
+      }
+    }
+  }, [activeTab, walletOpacity, perpsOpacity, walletSlide, perpsSlide, isGestureActive]);
+
+  // Pan gesture handler for smooth cross-fade
+  const onGestureEvent = useCallback((event: any) => {
+    if (isTabSwitching.current) return;
+
+    const { translationX } = event.nativeEvent;
+    const swipeThreshold = 80; // Reduced for more responsive gestures
+
+    // Calculate progress based on swipe direction and current tab
+    let progress = 0;
+
+    if (activeTab === 'Perps') {
+      // Swiping left (negative translationX) to go to wallet
+      if (translationX < 0) {
+        progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
+      }
+    } else {
+      // Swiping right (positive translationX) to go to perps
+      if (translationX > 0) {
+        progress = Math.min(1, Math.abs(translationX) / swipeThreshold);
+      }
+    }
+
+    // Smooth cross-fade with subtle slide based on progress
+    if (activeTab === 'Perps') {
+      // Transitioning from perps to wallet (swiping left)
+      perpsOpacity.setValue(1 - progress);
+      walletOpacity.setValue(progress);
+      perpsSlide.setValue(-progress * 15); // Perps slides left as it fades out
+      walletSlide.setValue(20 - (progress * 20)); // Wallet comes in from right
+    } else {
+      // Transitioning from wallet to perps (swiping right)
+      walletOpacity.setValue(1 - progress);
+      perpsOpacity.setValue(progress);
+      walletSlide.setValue(progress * 15); // Wallet slides right as it fades out
+      perpsSlide.setValue(-20 + (progress * 20)); // Perps comes in from left
+    }
+  }, [activeTab, walletOpacity, perpsOpacity, walletSlide, perpsSlide]);
+
+  const onHandlerStateChange = useCallback((event: any) => {
+    const { state, translationX, velocityX } = event.nativeEvent;
+
+    if (state === State.BEGAN) {
+      setIsGestureActive(true);
+    } else if (state === State.END || state === State.CANCELLED || state === State.FAILED) {
+      setIsGestureActive(false);
+
+      // Determine which tab to switch to based on swipe direction and velocity
+      const swipeThreshold = 50; // Reduced for more responsive switching
+      const velocityThreshold = 800; // Higher velocity threshold for better fast-swipe detection
+      const progressThreshold = 0.25; // Reduced to 25% for quicker switching
+
+      let shouldSwitchTab = false;
+      let newTab: HistoryTab = activeTab;
+
+      // Calculate current progress
+      const swipeDistance = 80; // Same as in onGestureEvent
+      const currentProgress = Math.min(1, Math.abs(translationX) / swipeDistance);
+
+      // Left swipe (negative translationX) - go to wallet
+      if (translationX < -swipeThreshold || velocityX < -velocityThreshold ||
+        (activeTab === 'Perps' && translationX < 0 && currentProgress > progressThreshold)) {
+        if (activeTab === 'Perps') {
+          shouldSwitchTab = true;
+          newTab = 'Wallet';
+        }
+      }
+      // Right swipe (positive translationX) - go to perps
+      else if (translationX > swipeThreshold || velocityX > velocityThreshold ||
+        (activeTab === 'Wallet' && translationX > 0 && currentProgress > progressThreshold)) {
+        if (activeTab === 'Wallet') {
+          shouldSwitchTab = true;
+          newTab = 'Perps';
+        }
+      }
+
+      if (shouldSwitchTab) {
+        // Add haptic feedback for gesture-based tab switching
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        // Switch tab - cross-fade will be handled by useEffect
+        setActiveTab(newTab);
+      } else {
+        // Quick restore to original state with smooth spring
+        if (activeTab === 'Perps') {
+          // Restore to Perps tab - perps visible at center, wallet hidden right
+          Animated.parallel([
+            Animated.spring(perpsOpacity, {
+              toValue: 1,
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(walletOpacity, {
+              toValue: 0,
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(perpsSlide, {
+              toValue: 0, // Perps back to center
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(walletSlide, {
+              toValue: 20, // Wallet back to right (hidden)
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+          ]).start();
+        } else {
+          // Restore to Wallet tab - wallet visible at center, perps hidden left
+          Animated.parallel([
+            Animated.spring(walletOpacity, {
+              toValue: 1,
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(perpsOpacity, {
+              toValue: 0,
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(walletSlide, {
+              toValue: 0, // Wallet back to center
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+            Animated.spring(perpsSlide, {
+              toValue: -20, // Perps back to left (hidden)
+              useNativeDriver: true,
+              tension: 120,
+              friction: 8,
+            }),
+          ]).start();
+        }
+      }
+    }
+  }, [activeTab, setActiveTab, walletOpacity, perpsOpacity, walletSlide, perpsSlide]);
+
+  const panGestureHandler = useMemo(() => ({
+    onGestureEvent,
+    onHandlerStateChange,
+  }), [onGestureEvent, onHandlerStateChange]);
+
+  // Memoize the layout handler
+  const handleLayout = useCallback((event: any) => {
+    const newWidth = event.nativeEvent.layout.width;
+    if (containerWidth !== newWidth) {
+      setContainerWidth(newWidth);
+    }
+  }, [containerWidth]);
+
   // Account creation handlers
   const handleCreateAccount = useCallback(async (): Promise<boolean> => {
     if (!walletAddress || !driftService) {
@@ -517,6 +793,100 @@ export default function HistoryScreen() {
   // Never show empty state for Perps tab when drift service is ready - let ActionsPage handle it
   const shouldShowPerpsEmptyState = false;
 
+  // Cross-fade animated styles with subtle slide
+  const walletContentStyle = useMemo(() => ({
+    opacity: walletOpacity,
+    transform: [{ translateX: walletSlide }],
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: activeTab === 'Wallet' ? 10 : 1, // Ensure active tab is on top
+    pointerEvents: (activeTab === 'Wallet' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
+  }), [walletOpacity, walletSlide, activeTab, isGestureActive]);
+
+  const perpsContentStyle = useMemo(() => ({
+    opacity: perpsOpacity,
+    transform: [{ translateX: perpsSlide }],
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: activeTab === 'Perps' ? 10 : 1, // Ensure active tab is on top
+    pointerEvents: (activeTab === 'Perps' && !isGestureActive) ? 'auto' as const : 'none' as const, // Disable during gestures
+  }), [perpsOpacity, perpsSlide, activeTab, isGestureActive]);
+
+  // Memoize content for each tab
+  const walletContent = useMemo(() => {
+    if (shouldShowSkeleton && activeTab === 'Wallet') {
+      return <HistorySkeleton />;
+    }
+    
+    if (shouldShowWalletEmptyState) {
+      return (
+        <ScrollView
+          contentContainerStyle={styles.emptyStateScrollContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.brandPrimary}
+              colors={[COLORS.brandPrimary]}
+            />
+          }
+        >
+          <EmptyState activeTab="Wallet" />
+        </ScrollView>
+      );
+    }
+
+    return (
+      <ActionsPage
+        walletActions={walletActions}
+        perpActions={[]} // Only wallet actions for wallet tab
+        loadingActions={loading}
+        fetchActionsError={error}
+        walletAddress={walletAddress || undefined}
+        externalRefreshing={refreshing}
+        onExternalRefresh={onRefresh}
+        filterTab="Wallet"
+        onLoadMore={loadMore}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        myActions={[]}
+      />
+    );
+  }, [shouldShowSkeleton, activeTab, shouldShowWalletEmptyState, refreshing, onRefresh, walletActions, loading, error, walletAddress, loadMore, hasMore, loadingMore]);
+
+  const perpsContent = useMemo(() => {
+    if (shouldShowSkeleton && activeTab === 'Perps') {
+      return <HistorySkeleton />;
+    }
+    
+    if (shouldShowPerpsInitializationSkeleton) {
+      return <HistorySkeleton />;
+    }
+
+    return (
+      <ActionsPage
+        walletActions={[]} // Only perp actions for perps tab
+        perpActions={perpActions}
+        loadingActions={loading || isDriftInitializing}
+        fetchActionsError={error}
+        walletAddress={walletAddress || undefined}
+        externalRefreshing={refreshing}
+        onExternalRefresh={onRefresh}
+        filterTab="Perps"
+        onLoadMore={loadMore}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        myActions={[]}
+      />
+    );
+  }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMore, hasMore, loadingMore]);
+
   return (
     <SafeAreaView style={styles.container}>
       <AppHeader
@@ -528,55 +898,46 @@ export default function HistoryScreen() {
 
       <TabSelector 
         activeTab={activeTab} 
-        onTabChange={setActiveTab} 
+        onTabChange={setActiveTab}
+        containerWidth={containerWidth}
+        slideAnim={slideAnim}
+        onLayout={handleLayout}
       />
 
-      {shouldShowSkeleton || shouldShowPerpsInitializationSkeleton ? (
-        <HistorySkeleton />
-      ) : activeTab === 'Wallet' && shouldShowWalletEmptyState ? (
-        <ScrollView
-          contentContainerStyle={styles.emptyStateScrollContainer}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={COLORS.brandPrimary}
-              colors={[COLORS.brandPrimary]}
-            />
-          }
-        >
-          <EmptyState activeTab={activeTab} />
-        </ScrollView>
-      ) : activeTab === 'Perps' && shouldShowPerpsEmptyState ? (
-        <ScrollView
-          contentContainerStyle={styles.emptyStateScrollContainer}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={COLORS.brandPrimary}
-              colors={[COLORS.brandPrimary]}
-            />
-          }
-        >
-          <EmptyState activeTab={activeTab} />
-        </ScrollView>
-      ) : (
-        <ActionsPage
-          walletActions={walletActions}
-          perpActions={perpActions} // Always pass perp actions - let ActionsPage handle loading states
-          loadingActions={activeTab === 'Perps' ? (loading || isDriftInitializing) : loading} // Show loading during initialization for perps
-          fetchActionsError={error}
-          walletAddress={walletAddress || undefined}
-          externalRefreshing={refreshing}
-          onExternalRefresh={onRefresh}
-          filterTab={activeTab}
-          onLoadMore={loadMore}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          myActions={[]}
-        />
-      )}
+      {/* Cross-fade Content Container with Gesture Support */}
+      <PanGestureHandler
+        onGestureEvent={panGestureHandler.onGestureEvent}
+        onHandlerStateChange={panGestureHandler.onHandlerStateChange}
+        activeOffsetX={[-25, 25]} // Reduced threshold for more responsive gestures
+        failOffsetY={[-15, 15]} // Slightly increased for better vertical scroll tolerance
+        shouldCancelWhenOutside={true}
+        minPointers={1}
+        maxPointers={1}
+        avgTouches={false}
+        enabled={true}>
+        <View style={{flex: 1, position: 'relative'}}>
+          {/* Wallet Tab Content - Cross-fade */}
+          <Animated.View style={walletContentStyle}>
+            {walletContent}
+          </Animated.View>
+
+          {/* Perps Tab Content - Cross-fade */}
+          <Animated.View style={perpsContentStyle}>
+            {perpsContent}
+          </Animated.View>
+
+          {/* Invisible content for height calculation - always render the visible tab's content */}
+          <View
+            style={{
+              opacity: 0,
+              pointerEvents: 'none',
+              position: 'relative',
+              zIndex: -1,
+            }}>
+            {activeTab === 'Wallet' ? walletContent : perpsContent}
+          </View>
+        </View>
+      </PanGestureHandler>
 
       {/* Account Creation Drawer */}
       <AccountCreationDrawer

@@ -21,9 +21,15 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 16,
+    zIndex: 2,
   },
   activeTab: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
     backgroundColor: COLORS.lighterBackground,
+    borderRadius: 16,
+    zIndex: 1,
   },
   inactiveTab: {
     backgroundColor: 'transparent',
