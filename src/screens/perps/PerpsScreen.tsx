@@ -29,7 +29,7 @@ import { Position } from '@/shared/state/perpsPositions/types';
 import { store } from '@/shared/state/store';
 
 // Import components
-import PerpsHeader from './components/PerpsHeader';
+import PerpsHeader, { AnimatedHeaderBlur } from './components/PerpsHeader';
 import PriceInfoModal from './components/PriceInfoModal';
 import MarketSelectModal from './components/MarketSelectModal';
 import DepositModal from './components/DepositModal';
@@ -108,9 +108,12 @@ const PerpsScreen = () => {
   const dispatch = useAppDispatch();
   const isFocused = useIsFocused();
 
+  // ✅ NEW: Animated scroll value for header blur effect
+  const scrollY = useRef(new Animated.Value(0)).current;
+
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
-  
+
   // ✅ NEW: Ref for TradeControls to handle keyboard interactions
   const tradeControlsRef = useRef<View>(null);
 
@@ -275,7 +278,7 @@ const PerpsScreen = () => {
       (event) => {
         setKeyboardHeight(event.endCoordinates.height);
         setIsKeyboardVisible(true);
-        
+
         // Smooth scroll to keep input visible - optimized timing to reduce white flash
         setTimeout(() => {
           handleKeyboardAwareScroll(event.endCoordinates.height);
@@ -791,7 +794,7 @@ const PerpsScreen = () => {
           walletAddress,
           position: optimisticPosition
         }));
-        
+
         console.log('✅ Successfully added optimistic position to Redux:', {
           optimisticId,
           marketIndex: optimisticPosition.marketIndex,
@@ -949,26 +952,26 @@ const PerpsScreen = () => {
         scrollRef.current.getScrollableNode(),
         (x, y, width, height) => {
           const screenHeight = Dimensions.get('window').height;
-          
+
           // Calculate available space above keyboard
           // Account for: keyboard height + bottom slider (~80px) + tab bar (~83px) + padding
           const bottomElementsHeight = Platform.OS === 'ios' ? 80 + 83 : 80 + 56; // Different tab bar heights
           const availableHeight = screenHeight - keyboardHeight - bottomElementsHeight;
-          
+
           // Input field position (approximate middle of TradeControls)
           const inputFieldY = y + (height * 0.4); // Input is roughly 40% down in TradeControls
-          
+
           // Check if input will be obscured
           if (inputFieldY > availableHeight - 60) { // 60px buffer for comfortable viewing
             // Calculate how much to scroll up
             const scrollOffset = inputFieldY - availableHeight + 120; // Extra 120px for comfortable padding
-            
+
             // Get current scroll position
             scrollRef.current?.scrollTo({
               y: Math.max(0, scrollOffset),
               animated: true,
             });
-            
+
             console.log('✅ Keyboard-aware scroll applied:', {
               inputFieldY,
               availableHeight,
@@ -980,8 +983,8 @@ const PerpsScreen = () => {
             console.log('📍 Input field already visible, no scroll needed');
           }
         },
-        (error) => {
-          console.warn('⚠️ Failed to measure TradeControls position:', error);
+        () => {
+          console.warn('⚠️ Failed to measure TradeControls position');
         }
       );
     } catch (error) {
@@ -991,6 +994,15 @@ const PerpsScreen = () => {
 
   return (
     <View style={styles.container}>
+      {/* ✅ NEW: Animated blur background for header */}
+      <AnimatedHeaderBlur
+        scrollY={scrollY}
+        enabled={true}
+        intensityMultiplier={1.0}
+        startThreshold={30}
+        fullBlurDistance={100}
+      />
+
       <PerpsHeader
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
@@ -1241,6 +1253,12 @@ const PerpsScreen = () => {
         // ✅ NEW: Enhanced withdrawal flow state
         withdrawStateDescription={withdrawStateDescription}
         clearWithdrawState={clearWithdrawState}
+        // ✅ NEW: Token-specific balances for proper display
+        tokenBalances={{
+          SOL: actualSolBalance,
+          USDC: parseFloat(actualUsdcBalance) || 0,
+          SEND: parseFloat(actualSendBalance) || 0
+        }}
       />
 
       <TokenSelectionModal
@@ -1307,13 +1325,13 @@ const PerpsScreen = () => {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined} // Disable on Android, use our custom handler
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
         >
-          <ScrollView
+          <Animated.ScrollView
             contentContainerStyle={[
-              styles.scrollContainer, 
-              { 
+              styles.scrollContainer,
+              {
                 backgroundColor: COLORS.background,
                 // Adjust bottom padding when keyboard is visible to prevent layout shift
-                paddingBottom: isKeyboardVisible ? 100 : 180 
+                paddingBottom: isKeyboardVisible ? 100 : 180
               }
             ]}
             style={{ flex: 1, backgroundColor: COLORS.background }}
@@ -1325,6 +1343,20 @@ const PerpsScreen = () => {
                 Keyboard.dismiss();
               }
             }}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              {
+                useNativeDriver: false, // Required for BlurView animations
+                listener: (event: any) => {
+                  // Preserve any existing scroll handling logic
+                  const offsetY = event?.nativeEvent?.contentOffset?.y || 0;
+                  if (__DEV__ && offsetY % 100 === 0) {
+                    console.log('📊 PerpsScreen scroll position:', offsetY);
+                  }
+                }
+              }
+            )}
+            scrollEventThrottle={16} // 60fps for smooth animations
           >
             <PerpsChart
               selectedMarket={selectedMarket}
@@ -1379,7 +1411,7 @@ const PerpsScreen = () => {
                 isScreenFocused={isFocused}
               />
             </View>
-          </ScrollView>
+          </Animated.ScrollView>
         </KeyboardAvoidingView>
       </View>
 

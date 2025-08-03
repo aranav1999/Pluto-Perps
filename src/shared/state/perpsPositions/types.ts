@@ -20,6 +20,9 @@ export interface Position {
   optimisticId?: string;
   optimisticTimestamp?: number;
   orderStatus?: 'placing' | 'filling' | 'processing' | 'confirmed';
+  // ✅ NEW: Enhanced liquidation data
+  liquidationRiskLevel?: 'extremely-safe' | 'safe' | 'moderate' | 'risky' | 'critical';
+  liquidationConfidence?: 'low' | 'medium' | 'high';
 }
 
 // ✅ NEW: PnL Modal State Management

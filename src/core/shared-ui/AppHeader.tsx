@@ -15,6 +15,7 @@ import SideDrawer from './SideDrawer';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
+import { Z_INDEX_LAYERS, getElevationFromZIndex } from '@/shared/config/zIndexLayers';
 
 interface AppHeaderProps {
   /**
@@ -321,7 +322,8 @@ const styles = StyleSheet.create({
     top: Platform.OS === 'android' ? 40 : 50,
     left: 0,
     right: 0,
-    zIndex: 100,
+    zIndex: Z_INDEX_LAYERS.HEADER_CONTENT,
+    elevation: getElevationFromZIndex(Z_INDEX_LAYERS.HEADER_CONTENT),
   },
   centerContainer: {
     flex: 1,

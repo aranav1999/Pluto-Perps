@@ -86,12 +86,12 @@ const newDepositModalStyles = StyleSheet.create({
     },
     keypad: {
         justifyContent: 'center',
-        marginBottom: 10, // Small margin for visual separation while keeping close to button
+        marginBottom: 5, // Minimal margin for tighter visual connection to button section
     },
     keypadRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginBottom: 40,
+        marginBottom: 44,
     },
     keypadButton: {
         width: 80,
@@ -126,8 +126,8 @@ const newDepositModalStyles = StyleSheet.create({
         paddingHorizontal: 0,
     },
     actionContainer: {
-        paddingTop: 20,
-        paddingBottom: 45,
+        paddingTop: 16, // Reduced padding to minimize space
+        paddingBottom: 24, // Reduced bottom padding for tighter layout
         paddingHorizontal: 20,
     },
     minimumButton: {
@@ -166,7 +166,7 @@ const newDepositModalStyles = StyleSheet.create({
         bottom: 0,
         left: 0,
         right: 0,
-        height: 140,
+        height: 120, // Reduced height to minimize unnecessary space
         backgroundColor: COLORS.background,
         borderTopLeftRadius: 35,
         borderTopRightRadius: 35,
