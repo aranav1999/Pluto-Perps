@@ -1,13 +1,12 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { SafeAreaView, View, Animated, Text, TouchableOpacity } from 'react-native';
+import { SafeAreaView, View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import ActionsPage from '@/core/profile/components/actions/ActionsPage';
 import { 
   useTransactionHistory, 
-  convertBirdeyeTransactionsToActions,
-  convertDriftPositionToBirdeyeTransaction 
+  convertBirdeyeTransactionsToActions
 } from '@/shared/state/transactionHistory';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -248,8 +247,9 @@ export default function HistoryScreen() {
     return null;
   }, []);
 
-  // Check drift service readiness
-  const isDriftServiceReady = unifiedDriftManager.isReady();
+  // Check drift service readiness and initialization state (same pattern as Holdings.tsx)
+  const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
+  const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
 
   // Get accountId from drift service when available
   React.useEffect(() => {
@@ -258,9 +258,7 @@ export default function HistoryScreen() {
       try {
         const userAccountId = activeDriftService.getUser().userAccountPublicKey.toBase58();
         setAccountId(userAccountId);
-        console.log('🔍 Set accountId from drift service:', userAccountId);
       } catch (error) {
-        console.log('⚠️ Could not get accountId from drift service:', error);
         setAccountId(undefined);
       }
     } else {
@@ -268,56 +266,48 @@ export default function HistoryScreen() {
     }
   }, [getActiveDriftService, isDriftServiceReady, walletAddress]);
 
-  // Add debugging for drift service state
-  console.log('🔍 HistoryScreen render - Drift service info:', {
-    walletAddress,
-    accountId,
-    driftServiceFromHook: !!driftService,
-    isDriftServiceReady,
-    unifiedDriftManagerStatus: unifiedDriftManager.getStatus(),
-    activeDriftService: !!getActiveDriftService()
-  });
+
 
   // --- Data Fetching for Perp Positions/Trades ---
   const fetchPerpOrders = useCallback(async () => {
-    console.log('🔍 fetchPerpOrders called', { walletAddress, isDriftServiceReady });
+    console.log('🔍 HistoryScreen: fetchPerpOrders called', {
+      walletAddress: walletAddress?.substring(0, 8),
+      isDriftServiceReady,
+      isDriftInitializing
+    });
     
     const activeDriftService = getActiveDriftService();
     
     if (!walletAddress || !activeDriftService || !isDriftServiceReady) {
-      console.log('❌ Missing requirements:', { 
-        walletAddress: !!walletAddress, 
-        activeDriftService: !!activeDriftService,
-        isDriftServiceReady 
+      console.log('⏭️ HistoryScreen: Skipping perp orders fetch - missing requirements', {
+        hasWallet: !!walletAddress,
+        hasService: !!activeDriftService,
+        isReady: isDriftServiceReady
       });
       return;
     }
     
+    console.log('🚀 HistoryScreen: Starting perp orders fetch...');
     setPerpLoading(true);
     setPerpError(null);
     try {
-      console.log('🔍 Using unified drift manager service...');
-      
       // Check if user account exists on-chain first
-      console.log('🔍 Checking if drift user account exists...');
       const userExists = await activeDriftService.hasUserAccount();
-      console.log('🔍 User account exists:', userExists);
+      console.log('🔍 HistoryScreen: User account exists:', userExists);
       
       if (!userExists) {
-        console.log('⚠️ Drift user account does not exist on-chain');
         setPerpError('Drift account not found. Please create a Drift account to view perp trade history.');
         setPerpOrders([]);
+        console.log('⚠️ HistoryScreen: No drift account found');
         return;
       }
-
-      console.log('🔍 Fetching perp positions using getUserPositionsFromApi...');
-      
-      // Get the accountId from the drift service user object
-      const accountId = activeDriftService.getUser().userAccountPublicKey.toBase58();
-      console.log('🔍 Using accountId from drift service:', accountId);
-      
       // Use the new positions API to get trade history
       const positionsData = await activeDriftService.getUserPositionsFromApi();
+      console.log('📊 HistoryScreen: Received positions data:', {
+        hasData: !!positionsData,
+        isSuccess: positionsData?.success,
+        recordsCount: positionsData?.records?.length || 0
+      });
 
       // Parse the positions array from response
       let allPositions = [];
@@ -326,23 +316,13 @@ export default function HistoryScreen() {
       } else if (positionsData && Array.isArray(positionsData)) {
         allPositions = positionsData;
       } else {
-        console.log('⚠️ No positions found in response format:', typeof positionsData);
         allPositions = [];
       }
 
-      console.log('✅ Processing', allPositions.length, 'perp positions');
-      
-      if (allPositions.length > 0) {
-        const convertedPositions = allPositions.map(convertDriftPositionToBirdeyeTransaction);
-        console.log('✅ Converted', convertedPositions.length, 'positions');
-        console.log('📊 Sample converted position:', convertedPositions[0]);
-        setPerpOrders(convertedPositions);
-      } else {
-        console.log('⚠️ No perp positions found');
-        setPerpOrders([]);
-      }
+      console.log('✅ HistoryScreen: Successfully parsed positions:', allPositions.length);
+      setPerpOrders(allPositions);
     } catch (e: any) {
-      console.error('❌ Error fetching Drift perp positions:', e);
+      console.error('❌ HistoryScreen: Error fetching Drift perp positions:', e);
       console.error('❌ Error details:', {
         message: e.message,
         stack: e.stack,
@@ -352,40 +332,43 @@ export default function HistoryScreen() {
       setPerpOrders([]);
     } finally {
       setPerpLoading(false);
+      console.log('🔄 HistoryScreen: Perp orders fetch completed');
     }
   }, [walletAddress, getActiveDriftService, isDriftServiceReady]);
 
   // --- Combined Data Fetching and Refreshing ---
   useEffect(() => {
     if (walletAddress) {
-      console.log('HistoryScreen: Wallet address available. Fetching all data...');
-      console.log('🔍 DriftService ready:', isDriftServiceReady);
       autoFetchWallet();
+      // Fetch perp orders when drift service is ready (same pattern as Holdings.tsx)
       if (isDriftServiceReady) {
-        console.log('🔍 Calling fetchPerpOrders from wallet address effect...');
         fetchPerpOrders();
-      } else {
-        console.log('⚠️ DriftService not yet ready in wallet address effect');
       }
     }
   }, [walletAddress, autoFetchWallet, isDriftServiceReady, fetchPerpOrders]);
 
+  // Fetch positions immediately when drift service becomes ready (same pattern as Holdings.tsx)
   useEffect(() => {
-    console.log('🔍 DriftService effect triggered', { 
-      walletAddress: !!walletAddress, 
-      isDriftServiceReady 
+    console.log('🔄 HistoryScreen: Drift service state changed', {
+      walletAddress: walletAddress?.substring(0, 8),
+      isDriftServiceReady,
+      isDriftInitializing,
+      hasDriftUserAccount,
+      willFetch: !!(walletAddress && isDriftServiceReady)
     });
+    
     if (walletAddress && isDriftServiceReady) {
-      console.log('🔍 Calling fetchPerpOrders from driftService effect...');
+      console.log('🚀 HistoryScreen: Drift service ready - fetching perp orders immediately');
       fetchPerpOrders();
     }
-  }, [isDriftServiceReady, walletAddress, fetchPerpOrders]);
+  }, [isDriftServiceReady, walletAddress, fetchPerpOrders, isDriftInitializing, hasDriftUserAccount]);
 
   const onRefresh = useCallback(async () => {
     if (!walletAddress) return;
     setRefreshing(true);
     try {
       const promises = [refreshWalletHistory()];
+      // Fetch perp orders if drift service is ready
       if (isDriftServiceReady) {
         promises.push(fetchPerpOrders() as any);
       }
@@ -399,43 +382,37 @@ export default function HistoryScreen() {
 
   // --- Data Conversion ---
   const walletActions = useMemo(() => {
-    const converted = convertBirdeyeTransactionsToActions(transactions);
-    console.log('🔄 Wallet actions converted:', { 
-      transactionsLength: transactions.length, 
-      convertedLength: converted.length 
-    });
-    return converted;
+    return convertBirdeyeTransactionsToActions(transactions);
   }, [transactions]);
 
   const perpActions = useMemo(() => {
-    console.log('🔄 Converting perp positions to actions:', { 
-      perpOrdersLength: perpOrders.length,
-      samplePosition: perpOrders[0]
-    });
+    if (perpOrders.length === 0) return [];
     
-    const actions = perpOrders.map((position: any) => {
+    const actions = perpOrders.map((rawPosition: any) => {
+      // Just pass raw data without any enrichment
       const action: Action & { drift_data?: any } = {
-        id: position.tx_hash,
-        signature: position.tx_hash,
-        timestamp: position.timestamp || (position.block_unix_time * 1000),
-        type: 'perp_order',
-        transactionType: 'perp_order',
-        enrichedType: position.enrichedType || 'PERP_ORDER',
-        description: position.description || 'Perp Order',
-        source: position.source || 'Drift Protocol',
-        enrichedData: position.enrichedData,
-        birdeyeData: position,
-        drift_data: position.drift_data,
+        id: rawPosition.txSig || rawPosition.fillRecordId || `drift_${Date.now()}`,
+        signature: rawPosition.txSig || '',
+        timestamp: rawPosition.ts ? rawPosition.ts * 1000 : Date.now(),
+        type: 'perp_position',
+        transactionType: 'perp_position',
+        description: `${rawPosition.action || 'Trade'} - ${rawPosition.symbol || 'Unknown'}`,
+        source: 'Drift Protocol',
+        // Store raw Drift API data directly - no enrichment
+        drift_data: rawPosition,
       };
+      
       return action;
     });
     
-    console.log('🔄 Perp actions converted:', { 
-      actionsLength: actions.length,
-      sampleAction: actions[0]
+    // Sort actions by timestamp descending (latest first)
+    const sortedActions = actions.sort((a, b) => {
+      const timestampA = a.timestamp || 0;
+      const timestampB = b.timestamp || 0;
+      return timestampB - timestampA;
     });
     
-    return actions;
+    return sortedActions;
   }, [perpOrders]);
 
   // Account creation handlers
@@ -524,17 +501,21 @@ export default function HistoryScreen() {
 
   // Check if user has positions (indicates non-zero balance)
   const hasPositions = perpActions.length > 0;
-  const shouldShowCreateAccountButton = !hasDriftUserAccount && isDriftServiceReadyFromState && !perpLoading;
-  const shouldShowDepositButton = hasDriftUserAccount && !hasPositions && !perpLoading && isDriftServiceReadyFromState;
+  const shouldShowCreateAccountButton = !hasDriftUserAccount && isDriftServiceReadyFromState && !perpLoading && !isDriftInitializing;
+  const shouldShowDepositButton = hasDriftUserAccount && !hasPositions && !perpLoading && isDriftServiceReadyFromState && !isDriftInitializing;
 
   // --- Final Render Logic ---
   const loading = activeTab === 'Wallet' ? loadingWallet : perpLoading;
   const error = activeTab === 'Wallet' ? walletError : perpError;
+  
+  // Show skeleton for wallet tab when loading and no data, or for perps tab during drift initialization
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
+  const shouldShowPerpsInitializationSkeleton = activeTab === 'Perps' && isDriftInitializing && !refreshing;
 
   // Check if we should show empty state for each tab
   const shouldShowWalletEmptyState = !loadingWallet && walletActions.length === 0 && !refreshing;
-  const shouldShowPerpsEmptyState = !perpLoading && perpActions.length === 0 && !refreshing && !shouldShowCreateAccountButton && !shouldShowDepositButton;
+  // Never show empty state for Perps tab when drift service is ready - let ActionsPage handle it
+  const shouldShowPerpsEmptyState = false;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -550,52 +531,41 @@ export default function HistoryScreen() {
         onTabChange={setActiveTab} 
       />
 
-      {shouldShowSkeleton ? (
+      {shouldShowSkeleton || shouldShowPerpsInitializationSkeleton ? (
         <HistorySkeleton />
       ) : activeTab === 'Wallet' && shouldShowWalletEmptyState ? (
-        <EmptyState activeTab={activeTab} />
+        <ScrollView
+          contentContainerStyle={styles.emptyStateScrollContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.brandPrimary}
+              colors={[COLORS.brandPrimary]}
+            />
+          }
+        >
+          <EmptyState activeTab={activeTab} />
+        </ScrollView>
       ) : activeTab === 'Perps' && shouldShowPerpsEmptyState ? (
-        <EmptyState activeTab={activeTab} />
-      ) : activeTab === 'Perps' && (shouldShowCreateAccountButton || shouldShowDepositButton) ? (
-        <View style={styles.perpsEmptyStateContainer}>
-          <View style={styles.perpsEmptyStateContent}>
-            <GraphIcon width={64} height={64} color={'white'} style={styles.perpsEmptyStateIcon} />
-            <Text style={styles.perpsEmptyStateTitle}>
-              {shouldShowCreateAccountButton ? 'No Perps Account' : 'No Perps Balance'}
-            </Text>
-            <Text style={styles.perpsEmptyStateDescription}>
-              {shouldShowCreateAccountButton 
-                ? 'Create a perps account to start trading perpetuals and view your trade history.'
-                : 'Deposit funds to your perps account to start trading and view your trade history.'
-              }
-            </Text>
-            
-            {shouldShowCreateAccountButton && (
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={() => setShowAccountCreationDrawer(true)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.actionButtonText}>Create Perps Account</Text>
-              </TouchableOpacity>
-            )}
-            
-            {shouldShowDepositButton && (
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={() => setShowDepositModal(true)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.actionButtonText}>Deposit to Perps</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.emptyStateScrollContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.brandPrimary}
+              colors={[COLORS.brandPrimary]}
+            />
+          }
+        >
+          <EmptyState activeTab={activeTab} />
+        </ScrollView>
       ) : (
         <ActionsPage
           walletActions={walletActions}
-          perpActions={perpActions}
-          loadingActions={loading}
+          perpActions={perpActions} // Always pass perp actions - let ActionsPage handle loading states
+          loadingActions={activeTab === 'Perps' ? (loading || isDriftInitializing) : loading} // Show loading during initialization for perps
           fetchActionsError={error}
           walletAddress={walletAddress || undefined}
           externalRefreshing={refreshing}

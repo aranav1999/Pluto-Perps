@@ -186,7 +186,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // Show loading shimmer during initial fetch
   const showPositionsLoadingShimmer = activeTab === 'perps' &&
-    isLoadingPositions &&
     driftServiceReady &&
     hasDriftUserAccountFromService;
 

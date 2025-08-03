@@ -46,6 +46,7 @@ interface PnLSummaryModalProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
+  showPercentage?: boolean; // Optional prop to control percentage visibility
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -74,6 +75,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
   formatUsd,
   getProfitColor,
   getProfitPrefix,
+  showPercentage = true, // Default to true for backward compatibility
 }) => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
@@ -337,16 +339,18 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
             {/* Main PnL display */}
             <View style={styles.pnlContainer}>
               <View style={styles.pnlRow}>
-                <Text
-                  style={[
-                    styles.pnlPercentage,
-                    {
-                      color: isPositivePnL ? '#00FF87' : '#FF453A',
-                    }
-                  ]}
-                >
-                  {isPositivePnL ? '+' : ''}{(position.pnlPercentage || 0).toFixed(2)}%
-                </Text>
+                {showPercentage && (
+                  <Text
+                    style={[
+                      styles.pnlPercentage,
+                      {
+                        color: isPositivePnL ? '#00FF87' : '#FF453A',
+                      }
+                    ]}
+                  >
+                    {isPositivePnL ? '+' : ''}{(position.pnlPercentage || 0).toFixed(2)}%
+                  </Text>
+                )}
                 <Text
                   style={[
                     styles.pnlValue,
@@ -355,7 +359,10 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
                     }
                   ]}
                 >
-                  ({isPositivePnL ? '+' : ''}${Math.abs(position.pnlValue || 0).toFixed(2)})
+                  {showPercentage 
+                    ? `(${isPositivePnL ? '+' : ''}$${Math.abs(position.pnlValue || 0).toFixed(2)})` 
+                    : `${isPositivePnL ? '+' : ''}$${Math.abs(position.pnlValue || 0).toFixed(2)}`
+                  }
                 </Text>
               </View>
             </View>
@@ -426,6 +433,7 @@ export const PnLSummaryModal = React.memo(PnLSummaryModalComponent, (prevProps, 
     prevProps.position?.pnlValue === nextProps.position?.pnlValue &&
     prevProps.position?.pnlPercentage === nextProps.position?.pnlPercentage &&
     prevProps.position?.market === nextProps.position?.market &&
-    prevProps.position?.direction === nextProps.position?.direction
+    prevProps.position?.direction === nextProps.position?.direction &&
+    prevProps.showPercentage === nextProps.showPercentage
   );
 });

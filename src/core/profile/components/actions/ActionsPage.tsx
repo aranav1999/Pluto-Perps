@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import ActionDetailModal from './ActionDetailModal';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { Image } from 'react-native';
 import {
   formatSolAmount,
   truncateAddress,
@@ -21,9 +22,12 @@ import TokenImage from '@/shared/components/TokenImage';
 import COLORS from '@/assets/colors';
 import { styles } from './actions.style';
 import { format, isToday, isThisWeek, isThisMonth } from 'date-fns';
-import { TOKEN_ADDRESSES } from '@/shared/config/tokenMaps';
+import { TOKEN_ADDRESSES, getTokenImageUrl } from '@/shared/config/tokenMaps';
+import Icons from '@/assets/svgs';
 
 // Note: Grouping is now handled in the service layer, no need for local interfaces
+
+// getTokenImageUrl is now imported from tokenMaps.ts
 
 /**
  * Get display amount and symbol for an action
@@ -45,26 +49,19 @@ function getDisplayAmount(action: Action): {
     };
   }
 
-  // Handle perp orders
-  if (action.enrichedType === 'PERP_ORDER') {
-    const orderDetails = (action.enrichedData as any).orderDetails;
-    if (orderDetails) {
-      // Use filled amount if available (for executed orders), otherwise use order amount
-      const displayAmount = orderDetails.amountFilled > 0 ? orderDetails.amountFilled : orderDetails.amount;
-      const formattedAmount = displayAmount.toFixed(4);
-      
-      // Use quote amount filled for USD value if available
-      const usdValueFromFilled = orderDetails.quoteAmountFilled > 0 ? 
-        `$${orderDetails.quoteAmountFilled.toFixed(2)}` : 
-        (orderDetails.price ? `@ $${orderDetails.price.toFixed(2)}` : '');
-      
-      return {
-        amount: formattedAmount,
-        symbol: orderDetails.marketSymbol,
-        color: action.enrichedData?.direction === 'IN' ? COLORS.successGreen : COLORS.errorRed,
-        usdValue: usdValueFromFilled,
-      };
-    }
+  // Handle perp orders - use raw drift data
+  if ((action as any).drift_data) {
+    const driftData = (action as any).drift_data;
+    const baseAmount = driftData.baseAssetAmountFilled ? parseFloat(driftData.baseAssetAmountFilled) : 0;
+    const quoteAmount = driftData.quoteAssetAmountFilled ? parseFloat(driftData.quoteAssetAmountFilled) : 0;
+    const isLong = driftData.takerOrderDirection?.toLowerCase() === 'long';
+    
+    return {
+      amount: baseAmount.toFixed(4),
+      symbol: driftData.symbol?.replace('-PERP', '') || 'Unknown',
+      color: isLong ? COLORS.successGreen : COLORS.errorRed,
+      usdValue: `$${quoteAmount.toFixed(2)}`,
+    };
   }
 
   // Default values
@@ -146,21 +143,19 @@ function getActionDescription(action: Action, t: any): string {
     return t('history.groupedSwap', { intent: action.enrichedData.netIntent });
   }
 
-  // Check enriched data first
+  // Handle perp orders first - use raw drift data
+  if ((action as any).drift_data) {
+    const driftData = (action as any).drift_data;
+    const directionText = driftData.takerOrderDirection?.toLowerCase() === 'long' ? 'LONG' : 'SHORT';
+    const symbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
+    const actionType = driftData.actionExplanation || driftData.action || 'fill';
+    return `${directionText} ${actionType} - ${symbol}`;
+  }
+
+  // Check enriched data for wallet transactions
   if (action.enrichedData) {
     const { direction, counterparty } = action.enrichedData;
     const truncatedCounterparty = counterparty ? truncateAddress(counterparty) : null;
-
-    if (action.enrichedType === 'PERP_ORDER') {
-      const orderDetails = (action.enrichedData as any).orderDetails;
-      const driftData = (action as any).drift_data;
-      
-      if (orderDetails && driftData) {
-        const directionText = driftData.direction === 'long' ? 'LONG' : 'SHORT';
-        return `${directionText} ${orderDetails.type} ${orderDetails.status} - ${orderDetails.marketSymbol}`;
-      }
-      return 'Perp Order';
-    }
 
     if (action.enrichedType === 'SWAP') {
       const { swapType, inputSymbol, outputSymbol } = action.enrichedData;
@@ -233,21 +228,18 @@ function getTokenInfo(action: Action): {
   inputToken?: { address: string; symbol: string };
   outputToken?: { address: string; symbol: string };
 } {
-  // Handle PERP orders specially
-  if (action.enrichedType === 'PERP_ORDER') {
-    const orderDetails = (action.enrichedData as any)?.orderDetails;
-    if (orderDetails?.marketSymbol) {
-      // Extract base symbol from market symbol (e.g., 'SOL' from 'SOL-PERP')
-      const baseSymbol = orderDetails.marketSymbol.replace('-PERP', '');
-      const tokenAddress = getTokenAddressForSymbol(baseSymbol);
-      
-      return {
-        tokenAddress,
-        symbol: baseSymbol,
-        showTokenImage: true,
-        isSwap: false,
-      };
-    }
+  // Handle PERP orders - use raw drift data
+  if ((action as any).drift_data) {
+    const driftData = (action as any).drift_data;
+    const baseSymbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
+    const tokenAddress = getTokenAddressForSymbol(baseSymbol);
+    
+    return {
+      tokenAddress,
+      symbol: baseSymbol,
+      showTokenImage: true,
+      isSwap: false,
+    };
   }
 
   // Get token info from Birdeye data
@@ -342,92 +334,108 @@ const ActionItem: React.FC<{
   const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
     !isGroupedTransaction && direction === 'OUT' ? '- ' : '';
 
-  // Special handling for PERP orders
-  const isPerpOrder = action.enrichedType === 'PERP_ORDER';
-  const orderDetails = isPerpOrder ? (action.enrichedData as any)?.orderDetails : null;
-  const driftData = isPerpOrder ? (action as any)?.drift_data : null;
+  // Special handling for PERP orders - use raw drift data
+  const isPerpOrder = !!(action as any).drift_data;
+  const driftData = isPerpOrder ? (action as any).drift_data : null;
 
-  if (isPerpOrder && orderDetails && driftData) {
-    // Enhanced PERP order card
-    const directionText = driftData.direction?.toLowerCase() === 'long' ? 'LONG' : 'SHORT';
-    const directionColor = driftData.direction?.toLowerCase() === 'long' ? COLORS.successGreen : COLORS.errorRed;
-    const status = orderDetails.lastActionStatus || orderDetails.status || 'unknown';
-    const statusColor = status === 'filled' ? COLORS.successGreen : 
-                       status === 'cancelled' ? COLORS.errorRed : COLORS.greyMid;
+  if (isPerpOrder && driftData) {
+    // New simplified PERP order card design using raw Drift data
+    const directionText = driftData.takerOrderDirection?.toLowerCase() === 'long' ? 'SHORT' : 'LONG';
+    const isLong = driftData.takerOrderDirection?.toLowerCase() === 'short';
+    const directionColor = isLong ? COLORS.successGreen : COLORS.errorRed;
     
-    // Remove PnL calculation since we're showing status instead
+    // Extract base symbol from market symbol (e.g., 'SOL' from 'SOL-PERP')
+    const baseSymbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
+    
+    // Get token image URL
+    const tokenImageUri = getTokenImageUrl(baseSymbol);
+    
+    // Get appropriate arrow icon
+    const ArrowIcon = isLong ? Icons.LongArrow : Icons.ShortArrow;
+    
+    // Calculate size display using real Drift amounts
+    const quoteAssetAmountFilled = driftData?.quoteAssetAmountFilled || 0;
+    const baseAssetAmountFilled = driftData?.baseAssetAmountFilled || 0;
+    const usdAmount = `$${parseFloat(quoteAssetAmountFilled).toFixed(2)}`;
+    const solAmount = `${parseFloat(baseAssetAmountFilled).toFixed(2)}${baseSymbol}`;
+    
+    let pnlAmount = 0;
+    
+    // Calculate PnL from raw Drift data
+    if (driftData?.quoteAssetAmountFilled && 
+        driftData?.takerExistingQuoteEntryAmount !== undefined && 
+        driftData?.userFee) {
+      
+      const quoteAmountFilled = parseFloat(driftData.quoteAssetAmountFilled);
+      const existingQuoteEntry = parseFloat(driftData.takerExistingQuoteEntryAmount);
+      const userFee = parseFloat(driftData.userFee);
+      
+      pnlAmount = isLong ? quoteAmountFilled - existingQuoteEntry - userFee : existingQuoteEntry - quoteAmountFilled - userFee;
+    }
+    
+    const pnlColor = pnlAmount >= 0 ? COLORS.successGreen : COLORS.errorRed;
+    const pnlPrefix = pnlAmount >= 0 ? '+' : '';
+    const pnlDisplay = `${pnlPrefix}$${pnlAmount.toFixed(2)}`;
+
+    // Add calculated PnL to action for use in ActionDetailModal
+    (action as any).calculatedPnL = {
+      amount: pnlAmount,
+      color: pnlColor,
+      prefix: pnlPrefix,
+      display: pnlDisplay
+    };
 
     return (
-      <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.perpCard}>
-        <View style={styles.perpCardHeader}>
-          <View style={styles.perpCardLeft}>
-            <View style={styles.perpOrderTypeContainer}>
-              <Text style={[styles.perpOrderDirection, { color: directionColor }]}>
-                {directionText}
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.newPerpCard}>
+        {/* Top Row: Token Image + Direction + Symbol + Time */}
+        <View style={styles.newPerpCardHeader}>
+          <View style={styles.newPerpCardLeft}>
+            <View style={styles.newPerpDirectionContainer}>
+              {/* Token Image */}
+              <View style={styles.newPerpTokenImageContainer}>
+                {tokenImageUri ? (
+                  <Image
+                    source={{ uri: tokenImageUri }}
+                    style={styles.newPerpTokenImage}
+                  />
+                ) : (
+                  <View style={styles.newPerpTokenImagePlaceholder}>
+                    <Text style={styles.newPerpTokenImageText}>
+                      {baseSymbol.charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              
+              {/* Direction Text */}
+              <Text style={styles.newPerpDirection}>
+                {baseSymbol} {directionText}
               </Text>
-              <Text style={styles.perpOrderType}>
-                {orderDetails.type || 'Market'}
-              </Text>
+              
+              {/* Arrow Icon */}
+              <ArrowIcon width={16} height={16} color={directionColor} />
             </View>
-            <Text style={styles.perpMarketSymbol}>
-              {orderDetails.marketSymbol || 'Unknown'}
-            </Text>
           </View>
-          
-          <View style={styles.perpCardRight}>
-            <Text style={styles.perpTimeAgo}>
-              {timeAgo}
-            </Text>
-          </View>
+          <Text style={styles.newPerpTime}>
+            {timeAgo}
+          </Text>
         </View>
 
-        <View style={styles.perpCardContent}>
-          <View style={styles.perpCardRow}>
-            <View style={styles.perpCardField}>
-              <Text style={styles.perpFieldLabel}>Size</Text>
-              <Text style={styles.perpFieldValue}>
-                {orderDetails.amountFilled > 0 ? 
-                  `${orderDetails.amountFilled.toFixed(4)} ${symbol}` : 
-                  `${orderDetails.amount.toFixed(4)} ${symbol}`
-                }
-              </Text>
-            </View>
-            
-            <View style={styles.perpCardField}>
-              <Text style={styles.perpFieldLabel}>Price</Text>
-              <Text style={styles.perpFieldValue}>
-                {orderDetails.price ? `$${orderDetails.price.toFixed(2)}` : '-'}
-              </Text>
+        {/* Bottom Row: Size + Net PnL */}
+        <View style={styles.newPerpCardContent}>
+          <View style={styles.newPerpSizeContainer}>
+            <Text style={styles.newPerpSizeLabel}>Size</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={styles.newPerpSizeValue}>{usdAmount}</Text>
+              <Text style={styles.newPerpSizeValueSmall}>({solAmount})</Text>
             </View>
           </View>
-
-          <View style={styles.perpCardRow}>
-            <View style={styles.perpCardField}>
-              <Text style={styles.perpFieldLabel}>Value</Text>
-              <Text style={styles.perpFieldValue}>
-                {usdValue || (orderDetails.quoteAmountFilled ? `$${orderDetails.quoteAmountFilled.toFixed(2)}` : '-')}
-              </Text>
-            </View>
-            
-            <View style={styles.perpCardField}>
-              <Text style={styles.perpFieldLabel}>Status</Text>
-              <Text style={[styles.perpFieldValue, { color: statusColor }]}>
-                {status.charAt(0).toUpperCase() + status.slice(1)}
-              </Text>
-            </View>
+          <View style={styles.newPerpPnlContainer}>
+            <Text style={styles.newPerpPnlLabel}>Net PnL</Text>
+            <Text style={[styles.newPerpPnlValue, { color: pnlColor }]}>
+              {pnlDisplay}
+            </Text>
           </View>
-        </View>
-
-        {/* Token Image */}
-        <View style={styles.perpTokenImage}>
-          {showTokenImage && (
-            <TokenImage
-              tokenAddress={tokenAddress}
-              symbol={displaySymbol}
-              size={24}
-              style={styles.tokenImageSmall}
-            />
-          )}
         </View>
       </TouchableOpacity>
     );
@@ -668,8 +676,32 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
     );
   }
 
-  // Empty state
+  // Empty state - only show for Wallet tab, not for Perps tab
   if (!finalActions || finalActions.length === 0) {
+    if (filterTab === 'Perps') {
+      // For Perps tab, show empty SectionList instead of empty state
+      return (
+        <View style={styles.container}>
+          <SectionList
+            sections={[]}
+            keyExtractor={() => 'empty'}
+            renderItem={() => null}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={currentRefreshingState}
+                onRefresh={handleRefresh}
+                colors={[COLORS.brandBlue]}
+                tintColor={COLORS.brandBlue}
+              />
+            }
+          />
+        </View>
+      );
+    }
+    
+    // Show empty state only for Wallet tab
     return (
       <View style={styles.centered}>
         <View style={styles.emptyStateIcon}>

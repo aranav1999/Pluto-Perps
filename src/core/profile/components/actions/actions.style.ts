@@ -21,20 +21,19 @@ export const styles = StyleSheet.create({
   // Section header styles for transaction groups
   sectionHeader: {
     backgroundColor: COLORS.background,
-    paddingVertical: 12,
+    paddingVertical: 4,
     paddingHorizontal: 8,
-    marginTop: 12,
+    marginTop: 32,
     marginBottom: 4,
     borderRadius: 8,
     marginHorizontal: 2,
   },
   sectionHeaderText: {
     fontFamily: TYPOGRAPHY.fontFamily,
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: '700',
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: '500',
     letterSpacing: TYPOGRAPHY.letterSpacing,
-    color: COLORS.brandPrimary,
-    textTransform: 'uppercase',
+    color: COLORS.greyBorder,
   },
   emptyStateIcon: {
     width: 56,
@@ -403,5 +402,124 @@ export const styles = StyleSheet.create({
   tokenImageSmall: {
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
+  },
+
+  // New simplified PERP card styles
+  newPerpCard: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    marginVertical: 4,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    ...Platform.select({
+      ios: {
+        shadowColor: 'rgba(0,0,0,0.1)',
+        shadowOffset: {width: 0, height: 2},
+        shadowOpacity: 1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  newPerpCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  newPerpCardLeft: {
+    flex: 1,
+  },
+  newPerpDirectionContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  newPerpTokenImageContainer: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: COLORS.borderDarkColor,
+  },
+  newPerpTokenImage: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+  },
+  newPerpTokenImagePlaceholder: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.brandPrimary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  newPerpTokenImageText: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.white,
+  },
+  newPerpDirection: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: '600',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    color: COLORS.white, // White text as requested
+  },
+  newPerpTime: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.sm,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+  },
+  newPerpCardContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  newPerpSizeContainer: {
+    flex: 1,
+  },
+  newPerpSizeLabel: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  newPerpSizeValue: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.md,
+    color: COLORS.white,
+    fontWeight: '600',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
+  newPerpSizeValueSmall: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
+  newPerpPnlContainer: {
+    alignItems: 'flex-end',
+  },
+  newPerpPnlLabel: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  newPerpPnlValue: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: '600',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
   },
 }); 

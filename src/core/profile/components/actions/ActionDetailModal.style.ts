@@ -18,7 +18,7 @@ export const styles = StyleSheet.create({
     paddingBottom: 34, // Safe area for home indicator
     minHeight: '40%',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -8 },
+    shadowOffset: {width: 0, height: -8},
     shadowOpacity: 0.25,
     shadowRadius: 24,
     elevation: 24,
@@ -41,8 +41,6 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
     position: 'relative',
   },
   closeButton: {
@@ -53,7 +51,7 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.lighterBackground,
   },
   headerTitle: {
-    fontSize: TYPOGRAPHY.size.lg,
+    fontSize: TYPOGRAPHY.size.xxl,
     fontWeight: '700',
     fontFamily: TYPOGRAPHY.fontFamily,
     letterSpacing: TYPOGRAPHY.letterSpacing,
@@ -489,134 +487,118 @@ export const styles = StyleSheet.create({
   copyIcon: {
     marginLeft: 4,
   },
-  // Perp Order Styles
-  perpOrderSection: {
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
-    padding: 16,
+  // New Perp Transaction Styles
+  perpTransactionContainer: {
+    backgroundColor: COLORS.slightlyLighterBackground,
+    borderRadius: 16,
+    padding: 20,
     marginBottom: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  perpSummaryCard: {
-    backgroundColor: COLORS.darkerBackground,
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
-  perpSummaryHeader: {
+  marketSection: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 24,
   },
-  perpDirectionContainer: {
+  marketLabel: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontFamily: TYPOGRAPHY.fontFamily,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+  },
+  marketInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  perpDirection: {
+  marketIconContainer: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.brandPrimary + '20',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  marketTokenImage: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+  },
+
+  marketSymbol: {
     fontSize: TYPOGRAPHY.size.md,
-    fontWeight: '800',
-    fontFamily: TYPOGRAPHY.fontFamily,
-    letterSpacing: 0.5,
-  },
-  perpOrderType: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontFamily: TYPOGRAPHY.fontFamily,
-    color: COLORS.greyMid,
-    fontWeight: '600',
-    backgroundColor: COLORS.lighterBackground,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  perpStatusContainer: {
-    alignItems: 'flex-end',
-  },
-  perpStatus: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: '700',
-    fontFamily: TYPOGRAPHY.fontFamily,
-    letterSpacing: TYPOGRAPHY.letterSpacing,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  perpMarketInfo: {
-    alignItems: 'flex-start',
-  },
-  perpMarketSymbol: {
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: '700',
     fontFamily: TYPOGRAPHY.fontFamily,
     color: COLORS.white,
-    letterSpacing: TYPOGRAPHY.letterSpacing,
+    fontWeight: '700',
   },
-  perpDetailsGrid: {
-    gap: 12,
-  },
-  perpDetailRow: {
+  perpDetailSection: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-    width: '100%',
-    maxWidth: '100%',
+    alignItems: 'flex-start',
+    marginBottom: 16,
   },
-  perpDetailLabel: {
-    fontSize: TYPOGRAPHY.size.sm,
+  perpLabel: {
+    fontSize: TYPOGRAPHY.size.md,
     fontFamily: TYPOGRAPHY.fontFamily,
     color: COLORS.greyMid,
     fontWeight: '500',
-    letterSpacing: TYPOGRAPHY.letterSpacing,
+    flex: 1,
   },
-  perpDetailValue: {
-    fontSize: TYPOGRAPHY.size.sm,
+  perpPrimaryValue: {
+    fontSize: TYPOGRAPHY.size.md,
     fontFamily: TYPOGRAPHY.fontFamily,
     color: COLORS.white,
     fontWeight: '600',
-    letterSpacing: TYPOGRAPHY.letterSpacing,
     textAlign: 'right',
-    flex: 1,
-    marginLeft: 16,
-    flexShrink: 1, // Allow text to shrink if needed
-    maxWidth: '70%', // Ensure it doesn't take up more than 70% of available space
   },
-  perpValueContainer: {
-    alignItems: 'flex-end',
-    flex: 1,
-    marginLeft: 16,
-  },
-  perpFillPercentage: {
-    fontSize: TYPOGRAPHY.size.xs,
+  perpSecondaryValue: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontFamily: TYPOGRAPHY.fontFamily,
     color: COLORS.greyMid,
-    fontWeight: '500',
+    fontWeight: '400',
+    textAlign: 'right',
     marginTop: 2,
   },
-  perpFlagsContainer: {
+  perpValueColumn: {
+    alignItems: 'flex-end',
+    flex: 1,
+  },
+  positionContainer: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: 6,
-    marginTop: 8,
-    marginBottom: 4,
   },
-  perpFlag: {
-    backgroundColor: COLORS.brandPrimary + '20',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  positionIconContainer: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  sharePnlButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    marginTop: 20,
     borderWidth: 1,
-    borderColor: COLORS.brandPrimary + '40',
+    borderColor: 'rgba(255,255,255,0.1)',
+    gap: 8,
   },
-  perpFlagText: {
-    fontSize: TYPOGRAPHY.size.xs,
+  shareIcon: {
+    marginRight: 4,
+  },
+  sharePnlText: {
+    fontSize: TYPOGRAPHY.size.md,
     fontFamily: TYPOGRAPHY.fontFamily,
-    color: COLORS.brandPrimary,
+    color: COLORS.white,
     fontWeight: '600',
-    letterSpacing: 0.3,
   },
 }); 

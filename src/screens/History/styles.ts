@@ -170,4 +170,11 @@ export const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.bold,
     textAlign: 'center',
   },
+  emptyStateScrollContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
+  },
 });

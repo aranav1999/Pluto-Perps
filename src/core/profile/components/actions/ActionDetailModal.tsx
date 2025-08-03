@@ -10,6 +10,7 @@ import {
   Animated,
   TouchableWithoutFeedback,
   Dimensions,
+  Image,
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Clipboard from 'expo-clipboard';
@@ -20,6 +21,9 @@ import TokenImage from '@/shared/components/TokenImage';
 import { getTransactionTokenInfo } from '@/shared/services/birdeyeBulkTokenService';
 import { styles } from './ActionDetailModal.style';
 import COLORS from '../../../../assets/colors';
+import Icons from '@/assets/svgs';
+import { getTokenImageUrl } from '@/shared/config/tokenMaps';
+import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -70,6 +74,26 @@ function formatDate(timestamp: number): string {
 }
 
 /**
+ * Format date for perp transactions in a more readable manner.
+ */
+function formatPerpDate(timestamp: number): string {
+  // Handle both seconds and milliseconds timestamps
+  const timestampMs = timestamp > 1e12 ? timestamp : timestamp * 1000;
+  const date = new Date(timestampMs);
+  
+  const options: Intl.DateTimeFormatOptions = {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  };
+  
+  return date.toLocaleDateString('en-US', options);
+}
+
+/**
  * Truncate address for display
  */
 function truncateAddress(address: string): string {
@@ -92,6 +116,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
   const [bulkTokenInfo, setBulkTokenInfo] = useState<Map<string, any>>(new Map());
   const [loadingTokenInfo, setLoadingTokenInfo] = useState(false);
+  const [showPnLModal, setShowPnLModal] = useState(false);
 
   // Animation values for drag gesture
   const translateY = useRef(new Animated.Value(0)).current;
@@ -106,7 +131,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const isGroupedTransaction = action.enrichedData?.isGroupedTransaction;
   const isTransfer = action.enrichedType === 'TRANSFER' || action.tx_type === 'transfer';
   const isSwap = action.enrichedType === 'SWAP' || action.tx_type === 'swap';
-  const isPerpOrder = action.enrichedType === 'PERP_ORDER' || action.type === 'perp_order';
+  const isPerpOrder = action.enrichedType === 'PERP_ORDER' || action.type === 'perp_order' || !!(action as any).drift_data;
 
   // Determine the action type
   let actionType = action.enrichedType || action.transactionType || action.type || t('history.transaction');
@@ -144,22 +169,22 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
 
   // Extract transaction details for swaps, transfers, and perp orders
   const transactionDetails = useMemo(() => {
-    if (isPerpOrder && action.enrichedData) {
+    if (isPerpOrder && ((action as any).drift_data || action.enrichedData)) {
       // Handle PERP order transactions
-      const orderDetails = action.enrichedData.orderDetails || {};
-      const driftData = action.drift_data || {};
+      const driftData = (action as any).drift_data || {};
+      const orderDetails = action.enrichedData?.orderDetails || {};
       
       return {
         isPerpOrder: true,
-        direction: action.enrichedData.direction,
+        direction: driftData.takerOrderDirection || action.enrichedData?.direction,
         orderInfo: {
-          type: orderDetails.type || driftData.orderType || 'Unknown',
-          status: orderDetails.status || driftData.status || 'Unknown', 
-          direction: driftData.direction || 'unknown',
-          amount: orderDetails.amount || 0,
-          amountFilled: orderDetails.amountFilled || 0,
-          price: orderDetails.price || 0,
-          marketSymbol: orderDetails.marketSymbol || 'Unknown',
+          type: driftData.orderType || orderDetails.type || 'Unknown',
+          status: driftData.status || orderDetails.status || 'Unknown', 
+          direction: driftData.takerOrderDirection?.toLowerCase() || driftData.direction || 'unknown',
+          amount: driftData.baseAssetAmountFilled || orderDetails.amount || 0,
+          amountFilled: driftData.baseAssetAmountFilled || orderDetails.amountFilled || 0,
+          price: driftData.price || orderDetails.price || 0,
+          marketSymbol: driftData.symbol?.replace('-PERP', '') || orderDetails.marketSymbol || 'Unknown',
           marketIndex: driftData.marketIndex,
           orderId: driftData.orderId,
           userOrderId: driftData.userOrderId,
@@ -389,6 +414,76 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     );
   };
 
+  // Helper functions for PnL modal
+  const formatUsd = (value: number): string => {
+    return `$${Math.abs(value).toFixed(2)}`;
+  };
+
+  const getProfitColor = (value: number): string => {
+    return value >= 0 ? COLORS.successGreen : COLORS.errorRed;
+  };
+
+  const getProfitPrefix = (value: number): string => {
+    return value >= 0 ? '+' : '';
+  };
+
+  // Create position data for PnL modal from perp transaction
+  const createPositionFromPerpData = () => {
+    if (!isPerpOrder || !transactionDetails?.orderInfo) return null;
+
+    const driftData = (action as any).drift_data || {};
+    const orderInfo = transactionDetails.orderInfo;
+    
+    // Extract PnL data
+    const calculatedPnL = (action as any).calculatedPnL;
+    const pnlValue = calculatedPnL?.amount || (action as any).pnl || driftData.pnl || 0;
+    const pnlPercentage = (action as any).pnlPercentage || driftData.pnlPercentage || 0;
+    
+    // Calculate entry and current prices
+    const baseAmount = typeof driftData.baseAssetAmountFilled === 'number' 
+      ? driftData.baseAssetAmountFilled 
+      : parseFloat(driftData.baseAssetAmountFilled) || 0;
+    
+    const entryQuoteAmount = typeof driftData.takerExistingQuoteEntryAmount === 'number'
+      ? driftData.takerExistingQuoteEntryAmount
+      : parseFloat(driftData.takerExistingQuoteEntryAmount) || 0;
+    
+    const exitQuoteAmount = typeof driftData.quoteAssetAmountFilled === 'number'
+      ? driftData.quoteAssetAmountFilled
+      : parseFloat(driftData.quoteAssetAmountFilled) || 0;
+
+    const entryPrice = baseAmount > 0 && entryQuoteAmount > 0 
+      ? entryQuoteAmount / baseAmount 
+      : orderInfo.price || 0;
+    
+    const currentPrice = baseAmount > 0 && exitQuoteAmount > 0 
+      ? exitQuoteAmount / baseAmount 
+      : orderInfo.price || 0;
+
+    return {
+      marketIndex: orderInfo.marketIndex || 0,
+      market: orderInfo.marketSymbol || 'SOL',
+      direction: (orderInfo.direction?.toUpperCase() || 'LONG') as 'LONG' | 'SHORT',
+      leverage: 1, // Default value as it's not available in the data
+      collateral: entryQuoteAmount || 0,
+      entryPrice,
+      currentPrice,
+      pnlValue,
+      pnlPercentage,
+      takeProfitPrice: null,
+      stopLossPrice: null,
+      liquidationPrice: 0, // Not available in current data
+      baseAssetAmount: baseAmount,
+      notionalValue: entryQuoteAmount || 0,
+    };
+  };
+
+  const handleSharePnL = () => {
+    if (isPerpOrder) {
+      setShowPnLModal(true);
+    }
+  };
+
   return (
     <Modal visible={visible} animationType="fade" transparent>
       <View style={styles.overlay}>
@@ -399,293 +494,416 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
         <PanGestureHandler
           ref={gestureRef}
           onGestureEvent={onGestureEvent}
-          onHandlerStateChange={onHandlerStateChange}
-        >
+          onHandlerStateChange={onHandlerStateChange}>
           <Animated.View
             style={[
               styles.modalContainer,
               {
                 maxHeight,
-                transform: [{ translateY }],
-              }
-            ]}
-          >
+                transform: [{translateY}],
+              },
+            ]}>
             {/* Draggable Handle */}
             <View style={styles.handleBar} />
 
             {/* Header */}
             <View style={styles.header}>
-              <Text style={styles.headerTitle}>{t('actionDetail.title')}</Text>
+              <Text style={styles.headerTitle}>
+                {isPerpOrder ? 'Perps Transaction' : t('actionDetail.title')}
+              </Text>
             </View>
 
             <ScrollView
-              style={[styles.content, { maxHeight: maxHeight - 100 }]} // Fixed height to prevent cut-off
-              contentContainerStyle={{ paddingBottom: 40 }} // Add bottom padding
+              style={[styles.content, {maxHeight: maxHeight - 100}]} // Fixed height to prevent cut-off
+              contentContainerStyle={{paddingBottom: 40}} // Add bottom padding
               showsVerticalScrollIndicator={false}>
-              {/* Transaction Type Banner */}
-              <View
-                style={[
-                  styles.typeBanner,
-                  { backgroundColor: `${accentColor}20` },
-                ]}>
+              {/* Transaction Type Banner - Skip for perp orders */}
+              {!isPerpOrder && (
                 <View
                   style={[
-                    styles.iconContainer,
-                    { backgroundColor: `${accentColor}40` },
+                    styles.typeBanner,
+                    {backgroundColor: `${accentColor}20`},
                   ]}>
-                  <FontAwesome5
-                    name={
-                      actionType.toLowerCase().includes('transfer')
-                        ? 'exchange-alt'
-                        : actionType.toLowerCase().includes('swap')
+                  <View
+                    style={[
+                      styles.iconContainer,
+                      {backgroundColor: `${accentColor}40`},
+                    ]}>
+                    <FontAwesome5
+                      name={
+                        actionType.toLowerCase().includes('transfer')
+                          ? 'exchange-alt'
+                          : actionType.toLowerCase().includes('swap')
                           ? 'sync-alt'
                           : 'receipt'
-                    }
-                    size={16}
-                    color={accentColor}
-                  />
+                      }
+                      size={16}
+                      color={accentColor}
+                    />
+                  </View>
+                  <View style={styles.typeInfo}>
+                    <Text style={[styles.typeTitle, {color: accentColor}]}>
+                      {actionType}
+                    </Text>
+                    <Text style={styles.dateText}>{date}</Text>
+                  </View>
                 </View>
-                <View style={styles.typeInfo}>
-                  <Text style={[styles.typeTitle, { color: accentColor }]}>
-                    {actionType}
-                  </Text>
-                  <Text style={styles.dateText}>{date}</Text>
-                </View>
-              </View>
+              )}
 
               {/* Transfer Details */}
-              {transactionDetails?.isTransfer && transactionDetails.transferInfo && (
-                <View style={styles.transactionSection}>
-                  <View style={styles.swapFlowContainer}>
-                    <View style={styles.tokenSection}>
-                      <View style={styles.tokenHeader}>
-                        <TokenImage
-                          tokenAddress={transactionDetails.transferInfo.address}
-                          symbol={transactionDetails.transferInfo.symbol}
-                          size={32}
-                        />
-                        <View style={styles.tokenInfo}>
-                          <Text style={styles.tokenSymbol}>
-                            {transactionDetails.transferInfo.symbol}
-                          </Text>
-                          <Text style={[
-                            styles.tokenAction,
-                            {
-                              color: transactionDetails.direction === 'IN'
-                                ? COLORS.brandPrimary
-                                : COLORS.errorRed
+              {transactionDetails?.isTransfer &&
+                transactionDetails.transferInfo && (
+                  <View style={styles.transactionSection}>
+                    <View style={styles.swapFlowContainer}>
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={
+                              transactionDetails.transferInfo.address
                             }
-                          ]}>
-                            {transactionDetails.direction === 'IN' ? t('actionDetail.received') : t('history.sent')}
+                            symbol={transactionDetails.transferInfo.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.transferInfo.symbol}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.tokenAction,
+                                {
+                                  color:
+                                    transactionDetails.direction === 'IN'
+                                      ? COLORS.brandPrimary
+                                      : COLORS.errorRed,
+                                },
+                              ]}>
+                              {transactionDetails.direction === 'IN'
+                                ? t('actionDetail.received')
+                                : t('history.sent')}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.tokenAmounts}>
+                          <Text
+                            style={[
+                              styles.tokenAmount,
+                              {
+                                color:
+                                  transactionDetails.direction === 'IN'
+                                    ? COLORS.brandPrimary
+                                    : COLORS.errorRed,
+                              },
+                            ]}>
+                            {`${
+                              transactionDetails.direction === 'IN' ? '+' : '-'
+                            }${transactionDetails.transferInfo.amount.toFixed(
+                              4,
+                            )}`}
+                          </Text>
+                          {transactionDetails.transferInfo.usdValue > 0 && (
+                            <Text style={styles.tokenUsdValue}>
+                              {`$${transactionDetails.transferInfo.usdValue.toFixed(
+                                2,
+                              )}`}
+                            </Text>
+                          )}
+                          <Text style={styles.tokenPrice}>
+                            {transactionDetails.transferInfo.transferType ===
+                            'SOL'
+                              ? t('actionDetail.solTransfer')
+                              : t('actionDetail.tokenTransfer')}
                           </Text>
                         </View>
                       </View>
-                      <View style={styles.tokenAmounts}>
-                        <Text style={[
-                          styles.tokenAmount,
-                          {
-                            color: transactionDetails.direction === 'IN'
-                              ? COLORS.brandPrimary
-                              : COLORS.errorRed
-                          }
-                        ]}>
-                          {`${transactionDetails.direction === 'IN' ? '+' : '-'}${transactionDetails.transferInfo.amount.toFixed(4)}`}
-                        </Text>
-                        {transactionDetails.transferInfo.usdValue > 0 && (
-                          <Text style={styles.tokenUsdValue}>
-                            {`$${transactionDetails.transferInfo.usdValue.toFixed(2)}`}
-                          </Text>
-                        )}
-                        <Text style={styles.tokenPrice}>
-                          {transactionDetails.transferInfo.transferType === 'SOL' ? t('actionDetail.solTransfer') : t('actionDetail.tokenTransfer')}
-                        </Text>
-                      </View>
                     </View>
-                  </View>
 
-                  {/* Transfer Address Information */}
-                  {(transactionDetails.fromAddress || transactionDetails.toAddress) && (
-                    <View style={styles.dexSection}>
-                      <Text style={styles.sectionSubtitle}>{t('actionDetail.transferDetails')}</Text>
-                      <View style={styles.dexInfoContainer}>
-                        {transactionDetails.fromAddress && (
-                          <View style={styles.dexInfoRow}>
-                            <Text style={styles.dexLabel}>{t('actionDetail.from')}</Text>
-                            <TouchableOpacity
-                              onPress={() => copyToClipboard(transactionDetails.fromAddress, 'from')}
-                              style={styles.addressContainer}
-                            >
-                              <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
-                                {transactionDetails.fromAddress === walletAddress
-                                  ? `${truncateAddress(transactionDetails.fromAddress)} ${t('actionDetail.you')}`
-                                  : truncateAddress(transactionDetails.fromAddress)
-                                }
+                    {/* Transfer Address Information */}
+                    {(transactionDetails.fromAddress ||
+                      transactionDetails.toAddress) && (
+                      <View style={styles.dexSection}>
+                        <Text style={styles.sectionSubtitle}>
+                          {t('actionDetail.transferDetails')}
+                        </Text>
+                        <View style={styles.dexInfoContainer}>
+                          {transactionDetails.fromAddress && (
+                            <View style={styles.dexInfoRow}>
+                              <Text style={styles.dexLabel}>
+                                {t('actionDetail.from')}
                               </Text>
-                              <FontAwesome5
-                                name={copiedAddress === 'from' ? 'check' : 'copy'}
-                                size={12}
-                                color={copiedAddress === 'from' ? '#4caf50' : COLORS.brandBlue}
-                                style={styles.copyIcon}
-                              />
-                            </TouchableOpacity>
-                          </View>
-                        )}
-                        {transactionDetails.toAddress && (
-                          <View style={styles.dexInfoRow}>
-                            <Text style={styles.dexLabel}>{t('actionDetail.to')}</Text>
-                            <TouchableOpacity
-                              onPress={() => copyToClipboard(transactionDetails.toAddress, 'to')}
-                              style={styles.addressContainer}
-                            >
-                              <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
-                                {transactionDetails.toAddress === walletAddress
-                                  ? `${truncateAddress(transactionDetails.toAddress)} ${t('actionDetail.you')}`
-                                  : truncateAddress(transactionDetails.toAddress)
+                              <TouchableOpacity
+                                onPress={() =>
+                                  copyToClipboard(
+                                    transactionDetails.fromAddress,
+                                    'from',
+                                  )
                                 }
+                                style={styles.addressContainer}>
+                                <Text
+                                  style={[
+                                    styles.dexValue,
+                                    {color: COLORS.brandBlue},
+                                  ]}>
+                                  {transactionDetails.fromAddress ===
+                                  walletAddress
+                                    ? `${truncateAddress(
+                                        transactionDetails.fromAddress,
+                                      )} ${t('actionDetail.you')}`
+                                    : truncateAddress(
+                                        transactionDetails.fromAddress,
+                                      )}
+                                </Text>
+                                <FontAwesome5
+                                  name={
+                                    copiedAddress === 'from' ? 'check' : 'copy'
+                                  }
+                                  size={12}
+                                  color={
+                                    copiedAddress === 'from'
+                                      ? '#4caf50'
+                                      : COLORS.brandBlue
+                                  }
+                                  style={styles.copyIcon}
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                          {transactionDetails.toAddress && (
+                            <View style={styles.dexInfoRow}>
+                              <Text style={styles.dexLabel}>
+                                {t('actionDetail.to')}
                               </Text>
-                              <FontAwesome5
-                                name={copiedAddress === 'to' ? 'check' : 'copy'}
-                                size={12}
-                                color={copiedAddress === 'to' ? '#4caf50' : COLORS.brandBlue}
-                                style={styles.copyIcon}
-                              />
-                            </TouchableOpacity>
-                          </View>
-                        )}
+                              <TouchableOpacity
+                                onPress={() =>
+                                  copyToClipboard(
+                                    transactionDetails.toAddress,
+                                    'to',
+                                  )
+                                }
+                                style={styles.addressContainer}>
+                                <Text
+                                  style={[
+                                    styles.dexValue,
+                                    {color: COLORS.brandBlue},
+                                  ]}>
+                                  {transactionDetails.toAddress ===
+                                  walletAddress
+                                    ? `${truncateAddress(
+                                        transactionDetails.toAddress,
+                                      )} ${t('actionDetail.you')}`
+                                    : truncateAddress(
+                                        transactionDetails.toAddress,
+                                      )}
+                                </Text>
+                                <FontAwesome5
+                                  name={
+                                    copiedAddress === 'to' ? 'check' : 'copy'
+                                  }
+                                  size={12}
+                                  color={
+                                    copiedAddress === 'to'
+                                      ? '#4caf50'
+                                      : COLORS.brandBlue
+                                  }
+                                  style={styles.copyIcon}
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  )}
-                </View>
-              )}
+                    )}
+                  </View>
+                )}
 
               {/* Swap Details */}
-              {transactionDetails && !transactionDetails.isTransfer && transactionDetails.inputToken && transactionDetails.outputToken && (
-                <View style={styles.transactionSection}>
-                  {/* Swap Flow Visual */}
-                  <View style={styles.swapFlowContainer}>
-                    <View style={styles.tokenSection}>
-                      <View style={styles.tokenHeader}>
-                        <TokenImage
-                          tokenAddress={transactionDetails.inputToken.address}
-                          symbol={transactionDetails.inputToken.symbol}
-                          size={32}
-                        />
-                        <View style={styles.tokenInfo}>
-                          <Text style={styles.tokenSymbol}>
-                            {transactionDetails.inputToken.symbol}
-                          </Text>
-                          <Text style={styles.tokenAction}>{t('actionDetail.paid')}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.tokenAmounts}>
-                        <Text style={styles.tokenAmount}>
-                          {(transactionDetails.inputToken.amount || 0).toFixed(4)}
-                        </Text>
-                        <Text style={styles.tokenUsdValue}>
-                          {`$${(transactionDetails.inputToken.usdValue || 0).toFixed(2)}`}
-                        </Text>
-                        <Text style={styles.tokenPrice}>
-                          {`@ $${(transactionDetails.inputToken.price || 0).toFixed(6)}`}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.swapArrowContainer}>
-                      <FontAwesome5
-                        name="arrow-right"
-                        size={16}
-                        color={COLORS.brandPrimary}
-                      />
-                    </View>
-
-                    <View style={styles.tokenSection}>
-                      <View style={styles.tokenHeader}>
-                        <TokenImage
-                          tokenAddress={transactionDetails.outputToken.address}
-                          symbol={transactionDetails.outputToken.symbol}
-                          size={32}
-                        />
-                        <View style={styles.tokenInfo}>
-                          <Text style={styles.tokenSymbol}>
-                            {transactionDetails.outputToken.symbol}
-                          </Text>
-                          <Text style={[styles.tokenAction, { color: COLORS.brandPrimary }]}>
-                            {t('actionDetail.received')}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={styles.tokenAmounts}>
-                        <Text style={[styles.tokenAmount, { color: COLORS.brandPrimary }]}>
-                          {(transactionDetails.outputToken.amount || 0).toFixed(4)}
-                        </Text>
-                        <Text style={styles.tokenUsdValue}>
-                          {`$${(transactionDetails.outputToken.usdValue || 0).toFixed(2)}`}
-                        </Text>
-                        <Text style={styles.tokenPrice}>
-                          {`@ $${(transactionDetails.outputToken.price || 0).toFixed(6)}`}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* DEX Information for Swaps */}
-                  <View style={styles.dexSection}>
-                    <Text style={styles.sectionSubtitle}>{t('actionDetail.exchangeInformation')}</Text>
-                    <View style={styles.dexInfoContainer}>
-                      <View style={styles.dexInfoRow}>
-                        <Text style={styles.dexLabel}>{t('actionDetail.source')}</Text>
-                        <Text style={styles.dexValue}>
-                          {transactionDetails.dexInfo.sourceName || t('actionDetail.directSwap')}
-                        </Text>
-                      </View>
-                      {transactionDetails.dexInfo.poolAddress && (
-                        <View style={styles.dexInfoRow}>
-                          <Text style={styles.dexLabel}>{t('actionDetail.poolAddress')}</Text>
-                          <TouchableOpacity
-                            onPress={() => copyToClipboard(transactionDetails.dexInfo.poolAddress, 'pool')}
-                            style={styles.addressContainer}
-                          >
-                            <Text style={[styles.dexValue, { color: COLORS.brandBlue }]}>
-                              {truncateAddress(transactionDetails.dexInfo.poolAddress)}
+              {transactionDetails &&
+                !transactionDetails.isTransfer &&
+                transactionDetails.inputToken &&
+                transactionDetails.outputToken && (
+                  <View style={styles.transactionSection}>
+                    {/* Swap Flow Visual */}
+                    <View style={styles.swapFlowContainer}>
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={transactionDetails.inputToken.address}
+                            symbol={transactionDetails.inputToken.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.inputToken.symbol}
                             </Text>
-                            <FontAwesome5
-                              name={copiedAddress === 'pool' ? 'check' : 'copy'}
-                              size={12}
-                              color={copiedAddress === 'pool' ? '#4caf50' : COLORS.brandBlue}
-                              style={styles.copyIcon}
-                            />
-                          </TouchableOpacity>
+                            <Text style={styles.tokenAction}>
+                              {t('actionDetail.paid')}
+                            </Text>
+                          </View>
                         </View>
-                      )}
-                    </View>
-                  </View>
+                        <View style={styles.tokenAmounts}>
+                          <Text style={styles.tokenAmount}>
+                            {(
+                              transactionDetails.inputToken.amount || 0
+                            ).toFixed(4)}
+                          </Text>
+                          <Text style={styles.tokenUsdValue}>
+                            {`$${(
+                              transactionDetails.inputToken.usdValue || 0
+                            ).toFixed(2)}`}
+                          </Text>
+                          <Text style={styles.tokenPrice}>
+                            {`@ $${(
+                              transactionDetails.inputToken.price || 0
+                            ).toFixed(6)}`}
+                          </Text>
+                        </View>
+                      </View>
 
-                  {/* Price Analytics for Swaps */}
-                  {transactionDetails.priceInfo && (
-                    <View style={styles.priceSection}>
-                      <Text style={styles.sectionSubtitle}>{t('actionDetail.priceInformation')}</Text>
-                      <View style={styles.priceGrid}>
-                        <View style={styles.priceItem}>
-                          <Text style={styles.priceLabel}>
-                            {t('actionDetail.priceLabel', { symbol: transactionDetails.inputToken.symbol })}
-                          </Text>
-                          <Text style={styles.priceValue}>
-                            {`$${(transactionDetails.priceInfo.inputPrice || 0).toFixed(6)}`}
-                          </Text>
+                      <View style={styles.swapArrowContainer}>
+                        <FontAwesome5
+                          name="arrow-right"
+                          size={16}
+                          color={COLORS.brandPrimary}
+                        />
+                      </View>
+
+                      <View style={styles.tokenSection}>
+                        <View style={styles.tokenHeader}>
+                          <TokenImage
+                            tokenAddress={
+                              transactionDetails.outputToken.address
+                            }
+                            symbol={transactionDetails.outputToken.symbol}
+                            size={32}
+                          />
+                          <View style={styles.tokenInfo}>
+                            <Text style={styles.tokenSymbol}>
+                              {transactionDetails.outputToken.symbol}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.tokenAction,
+                                {color: COLORS.brandPrimary},
+                              ]}>
+                              {t('actionDetail.received')}
+                            </Text>
+                          </View>
                         </View>
-                        <View style={styles.priceItem}>
-                          <Text style={styles.priceLabel}>
-                            {t('actionDetail.priceLabel', { symbol: transactionDetails.outputToken.symbol })}
+                        <View style={styles.tokenAmounts}>
+                          <Text
+                            style={[
+                              styles.tokenAmount,
+                              {color: COLORS.brandPrimary},
+                            ]}>
+                            {(
+                              transactionDetails.outputToken.amount || 0
+                            ).toFixed(4)}
                           </Text>
-                          <Text style={styles.priceValue}>
-                            {`$${(transactionDetails.priceInfo.outputPrice || 0).toFixed(6)}`}
+                          <Text style={styles.tokenUsdValue}>
+                            {`$${(
+                              transactionDetails.outputToken.usdValue || 0
+                            ).toFixed(2)}`}
+                          </Text>
+                          <Text style={styles.tokenPrice}>
+                            {`@ $${(
+                              transactionDetails.outputToken.price || 0
+                            ).toFixed(6)}`}
                           </Text>
                         </View>
                       </View>
                     </View>
-                  )}
-                </View>
-              )}
+
+                    {/* DEX Information for Swaps */}
+                    <View style={styles.dexSection}>
+                      <Text style={styles.sectionSubtitle}>
+                        {t('actionDetail.exchangeInformation')}
+                      </Text>
+                      <View style={styles.dexInfoContainer}>
+                        <View style={styles.dexInfoRow}>
+                          <Text style={styles.dexLabel}>
+                            {t('actionDetail.source')}
+                          </Text>
+                          <Text style={styles.dexValue}>
+                            {transactionDetails.dexInfo.sourceName ||
+                              t('actionDetail.directSwap')}
+                          </Text>
+                        </View>
+                        {transactionDetails.dexInfo.poolAddress && (
+                          <View style={styles.dexInfoRow}>
+                            <Text style={styles.dexLabel}>
+                              {t('actionDetail.poolAddress')}
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() =>
+                                copyToClipboard(
+                                  transactionDetails.dexInfo.poolAddress,
+                                  'pool',
+                                )
+                              }
+                              style={styles.addressContainer}>
+                              <Text
+                                style={[
+                                  styles.dexValue,
+                                  {color: COLORS.brandBlue},
+                                ]}>
+                                {truncateAddress(
+                                  transactionDetails.dexInfo.poolAddress,
+                                )}
+                              </Text>
+                              <FontAwesome5
+                                name={
+                                  copiedAddress === 'pool' ? 'check' : 'copy'
+                                }
+                                size={12}
+                                color={
+                                  copiedAddress === 'pool'
+                                    ? '#4caf50'
+                                    : COLORS.brandBlue
+                                }
+                                style={styles.copyIcon}
+                              />
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+
+                    {/* Price Analytics for Swaps */}
+                    {transactionDetails.priceInfo && (
+                      <View style={styles.priceSection}>
+                        <Text style={styles.sectionSubtitle}>
+                          {t('actionDetail.priceInformation')}
+                        </Text>
+                        <View style={styles.priceGrid}>
+                          <View style={styles.priceItem}>
+                            <Text style={styles.priceLabel}>
+                              {t('actionDetail.priceLabel', {
+                                symbol: transactionDetails.inputToken.symbol,
+                              })}
+                            </Text>
+                            <Text style={styles.priceValue}>
+                              {`$${(
+                                transactionDetails.priceInfo.inputPrice || 0
+                              ).toFixed(6)}`}
+                            </Text>
+                          </View>
+                          <View style={styles.priceItem}>
+                            <Text style={styles.priceLabel}>
+                              {t('actionDetail.priceLabel', {
+                                symbol: transactionDetails.outputToken.symbol,
+                              })}
+                            </Text>
+                            <Text style={styles.priceValue}>
+                              {`$${(
+                                transactionDetails.priceInfo.outputPrice || 0
+                              ).toFixed(6)}`}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                )}
 
               {/* Grouped Transaction Info */}
               {isGroupedTransaction && (
@@ -695,8 +913,9 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   </Text>
                   <Text style={styles.groupedDescription}>
                     {t('actionDetail.groupedDescription', {
-                      count: action.enrichedData?.originalSwapsCount || 'multiple',
-                      intent: action.enrichedData?.netIntent
+                      count:
+                        action.enrichedData?.originalSwapsCount || 'multiple',
+                      intent: action.enrichedData?.netIntent,
                     })}
                   </Text>
                 </View>
@@ -704,284 +923,424 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
 
               {/* Enhanced Perp Order Details */}
               {isPerpOrder && transactionDetails?.orderInfo && (
-                <View style={styles.perpOrderSection}>
-                  <Text style={styles.sectionTitle}>Order Details</Text>
-                  
-                  <View style={styles.perpSummaryCard}>
-                    <View style={styles.perpSummaryHeader}>
-                      <View style={styles.perpDirectionContainer}>
-                        <Text style={[
-                          styles.perpDirection,
-                          { color: transactionDetails.orderInfo.direction === 'long' ? COLORS.successGreen : COLORS.errorRed }
-                        ]}>
-                          {(transactionDetails.orderInfo.direction || 'unknown').toUpperCase()}
-                        </Text>
-                        <Text style={styles.perpOrderType}>
-                          {transactionDetails.orderInfo.type || 'Unknown'}
-                        </Text>
-                      </View>
-                      <View style={styles.perpStatusContainer}>
-                        <Text style={[
-                          styles.perpStatus,
-                          { 
-                            color: transactionDetails.orderInfo.status === 'Filled' ? COLORS.successGreen : 
-                                   transactionDetails.orderInfo.status === 'Cancelled' ? COLORS.errorRed : COLORS.brandBlue
-                          }
-                        ]}>
-                          {transactionDetails.orderInfo.status || 'Unknown'}
-                        </Text>
-                      </View>
-                    </View>
-                    
-                    <View style={styles.perpMarketInfo}>
-                      <Text style={styles.perpMarketSymbol}>
-                        {transactionDetails.orderInfo.marketSymbol || 'Unknown Market'}
+                <View style={styles.perpTransactionContainer}>
+                  {/* Market Section */}
+                  <View style={styles.marketSection}>
+                    <Text style={styles.marketLabel}>Market</Text>
+                    <View style={styles.marketInfo}>
+                      <Image
+                        source={{
+                          uri: getTokenImageUrl(
+                            transactionDetails.orderInfo.marketSymbol || 'SOL',
+                          ),
+                        }}
+                        style={styles.marketTokenImage}
+                      />
+                      <Text style={styles.marketSymbol}>
+                        {transactionDetails.orderInfo.marketSymbol || 'SOL'}
                       </Text>
                     </View>
                   </View>
 
-                  <View style={styles.perpDetailsGrid}>
-                    <View style={styles.perpDetailRow}>
-                      <Text style={styles.perpDetailLabel}>Order Size</Text>
-                      <Text style={styles.perpDetailValue}>
-                        {`${(transactionDetails.orderInfo.amount || 0).toFixed(4)}`}
+                  {/* Size Section */}
+                  <View style={styles.perpDetailSection}>
+                    <Text style={styles.perpLabel}>Size</Text>
+                    <View style={styles.perpValueColumn}>
+                      <Text style={styles.perpPrimaryValue}>
+                        {(() => {
+                          const driftData = (action as any).drift_data || {};
+                          const baseAmount =
+                            driftData.baseAssetAmountFilled ||
+                            transactionDetails.orderInfo.amountFilled ||
+                            transactionDetails.orderInfo.amount ||
+                            0;
+                          const validAmount =
+                            typeof baseAmount === 'number'
+                              ? baseAmount
+                              : parseFloat(baseAmount) || 0;
+                          return `${validAmount.toFixed(6)} ${
+                            transactionDetails.orderInfo.marketSymbol || 'SOL'
+                          }`;
+                        })()}
+                      </Text>
+                      <Text style={styles.perpSecondaryValue}>
+                        {(() => {
+                          const driftData = (action as any).drift_data || {};
+                          const quoteAmount = driftData.quoteAssetAmountFilled
+                            ? parseFloat(driftData.quoteAssetAmountFilled)
+                            : 0;
+                          return typeof quoteAmount === 'number' &&
+                            quoteAmount > 0
+                            ? `$${quoteAmount.toFixed(2)}`
+                            : '—';
+                        })()}
                       </Text>
                     </View>
+                  </View>
 
-                    {(transactionDetails.orderInfo.amountFilled || 0) > 0 && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Filled Amount</Text>
-                        <View style={styles.perpValueContainer}>
-                          <Text style={styles.perpDetailValue}>
-                            {`${(transactionDetails.orderInfo.amountFilled || 0).toFixed(4)}`}
-                          </Text>
-                          {(transactionDetails.orderInfo.amount || 0) > 0 && (
-                            <Text style={styles.perpFillPercentage}>
-                              {`(${(((transactionDetails.orderInfo.amountFilled || 0) / (transactionDetails.orderInfo.amount || 1)) * 100).toFixed(1)}%)`}
+                  {/* Net PnL Section */}
+                  {(() => {
+                    // Use calculated PnL from ActionsPage if available
+                    const calculatedPnL = (action as any).calculatedPnL;
+
+                    if (
+                      calculatedPnL &&
+                      typeof calculatedPnL.amount === 'number'
+                    ) {
+                      return (
+                        <View style={styles.perpDetailSection}>
+                          <Text style={styles.perpLabel}>Net PnL</Text>
+                          <View style={styles.perpValueColumn}>
+                            <Text
+                              style={[
+                                styles.perpPrimaryValue,
+                                {color: calculatedPnL.color},
+                              ]}>
+                              {calculatedPnL.display}
                             </Text>
-                          )}
+                          </View>
                         </View>
-                      </View>
-                    )}
+                      );
+                    }
 
-                    {(transactionDetails.orderInfo.price || 0) > 0 && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Entry Price</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {`$${(transactionDetails.orderInfo.price || 0).toFixed(4)}`}
-                        </Text>
-                      </View>
-                    )}
+                    // Fallback to original calculation if calculatedPnL not available
+                    const driftData = (action as any).drift_data || {};
+                    const pnl = (action as any).pnl || driftData.pnl;
+                    const pnlPercentage =
+                      (action as any).pnlPercentage || driftData.pnlPercentage;
 
-                    {action.drift_data?.oraclePrice && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Oracle Price</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {`$${(action.drift_data.oraclePrice || 0).toFixed(4)}`}
-                        </Text>
-                      </View>
-                    )}
-
-                    {(action.quote_amount_filled || 0) > 0 && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Order Value</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {`$${(action.quote_amount_filled || 0).toFixed(2)}`}
-                        </Text>
-                      </View>
-                    )}
-
-                    {action.drift_data?.triggerPrice && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Trigger Price</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {`$${(action.drift_data.triggerPrice || 0).toFixed(4)}`}
-                        </Text>
-                      </View>
-                    )}
-
-                    {action.drift_data?.auctionStartPrice && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Auction Start Price</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {`$${(action.drift_data.auctionStartPrice || 0).toFixed(4)}`}
-                        </Text>
-                      </View>
-                    )}
-
-                    {(action.drift_data?.reduceOnly || action.drift_data?.postOnly || action.drift_data?.immediateOrCancel) && (
-                      <View style={styles.perpFlagsContainer}>
-                        {action.drift_data?.reduceOnly && (
-                          <View style={styles.perpFlag}>
-                            <Text style={styles.perpFlagText}>Reduce Only</Text>
+                    if (typeof pnl === 'number') {
+                      return (
+                        <View style={styles.perpDetailSection}>
+                          <Text style={styles.perpLabel}>Net PnL</Text>
+                          <View style={styles.perpValueColumn}>
+                            <Text
+                              style={[
+                                styles.perpPrimaryValue,
+                                {
+                                  color:
+                                    pnl >= 0
+                                      ? COLORS.successGreen
+                                      : COLORS.errorRed,
+                                },
+                              ]}>
+                              {pnl >= 0 ? '+' : ''}
+                              {`$${pnl.toFixed(2)}`}
+                            </Text>
+                            {typeof pnlPercentage === 'number' && (
+                              <Text
+                                style={[
+                                  styles.perpSecondaryValue,
+                                  {
+                                    color:
+                                      pnl >= 0
+                                        ? COLORS.successGreen
+                                        : COLORS.errorRed,
+                                  },
+                                ]}>
+                                ({pnlPercentage >= 0 ? '+' : ''}
+                                {pnlPercentage.toFixed(1)}%)
+                              </Text>
+                            )}
                           </View>
-                        )}
-                        {action.drift_data?.postOnly && (
-                          <View style={styles.perpFlag}>
-                            <Text style={styles.perpFlagText}>Post Only</Text>
-                          </View>
-                        )}
-                        {action.drift_data?.immediateOrCancel && (
-                          <View style={styles.perpFlag}>
-                            <Text style={styles.perpFlagText}>IOC</Text>
-                          </View>
-                        )}
-                      </View>
-                    )}
+                        </View>
+                      );
+                    }
+                    return null;
+                  })()}
 
-                    {action.drift_data?.orderId && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Order ID</Text>
-                        <TouchableOpacity
-                          onPress={() => copyToClipboard(action.drift_data.orderId.toString(), 'orderId')}
-                          style={styles.addressContainer}
-                        >
-                          <Text style={[styles.perpDetailValue, { color: COLORS.brandBlue }]}>
-                            {`#${action.drift_data.orderId}`}
-                          </Text>
-                          <FontAwesome5
-                            name={copiedAddress === 'orderId' ? 'check' : 'copy'}
-                            size={12}
-                            color={copiedAddress === 'orderId' ? '#4caf50' : COLORS.brandBlue}
-                            style={styles.copyIcon}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                    )}
+                  {/* Position Section */}
+                  <View style={styles.perpDetailSection}>
+                    <Text style={styles.perpLabel}>Position</Text>
+                    <View style={styles.positionContainer}>
+                      {transactionDetails.orderInfo.direction === 'long' ? (
+                        <Icons.LongArrow />
+                      ) : (
+                        <Icons.ShortArrow />
+                      )}
+                      <Text
+                        style={[
+                          styles.perpPrimaryValue,
+                          {
+                            color:
+                              transactionDetails.orderInfo.direction === 'long'
+                                ? COLORS.successGreen
+                                : COLORS.errorRed,
+                          },
+                        ]}>
+                        {(
+                          transactionDetails.orderInfo.direction || 'unknown'
+                        ).toUpperCase()}
+                      </Text>
+                    </View>
+                  </View>
 
-                    {action.drift_data?.marketIndex !== undefined && (
-                      <View style={styles.perpDetailRow}>
-                        <Text style={styles.perpDetailLabel}>Market Index</Text>
-                        <Text style={styles.perpDetailValue}>
-                          {action.drift_data.marketIndex}
-                        </Text>
-                      </View>
-                    )}
+                  {/* Entry Price Section */}
+                  <View style={styles.perpDetailSection}>
+                    <Text style={styles.perpLabel}>Entry Price</Text>
+                    <Text style={styles.perpPrimaryValue}>
+                      {(() => {
+                        // Entry Price Formula: entryPrice = takerExistingQuoteEntryAmount / baseAssetAmountFilled
+                        const driftData = (action as any).drift_data || {};
+                        const takerExistingQuoteEntryAmount =
+                          driftData.takerExistingQuoteEntryAmount;
+                        const baseAssetAmountFilled =
+                          driftData.baseAssetAmountFilled;
+                        const fallbackPrice =
+                          transactionDetails.orderInfo.price;
+
+                        let entryPrice = 0;
+                        const baseAmount =
+                          typeof baseAssetAmountFilled === 'number'
+                            ? baseAssetAmountFilled
+                            : parseFloat(baseAssetAmountFilled) || 0;
+                        const quoteEntry =
+                          typeof takerExistingQuoteEntryAmount === 'number'
+                            ? takerExistingQuoteEntryAmount
+                            : parseFloat(takerExistingQuoteEntryAmount) || 0;
+
+                        if (baseAmount > 0 && quoteEntry > 0) {
+                          entryPrice = quoteEntry / baseAmount;
+                        } else if (typeof fallbackPrice === 'number') {
+                          entryPrice = fallbackPrice;
+                        }
+
+                        return `$${entryPrice.toFixed(2)}`;
+                      })()}
+                    </Text>
+                  </View>
+
+                  {/* Exit Price Section */}
+                  <View style={styles.perpDetailSection}>
+                    <Text style={styles.perpLabel}>Exit Price</Text>
+                    <Text style={styles.perpPrimaryValue}>
+                      {(() => {
+                        // Exit Price Formula: exitPrice = quoteAssetAmountFilled / baseAssetAmountFilled
+                        const driftData = (action as any).drift_data || {};
+                        const quoteAssetAmountFilled =
+                          driftData.quoteAssetAmountFilled;
+                        const baseAssetAmountFilled =
+                          driftData.baseAssetAmountFilled;
+                        const fallbackPrice =
+                          transactionDetails.orderInfo.price;
+
+                        let exitPrice = 0;
+                        const baseAmount =
+                          typeof baseAssetAmountFilled === 'number'
+                            ? baseAssetAmountFilled
+                            : parseFloat(baseAssetAmountFilled) || 0;
+                        const quoteAmount =
+                          typeof quoteAssetAmountFilled === 'number'
+                            ? quoteAssetAmountFilled
+                            : parseFloat(quoteAssetAmountFilled) || 0;
+
+                        if (baseAmount > 0 && quoteAmount > 0) {
+                          exitPrice = quoteAmount / baseAmount;
+                        } else if (typeof fallbackPrice === 'number') {
+                          exitPrice = fallbackPrice;
+                        }
+
+                        return exitPrice > 0 ? `$${exitPrice.toFixed(2)}` : '—';
+                      })()}
+                    </Text>
+                  </View>
+
+                  {/* Date Created Section */}
+                  <View style={styles.perpDetailSection}>
+                    <Text style={styles.perpLabel}>Date Created</Text>
+                    <Text style={styles.perpPrimaryValue}>
+                      {action.timestamp
+                        ? formatPerpDate(action.timestamp)
+                        : '—'}
+                    </Text>
                   </View>
                 </View>
               )}
+              {/* Share PnL Card Button */}
+              <TouchableOpacity
+                style={styles.sharePnlButton}
+                activeOpacity={0.8}
+                onPress={handleSharePnL}>
+                <FontAwesome5
+                  name="share-alt"
+                  size={16}
+                  color={COLORS.white}
+                  style={styles.shareIcon}
+                />
+                <Text style={styles.sharePnlText}>Share PnL Card</Text>
+              </TouchableOpacity>
+              {/* Transaction Details - Skip for perp orders */}
+              {!isPerpOrder && (
+                <View style={styles.detailsSection}>
+                  <Text style={styles.sectionTitle}>
+                    {t('actionDetail.details')}
+                  </Text>
 
-              {/* Transaction Details */}
-              <View style={styles.detailsSection}>
-                <Text style={styles.sectionTitle}>{t('actionDetail.details')}</Text>
-
-                {/* Fee or Trade Value */}
-                {!isPerpOrder && (
+                  {/* Fee or Trade Value */}
                   <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>{t('actionDetail.fee')}</Text>
+                    <Text style={styles.detailLabel}>
+                      {t('actionDetail.fee')}
+                    </Text>
                     <Text style={styles.detailValue}>{`${fee} SOL`}</Text>
                   </View>
-                )}
 
-                {/* Pool/Program Address from Birdeye */}
-                {transactionDetails?.dexInfo?.poolAddress && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>{t('actionDetail.poolAddress')}</Text>
-                    <TouchableOpacity
-                      onPress={() => copyToClipboard(transactionDetails.dexInfo.poolAddress, 'pool')}
-                      style={styles.addressContainer}
-                    >
-                      <Text style={[styles.detailValue, { color: COLORS.brandBlue }]}>
-                        {truncateAddress(transactionDetails.dexInfo.poolAddress)}
+                  {/* Pool/Program Address from Birdeye */}
+                  {transactionDetails?.dexInfo?.poolAddress && (
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>
+                        {t('actionDetail.poolAddress')}
                       </Text>
-                      <FontAwesome5
-                        name={copiedAddress === 'pool' ? 'check' : 'copy'}
-                        size={12}
-                        color={copiedAddress === 'pool' ? '#4caf50' : COLORS.brandBlue}
-                        style={styles.copyIcon}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                )}
+                      <TouchableOpacity
+                        onPress={() =>
+                          copyToClipboard(
+                            transactionDetails.dexInfo.poolAddress,
+                            'pool',
+                          )
+                        }
+                        style={styles.addressContainer}>
+                        <Text
+                          style={[
+                            styles.detailValue,
+                            {color: COLORS.brandBlue},
+                          ]}>
+                          {truncateAddress(
+                            transactionDetails.dexInfo.poolAddress,
+                          )}
+                        </Text>
+                        <FontAwesome5
+                          name={copiedAddress === 'pool' ? 'check' : 'copy'}
+                          size={12}
+                          color={
+                            copiedAddress === 'pool'
+                              ? '#4caf50'
+                              : COLORS.brandBlue
+                          }
+                          style={styles.copyIcon}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  )}
 
-                {/* DEX Source */}
-                {transactionDetails?.dexInfo?.sourceName && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>{t('actionDetail.exchange')}</Text>
-                    <Text style={styles.detailValue}>
-                      {transactionDetails.dexInfo.sourceName}
-                    </Text>
-                  </View>
-                )}
-
-                {/* Signature with copy button */}
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>{t('actionDetail.signature')}</Text>
-                  <View style={styles.signatureContainer}>
-                    <Text style={styles.detailValue}>
-                      {truncatedSignature}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={copySignature}
-                      style={styles.copyButton}>
-                      <FontAwesome5
-                        name={copied ? 'check' : 'copy'}
-                        size={14}
-                        color={copied ? '#4caf50' : COLORS.brandBlue}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Slot */}
-                {action.slot && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>{t('actionDetail.slot')}</Text>
-                    <Text style={styles.detailValue}>{action.slot}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* View on Solscan Button */}
-              <TouchableOpacity
-                onPress={openSolscan}
-                style={styles.solscanButton}
-                activeOpacity={0.8}>
-                <FontAwesome5
-                  name="external-link-alt"
-                  size={14}
-                  color={COLORS.brandBlue}
-                  style={styles.solscanIcon}
-                />
-                <Text style={styles.solscanText}>{t('actionDetail.viewOnSolscan')}</Text>
-              </TouchableOpacity>
-
-              {/* Instructions Section */}
-              {action.instructions && action.instructions.length > 0 && (
-                <View style={styles.instructionsContainer}>
-                  <View style={styles.instructionHeader}>
-                    <Text style={styles.sectionTitle}>{t('actionDetail.instructions')}</Text>
-                    <TouchableOpacity
-                      onPress={() => setShowInstructions(!showInstructions)}
-                      style={styles.toggleButton}>
-                      <Text style={styles.toggleButtonText}>
-                        {showInstructions ? t('actionDetail.hide') : t('actionDetail.show')}
+                  {/* DEX Source */}
+                  {transactionDetails?.dexInfo?.sourceName && (
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>
+                        {t('actionDetail.exchange')}
                       </Text>
-                    </TouchableOpacity>
+                      <Text style={styles.detailValue}>
+                        {transactionDetails.dexInfo.sourceName}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* Signature with copy button */}
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>
+                      {t('actionDetail.signature')}
+                    </Text>
+                    <View style={styles.signatureContainer}>
+                      <Text style={styles.detailValue}>
+                        {truncatedSignature}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={copySignature}
+                        style={styles.copyButton}>
+                        <FontAwesome5
+                          name={copied ? 'check' : 'copy'}
+                          size={14}
+                          color={copied ? '#4caf50' : COLORS.brandBlue}
+                        />
+                      </TouchableOpacity>
+                    </View>
                   </View>
 
-                  {showInstructions && (
-                    <View style={styles.instructionsList}>
-                      {action.instructions.map((instr: any, idx: number) => (
-                        <View key={idx} style={styles.instructionItem}>
-                          <Text style={styles.instructionProgram}>
-                            {`${t('actionDetail.program')}: ${instr.programId || instr.program || 'Unknown'}`}
-                          </Text>
-                          <View style={styles.instructionData}>
-                            <Text style={styles.instructionDataText}>
-                              {JSON.stringify(instr.data || instr, null, 2)}
-                            </Text>
-                          </View>
-                        </View>
-                      ))}
+                  {/* Slot */}
+                  {action.slot && (
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>
+                        {t('actionDetail.slot')}
+                      </Text>
+                      <Text style={styles.detailValue}>{action.slot}</Text>
                     </View>
                   )}
                 </View>
               )}
+
+              {/* View on Solscan Button - Skip for perp orders */}
+              {!isPerpOrder && (
+                <TouchableOpacity
+                  onPress={openSolscan}
+                  style={styles.solscanButton}
+                  activeOpacity={0.8}>
+                  <FontAwesome5
+                    name="external-link-alt"
+                    size={14}
+                    color={COLORS.brandBlue}
+                    style={styles.solscanIcon}
+                  />
+                  <Text style={styles.solscanText}>
+                    {t('actionDetail.viewOnSolscan')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Instructions Section - Skip for perp orders */}
+              {!isPerpOrder &&
+                action.instructions &&
+                action.instructions.length > 0 && (
+                  <View style={styles.instructionsContainer}>
+                    <View style={styles.instructionHeader}>
+                      <Text style={styles.sectionTitle}>
+                        {t('actionDetail.instructions')}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => setShowInstructions(!showInstructions)}
+                        style={styles.toggleButton}>
+                        <Text style={styles.toggleButtonText}>
+                          {showInstructions
+                            ? t('actionDetail.hide')
+                            : t('actionDetail.show')}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {showInstructions && (
+                      <View style={styles.instructionsList}>
+                        {action.instructions.map((instr: any, idx: number) => (
+                          <View key={idx} style={styles.instructionItem}>
+                            <Text style={styles.instructionProgram}>
+                              {`${t('actionDetail.program')}: ${
+                                instr.programId || instr.program || 'Unknown'
+                              }`}
+                            </Text>
+                            <View style={styles.instructionData}>
+                              <Text style={styles.instructionDataText}>
+                                {JSON.stringify(instr.data || instr, null, 2)}
+                              </Text>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
             </ScrollView>
           </Animated.View>
         </PanGestureHandler>
       </View>
+
+      {/* PnL Summary Modal */}
+      {isPerpOrder && (
+        <PnLSummaryModal
+          isVisible={showPnLModal}
+          position={createPositionFromPerpData()}
+          onClose={() => setShowPnLModal(false)}
+          formatUsd={formatUsd}
+          getProfitColor={getProfitColor}
+          getProfitPrefix={getProfitPrefix}
+          showPercentage={false}
+        />
+      )}
     </Modal>
   );
 };
