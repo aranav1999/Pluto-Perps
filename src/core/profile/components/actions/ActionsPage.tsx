@@ -441,75 +441,136 @@ const ActionItem: React.FC<{
     );
   }
 
-  // Regular transaction card (improved design)
+  // Get action type for badge and icon
+  const getActionTypeBadge = () => {
+    if (action.enrichedType === 'SWAP') return 'Swap';
+    if (direction === 'OUT') return 'Sent';
+    if (direction === 'IN') return 'Received';
+    return 'Transaction';
+  };
+
+  const actionBadge = getActionTypeBadge();
+
+  // Get appropriate icon for the badge
+  const getBadgeIcon = () => {
+    if (action.enrichedType === 'SWAP') {
+      // Keep current FontAwesome icon for swaps
+      return { type: 'fontawesome', name: icon };
+    }
+    if (direction === 'OUT') {
+      // Use SendArrow for sent transactions
+      return { type: 'svg', component: Icons.SendArrow };
+    }
+    if (direction === 'IN') {
+      // Use ReceiveArrow for received transactions
+      return { type: 'svg', component: Icons.ReceiveArrow };
+    }
+    // Fallback to FontAwesome
+    return { type: 'fontawesome', name: icon };
+  };
+
+  const badgeIcon = getBadgeIcon();
+
+  // Get conversion display for swaps
+  const getConversionDisplay = () => {
+    if (action.enrichedType === 'SWAP' && inputToken && outputToken) {
+      return `${inputToken.symbol} → ${outputToken.symbol}`;
+    }
+    if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
+      return tokenSymbol;
+    }
+    return tokenSymbol;
+  };
+
+  const conversionDisplay = getConversionDisplay();
+
+  // Get amount details for swap
+  const getAmountDetails = () => {
+    if (action.enrichedType === 'SWAP' && action.enrichedData) {
+      const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
+      if (inputAmount && outputAmount && inputSymbol && outputSymbol) {
+        return `${inputAmount.toFixed(2)} ${inputSymbol} ≈ ${outputAmount.toFixed(2)} ${outputSymbol}`;
+      }
+    }
+    if (action.enrichedData && action.enrichedData.amount) {
+      return `${action.enrichedData.amount.toFixed(4)} ${tokenSymbol}`;
+    }
+    return null;
+  };
+
+  const amountDetails = getAmountDetails();
+
+  // Regular transaction card (new design matching the image)
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.card}>
-      <View style={styles.cardContent}>
-        {/* Token Image or Icon */}
-        <View style={styles.iconContainerWrapper}>
-          {showTokenImage && isSwap && inputToken && outputToken ? (
-            // Dual token display for swaps
-            <View style={styles.swapTokenContainer}>
-              <View style={styles.inputTokenContainer}>
-                <TokenImage
-                  tokenAddress={inputToken.address}
-                  symbol={inputToken.symbol}
-                  size={32}
-                  style={styles.inputTokenImage}
-                />
-              </View>
-              <View style={styles.outputTokenContainer}>
-                <TokenImage
-                  tokenAddress={outputToken.address}
-                  symbol={outputToken.symbol}
-                  size={32}
-                  style={styles.outputTokenImage}
-                />
-              </View>
-            </View>
-          ) : showTokenImage ? (
-            // Single token display for transfers
-            <TokenImage
-              tokenAddress={tokenAddress}
-              symbol={displaySymbol}
-              size={40}
-              style={styles.tokenImage}
-            />
-          ) : (
-            // Generic icon for unknown transactions
-            <View style={[styles.iconContainer, { backgroundColor: `${color}15` }]}>
-              <FontAwesome5 name={icon} size={16} color={color} />
-            </View>
-          )}
+    <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.newWalletCard}>
+      {/* Top Row: Action Badge + Time */}
+      <View style={styles.newWalletCardHeader}>
+        <View style={styles.newWalletActionBadge}>
+          <View style={styles.newWalletActionBadgeIcon}>
+            {badgeIcon.type === 'svg' && badgeIcon.component ? (
+              <badgeIcon.component width={20} height={20} color={COLORS.white} />
+            ) : (
+              <FontAwesome5 name={badgeIcon.name} size={10} color={COLORS.white} />
+            )}
+          </View>
+          <Text style={styles.newWalletActionBadgeText}>{actionBadge}</Text>
+        </View>
+        <Text style={styles.newWalletTime}>{timeAgo}</Text>
+      </View>
 
-          {isGroupedTransaction && originalSwapsCount && originalSwapsCount > 1 && (
-            <View style={styles.groupedIndicator}>
-              <Text style={styles.groupedIndicatorText}>
-                {originalSwapsCount}
-              </Text>
-            </View>
-          )}
+      {/* Main Content Row */}
+      <View style={styles.newWalletCardContent}>
+        {/* Left: Token Icons + Conversion */}
+        <View style={styles.newWalletLeftContent}>
+          {/* Token Display */}
+          <View style={styles.newWalletTokenContainer}>
+            {isSwap && inputToken && outputToken ? (
+              // Dual token display for swaps
+              <View style={styles.newWalletSwapTokens}>
+                <View style={styles.newWalletInputToken}>
+                  <TokenImage
+                    tokenAddress={inputToken.address}
+                    symbol={inputToken.symbol}
+                    size={28}
+                    style={styles.newWalletTokenImage}
+                  />
+                </View>
+                <View style={styles.newWalletOutputToken}>
+                  <TokenImage
+                    tokenAddress={outputToken.address}
+                    symbol={outputToken.symbol}
+                    size={28}
+                    style={styles.newWalletTokenImage}
+                  />
+                </View>
+              </View>
+            ) : (
+              // Single token for transfers
+              <TokenImage
+                tokenAddress={tokenAddress}
+                symbol={displaySymbol}
+                size={32}
+                style={styles.newWalletTokenImage}
+              />
+            )}
+          </View>
+          
+          {/* Conversion Info */}
+          <View style={styles.newWalletConversionContainer}>
+            <Text style={styles.newWalletConversion}>{conversionDisplay}</Text>
+            {amountDetails && (
+              <Text style={styles.newWalletAmountDetails}>{amountDetails}</Text>
+            )}
+          </View>
         </View>
 
-        {/* Transaction Info */}
-        <View style={styles.txInfo}>
-          <Text style={styles.description}>{description}</Text>
-          {isGroupedTransaction && netIntent && (
-            <Text style={[styles.timeAgo, { color: color, fontSize: 11 }]}>
-              Net: {netIntent}
-            </Text>
-          )}
-          <Text style={styles.timeAgo}>{timeAgo}</Text>
-        </View>
-
-        {/* Amount */}
-        <View style={styles.amountContainer}>
-          <Text style={[styles.amount, { color: amountColor }]}>
-            {`${directionPrefix}${amount}`}
+        {/* Right: Amount */}
+        <View style={styles.newWalletAmountContainer}>
+          <Text style={[styles.newWalletAmount, { color: amountColor }]}>
+            {`${directionPrefix}${amount} ${symbol}`}
           </Text>
-          <Text style={styles.symbol}>{symbol}</Text>
           {usdValue && (
-            <Text style={styles.usdValue}>{usdValue}</Text>
+            <Text style={styles.newWalletUsdValue}>{usdValue}</Text>
           )}
         </View>
       </View>

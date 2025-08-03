@@ -59,6 +59,8 @@ import DepositIcon from './DepositIcon';
 import ReferralCardBg from './referral-card-bg.svg';
 import LongArrow from './long-arrow.svg';
 import ShortArrow from './short-arrow.svg';
+import SendArrow from './send-arrow.svg';
+import ReceiveArrow from './receive-arrow.svg';
 
 export default {
   Google,
@@ -121,4 +123,6 @@ export default {
   ReferralCardBg,
   LongArrow,
   ShortArrow,
+  SendArrow,
+  ReceiveArrow,
 };

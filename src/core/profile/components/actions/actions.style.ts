@@ -522,4 +522,131 @@ export const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: TYPOGRAPHY.letterSpacing,
   },
+
+  // New Wallet Card Styles (matching the image design)
+  newWalletCard: {
+    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    marginVertical: 4,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    ...Platform.select({
+      ios: {
+        shadowColor: 'rgba(0,0,0,0.1)',
+        shadowOffset: {width: 0, height: 2},
+        shadowOpacity: 1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  newWalletCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  newWalletActionBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 20,
+    minHeight: 24, // Fixed minimum height
+    minWidth: 60, // Fixed minimum width to prevent size changes
+  },
+  newWalletActionBadgeIcon: {
+    width: 16, // Fixed icon container width (increased for larger arrows)
+    height: 16, // Fixed icon container height (increased for larger arrows)
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+  },
+  newWalletActionBadgeText: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '600',
+    color: COLORS.white,
+    letterSpacing: 0.3,
+  },
+  newWalletTime: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.sm,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+  },
+  newWalletCardContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  newWalletLeftContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 12,
+  },
+  newWalletTokenContainer: {
+    position: 'relative',
+  },
+  newWalletSwapTokens: {
+    width: 36,
+    height: 32,
+    position: 'relative',
+  },
+  newWalletInputToken: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 1,
+  },
+  newWalletOutputToken: {
+    position: 'absolute',
+    top: 4,
+    left: 8,
+    zIndex: 2,
+  },
+  newWalletTokenImage: {
+    borderWidth: 1.5,
+    borderColor: COLORS.borderDarkColor,
+  },
+  newWalletConversionContainer: {
+    flex: 1,
+  },
+  newWalletConversion: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: '600',
+    color: COLORS.white,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    marginBottom: 2,
+  },
+  newWalletAmountDetails: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
+  newWalletAmountContainer: {
+    alignItems: 'flex-end',
+  },
+  newWalletAmount: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: '700',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+    marginBottom: 2,
+  },
+  newWalletUsdValue: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    color: COLORS.greyMid,
+    fontWeight: '500',
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
 }); 
