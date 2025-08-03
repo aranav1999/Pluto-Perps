@@ -1,5 +1,22 @@
 import { BirdeyeTransaction } from './types';
 import { Action } from '@/core/profile/types/index';
+import { TOKEN_ADDRESSES } from '@/shared/config/tokenMaps';
+
+/**
+ * Get token symbol by address from known token mappings
+ */
+const getTokenSymbolByAddress = (address: string): string | null => {
+  if (!address) return null;
+  
+  // Find the symbol that maps to this address
+  for (const [symbol, tokenAddress] of Object.entries(TOKEN_ADDRESSES)) {
+    if (tokenAddress === address) {
+      return symbol;
+    }
+  }
+  
+  return null;
+};
 
 /**
  * Convert Birdeye transaction to Action format for UI compatibility
@@ -32,18 +49,18 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
   // For transfers, determine the main token being transferred
   let transferType = 'TOKEN';
   let transferAmount = 0;
-  let transferSymbol = 'Unknown';
+  let transferSymbol = '';
   let transferAddresses = null;
   
   if (isTransfer) {
     // Check which token has a non-zero amount
     if (quote.ui_amount && quote.ui_amount !== 0) {
       transferAmount = Math.abs(quote.ui_amount);
-      transferSymbol = quote.symbol || 'Unknown';
+      transferSymbol = quote.symbol || getTokenSymbolByAddress(quote.address) || '';
       transferType = quote.address === 'So11111111111111111111111111111111111111112' ? 'SOL' : 'TOKEN';
     } else if (base.ui_amount && base.ui_amount !== 0) {
       transferAmount = Math.abs(base.ui_amount);
-      transferSymbol = base.symbol || 'Unknown';
+      transferSymbol = base.symbol || getTokenSymbolByAddress(base.address) || '';
       transferType = base.address === 'So11111111111111111111111111111111111111112' ? 'SOL' : 'TOKEN';
     }
     
@@ -57,13 +74,13 @@ export const convertBirdeyeToAction = (birdeyeTransaction: BirdeyeTransaction | 
     swapType: isSwap ? (isSOLInvolved 
       ? (inputToken.symbol === 'SOL' ? 'SOL_TO_TOKEN' : 'TOKEN_TO_SOL')
       : 'TOKEN_TO_TOKEN') : undefined,
-    inputSymbol: isSwap ? (inputToken.symbol || 'Unknown') : undefined,
-    outputSymbol: isSwap ? (outputToken.symbol || 'Unknown') : undefined,
+    inputSymbol: isSwap ? (inputToken.symbol || getTokenSymbolByAddress(inputToken.address) || '') : undefined,
+    outputSymbol: isSwap ? (outputToken.symbol || getTokenSymbolByAddress(outputToken.address) || '') : undefined,
     inputAmount: isSwap ? (inputToken.ui_amount || 0) : undefined,
     outputAmount: isSwap ? (outputToken.ui_amount || 0) : undefined,
     transferType: isTransfer ? transferType : (isSOLInvolved ? 'SOL' : 'TOKEN'),
     amount: isTransfer ? transferAmount : (direction === 'OUT' ? (inputToken.ui_amount || 0) : (outputToken.ui_amount || 0)),
-    tokenSymbol: isTransfer ? transferSymbol : (direction === 'OUT' ? (inputToken.symbol || 'Unknown') : (outputToken.symbol || 'Unknown')),
+    tokenSymbol: isTransfer ? transferSymbol : (direction === 'OUT' ? (inputToken.symbol || getTokenSymbolByAddress(inputToken.address) || '') : (outputToken.symbol || getTokenSymbolByAddress(outputToken.address) || '')),
     decimals: isTransfer ? (quote.decimals || base.decimals || 9) : (direction === 'OUT' ? (inputToken.decimals || 9) : (outputToken.decimals || 9)),
     // Add transfer address information
     transferAddresses: transferAddresses,
@@ -161,7 +178,7 @@ export const formatBirdeyeAmount = (transaction: BirdeyeTransaction, walletAddre
     
     return {
       amount: (outputToken.ui_amount || 0).toFixed(4),
-      symbol: outputToken.symbol || 'Unknown',
+      symbol: outputToken.symbol || getTokenSymbolByAddress(outputToken.address) || 'TOKEN',
       direction,
     };
   }
@@ -174,7 +191,7 @@ export const formatBirdeyeAmount = (transaction: BirdeyeTransaction, walletAddre
   
   return {
     amount: (mainToken.ui_amount || 0).toFixed(4),
-    symbol: mainToken.symbol || 'Unknown',
+    symbol: mainToken.symbol || getTokenSymbolByAddress(mainToken.address) || 'TOKEN',
     direction,
   };
 };

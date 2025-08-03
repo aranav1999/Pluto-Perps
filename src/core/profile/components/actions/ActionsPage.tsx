@@ -286,11 +286,11 @@ function getTokenInfo(action: Action): {
 
   // Fallback to enriched data
   if (action.enrichedData) {
-    const { outputSymbol, inputSymbol, direction } = action.enrichedData;
+    const { outputSymbol, inputSymbol, direction, tokenSymbol } = action.enrichedData;
     const symbol = direction === 'IN' ? outputSymbol : inputSymbol;
     return {
       tokenAddress: '',
-      symbol: symbol || 'SOL',
+      symbol: symbol || tokenSymbol || 'SOL',
       showTokenImage: false,
       isSwap: action.enrichedType === 'SWAP',
     };
@@ -471,18 +471,56 @@ const ActionItem: React.FC<{
 
   const badgeIcon = getBadgeIcon();
 
-  // Get conversion display for swaps
-  const getConversionDisplay = () => {
+  // Get main display title (token name for transfers, conversion for swaps)
+  const getMainTitle = () => {
     if (action.enrichedType === 'SWAP' && inputToken && outputToken) {
       return `${inputToken.symbol} → ${outputToken.symbol}`;
     }
     if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
-      return tokenSymbol;
+      // Try to get token symbol from enriched data first
+      if (action.enrichedData?.tokenSymbol && action.enrichedData.tokenSymbol.trim() !== '' && action.enrichedData.tokenSymbol !== 'Unknown') {
+        return action.enrichedData.tokenSymbol;
+      }
+      // For SOL transfers
+      if (action.enrichedData?.transferType === 'SOL') {
+        return 'SOL';
+      }
+      // Try from birdeye data
+      if (action.birdeyeData) {
+        const tokenInfo = direction === 'IN' ? action.birdeyeData.base : action.birdeyeData.quote;
+        if (tokenInfo?.symbol && tokenInfo.symbol.trim() !== '' && tokenInfo.symbol !== 'Unknown') {
+          return tokenInfo.symbol;
+        }
+      }
+      // Fallback to tokenSymbol from getTokenInfo
+      if (tokenSymbol && tokenSymbol !== 'Unknown' && tokenSymbol.trim() !== '') {
+        return tokenSymbol;
+      }
+      // Final fallback
+      return 'TOKEN';
     }
     return tokenSymbol;
   };
 
-  const conversionDisplay = getConversionDisplay();
+  const mainTitle = getMainTitle();
+
+  // Get subtitle (recipient/sender info for transfers)
+  const getSubtitle = () => {
+    if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
+      const counterparty = action.enrichedData?.counterparty;
+      if (counterparty) {
+        const truncatedAddress = truncateAddress(counterparty);
+        if (direction === 'OUT') {
+          return `To: ${truncatedAddress}`;
+        } else if (direction === 'IN') {
+          return `From: ${truncatedAddress}`;
+        }
+      }
+    }
+    return null;
+  };
+
+  const subtitle = getSubtitle();
 
   // Get amount details for swap
   const getAmountDetails = () => {
@@ -555,10 +593,13 @@ const ActionItem: React.FC<{
             )}
           </View>
           
-          {/* Conversion Info */}
+          {/* Token Info */}
           <View style={styles.newWalletConversionContainer}>
-            <Text style={styles.newWalletConversion}>{conversionDisplay}</Text>
-            {amountDetails && (
+            <Text style={styles.newWalletConversion}>{mainTitle}</Text>
+            {subtitle && (
+              <Text style={styles.newWalletAmountDetails}>{subtitle}</Text>
+            )}
+            {amountDetails && !subtitle && (
               <Text style={styles.newWalletAmountDetails}>{amountDetails}</Text>
             )}
           </View>
