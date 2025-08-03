@@ -576,7 +576,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
       // Determine which tab to switch to based on swipe direction and velocity
       const swipeThreshold = 50; // Reduced for more responsive switching
-      const velocityThreshold = 800; // Higher velocity threshold for better fast-swipe detection
+      const velocityThreshold = 400; // Higher velocity threshold for better fast-swipe detection
       const progressThreshold = 0.25; // Reduced to 25% for quicker switching
 
       let shouldSwitchTab = false;
@@ -827,53 +827,76 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const buttonTextOpacity = useRef(new Animated.Value(1)).current;
   const buttonTextTranslateY = useRef(new Animated.Value(0)).current;
   const [currentButtonText, setCurrentButtonText] = useState(() => {
-    // Initialize with the correct text based on initial state
-    if (solBalance < 0.04) return 'Insufficient SOL balance';
-    return 'Create Account';
+    // Initialize with correct text based on SOL balance
+    return solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
   });
 
-  // ✅ NEW: Button text cross dissolve animation function with bouncy spring
+  // ✅ NEW: Account creation loading animation (ONLY triggered when button is pressed)
+  // This cycles through different status messages every 1500ms during account creation
+  const [isShowingLoadingAnimation, setIsShowingLoadingAnimation] = useState(false);
+  const loadingAnimationTimer = useRef<NodeJS.Timeout | null>(null);
+
+  // ✅ NEW: Smooth text transition with slower slide-up and text change during slide
   const animateButtonTextTransition = useCallback((newText: string) => {
     if (currentButtonText === newText) return;
 
-    // Animate current text out (up and fade out) - very smooth and fast
+    // Phase 1: Slow slide up with fade out (400ms)
     Animated.parallel([
-      Animated.spring(buttonTextOpacity, {
+      Animated.timing(buttonTextOpacity, {
         toValue: 0,
-        tension: 300, // Higher tension for snappier response
-        friction: 12,
+        duration: 400, // Slower fade out
+        easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
-      Animated.spring(buttonTextTranslateY, {
-        toValue: -25, // Slide up more for dramatic effect
-        tension: 200,
-        friction: 10,
+      Animated.timing(buttonTextTranslateY, {
+        toValue: -12, // Slightly more movement for better visibility
+        duration: 500, // Slower slide for smoother feel
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]).start(() => {
-      // Switch the text and reset position for new text entrance
+      // Change text at the peak of the slide-up motion
       setCurrentButtonText(newText);
-      buttonTextTranslateY.setValue(30); // Start new text from further below
+      buttonTextTranslateY.setValue(12); // Start from below
 
-      // Animate new text in (up from bottom and fade in) - very bouncy spring
+      // Phase 2: Slide down with fade in (450ms)
       Animated.parallel([
-        Animated.spring(buttonTextOpacity, {
+        Animated.timing(buttonTextOpacity, {
           toValue: 1,
-          tension: 140,
-          friction: 5, // Even lower friction for more bounce
+          duration: 450, // Slightly slower fade in
+          easing: Easing.out(Easing.sin),
           useNativeDriver: true,
         }),
-        Animated.spring(buttonTextTranslateY, {
-          toValue: 0, // Slide to final position with delicious bounce
-          tension: 80, // Lower tension for more dramatic bounce
-          friction: 5, // Very low friction for maximum bounciness
+        Animated.timing(buttonTextTranslateY, {
+          toValue: 0, // Slide to final position
+          duration: 400, // Smooth slide down
+          easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
       ]).start();
     });
   }, [currentButtonText, buttonTextOpacity, buttonTextTranslateY]);
 
-  // NEW: Direct account creation handler
+  // ✅ NEW: Handle SOL balance changes for button text (only when not creating account)
+  useEffect(() => {
+    if (!accountCreationState.isCreating) {
+      const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+      if (currentButtonText !== defaultText) {
+        animateButtonTextTransition(defaultText);
+      }
+    }
+  }, [solBalance, accountCreationState.isCreating, currentButtonText, animateButtonTextTransition]);
+
+  // ✅ NEW: Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (loadingAnimationTimer.current) {
+        clearTimeout(loadingAnimationTimer.current);
+      }
+    };
+  }, []);
+
+  // ✅ NEW: Account creation handler with smooth loading animation
   const handleCreateAccountDirectly = useCallback(async (): Promise<boolean> => {
     try {
       // Validate SOL balance first
@@ -881,17 +904,31 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         return false;
       }
 
-      // ✅ NEW: Start animation immediately on button press
-      animateButtonTextTransition('Validating...');
+      // Start loading animation with cycling status messages
+      setIsShowingLoadingAnimation(true);
+      setAccountCreationState({ isCreating: true, step: 'creating', error: null });
+
+      const loadingMessages = [
+        'Checking Requirements...',
+        'Preparing Account...',
+        'Initializing Wallet...',
+        'Creating Account...',
+        'Signing Transaction...',
+        'Broadcasting to Network...',
+        'Confirming on Blockchain...',
+        'Finalizing Setup...'
+      ];
+
+      let messageIndex = 0;
       
-      setAccountCreationState({ isCreating: true, step: 'validating', error: null });
-
-      // Step 1: Validation
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      // Step 2: Creating account
-      animateButtonTextTransition('Creating Account...');
-      setAccountCreationState(prev => ({ ...prev, step: 'creating' }));
+      // Start with first message
+      animateButtonTextTransition(loadingMessages[messageIndex]);
+      
+      // Cycle through messages every 1500ms during the entire process
+      loadingAnimationTimer.current = setInterval(() => {
+        messageIndex = (messageIndex + 1) % loadingMessages.length;
+        animateButtonTextTransition(loadingMessages[messageIndex]);
+      }, 1500);
 
       // Get the active drift service
       const activeDriftService = unifiedDriftManager.getDriftService();
@@ -917,24 +954,28 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       console.log('✅ Account creation result:', accountResult);
 
       if (accountResult?.userAccountTxSig) {
-        // Step 3: Verification - wait for automatic coordination
-        animateButtonTextTransition('Verifying...');
+        // Step 5: Blockchain confirmation
+        animateButtonTextTransition('Confirming...');
         setAccountCreationState(prev => ({ ...prev, step: 'verifying' }));
+        await new Promise(resolve => setTimeout(resolve, 1500));
 
+        // Step 6: Finalizing
+        animateButtonTextTransition('Finalizing Setup...');
+        
         // Wait for automatic coordination instead of manual refresh
         await coordinationPromise;
 
+        // Stop loading animation
+        setIsShowingLoadingAnimation(false);
+        if (loadingAnimationTimer.current) {
+          clearInterval(loadingAnimationTimer.current);
+          loadingAnimationTimer.current = null;
+        }
+
         // Success
-        animateButtonTextTransition('Account Created!');
+        animateButtonTextTransition('Account Created! ✅');
         setAccountCreationState({ isCreating: false, step: 'completed', error: null });
         
-        // Reset to normal state after a brief success message
-        setTimeout(() => {
-          if (!accountCreationState.isCreating) {
-            animateButtonTextTransition('Create Account');
-          }
-        }, 1500);
-
         // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
         if (walletAddress) {
           console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
@@ -949,12 +990,27 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         // Show success toast
         showToast('Trading account created successfully! You can now deposit and trade.', false, true);
 
+        // Reset to normal state after success message
+        setTimeout(() => {
+          setAccountCreationState({ isCreating: false, step: 'idle', error: null });
+          // Reset button text to default
+          const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+          animateButtonTextTransition(defaultText);
+        }, 2000);
+
         return true;
       } else {
         throw new Error('Account creation failed - no transaction signature returned');
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      
+      // Stop loading animation
+      setIsShowingLoadingAnimation(false);
+      if (loadingAnimationTimer.current) {
+        clearInterval(loadingAnimationTimer.current);
+        loadingAnimationTimer.current = null;
+      }
       
       // Animate to error state first
       animateButtonTextTransition('Error - Try Again');
@@ -967,10 +1023,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       
       // Reset to normal state after showing error
       setTimeout(() => {
-        if (!accountCreationState.isCreating) {
-          animateButtonTextTransition('Create Account');
-        }
-      }, 2500);
+        setAccountCreationState({ isCreating: false, step: 'idle', error: null });
+        // Reset button text to default
+        const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+        animateButtonTextTransition(defaultText);
+      }, 3000);
 
       // Smart error handling with toast
       if (errorMessage.includes('insufficient')) {
@@ -985,7 +1042,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
       return false;
     }
-  }, [solBalance, showToast, animateButtonTextTransition, dispatch, walletAddress, accountCreationState.isCreating]);
+  }, [solBalance, showToast, animateButtonTextTransition, dispatch, walletAddress]);
 
   // ✅ NEW: Animation function for smooth transitions
   const animateTransition = useCallback((showContent: boolean) => {
@@ -1050,36 +1107,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     animateTransition(shouldShowContent);
   }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, animateTransition]);
 
-  // ✅ NEW: Get button text based on account creation state
-  const getButtonText = useCallback(() => {
-    if (accountCreationState.isCreating) {
-      switch (accountCreationState.step) {
-        case 'validating':
-          return 'Validating...';
-        case 'creating':
-          return 'Creating Account...';
-        case 'verifying':
-          return 'Verifying...';
-        default:
-          return 'Creating Account...';
-      }
-    }
-    
-    if (solBalance < 0.04) {
-      return 'Insufficient SOL balance';
-    }
-    
-    return 'Create Account';
-  }, [accountCreationState.isCreating, accountCreationState.step, solBalance]);
-
-  // ✅ NEW: Trigger button text animation when state changes (only for non-creation states)
-  useEffect(() => {
-    // Only trigger automatic animation for non-creation states to avoid conflicts
-    if (!accountCreationState.isCreating) {
-      const newText = getButtonText();
-      animateButtonTextTransition(newText);
-    }
-  }, [getButtonText, animateButtonTextTransition, accountCreationState.isCreating]);
+  // ✅ REMOVED: Conflicting getButtonText system that was overriding cycling animation
 
   // Memoize the perps positions content - only render when drift service is ready
   const perpsPositionsContent = useMemo(() => {
@@ -1228,13 +1256,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 <TouchableOpacity 
                   style={[
                     styles.makeTradeButton,
-                    { opacity: solBalance < 0.04 ? 0.5 : 1 }
+                    { opacity: (accountCreationState.isCreating || solBalance < 0.04) ? 0.6 : 1 }
                   ]} 
                   onPress={handleCreateAccountDirectly}
                   disabled={accountCreationState.isCreating || solBalance < 0.04}
                 >
                   <LinearGradient
-                    colors={solBalance < 0.04 ? [COLORS.greyMid, COLORS.greyMid] : [COLORS.brandPrimary, COLORS.brandBlue]}
+                    colors={(accountCreationState.isCreating || solBalance < 0.04) 
+                      ? [COLORS.greyMid, COLORS.greyMid] 
+                      : [COLORS.brandPrimary, COLORS.brandBlue]}
                     start={{ x: 0, y: 0.5 }}
                     end={{ x: 1, y: 0.5 }}
                     style={styles.makeTradeButtonGradient}
