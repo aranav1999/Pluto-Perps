@@ -18,8 +18,8 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     borderRadius: 16,
     zIndex: 2,
   },
@@ -35,10 +35,10 @@ export const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   tabIcon: {
-    marginRight: 8,
+    marginRight: 10,
   },
   tabText: {
-    fontSize: TYPOGRAPHY.size.md,
+    fontSize: TYPOGRAPHY.size.lg,
     fontWeight: TYPOGRAPHY.weights.medium,
     color: COLORS.greyMid,
   },
