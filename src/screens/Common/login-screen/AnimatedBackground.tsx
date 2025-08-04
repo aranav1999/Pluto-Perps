@@ -22,7 +22,11 @@ interface ShootingStar {
   }>;
 }
 
-export default function AnimatedBackground() {
+interface AnimatedBackgroundProps {
+  disableShootingStars?: boolean;
+}
+
+export default function AnimatedBackground({ disableShootingStars = false }: AnimatedBackgroundProps) {
   // Shooting stars state
   const [shootingStars, setShootingStars] = useState<ShootingStar[]>([]);
   const shootingStarIdRef = useRef(0);
@@ -61,7 +65,7 @@ export default function AnimatedBackground() {
   useEffect(() => {
     // Create realistic star blinking like actual stars
     const createRealisticStarBlink = (
-      opacityAnim: Animated.Value, 
+      opacityAnim: Animated.Value,
       glowAnim: Animated.Value,
       delay: number
     ) => {
@@ -111,7 +115,7 @@ export default function AnimatedBackground() {
           setTimeout(blink, Math.random() * 1500 + 800); // 0.8-2.3 seconds (faster)
         });
       };
-      
+
       setTimeout(blink, delay);
     };
 
@@ -138,30 +142,30 @@ export default function AnimatedBackground() {
   // Create shooting star animation
   const createShootingStar = (tapX: number, tapY: number) => {
     const id = shootingStarIdRef.current++;
-    
+
     // Random start position in upper half
     const startX = Math.random() * SCREEN_WIDTH;
     const startY = Math.random() * (SCREEN_HEIGHT * 0.15); // Top 15% of screen
-    
+
     // Random end position also in upper half
     const endX = Math.random() * SCREEN_WIDTH;
     const endY = Math.random() * (SCREEN_HEIGHT * 0.4) + (SCREEN_HEIGHT * 0.1); // Between 10% and 50% of screen height
-    
+
     // Calculate angle based on start and end positions
     const angle = Math.atan2(endY - startY, endX - startX);
-    
+
     // Create main shooting star and trail segments
     const mainX = new Animated.Value(startX);
     const mainY = new Animated.Value(startY);
     const mainOpacity = new Animated.Value(1);
-    
+
     // Create trail segments for realistic trailing effect
     const trailSegments = Array.from({ length: 8 }, (_, i) => ({
       x: new Animated.Value(startX),
       y: new Animated.Value(startY),
       opacity: new Animated.Value(0.8 - (i * 0.1)), // Decreasing opacity
     }));
-    
+
     const shootingStar: ShootingStar = {
       id,
       x: mainX,
@@ -170,12 +174,12 @@ export default function AnimatedBackground() {
       rotation: (angle * 180) / Math.PI,
       segments: trailSegments,
     };
-    
+
     setShootingStars(prev => [...prev, shootingStar]);
-    
+
     // Animate the shooting star
     const duration = 1200 + Math.random() * 400; // 1.2-1.6 seconds
-    
+
     // Animate main star
     Animated.parallel([
       Animated.timing(mainX, {
@@ -197,11 +201,11 @@ export default function AnimatedBackground() {
         }),
       ]),
     ]).start();
-    
+
     // Animate trail segments with staggered delays
     trailSegments.forEach((segment, i) => {
       const delay = i * 40; // 40ms delay between each segment
-      
+
       setTimeout(() => {
         Animated.parallel([
           Animated.timing(segment.x, {
@@ -225,7 +229,7 @@ export default function AnimatedBackground() {
         ]).start();
       }, delay);
     });
-    
+
     // Remove shooting star after animation
     setTimeout(() => {
       setShootingStars(prev => prev.filter(star => star.id !== id));
@@ -235,10 +239,10 @@ export default function AnimatedBackground() {
   // Handle tap on upper half
   const handleUpperHalfTap = (event: any) => {
     const { locationX, locationY } = event.nativeEvent;
-    
+
     // Add very light and subtle haptic feedback
     Haptics.selectionAsync();
-    
+
     createShootingStar(locationX, locationY);
   };
 
@@ -284,96 +288,98 @@ export default function AnimatedBackground() {
       </View>
 
       {/* Twinkling Stars */}
-      <Animated.View style={[styles.star, styles.star2, { 
-        opacity: star2Opacity, 
-        transform: [{ scale: star2Glow }] 
+      <Animated.View style={[styles.star, styles.star2, {
+        opacity: star2Opacity,
+        transform: [{ scale: star2Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star3, { 
-        opacity: star3Opacity, 
-        transform: [{ scale: star3Glow }] 
+      <Animated.View style={[styles.star, styles.star3, {
+        opacity: star3Opacity,
+        transform: [{ scale: star3Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star4, { 
-        opacity: star4Opacity, 
-        transform: [{ scale: star4Glow }] 
+      <Animated.View style={[styles.star, styles.star4, {
+        opacity: star4Opacity,
+        transform: [{ scale: star4Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star5, { 
-        opacity: star5Opacity, 
-        transform: [{ scale: star5Glow }] 
+      <Animated.View style={[styles.star, styles.star5, {
+        opacity: star5Opacity,
+        transform: [{ scale: star5Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star6, { 
-        opacity: star6Opacity, 
-        transform: [{ scale: star6Glow }] 
+      <Animated.View style={[styles.star, styles.star6, {
+        opacity: star6Opacity,
+        transform: [{ scale: star6Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star7, { 
-        opacity: star7Opacity, 
-        transform: [{ scale: star7Glow }] 
+      <Animated.View style={[styles.star, styles.star7, {
+        opacity: star7Opacity,
+        transform: [{ scale: star7Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star8, { 
-        opacity: star8Opacity, 
-        transform: [{ scale: star8Glow }] 
+      <Animated.View style={[styles.star, styles.star8, {
+        opacity: star8Opacity,
+        transform: [{ scale: star8Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star9, { 
-        opacity: star9Opacity, 
-        transform: [{ scale: star9Glow }] 
+      <Animated.View style={[styles.star, styles.star9, {
+        opacity: star9Opacity,
+        transform: [{ scale: star9Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star10, { 
-        opacity: star10Opacity, 
-        transform: [{ scale: star10Glow }] 
+      <Animated.View style={[styles.star, styles.star10, {
+        opacity: star10Opacity,
+        transform: [{ scale: star10Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star11, { 
-        opacity: star11Opacity, 
-        transform: [{ scale: star11Glow }] 
+      <Animated.View style={[styles.star, styles.star11, {
+        opacity: star11Opacity,
+        transform: [{ scale: star11Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star12, { 
-        opacity: star12Opacity, 
-        transform: [{ scale: star12Glow }] 
+      <Animated.View style={[styles.star, styles.star12, {
+        opacity: star12Opacity,
+        transform: [{ scale: star12Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star13, { 
-        opacity: star13Opacity, 
-        transform: [{ scale: star13Glow }] 
+      <Animated.View style={[styles.star, styles.star13, {
+        opacity: star13Opacity,
+        transform: [{ scale: star13Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star14, { 
-        opacity: star14Opacity, 
-        transform: [{ scale: star14Glow }] 
+      <Animated.View style={[styles.star, styles.star14, {
+        opacity: star14Opacity,
+        transform: [{ scale: star14Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star15, { 
-        opacity: star15Opacity, 
-        transform: [{ scale: star15Glow }] 
+      <Animated.View style={[styles.star, styles.star15, {
+        opacity: star15Opacity,
+        transform: [{ scale: star15Glow }]
       }]}>
         <View style={styles.starDot} />
       </Animated.View>
 
-      {/* Touchable area for upper half */}
-      <Pressable
-        style={styles.upperHalfTouchArea}
-        onPress={handleUpperHalfTap}
-      />
+      {/* Touchable area for upper half - only if shooting stars are enabled */}
+      {!disableShootingStars && (
+        <Pressable
+          style={styles.upperHalfTouchArea}
+          onPress={handleUpperHalfTap}
+        />
+      )}
 
       {/* Shooting Stars */}
       {shootingStars.map(star => (

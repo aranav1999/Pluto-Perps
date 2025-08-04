@@ -363,7 +363,7 @@ const InviteCodeScreen = () => {
       />
 
       <SafeAreaView style={styles.container}>
-        <AnimatedBackground />
+        <AnimatedBackground disableShootingStars={true} />
 
         <KeyboardAvoidingView
           style={styles.container}
