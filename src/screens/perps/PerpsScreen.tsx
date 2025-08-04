@@ -21,6 +21,7 @@ import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
+import Icons from '@/assets/svgs';
 
 // Import Redux hooks
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -1066,12 +1067,7 @@ const PerpsScreen = () => {
                 justifyContent: 'center',
                 marginBottom: 12,
               }}>
-                <Text style={{
-                  fontSize: 39,
-                  color: COLORS.brandPrimary,
-                }}>
-                  🛡️
-                </Text>
+                <Icons.GreenShield width={40} height={40} />
               </View>
 
               {/* Title */}

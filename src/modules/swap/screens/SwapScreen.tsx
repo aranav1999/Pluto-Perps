@@ -148,6 +148,7 @@ export default function SwapScreen() {
     conversionRate,
 
     // State updaters
+    setInputValue,
     setShowSelectTokenModal,
     setSelectingWhichSide,
 
@@ -245,11 +246,12 @@ export default function SwapScreen() {
     );
 
     if (isSwapComplete) {
-      console.log('[SwapScreen] Swap detected as complete, triggering reset in 2 seconds');
-      // Wait a moment for user to see the completion, then reset
+      console.log('[SwapScreen] Swap detected as complete, triggering slider reset in 2 seconds');
+      // Wait a moment for user to see the completion, then reset slider
       const timer = setTimeout(() => {
         console.log('[SwapScreen] Executing slider reset');
         setResetTrigger(prev => prev + 1);
+        // Note: Input field is automatically reset in useSwapLogic when swap succeeds
       }, 2000); // Reset after 2 seconds
 
       return () => clearTimeout(timer);
@@ -451,7 +453,7 @@ export default function SwapScreen() {
                     >
                       <Ionicons name="warning-outline" size={14} color={COLORS.errorRed} />
                       <Text style={styles.subtleInsufficientText}>
-                      Insufficient Funds
+                        Insufficient Funds
                       </Text>
                     </Animated.View>
                   </View>
