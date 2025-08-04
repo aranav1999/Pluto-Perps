@@ -7,8 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import ActionsPage from '@/core/profile/components/actions/ActionsPage';
-import { 
-  useTransactionHistory, 
+import {
+  useTransactionHistory,
   convertBirdeyeTransactionsToActions
 } from '@/shared/state/transactionHistory';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
@@ -16,8 +16,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { Action } from '@/core/profile/types';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
-import WalletIcon from '@/assets/svgs/Wallet_icon.svg';
-import GraphIcon from '@/assets/svgs/graph.svg';
+import PerpsIcon from '@/assets/svgs/PerpsIcon';
+import WalletIconNew from '@/assets/svgs/WalletIconNew';
 import { AccountCreationDrawer } from '@/screens/Home/components/AccountCreationDrawer';
 import DepositModal from '@/screens/perps/components/DepositModal/DepositModal';
 import { selectHasDriftUserAccount, selectIsDriftServiceReady } from '@/shared/state/driftService/selectors';
@@ -86,26 +86,26 @@ const TABS: {
   label: string;
   icon: React.FC<any>;
 }[] = [
-  { id: 'Perps', label: 'Perps', icon: GraphIcon },
-  { id: 'Wallet', label: 'Wallet', icon: WalletIcon },
-];
+    { id: 'Perps', label: 'Perps', icon: PerpsIcon },
+    { id: 'Wallet', label: 'Wallet', icon: WalletIconNew },
+  ];
 
 // Tab Selector Component with animation support
-const TabSelector = ({ 
-  activeTab, 
+const TabSelector = ({
+  activeTab,
   onTabChange,
   containerWidth,
   slideAnim,
   onLayout
-}: { 
-  activeTab: HistoryTab; 
-  onTabChange: (tab: HistoryTab) => void; 
+}: {
+  activeTab: HistoryTab;
+  onTabChange: (tab: HistoryTab) => void;
   containerWidth: number;
   slideAnim: Animated.Value;
   onLayout: (event: any) => void;
 }) => {
   const CONTAINER_PADDING = 6; // 3px padding on each side
-  
+
   // Memoize the animated style calculation
   const animatedStyle = useMemo(() => ({
     transform: [{ translateX: slideAnim }],
@@ -113,7 +113,7 @@ const TabSelector = ({
   }), [slideAnim, containerWidth]);
 
   return (
-    <View style={[styles.tabContainer, {position: 'relative'}]} onLayout={onLayout}>
+    <View style={[styles.tabContainer, { position: 'relative' }]} onLayout={onLayout}>
       <Animated.View style={[styles.activeTab, animatedStyle]} />
       {TABS.map((tab) => (
         <TouchableOpacity
@@ -126,7 +126,7 @@ const TabSelector = ({
             onTabChange(tab.id);
           }}
         >
-          <tab.icon style={styles.tabIcon} width={16} height={16} fill={activeTab === tab.id ? COLORS.brandPrimary : COLORS.greyMid} />
+          <tab.icon style={styles.tabIcon} width={20} height={20} fill={activeTab === tab.id ? COLORS.brandPrimary : COLORS.greyMid} />
           <Text style={[
             styles.tabText,
             activeTab === tab.id && styles.activeTabText
@@ -254,7 +254,7 @@ export default function HistoryScreen() {
 
   // Get accountId from drift service if available
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
-  
+
   // --- Data Fetching for Wallet Transactions ---
   const {
     transactions,
@@ -274,7 +274,7 @@ export default function HistoryScreen() {
     if (managerService) {
       return managerService;
     }
-    
+
     // If manager doesn't have service, it means drift is not initialized
     console.warn('Drift service not available from unifiedDriftManager');
     return null;
@@ -308,9 +308,9 @@ export default function HistoryScreen() {
       isDriftServiceReady,
       isDriftInitializing
     });
-    
+
     const activeDriftService = getActiveDriftService();
-    
+
     if (!walletAddress || !activeDriftService || !isDriftServiceReady) {
       console.log('⏭️ HistoryScreen: Skipping perp orders fetch - missing requirements', {
         hasWallet: !!walletAddress,
@@ -319,7 +319,7 @@ export default function HistoryScreen() {
       });
       return;
     }
-    
+
     console.log('🚀 HistoryScreen: Starting perp orders fetch...');
     setPerpLoading(true);
     setPerpError(null);
@@ -327,7 +327,7 @@ export default function HistoryScreen() {
       // Check if user account exists on-chain first
       const userExists = await activeDriftService.hasUserAccount();
       console.log('🔍 HistoryScreen: User account exists:', userExists);
-      
+
       if (!userExists) {
         setPerpError('Drift account not found. Please create a Drift account to view perp trade history.');
         setPerpOrders([]);
@@ -389,7 +389,7 @@ export default function HistoryScreen() {
       hasDriftUserAccount,
       willFetch: !!(walletAddress && isDriftServiceReady)
     });
-    
+
     if (walletAddress && isDriftServiceReady) {
       console.log('🚀 HistoryScreen: Drift service ready - fetching perp orders immediately');
       fetchPerpOrders();
@@ -420,7 +420,7 @@ export default function HistoryScreen() {
 
   const perpActions = useMemo(() => {
     if (perpOrders.length === 0) return [];
-    
+
     const actions = perpOrders.map((rawPosition: any) => {
       // Just pass raw data without any enrichment
       const action: Action & { drift_data?: any } = {
@@ -434,17 +434,17 @@ export default function HistoryScreen() {
         // Store raw Drift API data directly - no enrichment
         drift_data: rawPosition,
       };
-      
+
       return action;
     });
-    
+
     // Sort actions by timestamp descending (latest first)
     const sortedActions = actions.sort((a, b) => {
       const timestampA = a.timestamp || 0;
       const timestampB = b.timestamp || 0;
       return timestampB - timestampA;
     });
-    
+
     return sortedActions;
   }, [perpOrders]);
 
@@ -705,16 +705,16 @@ export default function HistoryScreen() {
     try {
       console.log('🚀 Creating Drift user account...');
       const result = await driftService.initializeUserAccount();
-      
+
       if (result) {
         console.log('✅ Account created successfully');
         setCreationStep('Account created!');
-        
+
         // Refresh perp data after account creation
         setTimeout(() => {
           fetchPerpOrders();
         }, 1000);
-        
+
         return true;
       } else {
         console.error('❌ Account creation failed');
@@ -741,22 +741,22 @@ export default function HistoryScreen() {
 
     try {
       console.log('🚀 Depositing to perps account:', { amount, token: token.symbol });
-      
+
       // Convert amount to proper format based on token decimals
       const depositAmount = parseFloat(amount);
       // Use spotMarketIndex 0 for USDC (most common case)
       const spotMarketIndex = token.symbol === 'USDC' ? 0 : 0; // Default to USDC market
       const result = await driftService.deposit(depositAmount, spotMarketIndex);
-      
+
       if (result) {
         console.log('✅ Deposit successful');
         setDepositStateDescription('Deposit completed!');
-        
+
         // Refresh perp data after deposit
         setTimeout(() => {
           fetchPerpOrders();
         }, 1000);
-        
+
         return true;
       } else {
         console.error('❌ Deposit failed');
@@ -784,7 +784,7 @@ export default function HistoryScreen() {
   // --- Final Render Logic ---
   const loading = activeTab === 'Wallet' ? loadingWallet : perpLoading;
   const error = activeTab === 'Wallet' ? walletError : perpError;
-  
+
   // Show skeleton for wallet tab when loading and no data, or for perps tab during drift initialization
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
   const shouldShowPerpsInitializationSkeleton = activeTab === 'Perps' && isDriftInitializing && !refreshing;
@@ -824,7 +824,7 @@ export default function HistoryScreen() {
     if (shouldShowSkeleton && activeTab === 'Wallet') {
       return <HistorySkeleton />;
     }
-    
+
     if (shouldShowWalletEmptyState) {
       return (
         <ScrollView
@@ -865,7 +865,7 @@ export default function HistoryScreen() {
     if (shouldShowSkeleton && activeTab === 'Perps') {
       return <HistorySkeleton />;
     }
-    
+
     if (shouldShowPerpsInitializationSkeleton) {
       return <HistorySkeleton />;
     }
@@ -897,8 +897,8 @@ export default function HistoryScreen() {
         showDefaultRightIcons={false}
       />
 
-      <TabSelector 
-        activeTab={activeTab} 
+      <TabSelector
+        activeTab={activeTab}
         onTabChange={setActiveTab}
         containerWidth={containerWidth}
         slideAnim={slideAnim}
@@ -916,7 +916,7 @@ export default function HistoryScreen() {
         maxPointers={1}
         avgTouches={false}
         enabled={true}>
-        <View style={{flex: 1, position: 'relative'}}>
+        <View style={{ flex: 1, position: 'relative' }}>
           {/* Wallet Tab Content - Cross-fade */}
           <Animated.View style={walletContentStyle}>
             {walletContent}
@@ -961,7 +961,7 @@ export default function HistoryScreen() {
         clearDepositState={clearDepositState}
         selectedToken={selectedToken}
         onSelectToken={setSelectedToken}
-        onOpenTokenSelection={() => {}} // Could implement token selection if needed
+        onOpenTokenSelection={() => { }} // Could implement token selection if needed
         walletBalances={walletBalances}
         tokenImages={tokenImages}
         tokenPrices={tokenPrices}
@@ -970,4 +970,3 @@ export default function HistoryScreen() {
   );
 }
 
- 

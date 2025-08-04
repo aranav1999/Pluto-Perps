@@ -1110,6 +1110,10 @@ export function useSwapLogic(
             console.log('[SwapScreen] Checking if fee alert is visible...');
           }, 500);
 
+          // Reset input value immediately after successful swap
+          console.log('[SwapLogic] Resetting input value to 0 after successful swap');
+          setInputValue('0');
+
           onSwapSuccess?.(response.signature, inputToken, outputToken, inputValue, String(response.outputAmount || 0));
           
         }
@@ -1149,6 +1153,10 @@ export function useSwapLogic(
           if (signature && signature !== 'Unknown') {
             errorMessage = 'Transaction sent but confirmation timed out.';
             setSolscanTxSig(signature);
+
+            // Reset input value for timeout cases where transaction likely succeeded
+            console.log('[SwapLogic] Resetting input value to 0 after likely successful swap (timeout case)');
+            setInputValue('0');
 
             // Call onSwapSuccess callback for timeout cases where transaction likely succeeded
             onSwapSuccess?.(signature, inputToken, outputToken, inputValue, estimatedOutputAmount);

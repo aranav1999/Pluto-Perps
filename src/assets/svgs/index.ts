@@ -61,6 +61,9 @@ import LongArrow from './long-arrow.svg';
 import ShortArrow from './short-arrow.svg';
 import SendArrow from './send-arrow.svg';
 import ReceiveArrow from './receive-arrow.svg';
+import GreenShield from './greenshield.svg';
+import PerpsIcon from './PerpsIcon';
+import WalletIconNew from './WalletIconNew';
 
 export default {
   Google,
@@ -125,4 +128,7 @@ export default {
   ShortArrow,
   SendArrow,
   ReceiveArrow,
+  GreenShield,
+  PerpsIcon,
+  WalletIconNew,
 };
