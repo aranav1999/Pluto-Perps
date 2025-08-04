@@ -169,7 +169,7 @@ export class PositionPollingManager {
     if (oldCount !== newCount) {
       console.log(`📊 Position count changed for ${walletAddress.substring(0, 8)}...: ${oldCount} → ${newCount}`);
       
-      // ✅ NEW: Handle close confirmation tracking
+      // ✅ ENHANCED: Smart close confirmation tracking
       if (newCount < oldCount) {
         // Position count decreased - track consecutive confirmations
         const currentConfirmations = this.closeConfirmations.get(walletAddress) || 0;
@@ -178,18 +178,37 @@ export class PositionPollingManager {
         
         console.log(`🔍 Close confirmation ${newConfirmations}/${this.requiredCloseConfirmations} for ${walletAddress.substring(0, 8)}...`);
         
-        if (newConfirmations >= this.requiredCloseConfirmations) {
-          // Confirmed close after multiple checks
-          console.log(`✅ Position close CONFIRMED after ${newConfirmations} consecutive checks`);
+        // ✅ CRITICAL FIX: For multiple positions → single/zero positions, trigger immediately
+        // Don't wait for 3 confirmations as there won't be further decreases
+        const isSignificantDecrease = (oldCount > 1 && newCount <= 1) || (oldCount > 0 && newCount === 0);
+        const shouldConfirmImmediately = isSignificantDecrease || newConfirmations >= this.requiredCloseConfirmations;
+        
+        if (shouldConfirmImmediately) {
+          const confirmationType = isSignificantDecrease ? 'significant-decrease' : 'multi-confirmation';
+          console.log(`✅ Position close CONFIRMED (${confirmationType}) after ${newConfirmations} checks - ${oldCount}→${newCount} positions`);
           this.positionCounts.set(walletAddress, newCount);
           this.closeConfirmations.delete(walletAddress); // Reset confirmations
           
           // Proceed with normal close handling
           await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
         } else {
-          // Not enough confirmations yet, don't update position count
-          console.log(`⏳ Waiting for more confirmations before confirming close (${newConfirmations}/${this.requiredCloseConfirmations})`);
-          return; // Don't proceed with state changes yet
+          // Not enough confirmations yet for minor decreases, don't update position count
+          console.log(`⏳ Waiting for more confirmations before confirming close (${newConfirmations}/${this.requiredCloseConfirmations}) - minor decrease ${oldCount}→${newCount}`);
+          
+          // ✅ SAFETY NET: If we've been waiting too long in CLOSE_VERIFICATION, force confirmation
+          const currentState = this.getPollingState(walletAddress);
+          const stateInfo = this.pollingStates.get(walletAddress);
+          const timeInCloseVerification = stateInfo?.startTime ? Date.now() - stateInfo.startTime : 0;
+          const maxWaitTime = 15000; // 15 seconds max wait
+          
+          if (currentState === PollingState.CLOSE_VERIFICATION && timeInCloseVerification > maxWaitTime) {
+            console.log(`⏰ TIMEOUT: Forcing position close confirmation after ${timeInCloseVerification}ms in CLOSE_VERIFICATION state`);
+            this.positionCounts.set(walletAddress, newCount);
+            this.closeConfirmations.delete(walletAddress);
+            await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
+          } else {
+            return; // Don't proceed with state changes yet
+          }
         }
       } else {
         // Position count stayed same or increased - reset close confirmations
@@ -240,6 +259,16 @@ export class PositionPollingManager {
   public startCloseVerification(walletAddress: string, marketIndex: number, positionData: any): void {
     console.log(`🔍 Starting close verification for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`);
     
+    const currentState = this.getPollingState(walletAddress);
+    const currentPositionCount = this.positionCounts.get(walletAddress) || 0;
+    
+    console.log(`📊 Close verification context:`, {
+      currentState,
+      currentPositionCount,
+      marketIndex,
+      hasPendingClose: !!store.getState().perpsPositions.positionClosingStates[`${walletAddress}:${marketIndex}`]
+    });
+    
     const context: PollingContext = {
       walletAddress,
       triggeredBy: 'position_close',
@@ -257,7 +286,19 @@ export class PositionPollingManager {
       }
     };
     
-    this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, context);
+    // ✅ CRITICAL FIX: Only transition to CLOSE_VERIFICATION if we have multiple positions
+    // For single positions, stay in current state to avoid conflicts
+    if (currentPositionCount > 1) {
+      console.log(`🔄 Multiple positions (${currentPositionCount}) - transitioning to CLOSE_VERIFICATION`);
+      this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, context);
+    } else {
+      console.log(`🔄 Single position - staying in ${currentState} for close verification`);
+      // Update context but don't transition state
+      if (this.pollingStates.has(walletAddress)) {
+        const existingState = this.pollingStates.get(walletAddress)!;
+        existingState.context = { ...existingState.context, ...context };
+      }
+    }
   }
 
   public async confirmPositionClose(walletAddress: string, marketIndex: number, finalPositionData?: any): Promise<void> {
@@ -857,18 +898,39 @@ export class PositionPollingManager {
     }
     
     // Handle position count decrease (position closed)
-    else if (newCount < oldCount && currentState === PollingState.CLOSE_VERIFICATION) {
+    // ✅ CRITICAL FIX: Allow position close detection from POSITION_MONITORING state too
+    // This fixes the issue where PnL modal doesn't show with multiple positions
+    else if (newCount < oldCount && (currentState === PollingState.CLOSE_VERIFICATION || currentState === PollingState.POSITION_MONITORING)) {
       console.log(`✅ Position close detected: ${oldCount} → ${newCount} positions`);
       
-      // ✅ NEW: Trigger position close confirmation for all closing positions
+      // ✅ ENHANCED: More robust position close confirmation logic  
       const state = store.getState();
       const closingStates = Object.entries(state.perpsPositions.positionClosingStates)
         .filter(([key]) => key.startsWith(`${walletAddress}:`))
         .filter(([, closingInfo]) => closingInfo.state === PositionClosingState.PENDING);
       
+      console.log(`📊 Found ${closingStates.length} pending position closures to confirm`, {
+        currentState: currentState,
+        oldCount,
+        newCount,
+        closingStates: closingStates.map(([key, info]) => ({ key, marketIndex: info.marketIndex, state: info.state }))
+      });
+      
+      // ✅ CRITICAL: Ensure we have pending closes to confirm
+      if (closingStates.length === 0) {
+        console.log(`⚠️ No pending position closes found - position may have been closed externally or state already cleaned up`);
+        // Check if there are any current positions to determine next state
+        if (newCount > 0) {
+          this.transitionToState(walletAddress, PollingState.POSITION_MONITORING);
+        } else {
+          this.transitionToState(walletAddress, PollingState.IDLE);
+        }
+        return;
+      }
+      
       // Handle async confirmPositionClose calls
       for (const [key, closingInfo] of closingStates) {
-        console.log(`🎉 Confirming position close for market ${closingInfo.marketIndex}`);
+        console.log(`🎉 Confirming position close for market ${closingInfo.marketIndex} - triggering PnL modal`);
         try {
           await this.confirmPositionClose(walletAddress, closingInfo.marketIndex, closingInfo.positionData);
         } catch (error) {
