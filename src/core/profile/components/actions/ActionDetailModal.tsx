@@ -74,6 +74,26 @@ function formatDate(timestamp: number): string {
 }
 
 /**
+ * Format date for swap transactions in a more readable manner like "10:00 pm, 9 Jul 2025"
+ */
+function formatSwapDate(timestamp: number): string {
+  // Handle both seconds and milliseconds timestamps
+  const timestampMs = timestamp > 1e12 ? timestamp : timestamp * 1000;
+  const date = new Date(timestampMs);
+  
+  const options: Intl.DateTimeFormatOptions = {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  };
+  
+  return date.toLocaleDateString('en-US', options).replace(',', ', ');
+}
+
+/**
  * Format date for perp transactions in a more readable manner.
  */
 function formatPerpDate(timestamp: number): string {
@@ -716,210 +736,147 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   </View>
                 )}
 
-              {/* Swap Details */}
+              {/* New Swap Details UI - Matching the design */}
               {transactionDetails &&
                 !transactionDetails.isTransfer &&
                 transactionDetails.inputToken &&
                 transactionDetails.outputToken && (
-                  <View style={styles.transactionSection}>
-                    {/* Swap Flow Visual */}
-                    <View style={styles.swapFlowContainer}>
-                      <View style={styles.tokenSection}>
-                        <View style={styles.tokenHeader}>
-                          <TokenImage
-                            tokenAddress={transactionDetails.inputToken.address}
-                            symbol={transactionDetails.inputToken.symbol}
-                            size={32}
-                          />
-                          <View style={styles.tokenInfo}>
-                            <Text style={styles.tokenSymbol}>
-                              {transactionDetails.inputToken.symbol}
-                            </Text>
-                            <Text style={styles.tokenAction}>
-                              {t('actionDetail.paid')}
-                            </Text>
-                          </View>
-                        </View>
-                        <View style={styles.tokenAmounts}>
-                          <Text style={styles.tokenAmount}>
-                            {(
-                              transactionDetails.inputToken.amount || 0
-                            ).toFixed(4)}
-                          </Text>
-                          <Text style={styles.tokenUsdValue}>
-                            {`$${(
-                              transactionDetails.inputToken.usdValue || 0
-                            ).toFixed(2)}`}
-                          </Text>
-                          <Text style={styles.tokenPrice}>
-                            {`@ $${(
-                              transactionDetails.inputToken.price || 0
-                            ).toFixed(6)}`}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.swapArrowContainer}>
-                        <FontAwesome5
-                          name="arrow-right"
-                          size={16}
-                          color={COLORS.brandPrimary}
+                  <View style={styles.newSwapContainer}>
+                    {/* Token Icons Section - Overlapping circular design */}
+                    <View style={styles.tokenIconsContainer}>
+                      <View style={styles.inputTokenContainer}>
+                        <TokenImage
+                          tokenAddress={transactionDetails.inputToken.address}
+                          symbol={transactionDetails.inputToken.symbol}
+                          size={60}
+                          style={styles.swapTokenIcon}
                         />
                       </View>
-
-                      <View style={styles.tokenSection}>
-                        <View style={styles.tokenHeader}>
-                          <TokenImage
-                            tokenAddress={
-                              transactionDetails.outputToken.address
-                            }
-                            symbol={transactionDetails.outputToken.symbol}
-                            size={32}
-                          />
-                          <View style={styles.tokenInfo}>
-                            <Text style={styles.tokenSymbol}>
-                              {transactionDetails.outputToken.symbol}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.tokenAction,
-                                {color: COLORS.brandPrimary},
-                              ]}>
-                              {t('actionDetail.received')}
-                            </Text>
-                          </View>
-                        </View>
-                        <View style={styles.tokenAmounts}>
-                          <Text
-                            style={[
-                              styles.tokenAmount,
-                              {color: COLORS.brandPrimary},
-                            ]}>
-                            {(
-                              transactionDetails.outputToken.amount || 0
-                            ).toFixed(4)}
-                          </Text>
-                          <Text style={styles.tokenUsdValue}>
-                            {`$${(
-                              transactionDetails.outputToken.usdValue || 0
-                            ).toFixed(2)}`}
-                          </Text>
-                          <Text style={styles.tokenPrice}>
-                            {`@ $${(
-                              transactionDetails.outputToken.price || 0
-                            ).toFixed(6)}`}
-                          </Text>
-                        </View>
+                      <View style={styles.outputTokenContainer}>
+                        <TokenImage
+                          tokenAddress={transactionDetails.outputToken.address}
+                          symbol={transactionDetails.outputToken.symbol}
+                          size={40}
+                          style={styles.swapTokenIconSmall}
+                        />
                       </View>
                     </View>
 
-                    {/* DEX Information for Swaps */}
-                    <View style={styles.dexSection}>
-                      <Text style={styles.sectionSubtitle}>
-                        {t('actionDetail.exchangeInformation')}
-                      </Text>
-                      <View style={styles.dexInfoContainer}>
-                        <View style={styles.dexInfoRow}>
-                          <Text style={styles.dexLabel}>
-                            {t('actionDetail.source')}
-                          </Text>
-                          <Text style={styles.dexValue}>
-                            {transactionDetails.dexInfo.sourceName ||
-                              t('actionDetail.directSwap')}
-                          </Text>
-                        </View>
-                        {transactionDetails.dexInfo.poolAddress && (
-                          <View style={styles.dexInfoRow}>
-                            <Text style={styles.dexLabel}>
-                              {t('actionDetail.poolAddress')}
-                            </Text>
-                            <TouchableOpacity
-                              onPress={() =>
-                                copyToClipboard(
-                                  transactionDetails.dexInfo.poolAddress,
-                                  'pool',
-                                )
-                              }
-                              style={styles.addressContainer}>
-                              <Text
-                                style={[
-                                  styles.dexValue,
-                                  {color: COLORS.brandBlue},
-                                ]}>
-                                {truncateAddress(
-                                  transactionDetails.dexInfo.poolAddress,
-                                )}
-                              </Text>
-                              <FontAwesome5
-                                name={
-                                  copiedAddress === 'pool' ? 'check' : 'copy'
-                                }
-                                size={12}
-                                color={
-                                  copiedAddress === 'pool'
-                                    ? '#4caf50'
-                                    : COLORS.brandBlue
-                                }
-                                style={styles.copyIcon}
-                              />
-                            </TouchableOpacity>
-                          </View>
-                        )}
+                    {/* Paid Section */}
+                    <View style={styles.swapDetailRow}>
+                      <View style={styles.swapDetailLeft}>
+                        <Text style={styles.swapDetailLabel}>Paid</Text>
+                        <Text style={styles.swapDetailSubLabel}>@</Text>
                       </View>
-                    </View>
-
-                    {/* Price Analytics for Swaps */}
-                    {transactionDetails.priceInfo && (
-                      <View style={styles.priceSection}>
-                        <Text style={styles.sectionSubtitle}>
-                          {t('actionDetail.priceInformation')}
+                      <View style={styles.swapDetailRight}>
+                        <Text style={[styles.swapDetailAmount, { color: COLORS.errorRed }]}>
+                          -{(transactionDetails.inputToken.amount || 0).toFixed(1)} {transactionDetails.inputToken.symbol}
                         </Text>
-                        <View style={styles.priceGrid}>
-                          <View style={styles.priceItem}>
-                            <Text style={styles.priceLabel}>
-                              {t('actionDetail.priceLabel', {
-                                symbol: transactionDetails.inputToken.symbol,
-                              })}
+                        <Text style={styles.swapDetailUsd}>
+                          ${(transactionDetails.inputToken.usdValue || 0).toFixed(2)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Received Section */}
+                    <View style={styles.swapDetailRow}>
+                      <View style={styles.swapDetailLeft}>
+                        <Text style={styles.swapDetailLabel}>Received</Text>
+                        <Text style={styles.swapDetailSubLabel}>@</Text>
+                      </View>
+                      <View style={styles.swapDetailRight}>
+                        <Text style={[styles.swapDetailAmount, { color: COLORS.successGreen }]}>
+                          +{(transactionDetails.outputToken.amount || 0).toFixed(0)} {transactionDetails.outputToken.symbol}
+                        </Text>
+                        <Text style={styles.swapDetailUsd}>
+                          ${(transactionDetails.outputToken.usdValue || 0).toFixed(2)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Rate Section */}
+                    <View style={styles.swapDetailRow}>
+                      <View style={styles.swapDetailLeft}>
+                        <Text style={styles.swapDetailLabel}>Rate</Text>
+                      </View>
+                      <View style={styles.swapDetailRight}>
+                        <Text style={styles.swapDetailRate}>
+                          1 {transactionDetails.inputToken.symbol} ≈ {((transactionDetails.outputToken.amount || 0) / (transactionDetails.inputToken.amount || 1)).toFixed(3)} {transactionDetails.outputToken.symbol}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Date Created Section */}
+                    <View style={styles.swapDetailRow}>
+                      <View style={styles.swapDetailLeft}>
+                        <Text style={styles.swapDetailLabel}>Date Created</Text>
+                      </View>
+                      <View style={styles.swapDetailRight}>
+                        <Text style={styles.swapDetailValue}>
+                          {action.timestamp ? formatSwapDate(action.timestamp) : '—'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Exchange Source Section */}
+                    <View style={styles.swapDetailRow}>
+                      <View style={styles.swapDetailLeft}>
+                        <Text style={styles.swapDetailLabel}>Exchange Source</Text>
+                      </View>
+                      <View style={styles.swapDetailRight}>
+                        <Text style={styles.swapDetailValue}>
+                          {transactionDetails.dexInfo.sourceName || t('actionDetail.directSwap')}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Pool Address Section */}
+                    {transactionDetails.dexInfo.poolAddress && (
+                      <View style={styles.swapDetailRow}>
+                        <View style={styles.swapDetailLeft}>
+                          <Text style={styles.swapDetailLabel}>Pool Address</Text>
+                        </View>
+                        <View style={styles.swapDetailRight}>
+                          <TouchableOpacity
+                            onPress={() =>
+                              copyToClipboard(
+                                transactionDetails.dexInfo.poolAddress,
+                                'pool',
+                              )
+                            }
+                            style={styles.poolAddressContainer}>
+                            <Text style={styles.swapDetailValue}>
+                              {truncateAddress(transactionDetails.dexInfo.poolAddress)}
                             </Text>
-                            <Text style={styles.priceValue}>
-                              {`$${(
-                                transactionDetails.priceInfo.inputPrice || 0
-                              ).toFixed(6)}`}
-                            </Text>
-                          </View>
-                          <View style={styles.priceItem}>
-                            <Text style={styles.priceLabel}>
-                              {t('actionDetail.priceLabel', {
-                                symbol: transactionDetails.outputToken.symbol,
-                              })}
-                            </Text>
-                            <Text style={styles.priceValue}>
-                              {`$${(
-                                transactionDetails.priceInfo.outputPrice || 0
-                              ).toFixed(6)}`}
-                            </Text>
-                          </View>
+                            <FontAwesome5
+                              name={copiedAddress === 'pool' ? 'check' : 'copy'}
+                              size={14}
+                              color={COLORS.greyMid}
+                              style={styles.copyIconSmall}
+                            />
+                          </TouchableOpacity>
                         </View>
                       </View>
                     )}
+
+                    {/* Grouped Transaction Note */}
+                    {isGroupedTransaction && (
+                      <Text style={styles.groupedNote}>
+                        This transaction was created by grouping {action.enrichedData?.originalSwapsCount || 2}
+                      </Text>
+                    )}
+
+                    {/* View Transaction Button */}
+                    <TouchableOpacity
+                      onPress={openSolscan}
+                      style={styles.viewTransactionButton}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.viewTransactionText}>View Transaction</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
 
-              {/* Grouped Transaction Info */}
-              {isGroupedTransaction && (
-                <View style={styles.groupedInfo}>
-                  <Text style={styles.groupedTitle}>
-                    {t('actionDetail.groupedTransaction')}
-                  </Text>
-                  <Text style={styles.groupedDescription}>
-                    {t('actionDetail.groupedDescription', {
-                      count:
-                        action.enrichedData?.originalSwapsCount || 'multiple',
-                      intent: action.enrichedData?.netIntent,
-                    })}
-                  </Text>
-                </View>
-              )}
 
               {/* Enhanced Perp Order Details */}
               {isPerpOrder && transactionDetails?.orderInfo && (
@@ -1157,132 +1114,21 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 </View>
               )}
               {/* Share PnL Card Button */}
-              <TouchableOpacity
-                style={styles.sharePnlButton}
-                activeOpacity={0.8}
-                onPress={handleSharePnL}>
-                <FontAwesome5
-                  name="share-alt"
-                  size={16}
-                  color={COLORS.white}
-                  style={styles.shareIcon}
-                />
-                <Text style={styles.sharePnlText}>Share PnL Card</Text>
-              </TouchableOpacity>
-              {/* Transaction Details - Skip for perp orders */}
-              {!isPerpOrder && (
-                <View style={styles.detailsSection}>
-                  <Text style={styles.sectionTitle}>
-                    {t('actionDetail.details')}
-                  </Text>
-
-                  {/* Fee or Trade Value */}
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>
-                      {t('actionDetail.fee')}
-                    </Text>
-                    <Text style={styles.detailValue}>{`${fee} SOL`}</Text>
-                  </View>
-
-                  {/* Pool/Program Address from Birdeye */}
-                  {transactionDetails?.dexInfo?.poolAddress && (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>
-                        {t('actionDetail.poolAddress')}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={() =>
-                          copyToClipboard(
-                            transactionDetails.dexInfo.poolAddress,
-                            'pool',
-                          )
-                        }
-                        style={styles.addressContainer}>
-                        <Text
-                          style={[
-                            styles.detailValue,
-                            {color: COLORS.brandBlue},
-                          ]}>
-                          {truncateAddress(
-                            transactionDetails.dexInfo.poolAddress,
-                          )}
-                        </Text>
-                        <FontAwesome5
-                          name={copiedAddress === 'pool' ? 'check' : 'copy'}
-                          size={12}
-                          color={
-                            copiedAddress === 'pool'
-                              ? '#4caf50'
-                              : COLORS.brandBlue
-                          }
-                          style={styles.copyIcon}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-
-                  {/* DEX Source */}
-                  {transactionDetails?.dexInfo?.sourceName && (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>
-                        {t('actionDetail.exchange')}
-                      </Text>
-                      <Text style={styles.detailValue}>
-                        {transactionDetails.dexInfo.sourceName}
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* Signature with copy button */}
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>
-                      {t('actionDetail.signature')}
-                    </Text>
-                    <View style={styles.signatureContainer}>
-                      <Text style={styles.detailValue}>
-                        {truncatedSignature}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={copySignature}
-                        style={styles.copyButton}>
-                        <FontAwesome5
-                          name={copied ? 'check' : 'copy'}
-                          size={14}
-                          color={copied ? '#4caf50' : COLORS.brandBlue}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-
-                  {/* Slot */}
-                  {action.slot && (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>
-                        {t('actionDetail.slot')}
-                      </Text>
-                      <Text style={styles.detailValue}>{action.slot}</Text>
-                    </View>
-                  )}
-                </View>
-              )}
-
-              {/* View on Solscan Button - Skip for perp orders */}
-              {!isPerpOrder && (
+              {isPerpOrder && (
                 <TouchableOpacity
-                  onPress={openSolscan}
-                  style={styles.solscanButton}
-                  activeOpacity={0.8}>
+                  style={styles.sharePnlButton}
+                  activeOpacity={0.8}
+                  onPress={handleSharePnL}>
                   <FontAwesome5
-                    name="external-link-alt"
-                    size={14}
-                    color={COLORS.brandBlue}
-                    style={styles.solscanIcon}
+                    name="share-alt"
+                    size={16}
+                    color={COLORS.white}
+                    style={styles.shareIcon}
                   />
-                  <Text style={styles.solscanText}>
-                    {t('actionDetail.viewOnSolscan')}
-                  </Text>
+                  <Text style={styles.sharePnlText}>Share PnL Card</Text>
                 </TouchableOpacity>
               )}
+
 
               {/* Instructions Section - Skip for perp orders */}
               {!isPerpOrder &&
@@ -1338,7 +1184,6 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
           formatUsd={formatUsd}
           getProfitColor={getProfitColor}
           getProfitPrefix={getProfitPrefix}
-          showPercentage={false}
         />
       )}
     </Modal>
