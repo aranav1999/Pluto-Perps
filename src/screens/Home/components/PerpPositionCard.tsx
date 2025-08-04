@@ -364,12 +364,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 disabled={isPositionClosing || isOptimisticBeingConfirmed}
               >
                 {isPositionClosing ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {/* <ActivityIndicator size="small" color={COLORS.brandPrimary} /> */}
-                    <Text style={styles.perpCloseButtonText}>
-                      {getStatusText()}
-                    </Text>
-                  </View>
+                  <Shimmer
+                    width={80}
+                    height={16}
+                    style={{ borderRadius: 4 }}
+                  />
                 ) : (
                   <Text style={styles.perpCloseButtonText}>Close Position</Text>
                 )}

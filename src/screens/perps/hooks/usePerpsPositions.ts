@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useAnalytics } from '@/shared/services/analyticsService';
 import { 
   fetchUserPositions, 
   closePosition, 
@@ -32,6 +33,7 @@ import { positionPollingManager } from '@/shared/services/positionPollingManager
 export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state: RootState) => state.auth.address);
+  const analytics = useAnalytics();
   
   // ✅ ENHANCED: Enhanced drift service state tracking
   const driftServiceReady = useAppSelector((state: RootState) => state.perpsPositions.isDriftServiceReady);
@@ -114,6 +116,12 @@ export const usePerpsPositions = () => {
 
     console.log(`🔄 Starting position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`);
     
+    // ✅ ANALYTICS: Track position close execution time (re-render safe - only fires on button press)
+    const closeStartTime = Date.now();
+    const positionDurationHours = targetPosition.optimisticTimestamp 
+      ? (Date.now() - targetPosition.optimisticTimestamp) / (1000 * 60 * 60)
+      : undefined;
+    
     // Set local closing state for immediate UI feedback
     setClosingPositions(prev => ({ ...prev, [marketIndex]: true }));
     
@@ -144,6 +152,25 @@ export const usePerpsPositions = () => {
         // ✅ NEW: Start polling verification via PositionPollingManager
         positionPollingManager.initiatePositionClose(walletAddress, marketIndex, targetPosition);
         
+        // ✅ ANALYTICS: Track successful position close initiation (re-render safe - only fires once per close)
+        analytics.trackPerpsTradeAction({
+          action: 'position_closed',
+          market_symbol: targetPosition.market,
+          market_index: marketIndex,
+          amount_usd: targetPosition.collateral,
+          leverage: targetPosition.leverage,
+          direction: targetPosition.direction,
+          success: true,
+          execution_time_ms: Date.now() - closeStartTime,
+          realized_pnl: targetPosition.pnlValue, // Current unrealized PnL - will be updated when actually closed
+          realized_pnl_percentage: targetPosition.pnlPercentage,
+          position_duration_hours: positionDurationHours,
+          liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
+            (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
+             targetPosition.liquidationRiskLevel === 'risky' ? 15 :
+             targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+        });
+        
         // Return immediate success - PnL modal will be shown after polling confirmation
         return { 
           success: true, 
@@ -161,6 +188,20 @@ export const usePerpsPositions = () => {
           errorMessage
         }));
         
+        // ✅ ANALYTICS: Track failed position close (re-render safe - only fires once per error)
+        analytics.trackPerpsTradeAction({
+          action: 'position_closed',
+          market_symbol: targetPosition.market,
+          market_index: marketIndex,
+          amount_usd: targetPosition.collateral,
+          leverage: targetPosition.leverage,
+          direction: targetPosition.direction,
+          success: false,
+          execution_time_ms: Date.now() - closeStartTime,
+          error_type: 'drift_service',
+          error_message: errorMessage,
+        });
+        
         return { success: false, message: errorMessage };
       }
     } catch (error) {
@@ -175,12 +216,26 @@ export const usePerpsPositions = () => {
         errorMessage
       }));
       
+      // ✅ ANALYTICS: Track error during position close (re-render safe - only fires once per error)
+      analytics.trackPerpsTradeAction({
+        action: 'position_closed',
+        market_symbol: targetPosition.market,
+        market_index: marketIndex,
+        amount_usd: targetPosition.collateral,
+        leverage: targetPosition.leverage,
+        direction: targetPosition.direction,
+        success: false,
+        execution_time_ms: Date.now() - closeStartTime,
+        error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'other',
+        error_message: errorMessage,
+      });
+      
       return { success: false, message: errorMessage };
     } finally {
       // Clear local closing state
       setClosingPositions(prev => ({ ...prev, [marketIndex]: false }));
     }
-  }, [walletAddress, dispatch, positions]);
+  }, [walletAddress, dispatch, positions, analytics]);
 
   // ✅ NEW: Helper to check if specific position is closing
   const isPositionClosing = useCallback((marketIndex: number): boolean => {

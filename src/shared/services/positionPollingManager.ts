@@ -28,17 +28,25 @@ import { SERVER_URL } from '@env';
 /**
  * Centralized Position Polling Manager with Enhanced Closing State Machine
  * 
+ * ✅ HYBRID SDK + API APPROACH:
+ * - PRIMARY: SDK polling detects position count changes (open/close detection)
+ * - ENHANCEMENT: API data fetched for accurate PnL calculation in modals
+ * - BENEFIT: Reliable close detection + precise PnL display for PnLSummaryModal
+ * 
  * Manages intelligent position polling with the following behavior:
  * - IDLE: No positions, no polling
  * - ORDER_VERIFICATION: 1s polling after order placed until position count increases
  * - POSITION_MONITORING: 10s polling when active positions exist
  * - CLOSE_VERIFICATION: 1s polling after close order until position count decreases
  * 
- * ✅ NEW: Position Closing State Machine Integration:
- * - INITIATING: Close button clicked, API call in progress
- * - PENDING: API success, waiting for blockchain confirmation via polling
- * - CONFIRMING: Polling detected position removal
- * - CONFIRMED: Position fully closed, trigger celebration
+ * ✅ POSITION CLOSING FLOW (Multiple Position Support):
+ * 1. Close button clicked → INITIATING state
+ * 2. API call succeeds → PENDING state, start close verification
+ * 3. SDK polling detects position count decrease → confirmPositionClose()
+ * 4. API data fetched for accurate PnL → PnLSummaryModal shown
+ * 5. State cleaned up → CONFIRMED
+ * 
+ * Each position close gets its own modal, even with multiple simultaneous closes.
  */
 export class PositionPollingManager {
   private static instance: PositionPollingManager;
@@ -47,7 +55,7 @@ export class PositionPollingManager {
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
     verificationInterval: 500, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
-    monitoringInterval: 8000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
+    monitoringInterval: 5000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
@@ -154,62 +162,35 @@ export class PositionPollingManager {
   
   /**
    * Update position count and trigger state changes if needed
+   * ✅ SDK-BASED: This is the primary mechanism for detecting position closes via SDK polling
    */
   public async updatePositionCount(walletAddress: string, newCount: number): Promise<void> {
     const oldCount = this.positionCounts.get(walletAddress) || 0;
     const currentState = this.getPollingState(walletAddress);
     
-    console.log(`📊 Position count update for ${walletAddress.substring(0, 8)}...`, {
+    console.log(`📊 SDK Position count update for ${walletAddress.substring(0, 8)}...`, {
       oldCount,
       newCount,
       currentState,
-      hasInterval: this.pollingIntervals.has(walletAddress)
+      hasInterval: this.pollingIntervals.has(walletAddress),
+      source: 'sdk-polling'
     });
     
     if (oldCount !== newCount) {
-      console.log(`📊 Position count changed for ${walletAddress.substring(0, 8)}...: ${oldCount} → ${newCount}`);
+      console.log(`📊 SDK Position count changed for ${walletAddress.substring(0, 8)}...: ${oldCount} → ${newCount}`);
       
-      // ✅ ENHANCED: Smart close confirmation tracking
+      // ✅ SIMPLIFIED: More reliable close confirmation for SDK polling
       if (newCount < oldCount) {
-        // Position count decreased - track consecutive confirmations
-        const currentConfirmations = this.closeConfirmations.get(walletAddress) || 0;
-        const newConfirmations = currentConfirmations + 1;
-        this.closeConfirmations.set(walletAddress, newConfirmations);
+        console.log(`✅ SDK Position close detected: ${oldCount} → ${newCount} positions`);
         
-        console.log(`🔍 Close confirmation ${newConfirmations}/${this.requiredCloseConfirmations} for ${walletAddress.substring(0, 8)}...`);
+        // ✅ IMMEDIATE CONFIRMATION: Trust SDK polling data and confirm immediately
+        // This ensures PnL modals show for all position closes, including multiple positions
+        this.positionCounts.set(walletAddress, newCount);
+        this.closeConfirmations.delete(walletAddress); // Clear any pending confirmations
         
-        // ✅ CRITICAL FIX: For multiple positions → single/zero positions, trigger immediately
-        // Don't wait for 3 confirmations as there won't be further decreases
-        const isSignificantDecrease = (oldCount > 1 && newCount <= 1) || (oldCount > 0 && newCount === 0);
-        const shouldConfirmImmediately = isSignificantDecrease || newConfirmations >= this.requiredCloseConfirmations;
+        console.log(`✅ SDK Position close CONFIRMED immediately - ${oldCount}→${newCount} positions`);
+        await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
         
-        if (shouldConfirmImmediately) {
-          const confirmationType = isSignificantDecrease ? 'significant-decrease' : 'multi-confirmation';
-          console.log(`✅ Position close CONFIRMED (${confirmationType}) after ${newConfirmations} checks - ${oldCount}→${newCount} positions`);
-          this.positionCounts.set(walletAddress, newCount);
-          this.closeConfirmations.delete(walletAddress); // Reset confirmations
-          
-          // Proceed with normal close handling
-          await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
-        } else {
-          // Not enough confirmations yet for minor decreases, don't update position count
-          console.log(`⏳ Waiting for more confirmations before confirming close (${newConfirmations}/${this.requiredCloseConfirmations}) - minor decrease ${oldCount}→${newCount}`);
-          
-          // ✅ SAFETY NET: If we've been waiting too long in CLOSE_VERIFICATION, force confirmation
-          const currentState = this.getPollingState(walletAddress);
-          const stateInfo = this.pollingStates.get(walletAddress);
-          const timeInCloseVerification = stateInfo?.startTime ? Date.now() - stateInfo.startTime : 0;
-          const maxWaitTime = 15000; // 15 seconds max wait
-          
-          if (currentState === PollingState.CLOSE_VERIFICATION && timeInCloseVerification > maxWaitTime) {
-            console.log(`⏰ TIMEOUT: Forcing position close confirmation after ${timeInCloseVerification}ms in CLOSE_VERIFICATION state`);
-            this.positionCounts.set(walletAddress, newCount);
-            this.closeConfirmations.delete(walletAddress);
-            await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
-          } else {
-            return; // Don't proceed with state changes yet
-          }
-        }
       } else {
         // Position count stayed same or increased - reset close confirmations
         this.closeConfirmations.delete(walletAddress);
@@ -217,7 +198,7 @@ export class PositionPollingManager {
         await this.handleConfirmedPositionCountChange(walletAddress, oldCount, newCount);
       }
     } else {
-      console.log(`📊 Position count unchanged (${newCount}) for ${walletAddress.substring(0, 8)}... - checking if polling needs to be started`);
+      console.log(`📊 SDK Position count unchanged (${newCount}) for ${walletAddress.substring(0, 8)}... - checking if polling needs to be started`);
       
       // ✅ NEW: Even if count unchanged, ensure polling is active if we have positions
       if (newCount > 0 && currentState === PollingState.IDLE) {
@@ -301,8 +282,20 @@ export class PositionPollingManager {
     }
   }
 
+  /**
+   * ✅ HYBRID APPROACH: Confirm position close detected by SDK polling + enhance with API data
+   * 
+   * Flow:
+   * 1. SDK polling detects position count decrease (primary detection mechanism)
+   * 2. This method is called to confirm the close and show PnL modal
+   * 3. API data is fetched to enhance PnL accuracy for the modal display
+   * 4. PnLSummaryModal is shown with the most accurate data available
+   */
   public async confirmPositionClose(walletAddress: string, marketIndex: number, finalPositionData?: any): Promise<void> {
-    console.log(`✅ Confirming position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`);
+    console.log(`✅ SDK+API Confirming position close for market ${marketIndex} wallet ${walletAddress.substring(0, 8)}`, {
+      source: 'sdk-detection-api-enhancement',
+      hasApiDataFallback: !!finalPositionData
+    });
     
     try {
       // ✅ FIXED: Add safety checks to prevent proxy handler errors
@@ -334,7 +327,7 @@ export class PositionPollingManager {
         try {
           const successMessage = `${closingInfo.positionData.market} ${closingInfo.positionData.direction} position closed successfully!`;
           
-          // ✅ NEW: Fetch fresh position data from API to get accurate entry/exit prices and PnL
+          // ✅ HYBRID: Start with SDK data, then enhance with API data for accurate PnL display
           let positionDataForModal = {
             marketIndex: closingInfo.positionData.marketIndex,
             market: closingInfo.positionData.market,
@@ -352,7 +345,7 @@ export class PositionPollingManager {
             notionalValue: closingInfo.positionData.notionalValue,
           };
 
-          // ✅ NEW: Fetch accurate position data from positions API with quick retry
+          // ✅ API ENHANCEMENT: Fetch accurate position data from API for PnLSummaryModal display
           try {
             console.log('📊 Fetching fresh position data from API for accurate PnL display...');
             const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
@@ -364,7 +357,7 @@ export class PositionPollingManager {
               let closedPosition = null;
               let successfulAttempt = 0;
               const maxRetries = 3;
-              const retryDelays = [500, 1000]; // Quick delays: 500ms, 1000ms
+              const retryDelays = [500, 500]; // Quick delays: 500ms, 1000ms
               
               // Quick retry loop with short delays
               for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -531,11 +524,14 @@ export class PositionPollingManager {
             // Continue with pre-close data as fallback
           }
           
+          // ✅ MULTIPLE POSITION SUPPORT: Show PnL modal for each closed position
+          // This ensures all position closes trigger their own celebration modal,
+          // even when multiple positions are being closed simultaneously
           store.dispatch(showPnLModal({
             walletAddress,
             positionData: positionDataForModal,
             successMessage,
-            sourceComponent: 'PositionPollingManager',
+            sourceComponent: 'PositionPollingManager-HybridSDK+API',
             // ✅ NEW: This is a celebration modal with confirmed/realized PnL
             displayMode: 'celebration',
             isRealizedPnL: true,
@@ -898,27 +894,38 @@ export class PositionPollingManager {
     }
     
     // Handle position count decrease (position closed)
-    // ✅ CRITICAL FIX: Allow position close detection from POSITION_MONITORING state too
-    // This fixes the issue where PnL modal doesn't show with multiple positions
+    // ✅ SDK-BASED: Position close detection from SDK polling in any active state
+    // This ensures PnL modals show for all position closes, including multiple positions
     else if (newCount < oldCount && (currentState === PollingState.CLOSE_VERIFICATION || currentState === PollingState.POSITION_MONITORING)) {
-      console.log(`✅ Position close detected: ${oldCount} → ${newCount} positions`);
+      console.log(`✅ SDK Position close detected: ${oldCount} → ${newCount} positions`);
       
-      // ✅ ENHANCED: More robust position close confirmation logic  
+      // ✅ ROBUST: Handle position closes with comprehensive pending state detection
       const state = store.getState();
       const closingStates = Object.entries(state.perpsPositions.positionClosingStates)
         .filter(([key]) => key.startsWith(`${walletAddress}:`))
         .filter(([, closingInfo]) => closingInfo.state === PositionClosingState.PENDING);
       
-      console.log(`📊 Found ${closingStates.length} pending position closures to confirm`, {
+      console.log(`📊 SDK Found ${closingStates.length} pending position closures to confirm`, {
         currentState: currentState,
         oldCount,
         newCount,
-        closingStates: closingStates.map(([key, info]) => ({ key, marketIndex: info.marketIndex, state: info.state }))
+        positionDecrease: oldCount - newCount,
+        closingStates: closingStates.map(([key, info]) => ({ key, marketIndex: info.marketIndex, state: info.state })),
+        source: 'sdk-close-detection'
       });
       
-      // ✅ CRITICAL: Ensure we have pending closes to confirm
+      // ✅ FLEXIBLE: Handle both explicit pending closes and unexpected closes
       if (closingStates.length === 0) {
-        console.log(`⚠️ No pending position closes found - position may have been closed externally or state already cleaned up`);
+        console.log(`⚠️ No pending position closes found but SDK detected decrease - position may have been closed externally`);
+        
+        // ✅ GRACEFUL: Still trigger balance refresh for external closes
+        try {
+          console.log('💰 External position close detected - triggering balance refresh');
+          store.dispatch(refreshPerpBalance(walletAddress));
+        } catch (error) {
+          console.warn('⚠️ Failed to trigger balance refresh after external close (non-critical):', error);
+        }
+        
         // Check if there are any current positions to determine next state
         if (newCount > 0) {
           this.transitionToState(walletAddress, PollingState.POSITION_MONITORING);
@@ -928,15 +935,27 @@ export class PositionPollingManager {
         return;
       }
       
-      // Handle async confirmPositionClose calls
-      for (const [key, closingInfo] of closingStates) {
-        console.log(`🎉 Confirming position close for market ${closingInfo.marketIndex} - triggering PnL modal`);
+      // ✅ ENHANCED: Handle multiple position closes with parallel processing
+      // Each close will get its own PnLSummaryModal with SDK detection + API-enhanced data
+      console.log(`🎉 Processing ${closingStates.length} position close confirmations with SDK data + API enhancement`);
+      
+      // Process all pending closes in parallel for better UX
+      // Each confirmPositionClose() call will:
+      // 1. Use SDK-detected close data as base
+      // 2. Enhance with fresh API data for accurate PnL
+      // 3. Show individual PnLSummaryModal for that position
+      const closePromises = closingStates.map(async ([key, closingInfo]) => {
+        console.log(`🎉 Confirming position close for market ${closingInfo.marketIndex} - triggering enhanced PnL modal`);
         try {
           await this.confirmPositionClose(walletAddress, closingInfo.marketIndex, closingInfo.positionData);
+          console.log(`✅ Successfully confirmed close for market ${closingInfo.marketIndex} with PnL modal`);
         } catch (error) {
           console.error(`❌ Error confirming position close for market ${closingInfo.marketIndex}:`, error);
         }
-      }
+      });
+      
+      // Wait for all confirmations to complete
+      await Promise.allSettled(closePromises);
       
       // ✅ NEW: Trigger balance refresh when position closes to update available collateral
       try {
