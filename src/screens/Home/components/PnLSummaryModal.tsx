@@ -86,6 +86,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
 
   const [showContent, setShowContent] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
 
 
   // Pan responder for swipe-to-dismiss
@@ -205,11 +206,17 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
     if (!cardRef.current || isSharing) return;
 
     setIsSharing(true);
+    setIsCapturing(true); // Hide UI elements during capture
+
     try {
+      // Small delay to ensure UI elements are hidden
+      await new Promise(resolve => setTimeout(resolve, 100));
+
       const uri = await captureRef(cardRef.current, {
         format: 'png',
         quality: 1.0,
         result: 'tmpfile',
+        // Don't set backgroundColor to avoid white corners issue
       });
 
       const shareOptions = {
@@ -227,6 +234,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
       }
     } finally {
       setIsSharing(false);
+      setIsCapturing(false); // Show UI elements again
     }
   };
 
@@ -278,6 +286,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
           ref={cardRef}
           style={[
             styles.cardContainer,
+            isCapturing && styles.cardContainerCapture,
             {
               opacity: fadeAnim,
               transform: [
@@ -290,26 +299,30 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
         >
           <ImageBackground
             source={require('@/assets/images/PnL_Card_bg.png')}
-            style={styles.card}
-            imageStyle={styles.cardBackgroundImage}
+            style={[styles.card, isCapturing && styles.cardCapture]}
+            imageStyle={isCapturing ? styles.cardBackgroundImageCapture : styles.cardBackgroundImage}
           >
-            {/* Close button */}
-            <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
-              <Icons.CloseIcon size={20} color="rgba(255, 255, 255, 0.7)" />
-            </TouchableOpacity>
+            {/* Close button - hide during capture */}
+            {!isCapturing && (
+              <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
+                <Icons.CloseIcon size={20} color="rgba(255, 255, 255, 0.7)" />
+              </TouchableOpacity>
+            )}
 
-            {/* Share button */}
-            <TouchableOpacity
-              style={styles.shareButton}
-              onPress={handleShare}
-              disabled={isSharing}
-            >
-              <Icons.ShareIdle
-                width={20}
-                height={20}
-                color={isSharing ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.7)"}
-              />
-            </TouchableOpacity>
+            {/* Share button - hide during capture */}
+            {!isCapturing && (
+              <TouchableOpacity
+                style={styles.shareButton}
+                onPress={handleShare}
+                disabled={isSharing}
+              >
+                <Icons.ShareIdle
+                  width={20}
+                  height={20}
+                  color={isSharing ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.7)"}
+                />
+              </TouchableOpacity>
+            )}
 
             {/* Header with token info */}
             <View style={styles.header}>
@@ -384,7 +397,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
                     style={{
                       width: 44,
                       height: 44,
-                      backgroundColor: '#FFFFFF',
+                      backgroundColor: '#FFFFFF', // Always keep white background for readability
                       padding: 1
                     }}
                     pieceSize={1.8}
@@ -396,10 +409,12 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
               </View>
             </View>
 
-            {/* Swipe indicator */}
-            <View style={styles.swipeIndicator}>
-              <View style={styles.swipeHandle} />
-            </View>
+            {/* Swipe indicator - hide during capture */}
+            {!isCapturing && (
+              <View style={styles.swipeIndicator}>
+                <View style={styles.swipeHandle} />
+              </View>
+            )}
           </ImageBackground>
         </Animated.View>
       </Animated.View>

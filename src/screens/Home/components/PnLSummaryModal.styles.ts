@@ -38,6 +38,12 @@ export const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 20,
   },
+  cardContainerCapture: {
+    elevation: 0,
+    shadowOpacity: 0,
+    backgroundColor: 'transparent',
+    borderRadius: 0, // Square corners for capture to avoid white borders
+  },
   card: {
     flex: 1,
     padding: 20,
@@ -47,8 +53,15 @@ export const styles = StyleSheet.create({
     position: 'relative',
     justifyContent: 'space-between',
   },
+  cardCapture: {
+    borderRadius: 0, // Square corners for capture
+  },
   cardBackgroundImage: {
     borderRadius: 20,
+    resizeMode: 'cover',
+  },
+  cardBackgroundImageCapture: {
+    borderRadius: 0,
     resizeMode: 'cover',
   },
   closeButton: {
