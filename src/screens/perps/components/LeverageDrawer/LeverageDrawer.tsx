@@ -1197,10 +1197,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         finalMarketPrice: marketPrice
                     });
 
-                    // Ensure marketPrice is a valid number before calling toFixed
-                    const validPrice = typeof marketPrice === 'number' && !isNaN(marketPrice) && marketPrice > 0;
-                    const priceDisplay = validPrice ? ` at ~$${marketPrice.toFixed(2)}` : ' order placed';
-                    const orderMessage = `${isLong ? 'Longed' : 'Shorted'} ${selectedMarketSymbol}-perp${priceDisplay}`;
+                    // Create the desired message format: "SOL-Perp Long Order Placed" or "SOL-Perp Short Order Placed"
+                    const orderMessage = `${selectedMarketSymbol}-Perp ${isLong ? 'Long' : 'Short'} Order Placed`;
                     const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
                     showToast(orderMessage, false, true, tokenImageUri);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
