@@ -251,8 +251,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
-    elevation: 8, // Higher elevation for paste button
-    zIndex: 8, // Ensure paste button is above error container
+    elevation: 100, // Very high elevation for paste button
+    zIndex: 1000, // Ensure paste button is above all background elements
   },
   pasteButtonContent: {
     flexDirection: 'row',
