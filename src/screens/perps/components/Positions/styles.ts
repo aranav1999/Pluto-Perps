@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
     // Container for position cards - matches Holdings tokensContainer
     positionsContainer: {
         borderRadius: 16,
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        backgroundColor: COLORS.background,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.08)',
         overflow: 'hidden',

@@ -78,17 +78,36 @@ export const selectRealPositionCount = createSelector(
   (positions) => positions.filter(pos => !pos.isOptimistic).length
 );
 
-// ✅ NEW: Position closing state selectors
+// ✅ NEW: Position closing state selectors with stale state detection
 export const selectPositionClosingState = createSelector(
-  [selectPerpsPositionsState, (state: RootState, walletAddress: string, marketIndex: number) => ({ walletAddress, marketIndex })],
-  (perpsState, { walletAddress, marketIndex }) => {
+  [selectPerpsPositionsState, selectPositions, (state: RootState, walletAddress: string, marketIndex: number) => ({ walletAddress, marketIndex })],
+  (perpsState, positions, { walletAddress, marketIndex }) => {
     // ✅ FIXED: Add null checks to prevent proxy handler errors
     try {
       if (!perpsState?.positionClosingStates || !walletAddress || marketIndex == null) {
         return null;
       }
       const key = `${walletAddress}:${marketIndex}`;
-      return perpsState.positionClosingStates[key] || null;
+      const closingState = perpsState.positionClosingStates[key];
+      
+      if (!closingState) {
+        return null;
+      }
+      
+      // ✅ NEW: Detect stale closing states - if position exists and is not marked as closing, clear the state
+      const currentPosition = positions.find(pos => pos.marketIndex === marketIndex);
+      if (currentPosition && !(currentPosition as any).isClosing) {
+        // Position exists but is not marked as closing - this is a stale closing state
+        const staleAge = Date.now() - closingState.startTime;
+        if (staleAge > 30000) { // 30 seconds - reasonable timeout for position close operations
+          console.warn(`🧹 Detected stale closing state for market ${marketIndex} (age: ${Math.round(staleAge/1000)}s), clearing...`);
+          // Note: We can't directly mutate Redux state here, but we can return null to ignore the stale state
+          // The cleanup will happen in the next position fetch cycle
+          return null;
+        }
+      }
+      
+      return closingState;
     } catch (error) {
       console.warn('⚠️ Error accessing position closing state, returning null');
       return null;

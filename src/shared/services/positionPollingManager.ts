@@ -19,6 +19,7 @@ import {
   invalidatePositionsCache,
   updatePositionClosingState,
   confirmPositionClose,
+  cleanupStaleClosingStates,
   showPnLModal
 } from '@/shared/state/perpsPositions/reducer';
 import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
@@ -51,7 +52,7 @@ export class PositionPollingManager {
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
     closeConfirmationRequired: 3, // Number of consecutive confirmations needed
-    closeConfirmationIntervalMs: 500, // Interval between confirmation checks
+    closeConfirmationIntervalMs: 1000, // Interval between confirmation checks
     closeTimeoutMs: 30000 // Max time to wait for close confirmation
   };
   
@@ -310,91 +311,182 @@ export class PositionPollingManager {
             notionalValue: closingInfo.positionData.notionalValue,
           };
 
-          // ✅ NEW: Fetch accurate position data from positions API
+          // ✅ NEW: Fetch accurate position data from positions API with quick retry
           try {
             console.log('📊 Fetching fresh position data from API for accurate PnL display...');
             const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
             const driftService = unifiedDriftManager.getDriftService();
             
             if (driftService) {
-              const positionsApiResponse = await driftService.getUserPositionsFromApi();
-              console.log('📊 Positions API response:', { 
-                hasData: !!positionsApiResponse,
-                isSuccess: positionsApiResponse?.success,
-                recordsCount: positionsApiResponse?.records?.length || 0
-              });
-
-              if (positionsApiResponse?.success && Array.isArray(positionsApiResponse.records)) {
-                // Find the most recent position record for this market
-                const closedPosition = positionsApiResponse.records
-                  .filter((record: any) => {
-                    const recordMarket = record.symbol?.replace('-PERP', '') || record.marketSymbol;
-                    const targetMarket = closingInfo.positionData.market;
-                    return recordMarket === targetMarket;
-                  })
-                  .sort((a: any, b: any) => (b.ts || 0) - (a.ts || 0))[0]; // Most recent first
-
-                if (closedPosition) {
-                  console.log('✅ Found fresh position data:', {
-                    symbol: closedPosition.symbol,
-                    action: closedPosition.action,
-                    entryPrice: closedPosition.takerExistingQuoteEntryAmount && closedPosition.baseAssetAmountFilled 
-                      ? (closedPosition.takerExistingQuoteEntryAmount / closedPosition.baseAssetAmountFilled) : null,
-                    exitPrice: closedPosition.quoteAssetAmountFilled && closedPosition.baseAssetAmountFilled 
-                      ? (closedPosition.quoteAssetAmountFilled / closedPosition.baseAssetAmountFilled) : null,
-                    pnl: closedPosition.pnl
+              const targetMarket = closingInfo.positionData.market;
+              let positionsApiResponse = null;
+              let closedPosition = null;
+              let successfulAttempt = 0;
+              const maxRetries = 3;
+              const retryDelays = [500, 1000]; // Quick delays: 500ms, 1000ms
+              
+              // Quick retry loop with short delays
+              for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                console.log(`📊 Attempt ${attempt}/${maxRetries}: Fetching position data for ${targetMarket}...`);
+                
+                try {
+                  positionsApiResponse = await driftService.getUserPositionsFromApi();
+                  console.log(`📊 API Response attempt ${attempt}:`, { 
+                    hasData: !!positionsApiResponse,
+                    isSuccess: positionsApiResponse?.success,
+                    recordsCount: positionsApiResponse?.records?.length || 0
                   });
 
-                  // Extract accurate prices from API data
-                  const baseAmount = parseFloat(closedPosition.baseAssetAmountFilled) || 0;
-                  const entryQuoteAmount = parseFloat(closedPosition.takerExistingQuoteEntryAmount) || 0;
-                  const exitQuoteAmount = parseFloat(closedPosition.quoteAssetAmountFilled) || 0;
-                  
-                  // Calculate entry and exit prices
-                  const accurateEntryPrice = baseAmount > 0 && entryQuoteAmount > 0 
-                    ? entryQuoteAmount / baseAmount 
-                    : positionDataForModal.entryPrice;
-                  
-                  const accurateExitPrice = baseAmount > 0 && exitQuoteAmount > 0 
-                    ? exitQuoteAmount / baseAmount 
-                    : positionDataForModal.currentPrice;
-                  
-                  // Get PnL from API (more accurate than calculated)
-                  const accuratePnL = parseFloat(closedPosition.pnl) || positionDataForModal.pnlValue;
-                  
-                  // Calculate leverage from API data (notional / collateral)
-                  const notional = Math.abs(exitQuoteAmount || entryQuoteAmount);
-                  const leverage = notional > 0 && positionDataForModal.collateral > 0 
-                    ? notional / positionDataForModal.collateral 
-                    : positionDataForModal.leverage;
+                  if (positionsApiResponse?.success && Array.isArray(positionsApiResponse.records)) {
+                    // Find the most recent position record for this market
+                    closedPosition = positionsApiResponse.records
+                      .filter((record: any) => {
+                        const recordMarket = record.symbol?.replace('-PERP', '') || record.marketSymbol;
+                        return recordMarket === targetMarket;
+                      })
+                      .sort((a: any, b: any) => (b.ts || 0) - (a.ts || 0))[0]; // Most recent first
 
-                  // Update modal data with fresh API values
-                  positionDataForModal = {
-                    ...positionDataForModal,
-                    entryPrice: accurateEntryPrice,
-                    currentPrice: accurateExitPrice, // This is now the exit price
-                    pnlValue: accuratePnL,
-                    leverage: leverage,
-                    // Keep other fields as they were
-                  };
+                    if (closedPosition) {
+                      console.log(`✅ Found position data on attempt ${attempt}!`);
+                      successfulAttempt = attempt;
+                      break; // Success - exit retry loop
+                    } else {
+                      console.log(`⚠️ Attempt ${attempt}: No matching position found, retrying...`);
+                    }
+                  } else {
+                    console.log(`⚠️ Attempt ${attempt}: Invalid API response, retrying...`);
+                  }
+                } catch (apiError) {
+                  console.warn(`⚠️ Attempt ${attempt}: API error:`, apiError);
+                }
+                
+                // Quick delay before next attempt (only if not the last attempt)
+                if (attempt < maxRetries && !closedPosition) {
+                  const delay = retryDelays[attempt - 1] || 1000;
+                  console.log(`⏳ Quick retry in ${delay}ms...`);
+                  await new Promise(resolve => setTimeout(resolve, delay));
+                }
+              }
 
-                  console.log('✅ Updated position data for modal with API values:', {
-                    entryPrice: accurateEntryPrice,
-                    exitPrice: accurateExitPrice,
-                    pnl: accuratePnL,
-                    leverage: leverage
+              // Process the result if we found position data
+              if (closedPosition) {
+                // ✅ Log fresh position data with calculation inputs
+                console.log('✅ Found fresh position data for calculation:', {
+                  symbol: closedPosition.symbol,
+                  action: closedPosition.action,
+                  takerOrderDirection: closedPosition.takerOrderDirection,
+                  baseAssetAmountFilled: closedPosition.baseAssetAmountFilled,
+                  quoteAssetAmountFilled: closedPosition.quoteAssetAmountFilled,
+                  takerExistingQuoteEntryAmount: closedPosition.takerExistingQuoteEntryAmount,
+                  userFee: closedPosition.userFee,
+                  dataSource: 'drift-api-quick-retry'
+                });
+                
+                // ✅ DEBUG: Log all available fields to identify correct PnL field
+                console.log('🔍 Full API position record fields:', Object.keys(closedPosition));
+                console.log('🔍 PnL-related fields from API:', {
+                  pnl: closedPosition.pnl,
+                  realizedPnl: closedPosition.realizedPnl,
+                  unrealizedPnl: closedPosition.unrealizedPnl,
+                  profit: closedPosition.profit,
+                  netProfit: closedPosition.netProfit,
+                  totalPnl: closedPosition.totalPnl,
+                  positionPnl: closedPosition.positionPnl
+                });
+
+                // ✅ Calculate entry and exit prices using exact same logic as ActionDetailModal.tsx
+                const baseAmount = parseFloat(closedPosition.baseAssetAmountFilled) || 0;
+                const entryQuoteAmount = parseFloat(closedPosition.takerExistingQuoteEntryAmount) || 0;
+                const exitQuoteAmount = parseFloat(closedPosition.quoteAssetAmountFilled) || 0;
+                
+                // Entry Price Formula: entryPrice = takerExistingQuoteEntryAmount / baseAssetAmountFilled
+                // (Same as ActionDetailModal.tsx lines 1086-1112)
+                let accurateEntryPrice = positionDataForModal.entryPrice; // fallback
+                if (baseAmount > 0 && entryQuoteAmount > 0) {
+                  accurateEntryPrice = entryQuoteAmount / baseAmount;
+                }
+                
+                // Exit Price Formula: exitPrice = quoteAssetAmountFilled / baseAssetAmountFilled  
+                // (Same as ActionDetailModal.tsx lines 1121-1147)
+                let accurateExitPrice = positionDataForModal.currentPrice; // fallback
+                if (baseAmount > 0 && exitQuoteAmount > 0) {
+                  accurateExitPrice = exitQuoteAmount / baseAmount;
+                }
+                
+                // ✅ CALCULATE PnL using exact same logic as ActionsPage.tsx and ActionDetailModal.tsx
+                let accuratePnL = positionDataForModal.pnlValue; // fallback default
+                
+                // Extract required fields for PnL calculation (same as ActionsPage.tsx line 487-496)
+                const quoteAssetAmountFilled = parseFloat(closedPosition.quoteAssetAmountFilled) || 0;
+                const takerExistingQuoteEntryAmount = parseFloat(closedPosition.takerExistingQuoteEntryAmount) || 0;
+                const userFee = parseFloat(closedPosition.userFee) || 0;
+                const direction = closedPosition.takerOrderDirection?.toLowerCase();
+                
+                console.log('📊 PnL calculation inputs:', {
+                  quoteAssetAmountFilled,
+                  takerExistingQuoteEntryAmount,
+                  userFee,
+                  direction,
+                  baseAmount
+                });
+                
+                // Calculate PnL using exact same formula as ActionsPage.tsx (lines 487-496)
+                if (quoteAssetAmountFilled && 
+                    takerExistingQuoteEntryAmount !== undefined && 
+                    userFee !== undefined) {
+                  
+                  // Note: ActionsPage.tsx line 466 shows isLong = direction.toLowerCase() === 'short'
+                  const isLong = direction === 'short';
+                  
+                  if (isLong) {
+                    accuratePnL = quoteAssetAmountFilled - takerExistingQuoteEntryAmount - userFee;
+                  } else {
+                    accuratePnL = takerExistingQuoteEntryAmount - quoteAssetAmountFilled - userFee;
+                  }
+                  
+                  console.log('✅ Calculated PnL using ActionsPage formula:', { 
+                    isLong,
+                    calculatedPnL: accuratePnL.toFixed(4),
+                    source: 'drift-actions-formula'
                   });
                 } else {
-                  console.log('⚠️ No matching position found in API response, using pre-close data');
+                  console.log('⚠️ Missing required fields for PnL calculation, using fallback SDK data');
                 }
+                
+                // Calculate leverage from API data (notional / collateral)
+                const notional = Math.abs(exitQuoteAmount || entryQuoteAmount);
+                const leverage = notional > 0 && positionDataForModal.collateral > 0 
+                  ? notional / positionDataForModal.collateral 
+                  : positionDataForModal.leverage;
+
+                // Update modal data with fresh API values
+                positionDataForModal = {
+                  ...positionDataForModal,
+                  entryPrice: accurateEntryPrice,
+                  currentPrice: accurateExitPrice, // This is now the exit price
+                  pnlValue: accuratePnL,
+                  leverage: leverage,
+                  // Keep other fields as they were
+                };
+
+                console.log('✅ Updated position data using ActionsPage/ActionDetailModal calculations:', {
+                  entryPrice: accurateEntryPrice.toFixed(4),
+                  exitPrice: accurateExitPrice.toFixed(4),
+                  pnl: accuratePnL.toFixed(4),
+                  leverage: leverage.toFixed(2),
+                  totalRetryTime: `~${retryDelays.slice(0, Math.max(0, successfulAttempt - 1)).reduce((a, b) => a + b, 0)}ms`,
+                  succeededOnAttempt: successfulAttempt,
+                  calculationMethod: 'drift-actions-formulas',
+                  dataSource: 'api-calculated-pnl'
+                });
               } else {
-                console.log('⚠️ Invalid API response format, using pre-close data');
+                console.log('⚠️ Quick retry failed - no position data found after all attempts, using pre-close data');
               }
             } else {
               console.log('⚠️ Drift service not available, using pre-close data');
             }
           } catch (apiError) {
-            console.warn('⚠️ Error fetching fresh position data from API (using fallback):', apiError);
+            console.warn('⚠️ Error in quick retry mechanism (using fallback):', apiError);
             // Continue with pre-close data as fallback
           }
           
@@ -699,29 +791,68 @@ export class PositionPollingManager {
   private async handlePositionCountChange(walletAddress: string, oldCount: number, newCount: number): Promise<void> {
     const currentState = this.getPollingState(walletAddress);
     
-    // Handle position count increase (order filled)
-    if (newCount > oldCount && currentState === PollingState.ORDER_VERIFICATION) {
-      console.log(`✅ Order filled detected: ${oldCount} → ${newCount} positions`);
+    // Handle position count increase (order filled OR new position opened)
+    if (newCount > oldCount) {
+      console.log(`✅ Position count increased: ${oldCount} → ${newCount} positions`);
       
-      // ✅ NEW: Trigger balance refresh when order fills to update available collateral
+      // ✅ NEW: Clear any stale position closing states when new positions are detected
+      // This prevents the "Processing..." button bug when opening new positions after closing old ones
       try {
-        console.log('💰 Order filled - triggering balance refresh to update available collateral');
-        store.dispatch(refreshPerpBalance(walletAddress));
+        const state = store.getState();
+        const allClosingStates = Object.entries(state.perpsPositions.positionClosingStates)
+          .filter(([key]) => key.startsWith(`${walletAddress}:`));
+        
+        if (allClosingStates.length > 0) {
+          console.log(`🧹 Checking ${allClosingStates.length} closing states for cleanup (position count increased)`);
+          
+          // Get current position market indices to check which closing states are stale
+          const currentPositions = state.perpsPositions.positions[walletAddress] || [];
+          const currentMarketIndices = new Set(currentPositions.map(pos => pos.marketIndex));
+          
+          for (const [stateKey, closingInfo] of allClosingStates) {
+            const marketIndex = parseInt(stateKey.split(':')[1]);
+            if (!isNaN(marketIndex)) {
+              // Check if this closing state is for a market that now has a position
+              const hasCurrentPosition = currentMarketIndices.has(marketIndex);
+              const isOldClosingState = Date.now() - closingInfo.startTime > 15000; // 15 seconds old
+              
+              if (hasCurrentPosition || isOldClosingState) {
+                console.log(`🧹 Clearing stale closing state for market ${marketIndex} (hasPosition: ${hasCurrentPosition}, isOld: ${isOldClosingState})`);
+                store.dispatch(updatePositionClosingState({
+                  walletAddress,
+                  marketIndex,
+                  state: PositionClosingState.CONFIRMED // Mark as confirmed to clear the state
+                }));
+              }
+            }
+          }
+        }
       } catch (error) {
-        console.warn('⚠️ Failed to trigger balance refresh after order fill (non-critical):', error);
+        console.warn('⚠️ Failed to clear stale position closing states (non-critical):', error);
       }
       
-      if (newCount > 0) {
-        // Switch to position monitoring
-        const context: PollingContext = {
-          walletAddress,
-          triggeredBy: 'background_sync',
-          timestamp: Date.now()
-        };
-        this.transitionToState(walletAddress, PollingState.POSITION_MONITORING, context);
-      } else {
-        // No positions, go idle
-        this.transitionToState(walletAddress, PollingState.IDLE);
+      // ✅ NEW: Trigger balance refresh when positions increase to update available collateral
+      try {
+        console.log('💰 Position count increased - triggering balance refresh to update available collateral');
+        store.dispatch(refreshPerpBalance(walletAddress));
+      } catch (error) {
+        console.warn('⚠️ Failed to trigger balance refresh after position increase (non-critical):', error);
+      }
+      
+      // ✅ Only transition state if we're in ORDER_VERIFICATION (new order filled)
+      if (currentState === PollingState.ORDER_VERIFICATION) {
+        if (newCount > 0) {
+          // Switch to position monitoring
+          const context: PollingContext = {
+            walletAddress,
+            triggeredBy: 'background_sync',
+            timestamp: Date.now()
+          };
+          this.transitionToState(walletAddress, PollingState.POSITION_MONITORING, context);
+        } else {
+          // No positions, go idle
+          this.transitionToState(walletAddress, PollingState.IDLE);
+        }
       }
     }
     
