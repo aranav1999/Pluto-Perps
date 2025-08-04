@@ -53,6 +53,74 @@ export interface ScreenEventProperties {
   user_wallet?: string;
 }
 
+// ============================================================================
+// PERPS-SPECIFIC EVENT PROPERTIES
+// ============================================================================
+
+export interface PerpsTradeActionProperties {
+  action: 'position_opened' | 'position_closed' | 'deposit' | 'withdraw';
+  market_symbol: string;
+  market_index?: number;
+  amount_usd: number;
+  leverage?: number;
+  direction?: 'LONG' | 'SHORT';
+  success: boolean;
+  execution_time_ms: number;
+  
+  // Context snapshot (not reactive)
+  user_portfolio_value?: number;
+  positions_count?: number;
+  error_type?: 'network' | 'insufficient_funds' | 'market_error' | 'user_error' | 'drift_service' | 'other';
+  error_message?: string;
+  
+  // Trade-specific details
+  fees_paid?: number;
+  realized_pnl?: number;
+  realized_pnl_percentage?: number;
+  position_duration_hours?: number;
+  liquidation_distance_percentage?: number;
+}
+
+export interface PerpsMilestoneProperties {
+  milestone_type: 'first_trade' | 'profit_threshold' | 'loss_threshold' | 'high_leverage' | 'large_position';
+  milestone_value: number;
+  session_duration_minutes: number;
+  trades_count: number;
+  portfolio_value?: number;
+  achievement_description?: string;
+}
+
+export interface PerpsErrorProperties {
+  error_type: 'trade_failed' | 'network_error' | 'drift_service_error' | 'calculation_error' | 'ui_freeze';
+  error_context: string;
+  error_message?: string;
+  recovery_attempted: boolean;
+  recovery_successful?: boolean;
+  user_impact: 'blocking' | 'non_blocking';
+  
+  // Technical context
+  retry_attempts?: number;
+  operation_type?: string;
+  market_symbol?: string;
+  user_state?: {
+    has_positions: boolean;
+    has_pending_orders: boolean;
+    wallet_connected: boolean;
+  };
+}
+
+export interface PerpsScreenInteractionProperties {
+  action: 'screen_entered' | 'screen_exited' | 'feature_opened' | 'feature_closed';
+  feature?: 'leverage_drawer' | 'orders_modal' | 'deposit_modal' | 'withdraw_modal' | 'market_selector' | 'chart_analysis';
+  duration_seconds?: number;
+  
+  // Context
+  user_has_positions?: boolean;
+  user_has_orders?: boolean;
+  portfolio_value?: number;
+  trigger?: 'user_initiated' | 'system_prompted' | 'navigation';
+}
+
 // PostHog Analytics Service Class
 export class AnalyticsService {
   private posthog: any;
@@ -400,6 +468,74 @@ export class AnalyticsService {
       ...properties,
       timestamp: new Date().toISOString(),
     });
+  }
+
+  // ============================================================================
+  // PERPS-SPECIFIC EVENT TRACKING
+  // ============================================================================
+
+  /**
+   * Track perps trade actions (position open/close, deposits, withdraws)
+   * ✅ SAFE: Only call from button handlers and async completion callbacks
+   */
+  trackPerpsTradeAction(properties: PerpsTradeActionProperties) {
+    try {
+      console.log('[Analytics] Tracking perps trade action:', properties);
+      this.posthog?.capture('perps_trade_action', {
+        ...properties,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[Analytics] Error tracking perps trade action:', error);
+    }
+  }
+
+  /**
+   * Track perps milestone achievements
+   * ✅ SAFE: Use with refs to prevent duplicate firing
+   */
+  trackPerpsMilestone(properties: PerpsMilestoneProperties) {
+    try {
+      console.log('[Analytics] Tracking perps milestone:', properties);
+      this.posthog?.capture('perps_milestone_reached', {
+        ...properties,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[Analytics] Error tracking perps milestone:', error);
+    }
+  }
+
+  /**
+   * Track perps critical errors
+   * ✅ SAFE: Only call from catch blocks and error boundaries
+   */
+  trackPerpsError(properties: PerpsErrorProperties) {
+    try {
+      console.log('[Analytics] Tracking perps error:', properties);
+      this.posthog?.capture('perps_error_occurred', {
+        ...properties,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[Analytics] Error tracking perps error:', error);
+    }
+  }
+
+  /**
+   * Track perps screen interactions
+   * ✅ SAFE: Use with navigation listeners and modal state changes
+   */
+  trackPerpsScreenInteraction(properties: PerpsScreenInteractionProperties) {
+    try {
+      console.log('[Analytics] Tracking perps screen interaction:', properties);
+      this.posthog?.capture('perps_screen_interaction', {
+        ...properties,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[Analytics] Error tracking perps screen interaction:', error);
+    }
   }
 
   // ============================================================================

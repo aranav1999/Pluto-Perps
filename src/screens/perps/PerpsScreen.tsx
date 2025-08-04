@@ -18,6 +18,7 @@ import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -108,6 +109,7 @@ const PerpsScreen = () => {
   const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
   const isFocused = useIsFocused();
+  const analytics = useAnalytics();
 
   // ✅ NEW: Animated scroll value for header blur effect
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -309,6 +311,32 @@ const PerpsScreen = () => {
       }
     };
   }, []);
+
+  // ✅ ANALYTICS: Track screen navigation (re-render safe - only fires on focus/blur changes)
+  const screenEnterTime = useRef<number>(0);
+  useFocusEffect(
+    useCallback(() => {
+      screenEnterTime.current = Date.now();
+      
+      // Track screen entry
+      analytics.trackPerpsScreenInteraction({
+        action: 'screen_entered',
+        user_has_positions: positions.length > 0,
+        user_has_orders: orders.length > 0,
+        portfolio_value: balance,
+        trigger: 'navigation',
+      });
+      
+      return () => {
+        // Track screen exit with duration
+        const sessionDuration = Date.now() - screenEnterTime.current;
+        analytics.trackPerpsScreenInteraction({
+          action: 'screen_exited',
+          duration_seconds: Math.round(sessionDuration / 1000),
+        });
+      };
+    }, [analytics, positions.length, orders.length, balance]) // Only re-create when these dependencies change
+  );
 
   // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
@@ -556,11 +584,17 @@ const PerpsScreen = () => {
 
   const handleDeposit = () => {
     console.log('💳 handleDeposit called - opening deposit modal');
+    
+    // ✅ ANALYTICS: Track feature usage (re-render safe - only fires on button press)
+    analytics.trackPerpsScreenInteraction({
+      action: 'feature_opened',
+      feature: 'deposit_modal',
+      trigger: 'user_initiated',
+      user_has_positions: positions.length > 0,
+      portfolio_value: balance,
+    });
+    
     setDepositModalVisible(true);
-  };
-
-  const handleOpenOrdersModal = () => {
-    setOrdersModalVisible(true);
   };
 
   // ✅ FIXED: Throttled price updates to prevent excessive position refreshes

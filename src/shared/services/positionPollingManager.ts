@@ -364,7 +364,7 @@ export class PositionPollingManager {
               let closedPosition = null;
               let successfulAttempt = 0;
               const maxRetries = 3;
-              const retryDelays = [500, 1000]; // Quick delays: 500ms, 1000ms
+              const retryDelays = [500, 500]; // Quick delays: 500ms, 1000ms
               
               // Quick retry loop with short delays
               for (let attempt = 1; attempt <= maxRetries; attempt++) {

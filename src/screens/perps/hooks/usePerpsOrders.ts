@@ -12,6 +12,7 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { positionPollingManager } from '@/shared/services/positionPollingManager';
 import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useAnalytics } from '@/shared/services/analyticsService';
 
 interface OrderDetails {
   feeTier: string;
@@ -32,6 +33,7 @@ export const usePerpsOrders = (
   const { driftService, isInitializing } = useDrift();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const dispatch = useAppDispatch();
+  const analytics = useAnalytics();
   
   // Get drift service state from Redux using perpsPositions selectors
   const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
@@ -308,6 +310,9 @@ export const usePerpsOrders = (
 
   // Place order - Enhanced for both long and short orders
   const handlePlaceOrder = useCallback(async (leverage?: number, explicitIsLong?: boolean): Promise<{ success: boolean; message?: string }> => {
+    // ✅ ANALYTICS: Track order execution time (re-render safe - only fires on button press)
+    const orderStartTime = Date.now();
+    
     // Get the single drift service instance
     const effectiveDriftService = getActiveDriftService();
     
@@ -460,11 +465,40 @@ export const usePerpsOrders = (
           console.warn('Failed to refresh orders after placement:', error);
         });
         
+        // ✅ ANALYTICS: Track successful order placement (re-render safe - only fires once per order)
+        analytics.trackPerpsTradeAction({
+          action: 'position_opened',
+          market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
+          market_index: marketIndex,
+          amount_usd: orderAmount,
+          leverage: orderLeverage,
+          direction: isLong ? 'LONG' : 'SHORT',
+          success: true,
+          execution_time_ms: Date.now() - orderStartTime,
+          user_portfolio_value: undefined, // Will be enriched later
+          positions_count: undefined, // Will be enriched later
+        });
+        
         // Swift orders are processed instantly - reset loading and return success
         setIsProcessingOrder(false);
         return { success: true, message: 'Order placed successfully!' };
       } else {
         console.error('❌ Order placement failed - no result returned');
+        
+        // ✅ ANALYTICS: Track failed order placement (re-render safe - only fires once per attempt)
+        analytics.trackPerpsTradeAction({
+          action: 'position_opened',
+          market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
+          market_index: marketIndex,
+          amount_usd: orderAmount,
+          leverage: orderLeverage,
+          direction: isLong ? 'LONG' : 'SHORT',
+          success: false,
+          execution_time_ms: Date.now() - orderStartTime,
+          error_type: 'other',
+          error_message: 'No result returned from order service',
+        });
+        
         setIsProcessingOrder(false); // Reset loading state on failure
         return { success: false, message: 'Failed to place order. Please try again.' };
       }
@@ -492,6 +526,41 @@ export const usePerpsOrders = (
         }
       }
       
+      // ✅ ANALYTICS: Track error during order placement (re-render safe - only fires once per error)
+      const orderAmount = parseFloat(amount) || 0;
+      const orderLeverage = leverage || 10;
+      const isLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
+      
+      // Determine error type from error message
+      let errorType: 'network' | 'insufficient_funds' | 'market_error' | 'user_error' | 'drift_service' | 'other' = 'other';
+      if (error instanceof Error) {
+        const errorMsg = error.message.toLowerCase();
+        if (errorMsg.includes('insufficient') || errorMsg.includes('balance')) {
+          errorType = 'insufficient_funds';
+        } else if (errorMsg.includes('network') || errorMsg.includes('connection') || errorMsg.includes('timeout')) {
+          errorType = 'network';
+        } else if (errorMsg.includes('market') || errorMsg.includes('price')) {
+          errorType = 'market_error';
+        } else if (errorMsg.includes('account') || errorMsg.includes('signature') || errorMsg.includes('user')) {
+          errorType = 'user_error';
+        } else if (errorMsg.includes('drift') || errorMsg.includes('client')) {
+          errorType = 'drift_service';
+        }
+      }
+      
+      analytics.trackPerpsTradeAction({
+        action: 'position_opened',
+        market_symbol: selectedMarket?.ticker_id || selectedMarket?.base_currency || 'unknown',
+        market_index: selectedMarket?.contract_index,
+        amount_usd: orderAmount,
+        leverage: orderLeverage,
+        direction: isLong ? 'LONG' : 'SHORT',
+        success: false,
+        execution_time_ms: Date.now() - orderStartTime,
+        error_type: errorType,
+        error_message: error instanceof Error ? error.message : String(error),
+      });
+      
       setIsProcessingOrder(false); // Reset loading state on error
       return { success: false, message: errorMessage };
     }
@@ -504,7 +573,8 @@ export const usePerpsOrders = (
     currentPrice,
     walletAddress,
     dispatch,
-    fetchUserOrders
+    fetchUserOrders,
+    analytics
   ]);
 
   const handleOrderFilterChange = (filter: 'open' | 'filled' | 'all') => {

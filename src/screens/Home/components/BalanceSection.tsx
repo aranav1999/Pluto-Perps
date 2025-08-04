@@ -145,12 +145,17 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
-        // Service not ready
+        // Service not ready - show grayed disabled "Transfer to Spot" button
         if (!driftServiceReady) {
             return (
                 <TouchableOpacity style={[styles.transferButton, styles.disabledButton]} disabled>
-                    <ActivityIndicator size="small" color={COLORS.greyMid} />
-                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Initializing...</Text>
+                    <Icons.arrowRIght 
+                        width={12} 
+                        height={12} 
+                        color={COLORS.greyMid}
+                        style={styles.rotatedArrow} 
+                    />
+                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Transfer to Spot</Text>
                 </TouchableOpacity>
             );
         }

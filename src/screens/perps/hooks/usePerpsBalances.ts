@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
+import { useAnalytics } from '@/shared/services/analyticsService';
 import { 
   selectIsDriftServiceReady,
   selectHasDriftUserAccount
@@ -34,6 +35,7 @@ export const usePerpsBalances = () => {
   const { refreshAfterPerpOperation } = useBalanceRefresh();
   const { signTransaction } = useWallet();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const analytics = useAnalytics();
   
   // ✅ NEW: Use the enhanced withdrawal flow
   const {
@@ -257,6 +259,9 @@ export const usePerpsBalances = () => {
   const handleDeposit = useCallback(async (amount: number, token?: TokenInfo): Promise<boolean> => {
     console.log('🚀 Enhanced handleDeposit called with amount:', amount, 'token:', token?.symbol);
     
+    // ✅ ANALYTICS: Track deposit execution time (re-render safe - only fires on button press)
+    const depositStartTime = Date.now();
+    
     // Validation checks
     if (!isDepositFlowReady) {
       console.error('❌ Deposit service not ready');
@@ -292,18 +297,46 @@ export const usePerpsBalances = () => {
       });
 
       console.log('📤 Enhanced executeDepositFlow completed with result:', result);
+      
+      // ✅ ANALYTICS: Track funding operation (re-render safe - only fires once per deposit)
+      analytics.trackPerpsTradeAction({
+        action: 'deposit',
+        market_symbol: 'FUNDING', // Special marker for funding operations
+        amount_usd: amount,
+        success: result.success,
+        execution_time_ms: Date.now() - depositStartTime,
+        user_portfolio_value: perpBalance, // Current balance before deposit
+        error_type: result.success ? undefined : 'other',
+        error_message: result.success ? undefined : 'Deposit flow failed',
+      });
+      
       return result.success;
       
     } catch (error) {
       console.error('❌ Enhanced handleDeposit error:', error);
+      
+      // ✅ ANALYTICS: Track deposit error (re-render safe - only fires once per error)
+      analytics.trackPerpsTradeAction({
+        action: 'deposit',
+        market_symbol: 'FUNDING',
+        amount_usd: amount,
+        success: false,
+        execution_time_ms: Date.now() - depositStartTime,
+        error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'user_error',
+        error_message: error instanceof Error ? error.message : String(error),
+      });
+      
       // Re-throw to let the UI handle error parsing
       throw error;
     }
-  }, [isDepositFlowReady, executeDepositFlow, walletAddress]);
+  }, [isDepositFlowReady, executeDepositFlow, walletAddress, analytics, perpBalance]);
   
   // ✅ NEW: Enhanced handleWithdraw using WithdrawFlowManager
   const handleWithdraw = useCallback(async (usdAmount: number, token?: TokenInfo): Promise<boolean> => {
     console.log('🚀 Enhanced handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
+    
+    // ✅ ANALYTICS: Track withdrawal execution time (re-render safe - only fires on button press)
+    const withdrawStartTime = Date.now();
     
     // Validation checks
     if (!isWithdrawFlowReady) {
@@ -353,6 +386,16 @@ export const usePerpsBalances = () => {
           finalToken: result.finalToken?.symbol
         });
         
+        // ✅ ANALYTICS: Track successful withdrawal (re-render safe - only fires once per withdrawal)
+        analytics.trackPerpsTradeAction({
+          action: 'withdraw',
+          market_symbol: 'FUNDING', // Special marker for funding operations
+          amount_usd: usdAmount,
+          success: true,
+          execution_time_ms: Date.now() - withdrawStartTime,
+          user_portfolio_value: perpBalance, // Balance before withdrawal
+        });
+        
         return true;
       } else {
         console.error('❌ Enhanced withdrawal failed:', result.error);
@@ -360,9 +403,32 @@ export const usePerpsBalances = () => {
         // Handle partial success gracefully
         if (result.partialSuccess?.withdrawalCompleted) {
           console.warn('⚠️ Partial success: Withdrawal completed but swap failed');
+          
+          // ✅ ANALYTICS: Track partial success as success (re-render safe - only fires once per withdrawal)
+          analytics.trackPerpsTradeAction({
+            action: 'withdraw',
+            market_symbol: 'FUNDING',
+            amount_usd: usdAmount,
+            success: true,
+            execution_time_ms: Date.now() - withdrawStartTime,
+            user_portfolio_value: perpBalance,
+            error_message: 'Partial success: withdrawal completed but swap failed',
+          });
+          
           // Still return true since the core withdrawal succeeded
           return true;
         }
+        
+        // ✅ ANALYTICS: Track withdrawal failure (re-render safe - only fires once per error)
+        analytics.trackPerpsTradeAction({
+          action: 'withdraw',
+          market_symbol: 'FUNDING',
+          amount_usd: usdAmount,
+          success: false,
+          execution_time_ms: Date.now() - withdrawStartTime,
+          error_type: 'other',
+          error_message: result.error || 'Withdrawal failed',
+        });
         
         // Throw error with proper context
         throw new Error(result.error || 'Withdrawal failed');
@@ -371,6 +437,17 @@ export const usePerpsBalances = () => {
     } catch (error) {
       console.error('❌ Error in enhanced handleWithdraw:', error);
       
+      // ✅ ANALYTICS: Track withdrawal error (re-render safe - only fires once per error)
+      analytics.trackPerpsTradeAction({
+        action: 'withdraw',
+        market_symbol: 'FUNDING',
+        amount_usd: usdAmount,
+        success: false,
+        execution_time_ms: Date.now() - withdrawStartTime,
+        error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'user_error',
+        error_message: error instanceof Error ? error.message : String(error),
+      });
+      
       // Re-throw with preserved error details
       if (error instanceof Error) {
         throw error;
@@ -378,7 +455,7 @@ export const usePerpsBalances = () => {
         throw new Error('An unexpected error occurred during withdrawal');
       }
     }
-  }, [isWithdrawFlowReady, perpBalance, walletAddress, executeWithdrawFlow]);
+  }, [isWithdrawFlowReady, perpBalance, walletAddress, executeWithdrawFlow, analytics]);
   
   // ✅ PERFORMANCE: Cleanup debounce timeout on unmount
   useEffect(() => {
