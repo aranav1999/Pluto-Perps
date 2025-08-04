@@ -970,15 +970,15 @@ export default function SearchScreen() {
         <Text style={[styles.statusText, { color: statusConfig.color }]}>
           {statusConfig.text}
         </Text>
-                 {webSocketStatus === 'failed' && (
-           <TouchableOpacity
-             style={styles.retryButton}
-             onPress={forceReconnect}
-             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-           >
-             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
-           </TouchableOpacity>
-         )}
+        {webSocketStatus === 'failed' && (
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={forceReconnect}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
@@ -1149,7 +1149,7 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: 45, // Increased padding to prevent overlap with header/trending section
+    paddingTop: 50, // Increased padding to prevent overlap with header/trending section
   },
 
   resultsHeader: {

@@ -290,7 +290,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
               onChangeText={handleAmountChange}
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
-              placeholder="0.00"
+              placeholder="Enter Amount To Trade"
               placeholderTextColor={COLORS.greyMid}
               keyboardType="decimal-pad"
               keyboardAppearance="dark"
@@ -444,22 +444,14 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
           {shouldShowCreateAccount ? (
             // ✅ Guide user to create account
             <Text style={styles.placeholderText}>
-              Create account to start trading
+              Create Perps Account
             </Text>
           ) : shouldShowDepositOnly ? (
             // ✅ Guide user to deposit funds
             <Text style={styles.placeholderText}>
               Deposit funds to start trading
             </Text>
-          ) : amount ? (
-            <Text style={styles.percentageText}>
-              {Math.round(value)}% of available balance
-            </Text>
-          ) : (
-            <Text style={styles.placeholderText}>
-              Enter amount to trade
-            </Text>
-          )}
+          ) : null}
         </View>
       )}
     </View>
