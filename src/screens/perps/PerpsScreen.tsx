@@ -1105,7 +1105,7 @@ const PerpsScreen = () => {
                 onPress={() => setWelcomePopupVisible(false)}
               >
                 <Text style={{
-                  color: COLORS.white,
+                  color: COLORS.background,
                   fontSize: 16,
                   fontWeight: '600',
                 }}>
