@@ -1028,8 +1028,39 @@ const perpsPositionsSlice = createSlice({
             state.positionClosingStates[key].confirmationAttempts = (state.positionClosingStates[key].confirmationAttempts || 0) + 1;
             state.positionClosingStates[key].lastConfirmationTime = Date.now();
           }
+          
+          // ✅ NEW: Clear closing state when confirmed
+          if (newState === PositionClosingState.CONFIRMED) {
+            delete state.positionClosingStates[key];
+            console.log(`✅ Cleared position closing state for market ${marketIndex} (marked as confirmed)`);
+            return;
+          }
         }
         console.log(`🔄 Updated position closing state for market ${marketIndex}: ${newState}`);
+      },
+
+      // ✅ NEW: Clean up stale position closing states
+      cleanupStaleClosingStates: (state, action: PayloadAction<{ walletAddress: string; maxAgeMs?: number }>) => {
+        const { walletAddress, maxAgeMs = 60000 } = action.payload; // Default 60 seconds
+        const now = Date.now();
+        let cleanedCount = 0;
+        
+        Object.keys(state.positionClosingStates).forEach(key => {
+          if (key.startsWith(`${walletAddress}:`)) {
+            const closingInfo = state.positionClosingStates[key];
+            const age = now - closingInfo.startTime;
+            
+            if (age > maxAgeMs) {
+              delete state.positionClosingStates[key];
+              cleanedCount++;
+              console.log(`🧹 Cleaned up stale closing state: ${key} (age: ${Math.round(age/1000)}s)`);
+            }
+          }
+        });
+        
+        if (cleanedCount > 0) {
+          console.log(`🧹 Cleaned up ${cleanedCount} stale position closing states for ${walletAddress.substring(0, 8)}...`);
+        }
       },
 
       // ✅ ENHANCED: Confirm position close with celebration modal support
@@ -1145,6 +1176,24 @@ const perpsPositionsSlice = createSlice({
         const optimisticPositions = existingPositions.filter(pos => pos.isOptimistic);
         const closingPositions = existingPositions.filter(pos => (pos as any).isClosing);
         const realPositions = positions; // New real positions from API
+        
+        // ✅ NEW: Clean up stale position closing states for markets where new positions are detected
+        realPositions.forEach(realPos => {
+          const key = createClosingStateKey(walletAddress, realPos.marketIndex);
+          if (state.positionClosingStates[key]) {
+            // Check if this is actually a stale closing state (position wasn't really closing)
+            const hasClosingPosition = closingPositions.some(closingPos => 
+              closingPos.marketIndex === realPos.marketIndex && 
+              closingPos.direction === realPos.direction
+            );
+            
+            if (!hasClosingPosition) {
+              // No matching closing position - this is a stale closing state, clear it
+              console.log(`🧹 Clearing stale closing state for market ${realPos.marketIndex} (new position detected without corresponding closing position)`);
+              delete state.positionClosingStates[key];
+            }
+          }
+        });
         
         // ✅ NEW: Check for successfully closed positions (marked as closing but not in blockchain response)
         const successfullyClosedPositions: Position[] = [];
@@ -1454,6 +1503,7 @@ export const {
   // ✅ NEW: Position closing state actions
   initiatePositionClose,
   updatePositionClosingState,
+  cleanupStaleClosingStates,
   confirmPositionClose,
 } = perpsPositionsSlice.actions;
 
