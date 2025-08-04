@@ -622,7 +622,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         <View style={styles.instructionContainer}>
           <Text style={[styles.sliderInstructions, isDisabled && { opacity: 0.5 }]}>
             {isDisabled
-              ? 'Enter amount to trade'
+              ? ' '
               : ' '}
           </Text>
         </View>
