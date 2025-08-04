@@ -1089,8 +1089,7 @@ const PerpsScreen = () => {
                 color: 'rgba(255, 255, 255, 0.8)',
                 lineHeight: 20,
               }}>
-                Your unused wallet funds may be used to support your position.{'\n'}
-                This helps reduce liquidation risk through cross margin.
+                Available wallet funds may support your positions to reduce liquidation risk.
               </Text>
 
               {/* Button */}
@@ -1110,7 +1109,7 @@ const PerpsScreen = () => {
                   fontSize: 16,
                   fontWeight: '600',
                 }}>
-                  Got it!
+                  Continue Trading
                 </Text>
               </TouchableOpacity>
             </LinearGradient>
