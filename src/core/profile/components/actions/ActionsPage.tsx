@@ -25,9 +25,131 @@ import { format, isToday, isThisWeek, isThisMonth } from 'date-fns';
 import { TOKEN_ADDRESSES, getTokenImageUrl } from '@/shared/config/tokenMaps';
 import Icons from '@/assets/svgs';
 
+/**
+ * Component to render numbers with subscript notation for leading zeros
+ */
+const FormattedNumber: React.FC<{ value: string; style?: any }> = ({ value, style }) => {
+  // Check if the value contains subscript notation anywhere in the string
+  // Pattern matches: "text 0.0|3|31 more text" or "+0.0|3|31 SOL"
+  const subscriptRegex = /(\d+\.\d*)\|(\d+)\|(\d+)/;
+  const match = value.match(subscriptRegex);
+  
+  if (match) {
+    const [fullMatch, beforeSubscript, subscriptNumber, afterSubscript] = match;
+    const beforeText = value.substring(0, value.indexOf(fullMatch));
+    const afterText = value.substring(value.indexOf(fullMatch) + fullMatch.length);
+    
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+        <Text style={style}>{beforeText}{beforeSubscript}</Text>
+        <Text style={[style, { 
+          fontSize: (style?.fontSize || 18) * 0.6, // Much smaller - 40% of original size
+          lineHeight: (style?.fontSize || 18) * 0.6, // Tight line height
+          color: style?.color || COLORS.successGreen, // Same color
+          fontWeight: style?.fontWeight || '600', // Same weight
+          marginBottom: (style?.fontSize || 18) * 0.1, // Position lower relative to baseline
+          includeFontPadding: false, // Remove extra padding
+        }]}>
+          {subscriptNumber}
+        </Text>
+        <Text style={style}>{afterSubscript}{afterText}</Text>
+      </View>
+    );
+  }
+  
+  // Regular number without subscript
+  return <Text style={style}>{value}</Text>;
+};
+
 // Note: Grouping is now handled in the service layer, no need for local interfaces
 
 // getTokenImageUrl is now imported from tokenMaps.ts
+
+/**
+ * Format numbers with K/M notation for large numbers and 0{n} notation for small numbers
+ * Uses the same logic as AnimatedPrice component for consistency
+ */
+function formatAmount(amount: number, decimals: number = 4): string {
+  if (isNaN(amount) || amount === null || amount === undefined || amount === 0) {
+    return '0';
+  }
+  
+  const absAmount = Math.abs(amount);
+  const sign = amount < 0 ? '-' : '';
+  
+  // Handle large numbers (>= 1000)
+  if (absAmount >= 1000000) {
+    return `${sign}${(absAmount / 1000000).toFixed(1)}M`;
+  }
+  if (absAmount >= 1000) {
+    return `${sign}${(absAmount / 1000).toFixed(1)}K`;
+  }
+  
+  // For values >= 1, use standard formatting
+  if (absAmount >= 1) {
+    const formatted = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: decimals,
+    }).format(absAmount);
+    return `${sign}${formatted}`;
+  }
+  
+  // For values < 1, check for leading zeros after decimal (same logic as AnimatedPrice)
+  let amountStr = absAmount.toString();
+  
+  // Handle scientific notation (e.g., 1.4070140371381077e-7)
+  if (amountStr.includes('e-')) {
+    // Convert scientific notation to fixed decimal
+    amountStr = absAmount.toFixed(20); // Use high precision to avoid rounding
+  }
+  
+  const decimalIndex = amountStr.indexOf('.');
+  
+  if (decimalIndex === -1) {
+    return `${sign}${amountStr}`;
+  }
+  
+  const afterDecimal = amountStr.substring(decimalIndex + 1);
+  let leadingZeros = 0;
+  
+  // Count leading zeros after decimal point
+  for (let i = 0; i < afterDecimal.length; i++) {
+    if (afterDecimal[i] === '0') {
+      leadingZeros++;
+    } else {
+      break;
+    }
+  }
+  
+  // If there are 3 or more leading zeros, use subscript notation
+  if (leadingZeros >= 3) {
+    const significantDigits = afterDecimal.substring(leadingZeros);
+    
+    // If all digits after leading zeros are also zeros, show a different format
+    if (!significantDigits || significantDigits === '' || /^0+$/.test(significantDigits)) {
+      return `${sign}0.0|${leadingZeros}|1`;
+    }
+    
+    // Take only first 2 significant digits as requested
+    const displayDigits = significantDigits.substring(0, 2);
+    return `${sign}0.0|${leadingZeros}|${displayDigits}`;
+  } else {
+    // Use standard formatting for values with fewer leading zeros
+    if (absAmount < 0.01) {
+      const formatted = new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: 6,
+        maximumFractionDigits: 6,
+      }).format(absAmount);
+      return `${sign}${formatted}`;
+    } else {
+      const formatted = new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: 4,
+        maximumFractionDigits: 4,
+      }).format(absAmount);
+      return `${sign}${formatted}`;
+    }
+  }
+}
 
 /**
  * Get display amount and symbol for an action
@@ -57,10 +179,10 @@ function getDisplayAmount(action: Action): {
     const isLong = driftData.takerOrderDirection?.toLowerCase() === 'long';
     
     return {
-      amount: baseAmount.toFixed(4),
+      amount: formatAmount(baseAmount),
       symbol: driftData.symbol?.replace('-PERP', '') || 'Unknown',
       color: isLong ? COLORS.successGreen : COLORS.errorRed,
-      usdValue: `$${quoteAmount.toFixed(2)}`,
+      usdValue: `$${formatAmount(quoteAmount, 2)}`,
     };
   }
 
@@ -83,39 +205,39 @@ function getDisplayAmount(action: Action): {
       if (action.birdeyeData) {
         const birdeyeData = action.birdeyeData;
         if (direction === 'IN') {
-          amount = outputAmount ? outputAmount.toFixed(4) : birdeyeData.quote.ui_amount?.toFixed(4) || '?';
+          amount = outputAmount ? formatAmount(outputAmount) : formatAmount(birdeyeData.quote.ui_amount || 0) || '?';
           symbol = outputSymbol || birdeyeData.quote.symbol;
           const price = birdeyeData.quote.price;
           if (price && outputAmount) {
-            usdValue = `$${(outputAmount * price).toFixed(2)}`;
+            usdValue = `$${formatAmount(outputAmount * price, 2)}`;
           }
         } else {
-          amount = inputAmount ? inputAmount.toFixed(4) : Math.abs(birdeyeData.base.ui_amount || 0).toFixed(4);
+          amount = inputAmount ? formatAmount(inputAmount) : formatAmount(Math.abs(birdeyeData.base.ui_amount || 0));
           symbol = inputSymbol || birdeyeData.base.symbol;
           const price = birdeyeData.base.price;
           if (price && inputAmount) {
-            usdValue = `$${(inputAmount * price).toFixed(2)}`;
+            usdValue = `$${formatAmount(inputAmount * price, 2)}`;
           }
         }
       } else {
         if (direction === 'IN') {
-          amount = outputAmount ? outputAmount.toFixed(4) : '?';
+          amount = outputAmount ? formatAmount(outputAmount) : '?';
           symbol = outputSymbol || 'tokens';
         } else {
-          amount = inputAmount ? inputAmount.toFixed(4) : '?';
+          amount = inputAmount ? formatAmount(inputAmount) : '?';
           symbol = inputSymbol || 'tokens';
         }
       }
     } else if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
       const { transferType, amount: txAmount, tokenSymbol } = action.enrichedData;
-      amount = txAmount ? txAmount.toFixed(4) : '?';
+      amount = txAmount ? formatAmount(txAmount) : '?';
       symbol = transferType === 'SOL' ? 'SOL' : (tokenSymbol || 'tokens');
 
       // Calculate USD value if available
       if (action.birdeyeData && txAmount) {
         const price = direction === 'IN' ? action.birdeyeData.quote.price : action.birdeyeData.base.price;
         if (price) {
-          usdValue = `$${(txAmount * price).toFixed(2)}`;
+          usdValue = `$${formatAmount(txAmount * price, 2)}`;
         }
       }
     }
@@ -473,8 +595,19 @@ const ActionItem: React.FC<{
 
   // Get main display title (token name for transfers, conversion for swaps)
   const getMainTitle = () => {
-    if (action.enrichedType === 'SWAP' && inputToken && outputToken) {
-      return `${inputToken.symbol} → ${outputToken.symbol}`;
+    if (action.enrichedType === 'SWAP') {
+      // Handle grouped transactions - show first and last token only
+      if (action.enrichedData?.isGroupedTransaction) {
+        const { inputSymbol, outputSymbol } = action.enrichedData;
+        if (inputSymbol && outputSymbol) {
+          return `${inputSymbol} → ${outputSymbol}`;
+        }
+      }
+      
+      // Regular swap
+      if (inputToken && outputToken) {
+        return `${inputToken.symbol} → ${outputToken.symbol}`;
+      }
     }
     if (action.enrichedType === 'TRANSFER' || action.enrichedType === 'TOKEN_TRANSFER') {
       // Try to get token symbol from enriched data first
@@ -522,21 +655,62 @@ const ActionItem: React.FC<{
 
   const subtitle = getSubtitle();
 
-  // Get amount details for swap
+  // Get amount details for swap (unit price conversion)
   const getAmountDetails = () => {
     if (action.enrichedType === 'SWAP' && action.enrichedData) {
       const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
-      if (inputAmount && outputAmount && inputSymbol && outputSymbol) {
-        return `${inputAmount.toFixed(2)} ${inputSymbol} ≈ ${outputAmount.toFixed(2)} ${outputSymbol}`;
+      
+      // Handle grouped transactions - show first and last token only
+      if (action.enrichedData.isGroupedTransaction && action.enrichedData.netIntent) {
+        // For grouped transactions, show the net intent as amount details
+        return action.enrichedData.netIntent;
+      }
+      
+      if (inputAmount && outputAmount && inputSymbol && outputSymbol && inputAmount > 0) {
+        // Calculate unit price conversion (1 input token = X output tokens)
+        const unitPrice = outputAmount / inputAmount;
+        return `1 ${inputSymbol} ≈ ${formatAmount(unitPrice)} ${outputSymbol}`;
       }
     }
     if (action.enrichedData && action.enrichedData.amount) {
-      return `${action.enrichedData.amount.toFixed(4)} ${tokenSymbol}`;
+      return `${formatAmount(action.enrichedData.amount)} ${tokenSymbol}`;
     }
     return null;
   };
 
   const amountDetails = getAmountDetails();
+  
+  // Get swap amounts for display (both input and output)
+  const getSwapAmounts = () => {
+    if (action.enrichedType === 'SWAP' && action.enrichedData) {
+      const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
+      
+      // Handle grouped transactions - show net result
+      if (action.enrichedData.isGroupedTransaction) {
+        // For grouped transactions, we still want to show the final gained amount
+        if (outputAmount && outputSymbol) {
+          return {
+            gainedAmount: `+${formatAmount(outputAmount, 2)} ${outputSymbol}`,
+            spentAmount: inputAmount && inputSymbol ? `-${formatAmount(inputAmount, 2)} ${inputSymbol}` : null,
+            gainedColor: COLORS.successGreen,
+            spentColor: COLORS.greyMid
+          };
+        }
+      }
+      
+      if (inputAmount && outputAmount && inputSymbol && outputSymbol) {
+        return {
+          gainedAmount: `+${formatAmount(outputAmount, 2)} ${outputSymbol}`,
+          spentAmount: `-${formatAmount(inputAmount, 2)} ${inputSymbol}`,
+          gainedColor: COLORS.successGreen,
+          spentColor: COLORS.greyMid
+        };
+      }
+    }
+    return null;
+  };
+  
+  const swapAmounts = getSwapAmounts();
 
   // Regular transaction card (new design matching the image)
   return (
@@ -600,18 +774,38 @@ const ActionItem: React.FC<{
               <Text style={styles.newWalletAmountDetails}>{subtitle}</Text>
             )}
             {amountDetails && !subtitle && (
-              <Text style={styles.newWalletAmountDetails}>{amountDetails}</Text>
+              <FormattedNumber value={amountDetails} style={styles.newWalletAmountDetails} />
             )}
           </View>
         </View>
 
         {/* Right: Amount */}
         <View style={styles.newWalletAmountContainer}>
-          <Text style={[styles.newWalletAmount, { color: amountColor }]}>
-            {`${directionPrefix}${amount} ${symbol}`}
-          </Text>
-          {usdValue && (
-            <Text style={styles.newWalletUsdValue}>{usdValue}</Text>
+          {swapAmounts ? (
+            // For swaps: show both gained and spent amounts
+            <>
+              <FormattedNumber 
+                value={swapAmounts.gainedAmount} 
+                style={[styles.newWalletAmount, { color: swapAmounts.gainedColor }]} 
+              />
+              {swapAmounts.spentAmount && (
+                <FormattedNumber 
+                  value={swapAmounts.spentAmount} 
+                  style={styles.newWalletSwapSpentAmount} 
+                />
+              )}
+            </>
+          ) : (
+            // For transfers: show single amount with direction
+            <>
+              <FormattedNumber 
+                value={`${directionPrefix}${amount} ${symbol}`} 
+                style={[styles.newWalletAmount, { color: amountColor }]} 
+              />
+              {usdValue && (
+                <FormattedNumber value={usdValue} style={styles.newWalletUsdValue} />
+              )}
+            </>
           )}
         </View>
       </View>
