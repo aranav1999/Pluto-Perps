@@ -87,52 +87,15 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     const getSimpleStatus = (status: string) => {
         if (!status || status.trim() === '') return { primary: '', secondary: '' };
 
-        console.log('[SwipeToConfirmSlider] Processing status:', status);
-
         const lowerStatus = status.toLowerCase();
 
-        // Check for exact status messages first
-        if (status === 'Getting swap order...') {
-            return { primary: 'Preparing Swap', secondary: 'Getting best rate...' };
-        }
-        if (status === 'Processing RFQ swap...') {
-            return { primary: 'Processing Swap', secondary: 'Executing transaction...' };
-        }
-        if (status === 'Preparing transaction for signing...') {
-            return { primary: 'Almost Ready', secondary: 'Building transaction...' };
-        }
-        if (status === 'Please approve the swap transaction...') {
-            return { primary: 'Approval Required', secondary: 'Check your wallet...' };
-        }
-        if (status === 'Executing swap...') {
-            return { primary: 'Executing Swap', secondary: 'Processing on blockchain...' };
-        }
-        if (status === 'RFQ swap successful!' || status === 'Swap successful!') {
+        // Check for completion status
+        if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
             return { primary: 'Swap Complete!', secondary: 'Transaction confirmed' };
         }
-        if (status === 'Fetching your balance...') {
-            return { primary: 'Checking Balance', secondary: 'Verifying funds...' };
-        }
 
-        // Fallback pattern matching
-        if (lowerStatus.includes('getting') || lowerStatus.includes('order') || lowerStatus.includes('fetching')) {
-            return { primary: 'Preparing Swap', secondary: status };
-        }
-        if (lowerStatus.includes('preparing') || lowerStatus.includes('building')) {
-            return { primary: 'Building Transaction', secondary: status };
-        }
-        if (lowerStatus.includes('approve') || lowerStatus.includes('sign')) {
-            return { primary: 'Waiting for Approval', secondary: status };
-        }
-        if (lowerStatus.includes('executing') || lowerStatus.includes('processing')) {
-            return { primary: 'Processing Swap', secondary: status };
-        }
-        if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
-            return { primary: 'Swap Complete!', secondary: status };
-        }
-
-        // Default: show the actual status message
-        return { primary: 'Processing...', secondary: status };
+        // For all other statuses during swap process, show consistent message
+        return { primary: 'Processing Swap', secondary: 'Getting best rate...' };
     };
 
     // Update persistent status when we get a new meaningful status
@@ -159,7 +122,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         shouldShowStatus: (loading || isCompleted) || (statusToUse || errorMsg),
         currentStatus: getSimpleStatus(statusToUse)
     });
-    
+
     if (debugInfo !== debugInfoRef.current) {
         console.log('[SwipeToConfirmSlider] Status Debug:', JSON.parse(debugInfo));
         debugInfoRef.current = debugInfo;

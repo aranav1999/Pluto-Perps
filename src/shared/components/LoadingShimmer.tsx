@@ -353,9 +353,8 @@ export const BalanceLoadingIndicator: React.FC<BalanceLoadingIndicatorProps> = (
 
   // Loading messages that cycle through
   const loadingMessages = [
-    "setting up your perps account",
-    "fetching perps balance", 
-    "finalizing setup"
+    "Setting Up Your Perps Account",
+    " Fetching Perps Balance", 
   ];
 
   // Completion messages
