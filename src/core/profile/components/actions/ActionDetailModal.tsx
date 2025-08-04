@@ -544,7 +544,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
     return {
       marketIndex: orderInfo.marketIndex || 0,
       market: orderInfo.marketSymbol || 'SOL',
-      direction: (orderInfo.direction?.toUpperCase() || 'LONG') as 'LONG' | 'SHORT',
+      direction: (orderInfo.direction?.toUpperCase() == "LONG" ? "SHORT" : "LONG") as 'LONG' | 'SHORT',
       leverage: 1, // Default value as it's not available in the data
       collateral: entryQuoteAmount || 0,
       entryPrice,

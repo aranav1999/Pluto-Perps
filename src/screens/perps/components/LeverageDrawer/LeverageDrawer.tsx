@@ -66,7 +66,7 @@ interface ButtonState {
     };
 }
 
-type ButtonStateName = 'idle' | 'confirming' | 'sending' | 'filling' | 'processing' | 'complete';
+type ButtonStateName = 'idle' | 'confirming' | 'filling' | 'processing' | 'complete';
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -212,17 +212,6 @@ const useButtonStateMachine = (isLong: boolean, isProcessingOrder: boolean) => {
                 easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
             }
         },
-        sending: {
-            id: 'sending',
-            text: 'Sending to Network...',
-            duration: 2200,
-            hapticFeedback: true,
-            style: {
-                animation: 'slide',
-                direction: 'up',
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-            }
-        },
         filling: {
             id: 'filling',
             text: 'Filling Orders...',
@@ -259,7 +248,7 @@ const useButtonStateMachine = (isLong: boolean, isProcessingOrder: boolean) => {
     }), [isLong]);
 
     // State progression sequence
-    const stateSequence: ButtonStateName[] = ['confirming', 'sending', 'filling', 'processing', 'complete'];
+    const stateSequence: ButtonStateName[] = ['confirming', 'filling', 'processing', 'complete'];
 
     // Cleanup function
     const cleanup = useCallback(() => {

@@ -870,6 +870,46 @@ export default function HistoryScreen() {
       return <HistorySkeleton />;
     }
 
+    // Check if the error is specifically about no drift account found
+    const isNoDriftAccountError = error?.includes('Drift account not found');
+    if (isNoDriftAccountError && !loading && !isDriftInitializing) {
+      return (
+        <ScrollView
+          contentContainerStyle={styles.emptyStateScrollContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.brandPrimary}
+              colors={[COLORS.brandPrimary]}
+            />
+          }
+        >
+          <EmptyState activeTab="Perps" noDriftAccount={true} />
+        </ScrollView>
+      );
+    }
+
+    // Check if there are no trades but drift account exists
+    const shouldShowNoTradesEmptyState = !loading && !isDriftInitializing && !error && perpActions.length === 0 && isDriftServiceReady && !refreshing;
+    if (shouldShowNoTradesEmptyState) {
+      return (
+        <ScrollView
+          contentContainerStyle={styles.emptyStateScrollContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.brandPrimary}
+              colors={[COLORS.brandPrimary]}
+            />
+          }
+        >
+          <EmptyState activeTab="Perps" noDriftAccount={false} />
+        </ScrollView>
+      );
+    }
+
     return (
       <ActionsPage
         walletActions={[]} // Only perp actions for perps tab
@@ -886,7 +926,7 @@ export default function HistoryScreen() {
         myActions={[]}
       />
     );
-  }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMore, hasMore, loadingMore]);
+  }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMore, hasMore, loadingMore, isDriftServiceReady]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>

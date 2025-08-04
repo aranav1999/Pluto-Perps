@@ -4,14 +4,20 @@ import { styles } from '../styles';
 
 interface EmptyStateProps {
   activeTab: 'Wallet' | 'Perps';
+  noDriftAccount?: boolean;
 }
 
-const EmptyState: React.FC<EmptyStateProps> = ({ activeTab }) => {
+const EmptyState: React.FC<EmptyStateProps> = ({ activeTab, noDriftAccount = false }) => {
   const getEmptyStateContent = () => {
     if (activeTab === 'Wallet') {
       return {
         title: 'No transactions yet',
         description: 'Make your first transaction on\nSolana to see it here'
+      };
+    } else if (noDriftAccount) {
+      return {
+        title: 'No Drift account found',
+        description: 'Create a Drift account to start\ntrading perpetuals'
       };
     } else {
       return {

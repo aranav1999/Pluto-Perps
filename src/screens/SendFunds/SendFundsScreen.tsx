@@ -233,7 +233,7 @@ const SendFundsScreen: React.FC<SendFundsScreenProps> = () => {
             let maxTransferAmount = freshBalance;
             if (selectedToken.symbol === 'SOL' ||
                 selectedToken.address === 'So11111111111111111111111111111111111111112') {
-                maxTransferAmount = Math.max(0, freshBalance - 0.001); // Reserve 0.001 SOL for fees
+                maxTransferAmount = Math.max(0, freshBalance - 0.01); // Reserve 0.01 SOL for fees
             }
 
             if (maxTransferAmount <= 0) {

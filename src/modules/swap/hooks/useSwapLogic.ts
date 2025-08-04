@@ -779,7 +779,12 @@ export function useSwapLogic(
 
     // If we already have a balance, use it
     if (currentBalance !== null && currentBalance > 0) {
-      setInputValue(String(currentBalance));
+      let maxAmount = currentBalance;
+      // For SOL, leave 0.01 SOL buffer for transaction fees
+      if (inputToken?.symbol === 'SOL' || inputToken?.symbol === 'Solana') {
+        maxAmount = Math.max(0, currentBalance - 0.01);
+      }
+      setInputValue(String(maxAmount));
       return;
     }
 
@@ -800,7 +805,12 @@ export function useSwapLogic(
       // Check if we have a balance after fetching
       if (balance !== null && balance > 0 && isMounted.current) {
         console.log("[SwapScreen] Setting max amount from fetched balance:", balance);
-        setInputValue(String(balance));
+        let maxAmount = balance;
+        // For SOL, leave 0.01 SOL buffer for transaction fees
+        if (inputToken?.symbol === 'SOL' || inputToken?.symbol === 'Solana') {
+          maxAmount = Math.max(0, balance - 0.01);
+        }
+        setInputValue(String(maxAmount));
               } else if (isMounted.current) {
           console.log("[SwapScreen] Balance fetch returned:", balance);
           TransactionService.showError(`Could not get your ${inputToken.symbol} balance. Please check your wallet connection.`);

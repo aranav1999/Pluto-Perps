@@ -278,7 +278,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // Leave a buffer for gas fees
       if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
         // For SOL, leave 0.01 SOL buffer for transaction fees
-        adjustedBalance = Math.max(0, balance - 0.001);
+        adjustedBalance = Math.max(0, balance - 0.01);
       } else {
         // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
         const bufferAmount = Math.max(balance * 0.01, 0.001);
