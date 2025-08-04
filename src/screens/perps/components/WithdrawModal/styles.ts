@@ -48,6 +48,8 @@ export default StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     marginBottom: 16,
+    marginTop: 40,
+
   },
   amountNumber: {
     color: COLORS.white,
@@ -95,19 +97,31 @@ export default StyleSheet.create({
     fontSize: 12,
   },
   keypad: {
+    position: 'absolute',
+    bottom: 120, // Position above the bottomSection (which has height 120)
+    left: 0,
+    right: 0,
     justifyContent: 'center',
-    marginBottom: 5, // Minimal margin for tighter visual connection to button section
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 15,
+    paddingHorizontal: 8,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   keypadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 38,
+    marginBottom: 8,
+    alignItems: 'center',
   },
   keypadButton: {
-    width: 80,
-    height: 50,
+    width: 85, // Slightly wider
+    height: 45,
     justifyContent: 'center',
     alignItems: 'center',
+    borderRadius: 22,
   },
   keypadText: {
     color: COLORS.white,
@@ -115,8 +129,8 @@ export default StyleSheet.create({
     fontWeight: '400',
   },
   keypadUtilityButton: {
-    width: 80,
-    height: 50,
+    width: 85, // Slightly wider to match other buttons
+    height: 45, // Match the height of other keypad buttons
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 10,

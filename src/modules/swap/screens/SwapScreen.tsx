@@ -451,7 +451,7 @@ export default function SwapScreen() {
                     >
                       <Ionicons name="warning-outline" size={14} color={COLORS.errorRed} />
                       <Text style={styles.subtleInsufficientText}>
-                        Need {((parseFloat(inputValue) || 0) - (currentBalance || 0)).toFixed(4)} more {inputToken?.symbol}
+                      Insufficient Funds
                       </Text>
                     </Animated.View>
                   </View>

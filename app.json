@@ -5,7 +5,7 @@
     "scheme": "plutowallet",
     "version": "0.1.1",
     "orientation": "portrait",
-    "icon": "./src/assets/images/PlutoLogo.png",
+    "icon": "./src/assets/images/new_pluto.png",
     "backgroundColor": "#0C101A",
     "assetBundlePatterns": [
       "**/*"
@@ -13,7 +13,7 @@
     "android": {
       "package": "com.sendai.plutowallet",
       "adaptiveIcon": {
-        "foregroundImage": "./src/assets/images/PlutoLogo.png",
+        "foregroundImage": "./src/assets/images/new_pluto.png",
         "backgroundColor": "#0C101A"
       },
       "permissions": [
@@ -72,7 +72,7 @@
     "ios": {
       "bundleIdentifier": "com.sendai.plutowallet",
       "usesAppleSignIn": true,
-      "icon": "./src/assets/images/PlutoLogo.png",
+      "icon": "./src/assets/images/new_pluto.png",
       "backgroundColor": "#0C101A",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We need access to your photos to let you pick images.",
@@ -105,7 +105,7 @@
       "supportsTablet": false
     },
     "notification": {
-      "icon": "./src/assets/images/PlutoLogo.png",
+      "icon": "./src/assets/images/new_pluto.png",
       "color": "#0C101A",
       "iosDisplayInForeground": true,
       "androidMode": "default",
@@ -144,7 +144,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./src/assets/images/PlutoLogo.png",
+          "icon": "./src/assets/images/new_pluto.png",
           "color": "#0C101A",
           "sounds": [],
           "mode": "production"
