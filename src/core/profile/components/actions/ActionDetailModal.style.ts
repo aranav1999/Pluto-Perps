@@ -606,45 +606,62 @@ export const styles = StyleSheet.create({
   newSwapContainer: {
     alignItems: 'center',
     paddingVertical: 20,
-    paddingHorizontal: 20,
   },
-  tokenIconsContainer: {
+  swapTokensContainer: {
+    width: 88,
+    height: 78,
     position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'center',
     marginBottom: 40,
-    height: 80,
-    width: 120,
   },
-  inputTokenContainer: {
+  swapInputTokenContainer: {
     position: 'absolute',
-    left: 0,
-    top: 10,
-    zIndex: 1,
-  },
-  outputTokenContainer: {
-    position: 'absolute',
-    right: 0,
     top: 0,
-    zIndex: 2,
+    left: 0,
+    zIndex: 1, // Sent token stays behind
   },
-  swapTokenIcon: {
+  swapOutputTokenContainer: {
+    position: 'absolute',
+    top: 10,
+    left: 20,
+    zIndex: 2, // Received token in front
+  },
+  swapTokenImage: {
     borderWidth: 3,
-    borderColor: COLORS.darkerBackground,
+    borderColor: COLORS.borderDarkColor,
   },
-  swapTokenIconSmall: {
-    borderWidth: 2,
-    borderColor: COLORS.darkerBackground,
-  },
-  swapIconBackground: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.brandPrimary,
+  transferTokenContainer: {
+    alignSelf: 'center',
+    marginBottom: 20,
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: COLORS.darkerBackground,
+  },
+  transferDirectionBadge: {
+    backgroundColor: COLORS.lighterBackground,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  transferDirectionText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: TYPOGRAPHY.fontFamily,
+  },
+  swapDetailsContainer: {
+    backgroundColor: COLORS.slightlyLighterBackground,
+    borderRadius: 16,
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+    marginTop: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    width: '100%',
   },
   swapDetailRow: {
     flexDirection: 'row',
@@ -725,7 +742,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 24,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
-    marginTop: 10,
+    marginTop: 30,
     width: '100%',
     alignItems: 'center',
   },
