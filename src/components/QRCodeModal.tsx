@@ -5,10 +5,10 @@ import {
     TouchableOpacity,
     StyleSheet,
     Animated,
-    Share,
     Alert,
     Image,
 } from 'react-native';
+import Share from 'react-native-share';
 import { BaseDrawer } from '@/shared/components/drawers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -172,12 +172,18 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
 
     const handleShare = async () => {
         try {
-            await Share.share({
-                message: t('qrCode.shareMessage', { address: walletAddress }),
+            const shareOptions = {
                 title: t('qrCode.shareTitle'),
-            });
+                message: t('qrCode.shareMessage', { address: walletAddress }),
+                theme: 'dark',
+            };
+
+            await Share.open(shareOptions);
         } catch (error) {
-            Alert.alert(t('common.error'), t('qrCode.shareError'));
+            console.log('Error sharing:', error);
+            if (error && typeof error === 'object' && 'message' in error && error.message !== 'User did not share') {
+                Alert.alert(t('common.error'), t('qrCode.shareError'));
+            }
         }
     };
 

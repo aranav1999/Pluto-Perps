@@ -224,6 +224,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
         message: `Check out my ${position?.direction} position on ${position?.market}! 📈`,
         url: `file://${uri}`,
         type: 'image/png',
+        theme: 'dark',
       };
 
       await Share.open(shareOptions);
