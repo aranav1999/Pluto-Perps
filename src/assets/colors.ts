@@ -27,6 +27,10 @@ const COLORS = {
   brandGreen: '#1B4A5A', // Midtone Blue (avoiding greenish)
   errorRed: '#FF3B30', // Error Red - consistent with iOS design guidelines
 
+  // New colors
+  neonGreen: 'rgba(173, 255, 2, 1)',
+  neonGreenBg: 'rgba(173, 255, 2, 0.06)',
+  bgBlue : "rgba(0, 179, 255, 0.12)",
   // Other usage
   textDark: '#061017', // Neutral Dark - primary text
   textHint: '#ADADAD',

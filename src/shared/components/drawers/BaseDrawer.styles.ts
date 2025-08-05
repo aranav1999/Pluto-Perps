@@ -53,8 +53,6 @@ export const styles = StyleSheet.create({
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
     backgroundColor: COLORS.background,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.04)',
     zIndex: DRAWER_CONFIG.Z_INDEX.HANDLE,
   },
 
@@ -78,30 +76,21 @@ export const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     marginTop: 4,
     minHeight: 32,
   },
 
   // Compact header title
   title: {
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
+    fontSize: TYPOGRAPHY.size.xl,
+    fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
     letterSpacing: -0.3,
-    flex: 1,
+    textAlign: 'center',
   },
 
-  // Compact close button
-  closeButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: COLORS.lighterBackground,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 12,
-  },
+
 
   // Content area
   content: {

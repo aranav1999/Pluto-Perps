@@ -5,7 +5,7 @@ import GridIcon from './grid-icon.svg';
 import BlueCheck from './blue-check.svg';
 import DotsThree from './dots-three.svg';
 import RetweetIdle from './retweet-idle.svg';
-import ShareIdle from './share-idle.svg';
+import ShareIdle from './ShareIdleIcon';
 import ProfilePlusIcon from './profile-plus-icon.svg';
 import infoIcon from './Union.svg';
 import PinLocation from "./pin-location.svg";
@@ -20,7 +20,7 @@ import tensor from './Vector.svg';
 import arrowRIght from "./Back.svg"
 import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
-import copyIcon from './copy.svg'
+import copyIcon from './CopyIcon'
 import walletIcon from './Wallet_icon.svg'
 import searchIcon from './Search_Icon.svg'
 import RocketIcon from './rocket.svg';

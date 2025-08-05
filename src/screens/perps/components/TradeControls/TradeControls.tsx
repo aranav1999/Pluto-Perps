@@ -383,4 +383,4 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
 
 TradeControls.displayName = 'TradeControls';
 
-export default TradeControls; 
+export default TradeControls;  

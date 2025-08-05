@@ -33,9 +33,6 @@ import styles from './BaseDrawer.styles';
 const DrawerHeader: React.FC<DrawerHeaderProps> = ({
     title,
     titleComponent,
-    showCloseButton = true,
-    closeButton,
-    onClose,
     rightContent,
     style,
     titleStyle,
@@ -48,19 +45,6 @@ const DrawerHeader: React.FC<DrawerHeaderProps> = ({
         )}
 
         {rightContent}
-
-        {showCloseButton && (
-            closeButton || (
-                <TouchableOpacity
-                    style={styles.closeButton}
-                    onPress={onClose}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    activeOpacity={0.7}
-                >
-                    <Icons.CloseIcon size={16} color={COLORS.greyMid} />
-                </TouchableOpacity>
-            )
-        )}
     </View>
 );
 
@@ -71,7 +55,6 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
     header,
     title,
     showHandle = true,
-    showCloseButton = true,
     allowDragToClose = true,
     allowBackdropClose = true,
     height,
@@ -178,8 +161,6 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
                             {header || (
                                 <DrawerHeader
                                     title={title}
-                                    showCloseButton={showCloseButton}
-                                    onClose={onClose}
                                 />
                             )}
                         </View>
