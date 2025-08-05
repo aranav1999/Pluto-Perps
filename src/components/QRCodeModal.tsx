@@ -227,18 +227,16 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                 </Animated.View>
 
                 <Text style={styles.qrDescription}>
-                    {t('qrCode.description')}
+                    Scan this QR code to receive SOL{'\n'}and SPL tokens
                 </Text>
             </View>
 
             {/* Address Section */}
             <View style={styles.addressSection}>
-                <Text style={styles.sectionLabel}>{t('qrCode.walletAddress')}</Text>
-                <View style={styles.addressContainer}>
-                    <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
-                        {walletAddress}
-                    </Text>
-                </View>
+                <Text style={styles.sectionLabel}>Deposit address:</Text>
+                <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
+                    {walletAddress}
+                </Text>
             </View>
 
             {/* Action Buttons */}
@@ -341,35 +339,28 @@ const styles = StyleSheet.create({
     },
     qrDescription: {
         fontSize: TYPOGRAPHY.size.sm,
-        color: COLORS.greyMid,
+        color: COLORS.textBrandPrimary,
         textAlign: 'center',
         lineHeight: 20,
-        marginTop: 8,
+        marginTop: 2,
     },
     addressSection: {
-        marginBottom: 16,
-    },
-    sectionLabel: {
-        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
-        marginBottom: 8,
-        fontSize: TYPOGRAPHY.size.sm,
-        color: COLORS.white,
-    },
-    addressContainer: {
-        backgroundColor: COLORS.lightBackground,
-        borderRadius: 12,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
+        marginBottom: 20,
         alignItems: 'center',
     },
-    addressText: {
+    sectionLabel: {
         fontSize: TYPOGRAPHY.size.sm,
+        color: COLORS.greyMid,
+        marginBottom: 8,
+        textAlign: 'center',
+    },
+    addressText: {
+        fontSize: TYPOGRAPHY.size.md,
         color: COLORS.white,
         fontFamily: 'monospace',
         lineHeight: 20,
         textAlign: 'center',
+        fontWeight: '600',
     },
     actionsSection: {
         marginBottom: 16,
