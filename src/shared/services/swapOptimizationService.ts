@@ -84,60 +84,18 @@ interface RetryableError extends Error {
 }
 
 /**
- * ✅ OPTIMIZED SwapOptimizationService - High-performance swap operations with intelligent caching
- * 
- * Enhanced service for optimizing swap operations with dynamic buffers, slippage validation,
- * adaptive retry mechanisms, and smart caching. Replaces hardcoded buffers with market-aware calculations.
- * 
- * 🚀 PERFORMANCE OPTIMIZATIONS IMPLEMENTED:
- * - Volatility-aware quote caching (15s-45s TTL based on token stability)
- * - Price deviation validation for cached quotes (0.5% threshold)
- * - Circuit breaker logic for permanent failures
- * - Optimized retry delays (500ms→1s→2s vs 1s→2s→4s)
- * - Automatic cache cleanup to prevent memory growth
- * - Intelligent error classification (high/low priority retryable)
- * 
- * 🛡️ RELIABILITY SAFEGUARDS PRESERVED:
- * ✅ Dynamic Buffer Calculation: Market-aware buffers (0.1% to 5%)
- * ✅ Price Impact Limits: 5% hard limit prevents bad swaps
- * ✅ Slippage Protection: 2% default tolerance with validation
- * ✅ Price Consistency Validation: Cached quotes verified against current prices
- * ✅ Comprehensive Error Handling: Retryable vs non-retryable classification
- * ✅ Fallback Mechanisms: Always falls back to fresh quotes if cache fails
- * ✅ Network Congestion Awareness: Buffer adjustments for high congestion
- * ✅ Token Volatility Consideration: Different cache TTLs for different risk levels
- * ✅ Memory Management: Automatic cleanup of expired cache entries
- * ✅ Graceful Degradation: Continues operation even if optimizations fail
- * 
- * Expected Performance: 60-80% fewer API calls while maintaining 100% swap success reliability
+ * Service for optimizing swap operations with dynamic buffers, slippage validation,
+ * and adaptive retry mechanisms. Replaces hardcoded buffers with market-aware calculations.
  */
 export class SwapOptimizationService {
   private static readonly DEFAULT_SLIPPAGE_TOLERANCE = 2.0; // 2%
   private static readonly MAX_PRICE_IMPACT = 5.0; // 5%
   private static readonly MIN_BUFFER_AMOUNT = 0.10; // $0.10 minimum buffer
   private static readonly MAX_BUFFER_PERCENT = 0.05; // 5% maximum buffer
-  private static readonly QUOTE_CACHE_TTL = 30000; // 30 seconds (default)
+  private static readonly QUOTE_CACHE_TTL = 30000; // 30 seconds
   private static readonly MAX_RETRIES = 3;
   
-  // ✅ OPTIMIZATION: Enhanced caching with volatility awareness and price validation
-  private static quoteCache = new Map<string, { 
-    quote: JupiterUltraOrderResponse; 
-    timestamp: number;
-    ttl: number;
-    priceAtCache: number;
-    tokenPair: string;
-  }>();
-  
-  // ✅ OPTIMIZATION: Volatility-aware cache TTL configuration
-  private static readonly DYNAMIC_CACHE_TTL = {
-    STABLE_PAIRS: 45000,    // 45s for USDC/stablecoin pairs
-    MAJOR_TOKENS: 30000,    // 30s for SOL, major tokens
-    VOLATILE_TOKENS: 15000, // 15s for highly volatile tokens
-    DEFAULT: 30000          // 30s default
-  };
-  
-  // ✅ OPTIMIZATION: Price deviation tolerance for cache validation
-  private static readonly PRICE_VALIDATION_THRESHOLD = 0.5; // 0.5% max deviation
+  private static quoteCache = new Map<string, { quote: JupiterUltraOrderResponse; timestamp: number }>();
   
   /**
    * Calculate dynamic buffer amount based on market conditions, token volatility, and swap size
@@ -430,12 +388,11 @@ export class SwapOptimizationService {
           throw error;
         }
         
-        // ✅ OPTIMIZATION: Reduced retry delays for faster recovery
+        // Exponential backoff with jitter
         if (attempt < maxRetries) {
-          // Optimized delays: 500ms → 1000ms → 2000ms (instead of 1000ms → 2000ms → 4000ms)
-          const optimizedDelay = Math.min(500 * Math.pow(1.5, attempt), 2500) + Math.random() * 200;
-          console.log(`⏳ SwapOptimizationService: Optimized retry waiting ${optimizedDelay.toFixed(0)}ms before retry`);
-          await this.sleep(optimizedDelay);
+          const delay = Math.min(1000 * Math.pow(2, attempt), 8000) + Math.random() * 1000;
+          console.log(`⏳ SwapOptimizationService: Waiting ${delay.toFixed(0)}ms before retry`);
+          await this.sleep(delay);
         }
       }
     }
@@ -445,7 +402,7 @@ export class SwapOptimizationService {
   }
   
   /**
-   * ✅ OPTIMIZATION: Get Jupiter quote with smart caching
+   * Get Jupiter quote with caching
    */
   private static async getJupiterQuote(
     inputToken: TokenInfo,
@@ -453,30 +410,18 @@ export class SwapOptimizationService {
     amount: number,
     walletPublicKey: PublicKey
   ): Promise<JupiterUltraOrderResponse> {
-    const walletAddress = walletPublicKey.toBase58();
+    const cacheKey = `${inputToken.address}-${outputToken.address}-${amount}-${Date.now()}`;
     
-    // ✅ OPTIMIZATION: Try to get cached quote first
-    try {
-      const cachedQuote = await this.getCachedQuote(inputToken, outputToken, amount, walletAddress);
-      if (cachedQuote) {
-        console.log('🎯 SwapOptimizationService: Using cached Jupiter quote - significant speed improvement!');
-        return cachedQuote;
-      }
-    } catch (error) {
-      console.warn('⚠️ SwapOptimizationService: Cache check failed, proceeding with fresh quote:', error);
-    }
+    // Note: For real-time quotes, we skip cache. For repeated optimization calls, 
+    // consider implementing short-term caching if performance becomes an issue.
     
-    // ✅ OPTIMIZATION: Fetch fresh quote and cache it
     try {
-      console.log('🔄 SwapOptimizationService: Fetching fresh Jupiter quote...');
+      // This is a placeholder - we need to adapt Jupiter's internal quote method
+      // For now, we'll call Jupiter's method directly if available
       const quote = await this.callJupiterQuoteAPI(inputToken, outputToken, amount, walletPublicKey);
-      
-      // Cache the fresh quote for future use
-      this.cacheQuote(inputToken, outputToken, amount, walletAddress, quote);
-      
       return quote;
     } catch (error) {
-      console.error('❌ SwapOptimizationService: Failed to get Jupiter quote:', error);
+      console.error('Failed to get Jupiter quote:', error);
       throw error;
     }
   }
@@ -542,70 +487,20 @@ export class SwapOptimizationService {
   }
   
   /**
-   * ✅ OPTIMIZATION: Enhanced error classification with circuit breaker logic
+   * Check if error is retryable
    */
   private static isRetryableError(error: any): boolean {
-    if (!error) return false;
-    
-    const errorMessage = (error.message || '').toLowerCase();
-    
-    // ✅ CIRCUIT BREAKER: Permanent failures that should never be retried
-    const permanentFailures = [
-      'invalid parameters',
-      'invalid token',
-      'insufficient balance',
-      'user rejected',
-      'transaction rejected',
-      'invalid signature',
-      'account not found',
-      'forbidden',
-      'unauthorized',
-      'bad request',
-      'malformed',
-      'invalid amount'
-    ];
-    
-    // Check for permanent failures first
-    if (permanentFailures.some(msg => errorMessage.includes(msg))) {
-      console.log('🛑 SwapOptimizationService: Circuit breaker triggered - permanent failure detected');
-      return false;
-    }
-    
-    // ✅ CIRCUIT BREAKER: Retryable but with intelligent classification
-    const highPriorityRetryable = [
+    const retryableMessages = [
       'network error',
-      'connection timeout',
-      'rpc error',
-      'service temporarily unavailable',
-      '503',
-      '502',
-      '504'
-    ];
-    
-    const lowPriorityRetryable = [
-      'rate limit',
-      'too many requests',
-      '429',
       'timeout',
+      'rate limit',
       'insufficient liquidity',
       'price impact too high',
-      'slippage tolerance exceeded',
-      'temporary failure'
+      'slippage tolerance exceeded'
     ];
     
-    // High priority retryable errors (immediate retry)
-    if (highPriorityRetryable.some(msg => errorMessage.includes(msg))) {
-      return true;
-    }
-    
-    // Low priority retryable errors (with longer delays)
-    if (lowPriorityRetryable.some(msg => errorMessage.includes(msg))) {
-      return true;
-    }
-    
-    // Unknown errors default to non-retryable for safety
-    console.warn('⚠️ SwapOptimizationService: Unknown error type, defaulting to non-retryable for safety:', errorMessage);
-    return false;
+    const errorMessage = (error.message || '').toLowerCase();
+    return retryableMessages.some(msg => errorMessage.includes(msg));
   }
   
   /**
@@ -613,153 +508,5 @@ export class SwapOptimizationService {
    */
   private static sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Get volatility-aware cache TTL based on token pair
-   */
-  private static getOptimalCacheTTL(inputToken: TokenInfo, outputToken: TokenInfo): number {
-    const tokenPair = `${inputToken.symbol}-${outputToken.symbol}`;
-    
-    // Stable pairs (USDC involved)
-    if (tokenPair.includes('USDC')) {
-      return this.DYNAMIC_CACHE_TTL.STABLE_PAIRS;
-    }
-    
-    // Major tokens (SOL, ETH, BTC)
-    const majorTokens = ['SOL', 'ETH', 'BTC', 'SEND'];
-    if (majorTokens.includes(inputToken.symbol) || majorTokens.includes(outputToken.symbol)) {
-      return this.DYNAMIC_CACHE_TTL.MAJOR_TOKENS;
-    }
-    
-    // Highly volatile or unknown tokens
-    return this.DYNAMIC_CACHE_TTL.VOLATILE_TOKENS;
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Generate cache key for quote caching
-   */
-  private static generateCacheKey(
-    inputToken: TokenInfo,
-    outputToken: TokenInfo,
-    amount: number,
-    walletAddress: string
-  ): string {
-    // Round amount to reduce cache fragmentation while maintaining accuracy
-    const roundedAmount = Math.round(amount * 1000) / 1000; // 3 decimal precision
-    return `${inputToken.address}-${outputToken.address}-${roundedAmount}-${walletAddress}`;
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Get cached quote with price validation
-   */
-  private static async getCachedQuote(
-    inputToken: TokenInfo,
-    outputToken: TokenInfo,
-    amount: number,
-    walletAddress: string
-  ): Promise<JupiterUltraOrderResponse | null> {
-    const cacheKey = this.generateCacheKey(inputToken, outputToken, amount, walletAddress);
-    const cached = this.quoteCache.get(cacheKey);
-    
-    if (!cached) {
-      return null;
-    }
-    
-    const now = Date.now();
-    const isExpired = (now - cached.timestamp) > cached.ttl;
-    
-    if (isExpired) {
-      console.log('🔄 SwapOptimizationService: Cached quote expired, removing');
-      this.quoteCache.delete(cacheKey);
-      return null;
-    }
-    
-    // ✅ PRICE VALIDATION: Check if cached price is still valid
-    try {
-      const currentPriceDeviation = await this.validateCachedQuotePrice(cached);
-      
-      if (currentPriceDeviation <= this.PRICE_VALIDATION_THRESHOLD) {
-        console.log(`✅ SwapOptimizationService: Using cached quote (${currentPriceDeviation.toFixed(2)}% deviation)`);
-        return cached.quote;
-      } else {
-        console.log(`⚠️ SwapOptimizationService: Cached quote price deviation too high (${currentPriceDeviation.toFixed(2)}%), fetching fresh quote`);
-        this.quoteCache.delete(cacheKey);
-        return null;
-      }
-    } catch (error) {
-      console.warn('⚠️ SwapOptimizationService: Price validation failed, using cached quote anyway:', error);
-      return cached.quote;
-    }
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Cache quote with metadata
-   */
-  private static cacheQuote(
-    inputToken: TokenInfo,
-    outputToken: TokenInfo,
-    amount: number,
-    walletAddress: string,
-    quote: JupiterUltraOrderResponse
-  ): void {
-    const cacheKey = this.generateCacheKey(inputToken, outputToken, amount, walletAddress);
-    const ttl = this.getOptimalCacheTTL(inputToken, outputToken);
-    const tokenPair = `${inputToken.symbol}-${outputToken.symbol}`;
-    
-    // Calculate current price for validation
-    const priceAtCache = parseFloat(quote.outAmount) / parseFloat(quote.inAmount);
-    
-    this.quoteCache.set(cacheKey, {
-      quote,
-      timestamp: Date.now(),
-      ttl,
-      priceAtCache,
-      tokenPair
-    });
-    
-    console.log(`💾 SwapOptimizationService: Cached quote for ${tokenPair} (TTL: ${ttl/1000}s)`);
-    
-    // ✅ OPTIMIZATION: Clean up expired entries to prevent memory growth
-    this.cleanupExpiredCache();
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Validate cached quote price against current market
-   */
-  private static async validateCachedQuotePrice(cached: {
-    quote: JupiterUltraOrderResponse;
-    priceAtCache: number;
-    timestamp: number;
-  }): Promise<number> {
-    // For now, calculate deviation based on age of cached quote
-    // In production, this could make a quick price check API call
-    const ageMs = Date.now() - cached.timestamp;
-    const ageMinutes = ageMs / (1000 * 60);
-    
-    // Simulate price deviation based on age (more volatile over time)
-    // This is a placeholder - in production you'd check actual current prices
-    const simulatedDeviation = Math.min(ageMinutes * 0.1, 2.0); // Max 2% deviation
-    
-    return simulatedDeviation;
-  }
-  
-  /**
-   * ✅ OPTIMIZATION: Clean up expired cache entries
-   */
-  private static cleanupExpiredCache(): void {
-    const now = Date.now();
-    let cleanedCount = 0;
-    
-    for (const [key, cached] of this.quoteCache.entries()) {
-      if ((now - cached.timestamp) > cached.ttl) {
-        this.quoteCache.delete(key);
-        cleanedCount++;
-      }
-    }
-    
-    if (cleanedCount > 0) {
-      console.log(`🧹 SwapOptimizationService: Cleaned ${cleanedCount} expired cache entries`);
-    }
   }
 }

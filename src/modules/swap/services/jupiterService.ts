@@ -1145,8 +1145,8 @@ export class JupiterService {
         gasless: orderData.gasless
       });
 
-      // Handle gasless swaps (RFQ, OKX, and aggregator swaps without transactions)
-      if (!orderData.transaction && (orderData.swapType === 'rfq' || orderData.swapType === 'okx' || orderData.swapType === 'aggregator' || orderData.gasless)) {
+      // Handle gasless swaps (RFQ, OKX, and other market maker swaps)
+      if (!orderData.transaction && (orderData.swapType === 'rfq' || orderData.swapType === 'okx' || orderData.gasless)) {
         console.log(`[JupiterService] 🤝 Processing ${orderData.swapType} swap (gasless)`);
         updateStatus(`Processing ${orderData.swapType} swap...`);
         
