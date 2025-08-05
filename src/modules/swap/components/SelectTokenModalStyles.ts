@@ -1,20 +1,7 @@
-import { StyleSheet, Dimensions, Platform } from 'react-native';
+import { StyleSheet } from 'react-native';
 import COLORS from '@/assets/colors';
-import TYPOGRAPHY from '@/assets/typography';
-
-const { height, width } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
-  // Background parallax effect
-  backgroundParallax: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: COLORS.background,
-    zIndex: -1,
-  },
   // Note: Modal container, overlay, handle, header styles removed - now handled by BaseDrawer
   // Enhanced search container
   searchContainer: {
@@ -22,7 +9,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.darkerBackground,
     marginBottom: 20,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
@@ -65,7 +52,6 @@ export const styles = StyleSheet.create({
   tokenItem: {
     backgroundColor: 'transparent',
     borderRadius: 16,
-    marginHorizontal: 4,
     marginVertical: 3,
     overflow: 'hidden',
   },
@@ -184,7 +170,7 @@ export const styles = StyleSheet.create({
   emptyContainer: {
     paddingVertical: 80,
     alignItems: 'center',
-    paddingHorizontal: 40,
+    paddingHorizontal: 20,
   },
   emptyIcon: {
     marginBottom: 16,
@@ -215,8 +201,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 16,
-    paddingHorizontal: 20,
-    marginHorizontal: 4,
+    paddingHorizontal: 16,
     marginVertical: 3,
     backgroundColor: COLORS.darkerBackground + '40',
     borderRadius: 16,
@@ -275,10 +260,9 @@ export const styles = StyleSheet.create({
   favoriteHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 16,
     backgroundColor: COLORS.darkerBackground + '40',
-    marginHorizontal: 4,
     borderRadius: 12,
     marginBottom: 8,
   },
