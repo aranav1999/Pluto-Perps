@@ -19,6 +19,8 @@ import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { SwapOptimizationService } from '@/shared/services/swapOptimizationService';
+import { PublicKey } from '@solana/web3.js';
 
 interface DepositModalProps {
   visible: boolean;
@@ -393,8 +395,61 @@ const DepositModal: React.FC<DepositModalProps> = ({
     return propsPrice > 0 ? propsPrice : dynamicPrice;
   }, [tokenPrices, dynamicTokenPrices]);
 
-  // Calculate USD value of the current deposit amount
-  const calculateUsdValue = () => {
+  // ✅ NEW: Enhanced USD value calculation with real-time validation
+  const calculateUsdValue = useCallback(async (amount?: number, token?: TokenInfo, validatePrice = false) => {
+    const inputAmount = amount || parseFloat(depositAmount) || 0;
+    const targetToken = token || selectedToken;
+    const uiPrice = getCurrentTokenPrice(targetToken);
+    
+    if (!validatePrice) {
+      return inputAmount * uiPrice;
+    }
+    
+    // ✅ NEW: Real-time price validation for larger amounts
+    if (inputAmount > 0 && inputAmount * uiPrice > 100) { // Only validate swaps > $100
+      try {
+        // Get a Jupiter quote to validate UI price consistency
+        const usdcToken: TokenInfo = {
+          address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          symbol: 'USDC',
+          name: 'USDC',
+          decimals: 6,
+          logoURI: ''
+        };
+        
+        if (targetToken.address !== usdcToken.address) {
+          const mockWalletKey = new PublicKey('11111111111111111111111111111112'); // Mock key for quotes
+          
+          // Get a small quote to validate price consistency
+          const quote = await SwapOptimizationService.optimizeSwapAmount({
+            inputToken: targetToken,
+            outputToken: usdcToken,
+            inputAmount: Math.min(inputAmount, 1), // Use smaller amount for validation
+            walletPublicKey: mockWalletKey,
+            userSlippageTolerance: 3.0
+          });
+          
+          const marketPrice = quote.expectedOutput / Math.min(inputAmount, 1);
+          const priceDiscrepancy = Math.abs(uiPrice - marketPrice) / uiPrice * 100;
+          
+          if (priceDiscrepancy > 5) {
+            console.warn(`⚠️ DepositModal: Price discrepancy detected: UI ${uiPrice.toFixed(4)}, Market ${marketPrice.toFixed(4)} (${priceDiscrepancy.toFixed(1)}%)`);
+            return {
+              usdValue: inputAmount * marketPrice,
+              priceWarning: `Price updated: UI showed $${uiPrice.toFixed(4)}, current market $${marketPrice.toFixed(4)}`
+            };
+          }
+        }
+      } catch (error) {
+        console.warn('Price validation failed, using UI price:', error);
+      }
+    }
+    
+    return inputAmount * uiPrice;
+  }, [depositAmount, selectedToken, getCurrentTokenPrice]);
+  
+  // Simple USD value calculation for display
+  const getDisplayUsdValue = () => {
     const amount = parseFloat(depositAmount) || 0;
     const price = getCurrentTokenPrice(selectedToken);
     return amount * price;
@@ -402,7 +457,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   // Check if the current amount meets the $15 minimum requirement
   const meetsMinimumRequirement = () => {
-    const usdValue = calculateUsdValue();
+    const usdValue = getDisplayUsdValue();
     return usdValue >= getMinimumUsdRequired();
   };
 
@@ -450,12 +505,23 @@ const DepositModal: React.FC<DepositModalProps> = ({
     // Check minimum USD value requirement for all tokens
     if (!meetsMinimumRequirement()) {
       const requiredAmount = getMinimumUsdRequired();
-      const currentAmount = calculateUsdValue();
+      const currentAmount = getDisplayUsdValue();
       console.log('❌ Validation failed: Amount below minimum requirement');
 
       const minAmount = getMinimumUsdRequired();
       showToast(`Minimum deposit amount is $${minAmount}.00 USD`, true, false, false);
       return;
+    }
+
+    // ✅ NEW: Enhanced price validation for larger deposits
+    try {
+      const validationResult = await calculateUsdValue(amount, selectedToken, true);
+      if (typeof validationResult === 'object' && validationResult.priceWarning) {
+        console.warn('⚠️ Price discrepancy detected:', validationResult.priceWarning);
+        showToast(validationResult.priceWarning, false, false, true); // Show warning toast
+      }
+    } catch (error) {
+      console.warn('Price validation failed, proceeding with deposit:', error);
     }
 
     // Check if user has sufficient balance
@@ -605,7 +671,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
               { marginBottom: 8, fontSize: 18 },
               !meetsMinimumRequirement() && depositAmount && { color: COLORS.errorRed }
             ]}>
-              {formatUsdValue(calculateUsdValue())}
+              {formatUsdValue(getDisplayUsdValue())}
             </Text>
 
             {/* Balance Display */}

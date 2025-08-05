@@ -269,17 +269,18 @@ export const fetchUserPositions = createAsyncThunk(
           // ✅ CENTRALIZED: Get accurate unrealized PnL from DriftService (includes funding)
           const unrealizedPnlBN = await driftService.getUnrealizedPerpPnl(marketIndex);
           const pnlValue = convertToNumber(unrealizedPnlBN, QUOTE_PRECISION);
+          console.log('///////////////////////////////////////', pnlValue);
 
           // Get accurate position value and leverage from Drift SDK
           const positionValueBN = user.getPerpPositionValue(marketIndex, oracleInfo);
-          const notionalValue = convertToNumber(positionValueBN, QUOTE_PRECISION);
           
+          const notionalValue = convertToNumber(positionValueBN, QUOTE_PRECISION);
           const leverageBN = user.getLeverage();
           const leverage = leverageBN.toNumber() / TEN_THOUSAND.toNumber();
-
+          console.log("--------------------------------", leverage);
           // Calculate PnL percentage based on used collateral (notional / leverage)
           const usedCollateral = Math.abs(notionalValue) / leverage;
-          const pnlPercentage = usedCollateral > 0 ? (pnlValue / usedCollateral) * 100 : 0;
+          const pnlPercentage = notionalValue > 0 ? (pnlValue / usedCollateral) * 100 : 0;
           
           // 🔍 LOG: Centralized calculations with funding PnL included
           console.log(`🔍 PerpsPositions.fetchUserPositions - CENTRALIZED calculations with FUNDING:`, {

@@ -20,6 +20,49 @@ import { parseSimulationError, getOperationMessages } from '../../utils/errorPar
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 
+// ✅ NEW: Dynamic buffer calculation helpers
+const getTokenVolatility = (tokenSymbol: string): number => {
+  // Volatility estimates based on token type
+  const volatilityMap: Record<string, number> = {
+    'SOL': 0.03,    // 3% volatility
+    'USDC': 0.005,  // 0.5% volatility
+    'USDT': 0.005,  // 0.5% volatility
+    'BTC': 0.04,    // 4% volatility
+    'ETH': 0.04,    // 4% volatility
+    'BONK': 0.08,   // 8% volatility for meme coins
+    'PEPE': 0.08,   // 8% volatility for meme coins
+    'SEND': 0.06,   // 6% volatility for SEND
+    'WIF': 0.08,    // 8% volatility for meme coins
+    'POPCAT': 0.08, // 8% volatility for meme coins
+  };
+  
+  return volatilityMap[tokenSymbol] || 0.05; // Default 5% volatility
+};
+
+const calculateDynamicBufferPercent = (
+  expectedAmount: number,
+  tokenVolatility: number,
+  swapSizeUsd: number,
+  networkCongestion: number = 0.5
+): number => {
+  // Base buffer percentage (0.1% minimum)
+  let bufferPercent = Math.max(0.001, expectedAmount * 0.00001);
+  
+  // Volatility adjustment (0-4% additional based on token)
+  bufferPercent += Math.min(tokenVolatility * 0.02, 0.04);
+  
+  // Size adjustment (larger swaps have more slippage)
+  if (swapSizeUsd > 10000) bufferPercent += 0.004;
+  else if (swapSizeUsd > 5000) bufferPercent += 0.003;
+  else if (swapSizeUsd > 1000) bufferPercent += 0.002;
+  
+  // Network congestion adjustment
+  bufferPercent += networkCongestion * 0.002;
+  
+  // Cap the buffer at reasonable bounds (0.1% to 5%)
+  return Math.max(0.001, Math.min(bufferPercent, 0.05));
+};
+
 interface WithdrawModalProps {
   visible: boolean;
   onClose: () => void;
@@ -468,8 +511,16 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // 4. System swaps USDC to SEND and sends SEND to user's wallet
       if (tokenPrice > 0) {
         const maxTokenAmount = balance / tokenPrice;
-        // Round down slightly to account for potential price fluctuations during withdrawal
-        const adjustedAmount = maxTokenAmount * 0.995; // 0.5% buffer for better safety
+        // ✅ NEW: Use dynamic buffer calculation instead of hardcoded 0.5%
+        const swapSizeUsd = balance; // USDC amount being swapped
+        const tokenVolatility = getTokenVolatility(selectedWithdrawToken.symbol);
+        const dynamicBufferPercent = calculateDynamicBufferPercent(
+          maxTokenAmount,
+          tokenVolatility,
+          swapSizeUsd,
+          0.5 // Medium network congestion
+        );
+        const adjustedAmount = maxTokenAmount * (1 - dynamicBufferPercent);
 
         // Format the amount appropriately based on size
         let formattedAmount: string;
@@ -516,8 +567,16 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // with the percentage of available USDC balance
       if (tokenPrice > 0) {
         const tokenAmountFromPercentage = percentageOfBalance / tokenPrice;
-        // Round down slightly to account for potential price fluctuations during withdrawal
-        const adjustedAmount = tokenAmountFromPercentage * 0.995; // 0.5% buffer for better safety
+        // ✅ NEW: Use dynamic buffer calculation instead of hardcoded 0.5%
+        const swapSizeUsd = percentageOfBalance; // USDC amount being swapped
+        const tokenVolatility = getTokenVolatility(selectedWithdrawToken.symbol);
+        const dynamicBufferPercent = calculateDynamicBufferPercent(
+          tokenAmountFromPercentage,
+          tokenVolatility,
+          swapSizeUsd,
+          0.5 // Medium network congestion
+        );
+        const adjustedAmount = tokenAmountFromPercentage * (1 - dynamicBufferPercent);
 
         // Format the amount appropriately based on size
         let formattedAmount: string;

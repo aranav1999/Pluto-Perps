@@ -384,7 +384,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             <View style={styles.perpPositionDetail}>
               <Text style={styles.perpDetailLabel}>Position Size</Text>
               <ShimmerValue width={70}>
-                <Text style={styles.perpDetailValue}>{formatUsd(position.collateral)}</Text>
+                <Text style={styles.perpDetailValue}>{formatUsd(position.notionalValue)}</Text>
               </ShimmerValue>
             </View>
             <View style={styles.perpPositionDetail}>

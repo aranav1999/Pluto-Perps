@@ -26,7 +26,7 @@ export interface SwapEventProperties {
   input_amount?: string;
   output_amount?: string;
   swap_provider?: string;
-  swap_type?: 'aggregator' | 'rfq';
+  swap_type?: 'aggregator' | 'rfq' | 'okx';
   price_impact?: string;
   network_fee?: string;
   slippage_bps?: number;

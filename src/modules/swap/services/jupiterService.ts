@@ -1,12 +1,12 @@
 import { Connection, clusterApiUrl, Cluster, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 import { ENDPOINTS, JUPITER_CONFIG, JUPITER_RELIABILITY_CONFIG } from '@/shared/config/constants';
-import { CLUSTER, HELIUS_STAKED_URL } from '@env';
+import { CLUSTER, HELIUS_STAKED_URL, FALLBACK_RPC } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { SwapCallback } from '@/modules/swap/services/tradeService';
 import { TokenInfo } from '@/modules/data-module';
 import { AnalyticsService } from '@/shared/services/analyticsService';
-import referralService from '../../referral/services/referralService';
+// ✅ REMOVED: referralService import - no longer needed for faster swaps
 
 // Define Jupiter Ultra API interfaces
 interface JupiterUltraOrderRequest {
@@ -19,7 +19,7 @@ interface JupiterUltraOrderRequest {
 }
 
 interface JupiterUltraOrderResponse {
-  swapType: 'aggregator' | 'rfq';
+  swapType: 'aggregator' | 'rfq' | 'okx';
   requestId: string;
   inAmount: string;
   outAmount: string;
@@ -125,6 +125,202 @@ interface EnhancedError extends Error {
   signature?: string;
 }
 
+/**
+ * Smart RPC Manager for handling fallback RPC connections
+ * 
+ * This manager provides:
+ * 1. Automatic health checking of primary and fallback RPCs
+ * 2. Seamless switching between RPCs based on performance
+ * 3. Error-triggered fallback when network issues occur
+ * 4. Timeout protection for RPC calls (5 seconds)
+ * 5. Periodic health checks every 30 seconds
+ * 
+ * Flow:
+ * - Primary RPC: HELIUS_STAKED_URL (if available)
+ * - Fallback RPC: FALLBACK_RPC from environment
+ * - Auto-switch on 503/502/504 errors, timeouts, or network issues
+ * - Manual switch available via switchToFallback()
+ */
+class SmartRPCManager {
+  private static primaryRpcUrl: string;
+  private static fallbackRpcUrl: string;
+  private static currentConnection: Connection | null = null;
+  private static isUsingFallback: boolean = false;
+  private static lastHealthCheck: number = 0;
+  private static readonly HEALTH_CHECK_INTERVAL = 30000; // 30 seconds
+  private static readonly RPC_TIMEOUT = 5000; // 5 seconds timeout for RPC calls
+
+  static initialize() {
+    this.primaryRpcUrl = HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
+    this.fallbackRpcUrl = FALLBACK_RPC || clusterApiUrl(CLUSTER as Cluster);
+    
+    console.log('[SmartRPCManager] Initialized with primary RPC:', this.primaryRpcUrl);
+    console.log('[SmartRPCManager] Fallback RPC configured:', this.fallbackRpcUrl);
+  }
+
+  /**
+   * Get a healthy RPC connection with automatic fallback
+   */
+  static async getConnection(): Promise<Connection> {
+    // Initialize if not done yet
+    if (!this.primaryRpcUrl) {
+      this.initialize();
+    }
+
+    // Check if we need to perform health check
+    const now = Date.now();
+    if (now - this.lastHealthCheck > this.HEALTH_CHECK_INTERVAL || !this.currentConnection) {
+      await this.performHealthCheck();
+      this.lastHealthCheck = now;
+    }
+
+    return this.currentConnection!;
+  }
+
+  /**
+   * Perform health check on RPCs and switch if necessary
+   */
+  private static async performHealthCheck(): Promise<void> {
+    console.log('[SmartRPCManager] Performing RPC health check...');
+
+    // Try primary RPC first (unless we're already using fallback and it's working)
+    if (!this.isUsingFallback) {
+      try {
+        const primaryConnection = new Connection(this.primaryRpcUrl, 'confirmed');
+        const isHealthy = await this.testRPCHealth(primaryConnection);
+        
+        if (isHealthy) {
+          console.log('[SmartRPCManager] ✅ Primary RPC is healthy');
+          this.currentConnection = primaryConnection;
+          this.isUsingFallback = false;
+          return;
+        } else {
+          console.warn('[SmartRPCManager] ⚠️ Primary RPC health check failed, trying fallback...');
+        }
+      } catch (error) {
+        console.warn('[SmartRPCManager] ⚠️ Primary RPC connection error:', error);
+      }
+    }
+
+    // Try fallback RPC
+    try {
+      const fallbackConnection = new Connection(this.fallbackRpcUrl, 'confirmed');
+      const isHealthy = await this.testRPCHealth(fallbackConnection);
+      
+      if (isHealthy) {
+        if (!this.isUsingFallback) {
+          console.log('[SmartRPCManager] 🔄 Switching to fallback RPC');
+        } else {
+          console.log('[SmartRPCManager] ✅ Fallback RPC is healthy');
+        }
+        this.currentConnection = fallbackConnection;
+        this.isUsingFallback = true;
+        return;
+      } else {
+        console.error('[SmartRPCManager] ❌ Fallback RPC also unhealthy!');
+      }
+    } catch (error) {
+      console.error('[SmartRPCManager] ❌ Fallback RPC connection error:', error);
+    }
+
+    // If both RPCs fail, use primary as last resort
+    console.warn('[SmartRPCManager] ⚠️ Both RPCs failed health check, using primary as last resort');
+    this.currentConnection = new Connection(this.primaryRpcUrl, 'confirmed');
+    this.isUsingFallback = false;
+  }
+
+  /**
+   * Test RPC health with timeout
+   */
+  private static async testRPCHealth(connection: Connection): Promise<boolean> {
+    try {
+      // Test with timeout
+      const healthCheckPromise = connection.getLatestBlockhash('confirmed');
+      const timeoutPromise = new Promise<never>((_, reject) => 
+        setTimeout(() => reject(new Error('RPC timeout')), this.RPC_TIMEOUT)
+      );
+
+      await Promise.race([healthCheckPromise, timeoutPromise]);
+      return true;
+    } catch (error) {
+      console.warn('[SmartRPCManager] RPC health check failed:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Force switch to fallback RPC (for error recovery)
+   */
+  static async switchToFallback(): Promise<void> {
+    console.log('[SmartRPCManager] 🔄 Force switching to fallback RPC due to error...');
+    
+    try {
+      const fallbackConnection = new Connection(this.fallbackRpcUrl, 'confirmed');
+      
+      // Quick health check on fallback
+      const isHealthy = await this.testRPCHealth(fallbackConnection);
+      
+      if (isHealthy) {
+        this.currentConnection = fallbackConnection;
+        this.isUsingFallback = true;
+        this.lastHealthCheck = Date.now(); // Reset health check timer
+        console.log('[SmartRPCManager] ✅ Successfully switched to fallback RPC');
+      } else {
+        console.warn('[SmartRPCManager] ⚠️ Fallback RPC also having issues, keeping current connection');
+      }
+    } catch (error) {
+      console.error('[SmartRPCManager] ❌ Error switching to fallback RPC:', error);
+    }
+  }
+
+  /**
+   * Get current RPC status for debugging
+   */
+  static getStatus() {
+    return {
+      primaryRpcUrl: this.primaryRpcUrl,
+      fallbackRpcUrl: this.fallbackRpcUrl,
+      isUsingFallback: this.isUsingFallback,
+      hasConnection: !!this.currentConnection,
+      lastHealthCheck: new Date(this.lastHealthCheck).toISOString(),
+    };
+  }
+
+  /**
+   * Execute an RPC call with automatic fallback on error
+   */
+  static async executeWithFallback<T>(
+    operation: (connection: Connection) => Promise<T>,
+    operationName: string = 'RPC operation'
+  ): Promise<T> {
+    const connection = await this.getConnection();
+    
+    try {
+      console.log(`[SmartRPCManager] Executing ${operationName} with ${this.isUsingFallback ? 'fallback' : 'primary'} RPC`);
+      return await operation(connection);
+    } catch (error) {
+      console.warn(`[SmartRPCManager] ${operationName} failed with current RPC:`, error);
+      
+      // If we're using primary and it fails, try fallback
+      if (!this.isUsingFallback) {
+        console.log(`[SmartRPCManager] Retrying ${operationName} with fallback RPC...`);
+        
+        try {
+          await this.switchToFallback();
+          const fallbackConnection = await this.getConnection();
+          return await operation(fallbackConnection);
+        } catch (fallbackError) {
+          console.error(`[SmartRPCManager] ${operationName} also failed with fallback RPC:`, fallbackError);
+          throw fallbackError; // Throw the fallback error
+        }
+      } else {
+        // Already using fallback, just throw the error
+        throw error;
+      }
+    }
+  }
+}
+
 // Legacy interface for backward compatibility
 interface JupiterToken {
   address: string;
@@ -151,9 +347,9 @@ export interface JupiterQuoteData {
 }
 
 /**
- * Smart Retry Manager for Jupiter Ultra API operations
+ * Jupiter Retry Manager for Jupiter Ultra API operations
  */
-class SmartRetryManager {
+class JupiterRetryManager {
   static async executeWithRetry<T>(
     operation: () => Promise<T>,
     context: {
@@ -176,19 +372,19 @@ class SmartRetryManager {
           (error as any)?.executeResponse
         );
         
-        console.log(`[SmartRetryManager] Attempt ${attempt + 1} failed:`, errorInfo.message);
+        console.log(`[JupiterRetryManager] Attempt ${attempt + 1} failed:`, errorInfo.message);
         
         // Check if error is retryable
         if (errorInfo.strategy.category === ErrorCategory.NON_RETRYABLE || 
             errorInfo.strategy.category === ErrorCategory.FATAL) {
-          console.log(`[SmartRetryManager] Non-retryable error, stopping retries`);
+          console.log(`[JupiterRetryManager] Non-retryable error, stopping retries`);
           throw error;
         }
         
         // Check if we've exceeded max retries for this error type
         const errorMaxRetries = errorInfo.strategy.maxRetries || JUPITER_RELIABILITY_CONFIG.retry.maxRetries;
         if (attempt >= errorMaxRetries) {
-          console.log(`[SmartRetryManager] Max retries exceeded for error type (${errorMaxRetries})`);
+          console.log(`[JupiterRetryManager] Max retries exceeded for error type (${errorMaxRetries})`);
           break;
         }
         
@@ -204,7 +400,7 @@ class SmartRetryManager {
           finalDelay = finalDelay * jitter;
         }
         
-        console.log(`[SmartRetryManager] Retrying in ${Math.round(finalDelay)}ms... (${errorInfo.strategy.userMessage})`);
+        console.log(`[JupiterRetryManager] Retrying in ${Math.round(finalDelay)}ms... (${errorInfo.strategy.userMessage})`);
         
         await this.sleep(finalDelay);
         attempt++;
@@ -228,6 +424,8 @@ class SmartRetryManager {
  * - Dynamic parameter optimization
  * - Enhanced error messaging
  * - Pre-flight validation
+ * - Automatic RPC fallback on network issues
+ * - Health monitoring for primary and backup RPCs
  */
 export class JupiterService {
   /**
@@ -377,11 +575,16 @@ export class JupiterService {
       case 503:
       case 502:
       case 504:
+        // Trigger fallback RPC for service unavailability
+        SmartRPCManager.switchToFallback().catch(err => 
+          console.warn('[JupiterService] Failed to switch to fallback RPC:', err)
+        );
+        
         return {
-          message: 'Jupiter service is temporarily unavailable. Please try again in a few moments.',
+          message: 'Jupiter service is temporarily unavailable. Switching to backup RPC and retrying...',
           strategy: {
             category: ErrorCategory.RETRYABLE,
-            userMessage: 'Service temporarily unavailable, retrying...',
+            userMessage: 'Service temporarily unavailable, switching to backup RPC...',
             retryDelay: 8000,
             maxRetries: 2
           }
@@ -467,13 +670,20 @@ export class JupiterService {
       };
     }
     
-    // Handle network errors
-    if (lowerError.includes('network') || lowerError.includes('fetch') || lowerError.includes('timeout')) {
+    // Handle network errors - trigger RPC fallback
+    if (lowerError.includes('network') || lowerError.includes('fetch') || lowerError.includes('timeout') || 
+        lowerError.includes('rpc') || lowerError.includes('connection') || lowerError.includes('503')) {
+      
+      // Trigger fallback RPC for network issues
+      SmartRPCManager.switchToFallback().catch(err => 
+        console.warn('[JupiterService] Failed to switch to fallback RPC:', err)
+      );
+      
       return {
-        message: 'Network connection issue. Please check your internet and try again.',
+        message: 'Network connection issue. Switching to backup RPC and retrying...',
         strategy: {
           category: ErrorCategory.RETRYABLE,
-          userMessage: 'Network issue, retrying...',
+          userMessage: 'Network issue, switching to backup RPC...',
           retryDelay: 4000,
           maxRetries: 2
         }
@@ -550,7 +760,10 @@ export class JupiterService {
     // Test network connectivity if enabled and connection provided
     if (JUPITER_RELIABILITY_CONFIG.validation.networkConnectivityTest && connection) {
       try {
-        await connection.getLatestBlockhash();
+        await SmartRPCManager.executeWithFallback(
+          async (conn) => await conn.getLatestBlockhash(),
+          'network connectivity test'
+        );
         console.log('[JupiterService] ✅ Network connectivity test passed');
       } catch {
         console.warn('[JupiterService] ⚠️ Network connectivity test failed, proceeding anyway');
@@ -570,7 +783,7 @@ export class JupiterService {
       swapMode?: 'ExactIn' | 'ExactOut';
     }
   ): Promise<JupiterUltraOrderResponse> {
-    return SmartRetryManager.executeWithRetry(
+    return JupiterRetryManager.executeWithRetry(
       () => this.getOrderInternal(options),
       { operationType: 'getOrder' }
     );
@@ -744,7 +957,7 @@ export class JupiterService {
     signedTransaction: string,
     requestId: string
   ): Promise<JupiterUltraExecuteResponse> {
-    return SmartRetryManager.executeWithRetry(
+    return JupiterRetryManager.executeWithRetry(
       () => this.executeOrderInternal(signedTransaction, requestId),
       { operationType: 'executeOrder' }
     );
@@ -858,9 +1071,8 @@ export class JupiterService {
       console.log('[JupiterService] 🚀 Starting enhanced Jupiter Ultra swap execution');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
       
-      // ✅ ENHANCED: Pre-flight validation
-      const rpcUrl = HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
-      const connection = new Connection(rpcUrl, 'confirmed');
+      // ✅ ENHANCED: Pre-flight validation with fallback RPC support
+      const connection = await SmartRPCManager.getConnection();
       
       if (JUPITER_RELIABILITY_CONFIG.validation.preflightChecks) {
         await this.validateSwapParameters(inputToken, outputToken, inputAmount, connection);
@@ -905,7 +1117,7 @@ export class JupiterService {
       const inputLamports = this.toBaseUnits(inputAmount, inputToken.decimals);
       console.log(`[JupiterService] 💼 Input amount: ${inputAmount} ${inputToken.symbol} = ${inputLamports} lamports`);
       
-      console.log('[JupiterService] Using RPC URL:', rpcUrl);
+      console.log('[JupiterService] RPC Status:', SmartRPCManager.getStatus());
       
       // Get order from Jupiter Ultra API WITH enhanced parameters
       updateStatus('Getting optimized swap order...');
@@ -933,24 +1145,24 @@ export class JupiterService {
         gasless: orderData.gasless
       });
 
-      // Handle RFQ swaps (which have transaction: null)
-      if (orderData.swapType === 'rfq' && !orderData.transaction) {
-        console.log('[JupiterService] 🤝 Processing RFQ swap (gasless)');
-        updateStatus('Processing RFQ swap...');
+      // Handle gasless swaps (RFQ, OKX, and aggregator swaps without transactions)
+      if (!orderData.transaction && (orderData.swapType === 'rfq' || orderData.swapType === 'okx' || orderData.swapType === 'aggregator' || orderData.gasless)) {
+        console.log(`[JupiterService] 🤝 Processing ${orderData.swapType} swap (gasless)`);
+        updateStatus(`Processing ${orderData.swapType} swap...`);
         
-        // For RFQ swaps, we execute directly without signing a transaction
+        // For gasless swaps, we execute directly without signing a transaction
         const executeResponse = await this.executeOrder('', orderData.requestId);
         
         if (executeResponse.status === 'Success' && executeResponse.signature) {
-          // ✅ ENHANCED: Process and validate output amount for RFQ swaps
+          // ✅ ENHANCED: Process and validate output amount for gasless swaps
           const rawOutputAmount = parseFloat(orderData.outAmount);
-          console.log('[JupiterService] 🔍 RFQ swap output amount processing:', {
+          console.log(`[JupiterService] 🔍 ${orderData.swapType} swap output amount processing:`, {
             rawOutAmount: orderData.outAmount,
             parsedOutputAmount: rawOutputAmount,
             outputTokenDecimals: outputToken.decimals
           });
           
-          // Track successful RFQ swap
+          // Track successful gasless swap
           analytics?.trackSwapSuccess({
             input_token_symbol: inputToken.symbol,
             input_token_address: inputToken.address,
@@ -959,36 +1171,16 @@ export class JupiterService {
             input_amount: inputAmount,
             output_amount: orderData.outAmount,
             swap_provider: 'Jupiter',
-            swap_type: 'rfq',
+            swap_type: orderData.swapType, // Use actual swap type (rfq, okx, etc.)
             transaction_signature: executeResponse.signature,
             request_id: orderData.requestId,
           });
           
           TransactionService.showSuccess(executeResponse.signature, 'swap');
-          updateStatus('RFQ swap successful!');
+          updateStatus(`${orderData.swapType} swap successful!`);
 
-          // ✅ IMPROVED: Process first swap for referral rewards using Jupiter Ultra data (async, non-blocking)
-          const processReferralAsync = async () => {
-            try {
-              // Only process referral if we have a valid signature
-              if (executeResponse.signature) {
-                this.processFirstSwapReferralWithSwapData(
-                  walletPublicKey.toString(),
-                  orderData,
-                  inputToken,
-                  outputToken,
-                  inputAmount,
-                  executeResponse.signature
-                );
-              }
-            } catch (error) {
-              console.error('[JupiterService] Error in async referral processing:', error);
-              // Don't throw - this shouldn't block the swap success
-            }
-          };
-          
-          // Start async processing but don't await it
-          processReferralAsync();
+          // ✅ FAST SWAP: Referral processing removed for speed optimization
+          console.log(`[JupiterService] ⚡ ${orderData.swapType} swap completed - referral processing disabled for speed`);
           
           return {
             success: true,
@@ -997,7 +1189,7 @@ export class JupiterService {
             outputAmount: rawOutputAmount // Return raw amount for processing by caller
           };
         } else {
-          // Track RFQ swap failure with enhanced error info
+          // Track gasless swap failure with enhanced error info
           const errorInfo = this.getEnhancedErrorInfo(
             executeResponse.error || 'Unknown error',
             undefined,
@@ -1011,7 +1203,7 @@ export class JupiterService {
             output_token_address: outputToken.address,
             input_amount: inputAmount,
             swap_provider: 'Jupiter',
-            swap_type: 'rfq',
+            swap_type: orderData.swapType, // Use actual swap type
             error_message: errorInfo.message,
             error_code: executeResponse.code,
             request_id: orderData.requestId,
@@ -1152,25 +1344,8 @@ export class JupiterService {
                 TransactionService.showSuccess(freshExecuteResponse.signature, 'swap');
                 updateStatus('Swap successful!');
 
-                // Process referral with fresh order data
-                const processReferralAsync = async () => {
-                  try {
-                    if (freshExecuteResponse.signature) {
-                      this.processFirstSwapReferralWithSwapData(
-                        walletPublicKey.toString(),
-                        freshOrderData,
-                        inputToken,
-                        outputToken,
-                        inputAmount,
-                        freshExecuteResponse.signature
-                      );
-                    }
-                  } catch (error) {
-                    console.error('[JupiterService] Error in async referral processing:', error);
-                  }
-                };
-                
-                processReferralAsync();
+                // ✅ FAST SWAP: Referral processing removed for speed optimization
+                console.log('[JupiterService] ⚡ Retry swap completed - referral processing disabled for speed');
 
                 return {
                   success: true,
@@ -1217,28 +1392,8 @@ export class JupiterService {
           TransactionService.showSuccess(executeResponse.signature, 'swap');
           updateStatus('Swap successful!');
 
-          // ✅ IMPROVED: Process first swap for referral rewards using Jupiter Ultra data (async, non-blocking)
-          const processReferralAsync = async () => {
-            try {
-              // Only process referral if we have a valid signature
-              if (executeResponse.signature) {
-                this.processFirstSwapReferralWithSwapData(
-                  walletPublicKey.toString(),
-                  orderData,
-                  inputToken,
-                  outputToken,
-                  inputAmount,
-                  executeResponse.signature
-                );
-              }
-            } catch (error) {
-              console.error('[JupiterService] Error in async referral processing:', error);
-              // Don't throw - this shouldn't block the swap success
-            }
-          };
-          
-          // Start async processing but don't await it
-          processReferralAsync();
+          // ✅ FAST SWAP: Referral processing removed for speed optimization
+          console.log('[JupiterService] ⚡ Aggregator swap completed - referral processing disabled for speed');
 
           // Return swap result
           return {
@@ -1306,99 +1461,10 @@ export class JupiterService {
     return val * Math.pow(10, decimals);
   }
 
-  /**
-   * Calculate USD value from Jupiter Ultra swap data (more reliable than external price APIs)
-   */
-  private static calculateUsdValueFromSwapData(
-    orderData: JupiterUltraOrderResponse,
-    inputToken: TokenInfo,
-    outputToken: TokenInfo,
-    inputAmount: string
-  ): number {
-    try {
-      // Convert amounts to decimals
-      const inputAmountDecimal = parseFloat(orderData.inAmount) / Math.pow(10, inputToken.decimals);
-      const outputAmountDecimal = parseFloat(orderData.outAmount) / Math.pow(10, outputToken.decimals);
-      
-      console.log(`[JupiterService] Swap data: ${inputAmountDecimal} ${inputToken.symbol} → ${outputAmountDecimal} ${outputToken.symbol}`);
-      
-      // Method 1: If output token is USDC/USDT, use 1:1 USD parity
-      const stablecoins = ['USDC', 'USDT', 'BUSD', 'FDUSD'];
-      if (stablecoins.includes(outputToken.symbol.toUpperCase())) {
-        const usdValue = outputAmountDecimal * 1.0;
-        console.log(`[JupiterService] Using stablecoin parity: ${outputAmountDecimal} ${outputToken.symbol} = $${usdValue}`);
-        return usdValue;
-      }
-      
-      // Method 2: If input token is USDC/USDT, use input USD value
-      if (stablecoins.includes(inputToken.symbol.toUpperCase())) {
-        const usdValue = inputAmountDecimal * 1.0;
-        console.log(`[JupiterService] Using input stablecoin value: ${inputAmountDecimal} ${inputToken.symbol} = $${usdValue}`);
-        return usdValue;
-      }
-      
-      // Method 3: For SOL swaps, use conservative estimate
-      if (inputToken.symbol.toUpperCase() === 'SOL') {
-        // Use a conservative SOL price estimate (can be updated)
-        const conservativeSolPrice = 150;
-        const usdValue = inputAmountDecimal * conservativeSolPrice;
-        console.log(`[JupiterService] Using SOL conservative estimate: ${inputAmountDecimal} SOL × $${conservativeSolPrice} = $${usdValue}`);
-        return usdValue;
-      }
-      
-      // Method 4: Fallback - use output amount with minimal USD estimate
-      const fallbackUsdValue = Math.max(outputAmountDecimal * 0.1, 1.0);
-      console.log(`[JupiterService] Using fallback estimate: $${fallbackUsdValue}`);
-      return fallbackUsdValue;
-      
-    } catch (error) {
-      console.error('[JupiterService] Error calculating USD value from swap data:', error);
-      return 1.0; // Minimal fallback to allow referral processing
-    }
-  }
+  // ✅ REMOVED: calculateUsdValueFromSwapData function also removed (was only used for referral processing)
 
-  /**
-   * Process first swap for referral rewards using Jupiter Ultra swap data (async, non-blocking)
-   * This runs in the background and doesn't affect the swap flow
-   */
-  private static async processFirstSwapReferralWithSwapData(
-    userId: string,
-    orderData: JupiterUltraOrderResponse,
-    inputToken: TokenInfo,
-    outputToken: TokenInfo,
-    inputAmount: string,
-    transactionHash: string
-  ): Promise<void> {
-    try {
-      // Calculate USD value using Jupiter Ultra's internal swap data
-      const swapUsdValue = this.calculateUsdValueFromSwapData(orderData, inputToken, outputToken, inputAmount);
-      
-      console.log('[JupiterService] Processing first swap referral for user:', userId, 'USD value:', swapUsdValue);
-      
-      // Skip if USD value is too small
-      if (swapUsdValue < 0.01) {
-        console.log('[JupiterService] ⚠️ Skipping referral processing: USD value too small');
-        return;
-      }
-      
-      // Call referral service asynchronously (don't await)
-      referralService.processFirstSwap(userId, swapUsdValue, transactionHash)
-        .then(result => {
-          if (result.success) {
-            console.log('[JupiterService] ✅ First swap referral processed successfully:', result.message);
-          } else {
-            console.log('[JupiterService] ℹ️ First swap referral processing:', result.message);
-          }
-        })
-        .catch(error => {
-          console.warn('[JupiterService] ⚠️ First swap referral processing failed:', error);
-          // Don't throw - this is non-critical and shouldn't affect the swap
-        });
-    } catch (error) {
-      console.warn('[JupiterService] ⚠️ Error initiating first swap referral processing:', error);
-      // Don't throw - this is non-critical and shouldn't affect the swap
-    }
-  }
+  // ✅ REMOVED: processFirstSwapReferralWithSwapData function removed for faster swaps
+  // Jupiter referral fees (JUPITER_CONFIG.referralAccount) are still applied to swaps
 
   /**
    * Gets current configuration information including reliability settings
@@ -1423,6 +1489,8 @@ export class JupiterService {
     return {
       enhancedErrorHandling: true,
       smartRetryEnabled: true,
+      rpcFallbackEnabled: true,
+      rpcStatus: SmartRPCManager.getStatus(),
       preflightValidation: JUPITER_RELIABILITY_CONFIG.validation.preflightChecks,
       networkConnectivityTest: JUPITER_RELIABILITY_CONFIG.validation.networkConnectivityTest,
       balanceValidation: JUPITER_RELIABILITY_CONFIG.validation.balanceValidation,
@@ -1439,5 +1507,19 @@ export class JupiterService {
       backoffMultiplier: JUPITER_RELIABILITY_CONFIG.retry.backoffMultiplier,
       jitterEnabled: JUPITER_RELIABILITY_CONFIG.retry.jitter,
     };
+  }
+
+  /**
+   * Force switch to fallback RPC (for manual intervention)
+   */
+  static async switchToFallbackRPC(): Promise<void> {
+    return SmartRPCManager.switchToFallback();
+  }
+
+  /**
+   * Get current RPC connection status
+   */
+  static getRPCStatus() {
+    return SmartRPCManager.getStatus();
   }
 } 

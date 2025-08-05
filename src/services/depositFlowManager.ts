@@ -1,6 +1,7 @@
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { DriftService } from '@/shared/services/driftService';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
+import { SwapOptimizationService } from '@/shared/services/swapOptimizationService';
 import { PublicKey } from '@solana/web3.js';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
@@ -371,11 +372,11 @@ export class DepositFlowManager extends EventEmitter {
   }
   
   /**
-   * Execute token swap with validation
+   * Execute token swap with validation using optimized dynamic buffer system
    */
   private async executeSwap(params: DepositParams): Promise<void> {
     const swapOperationStartTime = performance.now();
-    console.log(`🔄 DepositFlowManager: Swapping ${params.amount} ${params.token.symbol} to USDC...`);
+    console.log(`🔄 DepositFlowManager: Swapping ${params.amount} ${params.token.symbol} to USDC with optimized dynamic buffer...`);
     
     const usdcToken: TokenInfo = {
       address: DepositFlowManager.USDC_ADDRESS,
@@ -386,64 +387,125 @@ export class DepositFlowManager extends EventEmitter {
     };
     
     try {
+      // ✅ NEW: Use SwapOptimizationService for intelligent swap execution
+      const walletPublicKey = new PublicKey(params.walletAddress);
+      
+      // First, get optimized swap parameters
+      const optimizationStartTime = performance.now();
+      const optimizationResult = await SwapOptimizationService.optimizeSwapAmount({
+        inputToken: params.token,
+        outputToken: usdcToken,
+        inputAmount: params.amount,
+        walletPublicKey,
+        userSlippageTolerance: 2.0, // 2% slippage tolerance
+        minOutputAmount: 15 // Minimum $15 USDC for deposits
+      });
+      
+      const optimizationTime = performance.now() - optimizationStartTime;
+      console.log(`⏱️ [TIMING] Swap optimization took ${optimizationTime.toFixed(0)}ms`);
+      console.log(`🎯 DepositFlowManager: Optimization completed`, {
+        originalAmount: params.amount,
+        optimizedAmount: optimizationResult.optimizedAmount,
+        expectedOutput: optimizationResult.expectedOutput,
+        dynamicBuffer: optimizationResult.bufferAmount,
+        confidence: optimizationResult.confidence,
+        priceImpact: optimizationResult.priceImpact
+      });
+      
+      // Validate the optimization result
+      if (optimizationResult.confidence < 50) {
+        console.warn('⚠️ DepositFlowManager: Low confidence swap detected, proceeding with caution');
+      }
+      
+      if (optimizationResult.priceImpact > 3.0) {
+        throw new DepositFlowError('SWAP_HIGH_PRICE_IMPACT', 
+          `Price impact too high (${optimizationResult.priceImpact.toFixed(1)}%). Consider reducing the amount.`);
+      }
+      
+      // Check if we'll have enough after dynamic buffer
+      const finalDepositAmount = optimizationResult.expectedOutput - optimizationResult.bufferAmount;
+      if (finalDepositAmount < 0.01) {
+        throw new DepositFlowError('SWAP_OUTPUT_INSUFFICIENT', 
+          `Swap output ${optimizationResult.expectedOutput.toFixed(2)} USDC minus dynamic buffer ${optimizationResult.bufferAmount.toFixed(2)} USDC leaves insufficient amount for deposit.`);
+      }
+      
+      // Execute the optimized swap with adaptive retry
       const jupiterStartTime = performance.now();
       const swapResult = await this.withTimeout(
-        () => JupiterService.executeSwap(
-          params.token,
-          usdcToken,
-          params.amount.toString(),
-          new PublicKey(params.walletAddress),
-          this.services.signTransaction
+        () => SwapOptimizationService.executeSwapWithAdaptiveRetry(
+          {
+            inputToken: params.token,
+            outputToken: usdcToken,
+            inputAmount: optimizationResult.optimizedAmount,
+            walletPublicKey,
+            userSlippageTolerance: 2.0,
+            minOutputAmount: finalDepositAmount
+          },
+          this.services.signTransaction,
+          undefined, // callbacks
+          3 // max retries
         ),
         DepositFlowManager.SWAP_TIMEOUT,
-        'Token swap'
-      ) as any; // Type the result as any since it comes from external service
+        'Optimized token swap'
+      ) as any;
       
       const jupiterTime = performance.now() - jupiterStartTime;
-      console.log(`⏱️ [TIMING] Jupiter swap execution took ${jupiterTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] Optimized swap execution took ${jupiterTime.toFixed(0)}ms`);
       
       // Immediate validation - fail fast if swap output unusable
       if (!swapResult.success || !swapResult.signature) {
-        const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
+        const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Optimized swap failed');
         throw new DepositFlowError('SWAP_FAILED', errorMsg);
       }
       
       const outputAmount = this.validateSwapOutput(swapResult, usdcToken);
       if (outputAmount <= 0) {
         throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
-          `Swap succeeded but output amount ${outputAmount} is invalid`);
+          `Optimized swap succeeded but output amount ${outputAmount} is invalid`);
       }
       
-      // Apply 2 USDC buffer to prevent insufficient balance errors due to slippage
-      const bufferAmount = 1.5; // 2 USDC buffer
-      const finalDepositAmount = Math.max(0.01, outputAmount - bufferAmount); // Ensure minimum 0.01 USDC
+      // ✅ NEW: Apply dynamic buffer instead of hardcoded 1.5 USDC
+      const actualSwapSizeUsd = outputAmount; // USDC output is already in USD
+      const dynamicBuffer = SwapOptimizationService.calculateDynamicBuffer(
+        outputAmount,
+        0.03, // 3% volatility estimate for the input token
+        actualSwapSizeUsd,
+        0.5 // Medium network congestion
+      );
       
-      // Validate that we have enough after buffer
-      if (outputAmount <= bufferAmount) {
-        throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
-          `Swap output amount ${outputAmount} USDC is too small. Need at least ${bufferAmount + 0.01} USDC to account for buffer.`);
+      const finalAmount = Math.max(0.01, outputAmount - dynamicBuffer);
+      
+      // Enhanced validation with better error messages
+      if (outputAmount <= dynamicBuffer) {
+        throw new DepositFlowError('SWAP_OUTPUT_INSUFFICIENT', 
+          `Swap output ${outputAmount.toFixed(2)} USDC is too small after applying dynamic buffer of ${dynamicBuffer.toFixed(2)} USDC. Please increase the input amount.`);
       }
       
-      console.log(`📊 DepositFlowManager: Applying ${bufferAmount} USDC buffer. Original: ${outputAmount}, Final: ${finalDepositAmount}`);
+      console.log(`📊 DepositFlowManager: Dynamic buffer system applied`, {
+        swapOutput: outputAmount.toFixed(6),
+        dynamicBuffer: dynamicBuffer.toFixed(6),
+        finalDepositAmount: finalAmount.toFixed(6),
+        bufferPercentage: ((dynamicBuffer / outputAmount) * 100).toFixed(2) + '%'
+      });
       
       // Store buffered amount for deposit
-      this.context.finalDepositAmount = finalDepositAmount;
+      this.context.finalDepositAmount = finalAmount;
       this.context.swapSignature = swapResult.signature;
       
       const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`✅ DepositFlowManager: Swap successful! Original: ${outputAmount} USDC, Final (after buffer): ${finalDepositAmount} USDC`);
-      console.log(`⏱️ [TIMING] Total swap operation (including validation) took ${swapOperationTime.toFixed(0)}ms`);
+      console.log(`✅ DepositFlowManager: Optimized swap successful! Output: ${outputAmount.toFixed(6)} USDC, Final (after dynamic buffer): ${finalAmount.toFixed(6)} USDC`);
+      console.log(`⏱️ [TIMING] Total optimized swap operation took ${swapOperationTime.toFixed(0)}ms`);
       
     } catch (error) {
       const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`⏱️ [TIMING] Swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] Optimized swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
       
       if (error instanceof DepositFlowError) {
         throw error;
       }
       
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new DepositFlowError('SWAP_FAILED', `Token swap failed: ${errorMessage}`);
+      throw new DepositFlowError('SWAP_FAILED', `Optimized token swap failed: ${errorMessage}`);
     }
   }
   
