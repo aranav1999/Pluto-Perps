@@ -15,6 +15,7 @@ import {
 import { BaseDrawer } from '@/shared/components/drawers';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
+import { useNavigation } from '@react-navigation/native';
 import { styles, modalOverlayStyles } from './transferBalanceButton.style';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { Cluster, Connection, clusterApiUrl, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -38,6 +39,7 @@ import { TokenInfo, fetchTokenBalance, DEFAULT_SOL_TOKEN } from '@/modules/data-
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import Icons from '@/assets/svgs';
 import { ENDPOINTS } from '@/shared/config/constants';
 import { useAnalytics } from '@/shared/services/analyticsService';
 
@@ -47,6 +49,7 @@ import {
   Shimmer,
   CircularCountdown
 } from '@/modules/swap/components/SwapComponents';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
 export interface TransferBalanceButtonProps {
   amIFollowing?: boolean;
@@ -80,6 +83,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   preselectedToken,
 }) => {
   const { t } = useTranslation();
+  const navigation = useNavigation();
   const dispatch = useAppDispatch();
   const analytics = useAnalytics();
   const [sendModalVisible, setSendModalVisible] = useState(false);
@@ -111,23 +115,49 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [showSelectTokenModal, setShowSelectTokenModal] = useState(false);
   const [loadingTokenData, setLoadingTokenData] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [resetSlider, setResetSlider] = useState(0);
 
   // Animation refs for keypad
   const keypadOpacity = useRef(new Animated.Value(1)).current;
   const keypadTranslateY = useRef(new Animated.Value(0)).current;
 
-  // Debug: Log current selected token whenever it changes
-  useEffect(() => {
-    console.log('[TransferBalanceButton] Selected token changed to:', selectedToken?.symbol);
-  }, [selectedToken]);
-
-
-
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
 
-  // Get portfolio tokens from Redux state for portfolio-based token search
+  // Get portfolio tokens and SOL price from Redux state
   const portfolioTokens = useAppSelector(state => state.portfolio.birdeyeData.tokens);
+  const solPrice = useAppSelector(state => state.portfolio.solPrice);
+
+  // Get current token price dynamically
+  const getCurrentTokenPrice = useCallback((token: TokenInfo): number => {
+    if (!token) return 0;
+
+    // For SOL, use SOL price from Redux state
+    if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
+      return solPrice || 0;
+    }
+
+    // For other tokens, try to find price from portfolio data
+    const portfolioToken = portfolioTokens?.find(t =>
+      t.address === token.address || t.symbol === token.symbol
+    );
+
+    if (portfolioToken) {
+      return portfolioToken.priceInUSD || 0;
+    }
+
+    // Fallback to token.price if available
+    return token.price || 0;
+  }, [solPrice, portfolioTokens]);
+
+  // Update current token price whenever selected token or prices change
+  useEffect(() => {
+    if (selectedToken) {
+      const price = getCurrentTokenPrice(selectedToken);
+      setCurrentTokenPrice(price);
+      console.log('[TransferBalanceButton] Token price updated:', selectedToken.symbol, '=', price);
+    }
+  }, [selectedToken, getCurrentTokenPrice]);
 
   const { wallet, address, isMWA } = useWallet();
 
@@ -170,7 +200,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           priceChange24h: preselectedToken.change24hPercent || preselectedToken.priceChange24h || 0,
         };
         setSelectedToken(convertedToken);
-        console.log('🔄 [TransferBalanceButton] Preselected token set:', convertedToken.symbol);
+
+        // Set price for preselected token immediately
+        const price = getCurrentTokenPrice(convertedToken);
+        setCurrentTokenPrice(price);
+        console.log('🔄 [TransferBalanceButton] Preselected token set:', convertedToken.symbol, 'price:', price);
       }
 
       // Add keyboard listeners when modal opens
@@ -229,7 +263,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         setSelectedToken(DEFAULT_SOL_TOKEN);
       }
     }
-  }, [sendModalVisible, recipientAddress, showCustomWalletInput, preselectedToken]);
+  }, [sendModalVisible, recipientAddress, showCustomWalletInput, preselectedToken, getCurrentTokenPrice]);
 
   let followLabel = t('transfer.follow');
   if (amIFollowing) {
@@ -316,7 +350,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     setShowSelectTokenModal(false);
     setAmountSol(''); // Reset amount when token changes
     setCurrentBalance(null); // Reset balance when token changes
-  }, [analytics, selectedToken, address]); // Remove dependencies that cause stale closures
+
+    // Immediately update token price for the newly selected token
+    const price = getCurrentTokenPrice(token);
+    setCurrentTokenPrice(price);
+    console.log('[TransferBalanceButton] Token selected, price set:', token.symbol, '=', price);
+  }, [analytics, selectedToken, address, getCurrentTokenPrice]);
 
   const handleSendTransaction = async () => {
     const startTime = Date.now();
@@ -535,10 +574,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       const balance = await fetchTokenBalance(publicKey, selectedToken);
       setCurrentBalance(balance);
 
-      // For price, we can use the price from token info if available
-      if (selectedToken.price !== undefined) {
-        setCurrentTokenPrice(selectedToken.price);
-      }
+      // Set current token price using dynamic price fetching
+      const price = getCurrentTokenPrice(selectedToken);
+      setCurrentTokenPrice(price);
 
       // Update last fetch reference
       lastFetchRef.current = { wallet: walletAddrString, token: selectedToken };
@@ -649,10 +687,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         const balance = await fetchTokenBalance(publicKey, selectedToken);
         setCurrentBalance(balance);
 
-        // For price, we can use the price from token info if available
-        if (selectedToken.price !== undefined) {
-          setCurrentTokenPrice(selectedToken.price);
-        }
+        // Set current token price using dynamic price fetching
+        const price = getCurrentTokenPrice(selectedToken);
+        setCurrentTokenPrice(price);
 
         // Update last fetch reference
         lastFetchRef.current = { wallet: walletAddress, token: selectedToken };
@@ -695,12 +732,26 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     } else if (key === 'max') {
       fetchMaxBalance();
     } else if (key.includes('%')) {
-      // Handle percentage buttons
-      if (currentBalance !== null) {
-        const percentage = parseInt(key.replace('%', '')) / 100;
-        const amount = (currentBalance * percentage).toString();
-        setAmountSol(amount);
-      }
+      // Handle percentage buttons - fetch balance if not available, then apply percentage
+      const applyPercentage = async () => {
+        let balance = currentBalance;
+
+        // If balance is not available, fetch it first
+        if (balance === null) {
+          await fetchTokenBalanceData();
+          balance = currentBalance; // Get the updated balance
+        }
+
+        if (balance !== null && balance > 0) {
+          const percentage = parseInt(key.replace('%', '')) / 100;
+          const amount = (balance * percentage).toString();
+          setAmountSol(amount);
+        } else {
+          console.warn('[TransferBalanceButton] No balance available for percentage calculation');
+        }
+      };
+
+      applyPercentage();
     } else if (key === '.') {
       // Only add decimal point if there isn't one already
       if (!amountSol.includes('.')) {
@@ -717,6 +768,71 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       });
     }
   }, [amountSol, currentBalance, fetchMaxBalance]);
+
+  // Helper function to determine if slider should be enabled and get status
+  const getSliderStatus = useMemo(() => {
+    console.log('[TransferBalanceButton] getSliderStatus check - amountSol:', amountSol, 'loading:', loading, 'showCustomWalletInput:', showCustomWalletInput, 'customWalletAddress:', customWalletAddress, 'recipientAddress:', recipientAddress, 'currentBalance:', currentBalance);
+    
+    // Must have an amount
+    if (!amountSol || amountSol === '0') {
+      console.log('[TransferBalanceButton] Slider disabled: no amount');
+      return { enabled: false, text: 'Swipe to Send' };
+    }
+
+    // Must not be loading
+    if (loading) {
+      console.log('[TransferBalanceButton] Slider disabled: loading');
+      return { enabled: false, text: 'Sending...' };
+    }
+
+    // Check recipient address requirements
+    if (showCustomWalletInput) {
+      // Custom wallet input is shown, need valid address
+      if (!customWalletAddress) {
+        console.log('[TransferBalanceButton] Slider disabled: no custom wallet address');
+        return { enabled: false, text: 'Swipe to Send' };
+      }
+      // Validate the address format regardless of walletAddressError state
+      if (!validateSolanaAddress(customWalletAddress)) {
+        console.log('[TransferBalanceButton] Slider disabled: invalid custom wallet address format');
+        return { enabled: false, text: 'Swipe to Send' };
+      }
+    } else {
+      // Using fixed recipient address
+      if (!recipientAddress) {
+        console.log('[TransferBalanceButton] Slider disabled: no recipient address');
+        return { enabled: false, text: 'Swipe to Send' };
+      }
+      // Validate the fixed recipient address format
+      if (!validateSolanaAddress(recipientAddress)) {
+        console.log('[TransferBalanceButton] Slider disabled: invalid recipient address format');
+        return { enabled: false, text: 'Swipe to Send' };
+      }
+    }
+
+    // Check if we have sufficient balance
+    if (currentBalance !== null) {
+      const requestedAmount = parseFloat(amountSol);
+      let availableBalance = currentBalance;
+      
+      // For SOL, reserve some for fees
+      if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
+        availableBalance = Math.max(0, currentBalance - 0.01); // Reserve 0.01 SOL for fees
+      }
+      
+      if (requestedAmount > availableBalance) {
+        console.log('[TransferBalanceButton] Slider disabled: insufficient balance', requestedAmount, '>', availableBalance);
+        return { enabled: false, text: 'Insufficient Funds' };
+      }
+    }
+
+    console.log('[TransferBalanceButton] Slider enabled');
+    return { enabled: true, text: 'Swipe to Send' };
+  }, [amountSol, loading, showCustomWalletInput, customWalletAddress, recipientAddress, currentBalance, selectedToken]);
+
+  // Extract values for backward compatibility
+  const isSliderEnabled = getSliderStatus.enabled;
+  const sliderText = getSliderStatus.text;
 
   return (
     <View style={styles.container}>
@@ -738,78 +854,123 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       <BaseDrawer
         visible={sendModalVisible}
         onClose={handleModalClose}
-        title={t('transfer.sendToken', { symbol: selectedToken.symbol })}
+        title={`Send ${selectedToken.symbol}`}
         avoidKeyboard={!keyboardVisible}
         allowDragToClose={true}
         allowBackdropClose={true}
+        contentStyle={{ paddingHorizontal: 16, paddingBottom: 380 }}
       >
-        {/* Token Selection Row */}
-        <TouchableOpacity
-          style={modalOverlayStyles.tokenRow}
-          onPress={() => setShowSelectTokenModal(true)}
-        >
-          {selectedToken.logoURI ? (
-            <Image source={{ uri: selectedToken.logoURI }} style={modalOverlayStyles.tokenIcon} />
-          ) : (
-            <View style={[modalOverlayStyles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
-              <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
-                {selectedToken.symbol?.charAt(0) || '?'}
-              </Text>
-            </View>
-          )}
-          <View style={modalOverlayStyles.tokenInfo}>
-            <Text style={modalOverlayStyles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
-              {selectedToken.symbol}
-            </Text>
-            {loadingTokenData ? (
-              <Shimmer width={120} height={14} borderRadius={8} style={{ marginTop: 4 }} />
-            ) : currentBalance !== null ? (
-              <Text style={modalOverlayStyles.tokenBalance} numberOfLines={1} ellipsizeMode="tail">
-                {t('common.balance')}: {currentBalance.toFixed(4)} {selectedToken.symbol}
-              </Text>
-            ) : null}
-            {loadingTokenData && (
-              <Text style={modalOverlayStyles.tokenBalance}>{t('transfer.loadingBalance')}</Text>
+        {/* First Section: Token Selection + Amount */}
+        <View style={modalOverlayStyles.topSection}>
+          {/* Compact Token Selection Dropdown */}
+          <TouchableOpacity
+            style={modalOverlayStyles.compactTokenDropdown}
+            onPress={() => setShowSelectTokenModal(true)}
+          >
+            {/* Token Logo */}
+            {selectedToken.logoURI ? (
+              <Image source={{ uri: selectedToken.logoURI }} style={modalOverlayStyles.compactTokenIcon} />
+            ) : (
+              <View style={[modalOverlayStyles.compactTokenIcon, modalOverlayStyles.compactTokenIconPlaceholder]}>
+                <Text style={modalOverlayStyles.compactTokenIconText}>
+                  {selectedToken.symbol?.charAt(0) || '?'}
+                </Text>
+              </View>
             )}
-          </View>
-          <View style={modalOverlayStyles.changeTokenButton}>
-            <Text style={modalOverlayStyles.changeTokenText}>{t('transfer.change')}</Text>
-          </View>
-        </TouchableOpacity>
 
-        {showCustomWalletInput && (
-          <View style={modalOverlayStyles.inputContainer}>
-            <Text style={modalOverlayStyles.label}>{t('transfer.recipientAddress')}</Text>
-            <View style={modalOverlayStyles.walletInputContainer}>
-              <TextInput
-                style={[modalOverlayStyles.walletInput, walletAddressError ? modalOverlayStyles.inputError : null]}
-                value={customWalletAddress}
-                onChangeText={handleWalletAddressChange}
-                placeholder={t('transfer.enterAddress')}
-                placeholderTextColor={COLORS.greyMid}
-                multiline={false}
-                numberOfLines={1}
-                keyboardAppearance="dark"
-              />
-              <TouchableOpacity style={modalOverlayStyles.pasteButton} onPress={handlePasteAddress}>
-                <Text style={modalOverlayStyles.pasteButtonText}>{t('transfer.paste')}</Text>
-              </TouchableOpacity>
+            {/* Token Info and Arrow */}
+            <View style={modalOverlayStyles.compactTokenInfo}>
+              <View style={modalOverlayStyles.compactTokenNameRow}>
+                <View style={modalOverlayStyles.compactTokenSymbolRow}>
+                  <Text style={modalOverlayStyles.compactTokenSymbol} numberOfLines={1}>
+                    {selectedToken.symbol}
+                  </Text>
+                  <View style={modalOverlayStyles.compactTokenArrow}>
+                    <Icons.ArrowDownIcon width={12} height={12} color={COLORS.white} />
+                  </View>
+                </View>
+              </View>
+              {loadingTokenData ? (
+                <Shimmer width={80} height={12} borderRadius={6} />
+              ) : currentBalance !== null ? (
+                <Text style={modalOverlayStyles.compactTokenBalance} numberOfLines={1}>
+                  {currentBalance.toFixed(4)} {selectedToken.symbol}
+                </Text>
+              ) : null}
             </View>
+          </TouchableOpacity>
+
+          {/* Amount Input Field */}
+          <View style={modalOverlayStyles.compactAmountSection}>
+            <View style={modalOverlayStyles.compactAmountInputContainer}>
+              <View style={modalOverlayStyles.compactAmountRow}>
+                <Text style={modalOverlayStyles.compactAmountLabel}>Amount</Text>
+                {currentTokenPrice && amountSol ? (
+                  <Text style={modalOverlayStyles.compactUsdEquivalent}>
+                    ≈ ${((Number(amountSol) * currentTokenPrice)).toFixed(2)}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={modalOverlayStyles.compactAmountInputDisplay} numberOfLines={1} adjustsFontSizeToFit>
+                {amountSol || '0'}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Second Section: Recipient Address */}
+        {showCustomWalletInput && (
+          <View style={modalOverlayStyles.addressSection}>
+            {/* <Text style={modalOverlayStyles.addressLabel}>To: Enter address</Text> */}
+            {customWalletAddress ? (
+              <View style={modalOverlayStyles.addressDisplayContainer}>
+                <Text style={modalOverlayStyles.addressDisplayText} numberOfLines={1} ellipsizeMode="middle">
+                  {customWalletAddress}
+                </Text>
+                <TouchableOpacity onPress={() => setCustomWalletAddress('')} style={modalOverlayStyles.addressClearButton}>
+                  <Icons.CloseIcon size={12} color={COLORS.white} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={modalOverlayStyles.addressInputContainer}>
+                <TextInput
+                  style={[modalOverlayStyles.addressInput, walletAddressError ? modalOverlayStyles.inputError : null]}
+                  value={customWalletAddress}
+                  onChangeText={handleWalletAddressChange}
+                  placeholder="To: Enter address"
+                  placeholderTextColor={COLORS.greyMid}
+                  multiline={false}
+                  numberOfLines={1}
+                  keyboardAppearance="dark"
+                />
+                <View style={modalOverlayStyles.addressButtons}>
+                  <TouchableOpacity style={modalOverlayStyles.addressActionButton} onPress={handlePasteAddress}>
+                    <Icons.ClipboardAlt width={24} height={24} color={COLORS.white} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={modalOverlayStyles.addressActionButton}
+                    onPress={() => {
+                      // Navigate to QR scanner
+                      setSendModalVisible(false);
+                      // @ts-ignore
+                      navigation.navigate('QrScannerScreen', {
+                        onScanComplete: (scannedAddress: string) => {
+                          setCustomWalletAddress(scannedAddress);
+                          setSendModalVisible(true);
+                        }
+                      });
+                    }}
+                  >
+                    <Icons.QRScannerIcon width={20} height={20} color={COLORS.white} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
             {walletAddressError ? (
               <Text style={modalOverlayStyles.errorText}>{walletAddressError}</Text>
             ) : null}
           </View>
         )}
-
-        <View style={modalOverlayStyles.inputContainer}>
-          <Text style={modalOverlayStyles.label}>{t('common.amount')} ({selectedToken.symbol})</Text>
-
-          <View style={modalOverlayStyles.amountDisplayContainer}>
-            <Text style={modalOverlayStyles.amountDisplay}>
-              {amountSol || '0'}
-            </Text>
-          </View>
-        </View>
 
         {/* Enhanced Status Display */}
         <StatusDisplay
@@ -818,155 +979,129 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           errorMsg={errorMsg}
         />
 
-        <View style={modalOverlayStyles.buttonRow}>
-          <TouchableOpacity
-            style={[
-              modalOverlayStyles.modalButton,
-              { backgroundColor: COLORS.lightBackground },
-            ]}
-            onPress={() => {
-              // Track modal closed via cancel button
-              analytics.trackModalClosed('TransferBalance', {
-                close_method: 'cancel_button',
-                had_amount: !!amountSol,
-                had_recipient: !!(showCustomWalletInput ? customWalletAddress : recipientAddress),
-                selected_token: selectedToken?.symbol,
-                user_wallet: address,
-              });
-              setSendModalVisible(false);
-            }}
-            disabled={loading}>
-            <Text style={modalOverlayStyles.modalButtonText}>{t('common.cancel')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              modalOverlayStyles.modalButton,
-              {
-                backgroundColor: 'transparent',
-                borderColor: '#4ECDC4',
-                borderWidth: 1
-              },
-              loading && { opacity: 0.5 },
-            ]}
-            onPress={handleSendTransaction}
-            disabled={loading || !!errorMsg}>
-            {loading ? (
-              <ActivityIndicator size="small" color="#4ECDC4" />
-            ) : (
-              <Text style={[modalOverlayStyles.modalButtonText, { color: '#4ECDC4' }]}>{t('common.send')}</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Custom Keypad Component for Modal with smooth transitions */}
+        {/* Custom Keypad Component matching the design */}
         <Animated.View
           style={[
-            modalOverlayStyles.keypadContainer,
+            modalOverlayStyles.newKeypadContainer,
             {
               opacity: keypadOpacity,
               transform: [{ translateY: keypadTranslateY }],
             }
           ]}
         >
-          <View style={modalOverlayStyles.keypadRow}>
+          {/* Swipe to Send Slider - positioned just above keyboard */}
+          <View style={modalOverlayStyles.sliderContainer}>
+            <SwipeToConfirmSlider
+              onSwipeComplete={handleSendTransaction}
+              disabled={!isSliderEnabled}
+              loading={loading}
+              text={sliderText}
+              completedText="Sending..."
+              resetTrigger={resetSlider}
+              resultMsg={resultMsg}
+              errorMsg={errorMsg}
+            />
+          </View>
+
+          <View style={modalOverlayStyles.newKeypadRow}>
             {/* Left side - percentage and action buttons */}
             <TouchableOpacity
               style={[
-                modalOverlayStyles.keypadActionButton,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                modalOverlayStyles.newKeypadActionButton,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonDisabled
               ]}
               onPress={() => handleKeyPress('max')}
-              disabled={currentBalance === null || currentBalance <= 0}
+              disabled={!wallet || !selectedToken || loadingTokenData}
             >
               <Text style={[
-                modalOverlayStyles.keypadActionButtonText,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                modalOverlayStyles.newKeypadActionButtonText,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonTextDisabled
               ]}>
                 MAX
               </Text>
             </TouchableOpacity>
 
             {/* Right side - number buttons */}
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('1')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>1</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('1')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>1</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('2')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>2</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('2')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>2</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('3')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>3</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('3')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>3</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={modalOverlayStyles.keypadRow}>
+          <View style={modalOverlayStyles.newKeypadRow}>
             <TouchableOpacity
               style={[
-                modalOverlayStyles.keypadActionButton,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                modalOverlayStyles.newKeypadActionButton,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonDisabled
               ]}
               onPress={() => handleKeyPress('75%')}
-              disabled={currentBalance === null || currentBalance <= 0}
+              disabled={!wallet || !selectedToken || loadingTokenData}
             >
               <Text style={[
-                modalOverlayStyles.keypadActionButtonText,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                modalOverlayStyles.newKeypadActionButtonText,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonTextDisabled
               ]}>
                 75%
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('4')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>4</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('4')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>4</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('5')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>5</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('5')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>5</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('6')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>6</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('6')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>6</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={modalOverlayStyles.keypadRow}>
+          <View style={modalOverlayStyles.newKeypadRow}>
             <TouchableOpacity
               style={[
-                modalOverlayStyles.keypadActionButton,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonDisabled
+                modalOverlayStyles.newKeypadActionButton,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonDisabled
               ]}
               onPress={() => handleKeyPress('50%')}
-              disabled={currentBalance === null || currentBalance <= 0}
+              disabled={!wallet || !selectedToken || loadingTokenData}
             >
               <Text style={[
-                modalOverlayStyles.keypadActionButtonText,
-                (currentBalance === null || currentBalance <= 0) && modalOverlayStyles.keypadActionButtonTextDisabled
+                modalOverlayStyles.newKeypadActionButtonText,
+                (!wallet || !selectedToken || loadingTokenData) && modalOverlayStyles.newKeypadActionButtonTextDisabled
               ]}>
                 50%
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('7')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>7</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('7')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>7</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('8')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>8</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('8')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>8</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('9')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>9</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('9')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>9</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={modalOverlayStyles.keypadRow}>
-            <TouchableOpacity style={modalOverlayStyles.keypadActionButton} onPress={() => handleKeyPress('clear')}>
-              <Text style={modalOverlayStyles.keypadActionButtonText}>CLR</Text>
+          <View style={modalOverlayStyles.newKeypadRow}>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadActionButton} onPress={() => handleKeyPress('clear')}>
+              <Text style={modalOverlayStyles.newKeypadActionButtonText}>CLR</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('.')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>.</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('.')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>.</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('0')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>0</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('0')}>
+              <Text style={modalOverlayStyles.newKeypadButtonText}>0</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={modalOverlayStyles.keypadButton} onPress={() => handleKeyPress('delete')}>
-              <Text style={modalOverlayStyles.keypadButtonText}>⌫</Text>
+            <TouchableOpacity style={modalOverlayStyles.newKeypadButton} onPress={() => handleKeyPress('delete')}>
+              <Icons.BackspaceIcon size={20} color={COLORS.white} />
             </TouchableOpacity>
           </View>
         </Animated.View>

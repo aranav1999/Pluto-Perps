@@ -13,6 +13,8 @@ import SubscriptionTick from "./subscription-tick.svg";
 import SwapIcon from "./Swap.svg";
 import Arrow from "./arrow.svg"
 import ArrowDown from "./ArrowDown.svg";
+import ArrowDownIcon from "./ArrowDownIcon";
+import BackspaceIcon from "./BackspaceIcon";
 import SendIdle from './send-idle.svg';
 import MagnifyingGlass from './magnifying-glass.svg';
 import MagnifyingGlassSelected from './magnifying-glass-selected.svg';
@@ -21,6 +23,7 @@ import arrowRIght from "./Back.svg"
 import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
 import copyIcon from './CopyIcon'
+import ClipboardAlt from './Clipboard-alt.svg'
 import walletIcon from './Wallet_icon.svg'
 import searchIcon from './Search_Icon.svg'
 import RocketIcon from './rocket.svg';
@@ -81,6 +84,8 @@ export default {
   SwapIcon,
   Arrow,
   ArrowDown,
+  ArrowDownIcon,
+  BackspaceIcon,
   SendIdle,
   MagnifyingGlass,
   MagnifyingGlassSelected,
@@ -89,6 +94,7 @@ export default {
   ArrowLeft,
   AppLogo,
   copyIcon,
+  ClipboardAlt,
   walletIcon,
   searchIcon,
   RocketIcon,
