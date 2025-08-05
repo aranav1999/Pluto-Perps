@@ -65,6 +65,33 @@ export const JUPITER_CONFIG = {
   apiKey: JUPITER_API_KEY,
 };
 
+// Jupiter Ultra API reliability configuration
+export const JUPITER_RELIABILITY_CONFIG = {
+  retry: {
+    maxRetries: 3,
+    baseDelay: 1000,
+    maxDelay: 15000,
+    backoffMultiplier: 1.5,
+    jitter: true
+  },
+  slippage: {
+    dynamicSlippage: true,
+    restrictIntermediateTokens: true,
+    maxAccounts: 64,
+    dynamicComputeUnitLimit: true
+  },
+  priorityFees: {
+    enabled: true,
+    autoOptimization: true,
+    maxLamports: 1000000 // 0.01 SOL max priority fee
+  },
+  validation: {
+    preflightChecks: true,
+    networkConnectivityTest: true,
+    balanceValidation: true
+  }
+};
+
 export const DEFAULT_IMAGES: Record<string, any> = {
   SENDlogo: require('@/assets/images/SENDlogo.png'),
 };

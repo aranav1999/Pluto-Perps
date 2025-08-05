@@ -35,6 +35,11 @@ export interface SwapEventProperties {
   error_message?: string;
   swap_duration_ms?: number;
   request_id?: string;
+  // Enhanced error tracking properties
+  error_code?: number;
+  error_category?: 'retryable' | 'non_retryable' | 'recoverable' | 'fatal';
+  retry_attempt?: number;
+  total_attempts?: number;
 }
 
 export interface AuthEventProperties {

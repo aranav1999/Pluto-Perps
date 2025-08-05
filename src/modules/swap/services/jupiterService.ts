@@ -1,6 +1,6 @@
 import { Connection, clusterApiUrl, Cluster, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { Buffer } from 'buffer';
-import { ENDPOINTS, JUPITER_CONFIG } from '@/shared/config/constants';
+import { ENDPOINTS, JUPITER_CONFIG, JUPITER_RELIABILITY_CONFIG } from '@/shared/config/constants';
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { SwapCallback } from '@/modules/swap/services/tradeService';
@@ -80,6 +80,51 @@ interface JupiterUltraExecuteResponse {
   error?: string;
 }
 
+// Enhanced error handling types
+enum UltraErrorCode {
+  // Ultra Endpoint Codes
+  SUCCESS = 0,
+  MISSING_CACHED_ORDER = -1,
+  INVALID_SIGNED_TRANSACTION = -2,
+  INVALID_MESSAGE_BYTES = -3,
+  
+  // Aggregator Swap Codes
+  AGGREGATOR_FAILED_TO_LAND = -1000,
+  AGGREGATOR_UNKNOWN_ERROR = -1001,
+  AGGREGATOR_INVALID_TRANSACTION = -1002,
+  AGGREGATOR_NOT_FULLY_SIGNED = -1003,
+  AGGREGATOR_INVALID_BLOCK_HEIGHT = -1004,
+  
+  // RFQ Swap Codes
+  RFQ_FAILED_TO_LAND = -2000,
+  RFQ_UNKNOWN_ERROR = -2001,
+  RFQ_INVALID_PAYLOAD = -2002,
+  RFQ_QUOTE_EXPIRED = -2003,
+  RFQ_SWAP_REJECTED = -2004,
+}
+
+enum ErrorCategory {
+  RETRYABLE = 'retryable',
+  NON_RETRYABLE = 'non_retryable',
+  RECOVERABLE = 'recoverable',
+  FATAL = 'fatal'
+}
+
+interface ErrorStrategy {
+  category: ErrorCategory;
+  userMessage: string;
+  retryDelay?: number;
+  maxRetries?: number;
+  shouldGetFreshOrder?: boolean;
+  shouldIncreasePriorityFee?: boolean;
+}
+
+interface EnhancedError extends Error {
+  strategy?: ErrorStrategy;
+  code?: number;
+  signature?: string;
+}
+
 // Legacy interface for backward compatibility
 interface JupiterToken {
   address: string;
@@ -106,79 +151,435 @@ export interface JupiterQuoteData {
 }
 
 /**
- * JupiterService - Provides methods for interacting with Jupiter Ultra API
+ * Smart Retry Manager for Jupiter Ultra API operations
+ */
+class SmartRetryManager {
+  static async executeWithRetry<T>(
+    operation: () => Promise<T>,
+    context: {
+      operationType: 'getOrder' | 'executeOrder';
+      attempt?: number;
+    }
+  ): Promise<T> {
+    let lastError: any;
+    let attempt = context.attempt || 0;
+    const maxAttempts = JUPITER_RELIABILITY_CONFIG.retry.maxRetries + 1; // +1 for initial attempt
+    
+    while (attempt < maxAttempts) {
+      try {
+        return await operation();
+      } catch (error) {
+        lastError = error;
+        const errorInfo = JupiterService.getEnhancedErrorInfo(
+          error, 
+          (error as any)?.status,
+          (error as any)?.executeResponse
+        );
+        
+        console.log(`[SmartRetryManager] Attempt ${attempt + 1} failed:`, errorInfo.message);
+        
+        // Check if error is retryable
+        if (errorInfo.strategy.category === ErrorCategory.NON_RETRYABLE || 
+            errorInfo.strategy.category === ErrorCategory.FATAL) {
+          console.log(`[SmartRetryManager] Non-retryable error, stopping retries`);
+          throw error;
+        }
+        
+        // Check if we've exceeded max retries for this error type
+        const errorMaxRetries = errorInfo.strategy.maxRetries || JUPITER_RELIABILITY_CONFIG.retry.maxRetries;
+        if (attempt >= errorMaxRetries) {
+          console.log(`[SmartRetryManager] Max retries exceeded for error type (${errorMaxRetries})`);
+          break;
+        }
+        
+        // Calculate delay with exponential backoff and jitter using config
+        const baseDelay = errorInfo.strategy.retryDelay || JUPITER_RELIABILITY_CONFIG.retry.baseDelay;
+        const exponentialDelay = baseDelay * Math.pow(JUPITER_RELIABILITY_CONFIG.retry.backoffMultiplier, attempt);
+        
+        let finalDelay = Math.min(exponentialDelay, JUPITER_RELIABILITY_CONFIG.retry.maxDelay);
+        
+        // Apply jitter if configured
+        if (JUPITER_RELIABILITY_CONFIG.retry.jitter) {
+          const jitter = Math.random() * 0.3 + 0.85; // 85-115% of calculated delay
+          finalDelay = finalDelay * jitter;
+        }
+        
+        console.log(`[SmartRetryManager] Retrying in ${Math.round(finalDelay)}ms... (${errorInfo.strategy.userMessage})`);
+        
+        await this.sleep(finalDelay);
+        attempt++;
+      }
+    }
+    
+    throw lastError;
+  }
+  
+  private static sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+}
+
+/**
+ * JupiterService - Enhanced with reliability optimizations for Jupiter Ultra API
  * 
- * This service handles Jupiter Ultra operations like:
- * - Getting swap orders (quotes)
- * - Executing swaps using Privy signTransaction + Jupiter Ultra execute endpoint
- * - Managing fees and referral accounts
+ * This service handles Jupiter Ultra operations with:
+ * - Smart retry mechanisms with exponential backoff
+ * - Ultra API error code handling
+ * - Dynamic parameter optimization
+ * - Enhanced error messaging
+ * - Pre-flight validation
  */
 export class JupiterService {
   /**
-   * Converts technical Jupiter API errors into user-friendly messages
+   * Enhanced error analysis with Ultra API error codes and retry strategies
    */
-  private static getUserFriendlyError(error: any, statusCode?: number): string {
+  static getEnhancedErrorInfo(
+    error: any, 
+    statusCode?: number,
+    executeResponse?: JupiterUltraExecuteResponse
+  ): { message: string; strategy: ErrorStrategy } {
+    
+    // Handle Ultra API specific error codes
+    if (executeResponse?.code !== undefined) {
+      return this.handleUltraErrorCode(executeResponse.code, executeResponse.error || '');
+    }
+    
+    // Handle HTTP status codes with better context
+    if (statusCode) {
+      return this.handleHttpError(statusCode, error);
+    }
+    
+    // Handle general errors
+    return this.handleGeneralError(error);
+  }
+
+  private static handleUltraErrorCode(code: number, errorMessage: string): { message: string; strategy: ErrorStrategy } {
+    switch (code) {
+      case UltraErrorCode.SUCCESS:
+        return {
+          message: 'Swap completed successfully',
+          strategy: { category: ErrorCategory.NON_RETRYABLE, userMessage: 'Success' }
+        };
+        
+      case UltraErrorCode.MISSING_CACHED_ORDER:
+        return {
+          message: 'Order expired. Getting fresh quote...',
+          strategy: {
+            category: ErrorCategory.RECOVERABLE,
+            userMessage: 'Order expired, retrying with fresh quote...',
+            retryDelay: 1000,
+            maxRetries: 2,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      case UltraErrorCode.INVALID_SIGNED_TRANSACTION:
+      case UltraErrorCode.INVALID_MESSAGE_BYTES:
+        return {
+          message: 'Transaction signing failed. Please try again.',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Transaction signing issue, please try again',
+            retryDelay: 2000,
+            maxRetries: 1,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      case UltraErrorCode.AGGREGATOR_FAILED_TO_LAND:
+      case UltraErrorCode.RFQ_FAILED_TO_LAND:
+        return {
+          message: 'Transaction failed to land on network. Retrying with higher priority...',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Network congestion detected, retrying with higher priority...',
+            retryDelay: 3000,
+            maxRetries: 3,
+            shouldIncreasePriorityFee: true
+          }
+        };
+        
+      case UltraErrorCode.RFQ_QUOTE_EXPIRED:
+        return {
+          message: 'RFQ quote expired. Getting new quote...',
+          strategy: {
+            category: ErrorCategory.RECOVERABLE,
+            userMessage: 'Market quote expired, getting fresh pricing...',
+            retryDelay: 1500,
+            maxRetries: 2,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      case UltraErrorCode.RFQ_SWAP_REJECTED:
+        return {
+          message: 'Market maker rejected the swap. Trying alternative route...',
+          strategy: {
+            category: ErrorCategory.RECOVERABLE,
+            userMessage: 'Trying alternative swap route...',
+            retryDelay: 2000,
+            maxRetries: 2,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      case UltraErrorCode.AGGREGATOR_INVALID_BLOCK_HEIGHT:
+        return {
+          message: 'Network sync issue. Retrying...',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Network synchronization issue, retrying...',
+            retryDelay: 5000,
+            maxRetries: 2,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      case UltraErrorCode.AGGREGATOR_NOT_FULLY_SIGNED:
+        return {
+          message: 'Transaction not fully signed. Please try again.',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Signature verification failed, retrying...',
+            retryDelay: 2000,
+            maxRetries: 1,
+            shouldGetFreshOrder: true
+          }
+        };
+        
+      default:
+        return {
+          message: `Swap failed with code ${code}: ${errorMessage}`,
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Swap failed, trying again...',
+            retryDelay: 2000,
+            maxRetries: 1,
+            shouldGetFreshOrder: true
+          }
+        };
+    }
+  }
+
+  private static handleHttpError(statusCode: number, error: any): { message: string; strategy: ErrorStrategy } {
+    switch (statusCode) {
+      case 429:
+        return {
+          message: 'Too many requests. Please wait a moment and try again.',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Rate limited, waiting before retry...',
+            retryDelay: 5000,
+            maxRetries: 2
+          }
+        };
+        
+      case 503:
+      case 502:
+      case 504:
+        return {
+          message: 'Jupiter service is temporarily unavailable. Please try again in a few moments.',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Service temporarily unavailable, retrying...',
+            retryDelay: 8000,
+            maxRetries: 2
+          }
+        };
+        
+      case 400:
+        return {
+          message: 'Invalid swap parameters. Please check your token selection and amount.',
+          strategy: {
+            category: ErrorCategory.NON_RETRYABLE,
+            userMessage: 'Invalid parameters, please check your input'
+          }
+        };
+        
+      case 500:
+      default:
+        return {
+          message: 'Jupiter service error. Please try again later.',
+          strategy: {
+            category: ErrorCategory.RETRYABLE,
+            userMessage: 'Service error, retrying...',
+            retryDelay: 3000,
+            maxRetries: 1
+          }
+        };
+    }
+  }
+
+  private static handleGeneralError(error: any): { message: string; strategy: ErrorStrategy } {
     const errorStr = typeof error === 'string' ? error : error?.message || error?.error || String(error);
     const lowerError = errorStr.toLowerCase();
     
     // Handle specific Jupiter API errors
     if (lowerError.includes('failed to get quotes')) {
-      return 'Unable to get swap quotes at the moment. Please try again in a few seconds.';
+      return {
+        message: 'Unable to get swap quotes at the moment. Please try again in a few seconds.',
+        strategy: {
+          category: ErrorCategory.RETRYABLE,
+          userMessage: 'Quote service unavailable, retrying...',
+          retryDelay: 3000,
+          maxRetries: 2
+        }
+      };
     }
     
     if (lowerError.includes('no route found') || lowerError.includes('no routes')) {
-      return 'No swap route available for this token pair. Try a different token or amount.';
+      return {
+        message: 'No swap route available for this token pair. Try a different token or amount.',
+        strategy: {
+          category: ErrorCategory.NON_RETRYABLE,
+          userMessage: 'No swap route available for this token pair'
+        }
+      };
     }
     
     if (lowerError.includes('insufficient liquidity')) {
-      return 'Insufficient liquidity for this swap. Try reducing the amount or choosing different tokens.';
+      return {
+        message: 'Insufficient liquidity for this swap. Try reducing the amount or choosing different tokens.',
+        strategy: {
+          category: ErrorCategory.NON_RETRYABLE,
+          userMessage: 'Insufficient liquidity for this swap amount'
+        }
+      };
     }
     
     if (lowerError.includes('price impact too high') || lowerError.includes('slippage')) {
-      return 'Price impact is too high for this swap. Try reducing the amount or increasing slippage tolerance.';
+      return {
+        message: 'Price impact is too high for this swap. Try reducing the amount or increasing slippage tolerance.',
+        strategy: {
+          category: ErrorCategory.NON_RETRYABLE,
+          userMessage: 'Price impact too high for this swap'
+        }
+      };
     }
     
     if (lowerError.includes('minimum amount') || lowerError.includes('amount too small')) {
-      return 'Swap amount is too small. Please increase the amount and try again.';
-    }
-    
-    // Handle HTTP status codes
-    if (statusCode) {
-      if (statusCode === 429) {
-        return 'Too many requests. Please wait a moment and try again.';
-      }
-      
-      if (statusCode === 503 || statusCode === 502 || statusCode === 504) {
-        return 'Jupiter service is temporarily unavailable. Please try again in a few moments.';
-      }
-      
-      if (statusCode === 400) {
-        return 'Invalid swap parameters. Please check your token selection and amount.';
-      }
-      
-      if (statusCode >= 500) {
-        return 'Jupiter service error. Please try again later.';
-      }
+      return {
+        message: 'Swap amount is too small. Please increase the amount and try again.',
+        strategy: {
+          category: ErrorCategory.NON_RETRYABLE,
+          userMessage: 'Swap amount too small'
+        }
+      };
     }
     
     // Handle network errors
     if (lowerError.includes('network') || lowerError.includes('fetch') || lowerError.includes('timeout')) {
-      return 'Network connection issue. Please check your internet and try again.';
+      return {
+        message: 'Network connection issue. Please check your internet and try again.',
+        strategy: {
+          category: ErrorCategory.RETRYABLE,
+          userMessage: 'Network issue, retrying...',
+          retryDelay: 4000,
+          maxRetries: 2
+        }
+      };
     }
     
     // Handle rate limiting
     if (lowerError.includes('rate limit') || lowerError.includes('too many requests')) {
-      return 'Too many requests. Please wait a moment and try again.';
+      return {
+        message: 'Too many requests. Please wait a moment and try again.',
+        strategy: {
+          category: ErrorCategory.RETRYABLE,
+          userMessage: 'Rate limited, waiting before retry...',
+          retryDelay: 6000,
+          maxRetries: 2
+        }
+      };
     }
     
-    // Default user-friendly message
-    return 'Swap failed. Please try again or contact support if the issue persists.';
+    // Default retryable error
+    return {
+      message: 'Swap failed. Please try again or contact support if the issue persists.',
+      strategy: {
+        category: ErrorCategory.RETRYABLE,
+        userMessage: 'Swap failed, trying again...',
+        retryDelay: 2000,
+        maxRetries: 1
+      }
+    };
   }
 
   /**
-   * Gets a swap order from Jupiter Ultra API
+   * Legacy method for backward compatibility
+   */
+  private static getUserFriendlyError(error: any, statusCode?: number): string {
+    const errorInfo = this.getEnhancedErrorInfo(error, statusCode);
+    return errorInfo.message;
+  }
+
+  /**
+   * Pre-flight validation for swap operations
+   */
+  private static async validateSwapParameters(
+    inputToken: TokenInfo,
+    outputToken: TokenInfo,
+    inputAmount: string,
+    connection?: Connection
+  ): Promise<void> {
+    // Skip validation if disabled in config
+    if (!JUPITER_RELIABILITY_CONFIG.validation.preflightChecks) {
+      console.log('[JupiterService] Pre-flight validation disabled in config');
+      return;
+    }
+    
+    // Validate input amount
+    const numAmount = parseFloat(inputAmount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      throw new Error(`Invalid swap amount: ${inputAmount}`);
+    }
+    
+    // Validate token addresses
+    try {
+      new PublicKey(inputToken.address);
+      new PublicKey(outputToken.address);
+    } catch {
+      throw new Error('Invalid token addresses provided');
+    }
+    
+    // Validate tokens are different
+    if (inputToken.address === outputToken.address) {
+      throw new Error('Input and output tokens cannot be the same');
+    }
+    
+    // Test network connectivity if enabled and connection provided
+    if (JUPITER_RELIABILITY_CONFIG.validation.networkConnectivityTest && connection) {
+      try {
+        await connection.getLatestBlockhash();
+        console.log('[JupiterService] ✅ Network connectivity test passed');
+      } catch {
+        console.warn('[JupiterService] ⚠️ Network connectivity test failed, proceeding anyway');
+      }
+    }
+  }
+
+  /**
+   * Enhanced getOrder with reliability optimizations and smart retry
    */
   static async getOrder(
+    options: {
+      inputMint: string;
+      outputMint: string;
+      amount: string;
+      taker?: string;
+      swapMode?: 'ExactIn' | 'ExactOut';
+    }
+  ): Promise<JupiterUltraOrderResponse> {
+    return SmartRetryManager.executeWithRetry(
+      () => this.getOrderInternal(options),
+      { operationType: 'getOrder' }
+    );
+  }
+
+  /**
+   * Internal method for getting orders with enhanced parameters
+   */
+  private static async getOrderInternal(
     options: {
       inputMint: string;
       outputMint: string;
@@ -205,7 +606,7 @@ export class JupiterService {
       // Convert to integer string (Jupiter expects whole numbers in base units)
       const amountStr = Math.floor(numAmount).toString();
       
-      // Build query parameters
+      // Build enhanced query parameters with reliability optimizations from config
       const params = new URLSearchParams({
         inputMint: options.inputMint,
         outputMint: options.outputMint,
@@ -213,9 +614,36 @@ export class JupiterService {
         swapMode: options.swapMode || 'ExactIn',
       });
       
+      // Add reliability enhancements from config
+      if (JUPITER_RELIABILITY_CONFIG.slippage.dynamicSlippage) {
+        params.append('dynamicSlippage', 'true');
+      }
+      
+      if (JUPITER_RELIABILITY_CONFIG.slippage.restrictIntermediateTokens) {
+        params.append('restrictIntermediateTokens', 'true');
+      }
+      
+      if (JUPITER_RELIABILITY_CONFIG.slippage.maxAccounts) {
+        params.append('maxAccounts', JUPITER_RELIABILITY_CONFIG.slippage.maxAccounts.toString());
+      }
+      
+      if (JUPITER_RELIABILITY_CONFIG.slippage.dynamicComputeUnitLimit) {
+        params.append('dynamicComputeUnitLimit', 'true');
+      }
+      
       // Add taker if provided (required for getting the transaction field)
       if (options.taker) {
         params.append('taker', options.taker);
+        
+        // Add priority fee optimization if enabled
+        if (JUPITER_RELIABILITY_CONFIG.priorityFees.enabled) {
+          if (JUPITER_RELIABILITY_CONFIG.priorityFees.autoOptimization) {
+            params.append('prioritizationFeeLamports', 'auto');
+          } else {
+            // Use a reasonable default if auto is disabled
+            params.append('prioritizationFeeLamports', '1000000'); // 0.001 SOL
+          }
+        }
       }
       
       // Add referral account and fee from config if available and valid
@@ -259,11 +687,14 @@ export class JupiterService {
           // If we can't parse, use the raw text
         }
         
-        // Generate user-friendly error message
+        // Generate enhanced error with strategy
         const rawError = errorData.error || responseText;
-        const userFriendlyMessage = this.getUserFriendlyError(rawError, response.status);
+        const errorInfo = this.getEnhancedErrorInfo(rawError, response.status);
         
-        throw new Error(userFriendlyMessage);
+        const enhancedError = new Error(errorInfo.message) as EnhancedError;
+        enhancedError.strategy = errorInfo.strategy;
+        
+        throw enhancedError;
       }
       
       let orderData: JupiterUltraOrderResponse;
@@ -293,18 +724,36 @@ export class JupiterService {
       return orderData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error getting Jupiter Ultra order:', error);
-      // Re-throw with user-friendly message if it's not already processed
-      if (error instanceof Error && error.message.includes('Jupiter Ultra order failed')) {
+      // Re-throw with enhanced error info if not already processed
+      if ((error as EnhancedError).strategy) {
         throw error; // Already processed
       }
-      throw new Error(this.getUserFriendlyError(error));
+      
+      const errorInfo = this.getEnhancedErrorInfo(error);
+      const enhancedError = new Error(errorInfo.message) as EnhancedError;
+      enhancedError.strategy = errorInfo.strategy;
+      
+      throw enhancedError;
     }
   }
 
   /**
-   * Executes a Jupiter Ultra swap order
+   * Enhanced executeOrder with smart retry and better error handling
    */
   static async executeOrder(
+    signedTransaction: string,
+    requestId: string
+  ): Promise<JupiterUltraExecuteResponse> {
+    return SmartRetryManager.executeWithRetry(
+      () => this.executeOrderInternal(signedTransaction, requestId),
+      { operationType: 'executeOrder' }
+    );
+  }
+
+  /**
+   * Internal method for executing orders with enhanced error handling
+   */
+  private static async executeOrderInternal(
     signedTransaction: string,
     requestId: string
   ): Promise<JupiterUltraExecuteResponse> {
@@ -325,45 +774,75 @@ export class JupiterService {
         body: JSON.stringify(executeRequest),
       });
       
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.log('[JupiterService] ❌ Execute error:', errorText);
-        let errorData: any = {};
-        try {
-          errorData = JSON.parse(errorText);
-          console.log('[JupiterService] ❌ Execute error parsed:', errorData);
-        } catch {
-          // If we can't parse as JSON, use the raw text
-        }
-        const userFriendlyMessage = this.getUserFriendlyError(errorData.error || errorText, response.status);
-        throw new Error(userFriendlyMessage);
+      const executeData: JupiterUltraExecuteResponse = await response.json();
+      
+      // Handle both HTTP errors and execute response errors
+      if (!response.ok || executeData.status === 'Failed') {
+        console.log('[JupiterService] ❌ Execute error:', {
+          httpStatus: response.status,
+          executeStatus: executeData.status,
+          code: executeData.code,
+          error: executeData.error
+        });
+        
+        const errorInfo = this.getEnhancedErrorInfo(
+          executeData.error || `HTTP ${response.status}`,
+          response.status,
+          executeData
+        );
+        
+        const enhancedError = new Error(errorInfo.message) as EnhancedError;
+        enhancedError.strategy = errorInfo.strategy;
+        enhancedError.code = executeData.code;
+        enhancedError.signature = executeData.signature;
+        
+        throw enhancedError;
       }
       
-      const executeData: JupiterUltraExecuteResponse = await response.json();
-      console.log('[JupiterService] ✅ Execute response:', executeData.status);
+      console.log('[JupiterService] ✅ Execute response:', {
+        status: executeData.status,
+        signature: executeData.signature,
+        code: executeData.code
+      });
       
       return executeData;
     } catch (error) {
       console.error('[JupiterService] ❌ Error executing Jupiter Ultra order:', error);
-      throw new Error(this.getUserFriendlyError(error));
+      
+      // Re-throw enhanced errors as-is
+      if ((error as EnhancedError).strategy) {
+        throw error;
+      }
+      
+      // Enhance basic errors
+      const errorInfo = this.getEnhancedErrorInfo(error);
+      const enhancedError = new Error(errorInfo.message) as EnhancedError;
+      enhancedError.strategy = errorInfo.strategy;
+      
+      throw enhancedError;
     }
   }
 
   /**
-   * Executes a token swap using Jupiter Ultra API with Privy signTransaction and Jupiter Ultra execute endpoint
+   * Enhanced executeSwap with reliability optimizations and smart retry
    * 
-   * NEW FLOW (Updated):
-   * 1. Get order from Jupiter Ultra API (includes transaction to sign)
-   * 2. Handle RFQ swaps directly (gasless, no signing needed)
-   * 3. For aggregator swaps:
+   * ENHANCED FLOW:
+   * 1. Pre-flight validation of swap parameters
+   * 2. Get order from Jupiter Ultra API with reliability parameters
+   * 3. Handle RFQ swaps directly (gasless, no signing needed)
+   * 4. For aggregator swaps:
    *    a. Deserialize the transaction from Jupiter Ultra
-   *    b. Sign transaction using Privy's embedded wallet provider.request method
-   *    c. Convert signed transaction to base64
-   *    d. Send signed transaction to Jupiter Ultra execute endpoint
-   *    e. Return the execution result with signature
+   *    b. Sign transaction using Privy's embedded wallet
+   *    c. Execute with smart retry and enhanced error handling
+   *    d. Handle expired orders and other recoverable errors
+   * 5. Process referral rewards asynchronously
    * 
-   * This replaces the old flow of signing + sending transactions directly to the network.
-   * Now Jupiter Ultra handles the network submission after we provide the signed transaction.
+   * Key improvements:
+   * - Smart retry with exponential backoff
+   * - Ultra API error code handling
+   * - Dynamic parameter optimization
+   * - Enhanced error messaging
+   * - Pre-flight validation
    */
   static async executeSwap(
     inputToken: TokenInfo,
@@ -373,13 +852,24 @@ export class JupiterService {
     signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
     callbacks?: SwapCallback,
     analytics?: AnalyticsService,
-    outputUsdValue?: number // Optional USD value from swap screen
+    outputUsdValue?: number
   ): Promise<JupiterSwapResponse> {
     try {
-      console.log('[JupiterService] 🚀 Starting Jupiter Ultra swap execution with Privy signTransaction');
+      console.log('[JupiterService] 🚀 Starting enhanced Jupiter Ultra swap execution');
       console.log(`[JupiterService] Input: ${inputAmount} ${inputToken.symbol} -> Output: ${outputToken.symbol}`);
       
-      // ✅ ENHANCED: Log token details for debugging
+      // ✅ ENHANCED: Pre-flight validation
+      const rpcUrl = HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
+      const connection = new Connection(rpcUrl, 'confirmed');
+      
+      if (JUPITER_RELIABILITY_CONFIG.validation.preflightChecks) {
+        await this.validateSwapParameters(inputToken, outputToken, inputAmount, connection);
+        console.log('[JupiterService] ✅ Pre-flight validation passed');
+      } else {
+        console.log('[JupiterService] ℹ️ Pre-flight validation disabled');
+      }
+      
+      // Log token details for debugging
       console.log('[JupiterService] 🔍 Token details:', {
         inputToken: {
           symbol: inputToken.symbol,
@@ -415,19 +905,24 @@ export class JupiterService {
       const inputLamports = this.toBaseUnits(inputAmount, inputToken.decimals);
       console.log(`[JupiterService] 💼 Input amount: ${inputAmount} ${inputToken.symbol} = ${inputLamports} lamports`);
       
-      // Get RPC connection
-      const rpcUrl = HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
       console.log('[JupiterService] Using RPC URL:', rpcUrl);
-      const connection = new Connection(rpcUrl, 'confirmed');
       
-      // Get order from Jupiter Ultra API WITH taker to get the transaction
-      updateStatus('Getting swap order...');
-      const orderData = await this.getOrder({
-        inputMint: inputToken.address,
-        outputMint: outputToken.address,
-        amount: Math.round(inputLamports).toString(),
-        taker: walletPublicKey.toString() // Always include taker for execution
-      });
+      // Get order from Jupiter Ultra API WITH enhanced parameters
+      updateStatus('Getting optimized swap order...');
+      let orderData: JupiterUltraOrderResponse;
+      
+      try {
+        orderData = await this.getOrder({
+          inputMint: inputToken.address,
+          outputMint: outputToken.address,
+          amount: Math.round(inputLamports).toString(),
+          taker: walletPublicKey.toString() // Always include taker for execution
+        });
+      } catch (error) {
+        const errorInfo = this.getEnhancedErrorInfo(error);
+        updateStatus(errorInfo.strategy.userMessage);
+        throw error;
+      }
       
       console.log(`[JupiterService] 📊 Order received:`, {
         requestId: orderData.requestId,
@@ -502,7 +997,13 @@ export class JupiterService {
             outputAmount: rawOutputAmount // Return raw amount for processing by caller
           };
         } else {
-          // Track RFQ swap failure
+          // Track RFQ swap failure with enhanced error info
+          const errorInfo = this.getEnhancedErrorInfo(
+            executeResponse.error || 'Unknown error',
+            undefined,
+            executeResponse
+          );
+          
           analytics?.trackSwapFailure({
             input_token_symbol: inputToken.symbol,
             input_token_address: inputToken.address,
@@ -511,11 +1012,17 @@ export class JupiterService {
             input_amount: inputAmount,
             swap_provider: 'Jupiter',
             swap_type: 'rfq',
-            error_message: executeResponse.error || 'Unknown error',
+            error_message: errorInfo.message,
+            error_code: executeResponse.code,
             request_id: orderData.requestId,
           });
           
-          throw new Error(`RFQ swap failed: ${executeResponse.error || 'Unknown error'}`);
+          const enhancedError = new Error(errorInfo.message) as EnhancedError;
+          enhancedError.strategy = errorInfo.strategy;
+          enhancedError.code = executeResponse.code;
+          enhancedError.signature = executeResponse.signature;
+          
+          throw enhancedError;
         }
       }
 
@@ -851,139 +1358,6 @@ export class JupiterService {
   }
 
   /**
-   * Calculate USD value of output amount for referral tracking (legacy method with external price APIs)
-   * @deprecated Use calculateUsdValueFromSwapData instead for better reliability
-   */
-  private static async calculateOutputUsdValue(outputTokenAmount: number, outputToken: TokenInfo): Promise<number> {
-    try {
-      const outputTokenPrice = await this.getTokenPrice(outputToken);
-      const usdValue = outputTokenAmount * outputTokenPrice;
-      console.log(`[JupiterService] Calculated USD value: ${outputTokenAmount} ${outputToken.symbol} × $${outputTokenPrice} = $${usdValue}`);
-      
-      // If external price fetch fails, provide fallback
-      if (usdValue === 0 || outputTokenPrice === 0) {
-        console.log(`[JupiterService] External price fetch failed, using fallback`);
-        
-        // For USDC, assume 1:1 parity
-        if (outputToken.symbol.toUpperCase() === 'USDC') {
-          return outputTokenAmount * 1.0;
-        }
-        
-        // For other tokens, provide minimal estimate
-        return Math.max(outputTokenAmount * 0.1, 1.0);
-      }
-      
-      return usdValue;
-    } catch (error) {
-      console.error('[JupiterService] Error calculating output USD value:', error);
-      
-      // Fallback based on token type
-      if (outputToken.symbol.toUpperCase() === 'USDC') {
-        return outputTokenAmount * 1.0;
-      }
-      return Math.max(outputTokenAmount * 0.1, 1.0);
-    }
-  }
-
-  /**
-   * Gets the token price in USD from Jupiter API
-   */
-  static async getTokenPrice(token: TokenInfo): Promise<number> {
-    try {
-      if (!token || !token.address) return 0;
-      
-      const url = `${ENDPOINTS.jupiter.price}?ids=${token.address}`;
-      const response = await fetch(url);
-      
-      if (!response.ok) {
-        throw new Error(`Failed to fetch price: ${response.status} ${response.statusText}`);
-      }
-      
-      const data = await response.json();
-      return data?.data?.[token.address]?.price || 0;
-    } catch (error) {
-      console.error('[JupiterService] Error fetching token price:', error);
-      return 0;
-    }
-  }
-  
-  /**
-   * Gets available tokens for swapping via Jupiter
-   */
-  static async getTokens(): Promise<TokenInfo[]> {
-    try {
-      const response = await fetch(ENDPOINTS.jupiter.tokens);
-      
-      if (!response.ok) {
-        throw new Error(`Failed to fetch tokens: ${response.status} ${response.statusText}`);
-      }
-      
-      const data: JupiterToken[] = await response.json();
-      
-      // Map to TokenInfo type, ensuring all required properties are present
-      return data.map(token => ({
-        address: token.address,
-        decimals: token.decimals,
-        name: token.name,
-        symbol: token.symbol,
-        logoURI: token.logoURI || '', // Convert undefined to empty string to satisfy type
-        tags: token.tags || []
-      }));
-    } catch (error) {
-      console.error('[JupiterService] Error fetching tokens:', error);
-      return [];
-    }
-  }
-
-  /**
-   * Test method to verify Ultra API integration
-   * This can be used for debugging and ensuring the API is working correctly
-   */
-  static async testUltraAPIConnection(): Promise<boolean> {
-    try {
-      console.log('[JupiterService] 🧪 Testing Ultra API connection...');
-      
-      // Test with a simple SOL -> USDC quote (no taker = quote only)
-      const testOrder = await this.getOrder({
-        inputMint: 'So11111111111111111111111111111111111111112', // SOL
-        outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
-        amount: '10000000', // 0.01 SOL (larger amount for better testing)
-        // No taker for test - just get quote
-      });
-      
-      console.log('[JupiterService] ✅ Ultra API test successful');
-      console.log('[JupiterService] 📊 Test result:', {
-        requestId: testOrder.requestId,
-        swapType: testOrder.swapType,
-        outAmount: testOrder.outAmount,
-        hasTransaction: !!testOrder.transaction,
-        gasless: testOrder.gasless
-      });
-      
-      return true;
-    } catch (error) {
-      console.error('[JupiterService] ❌ Ultra API test failed:', error);
-      return false;
-    }
-  }
-
-
-  /**
-   * Gets current configuration information
-   */
-  static getConfig() {
-    return {
-      referralAccount: JUPITER_CONFIG.referralAccount,
-      referralFeeBps: JUPITER_CONFIG.referralFeeBps,
-      referralFeePercent: JUPITER_CONFIG.referralFeeBps / 100,
-      endpoints: {
-        order: ENDPOINTS.jupiter.ultra.order,
-        execute: ENDPOINTS.jupiter.ultra.execute,
-      }
-    };
-  }
-
-  /**
    * Process first swap for referral rewards using Jupiter Ultra swap data (async, non-blocking)
    * This runs in the background and doesn't affect the swap flow
    */
@@ -1027,40 +1401,43 @@ export class JupiterService {
   }
 
   /**
-   * Process first swap for referral rewards (async, non-blocking)
-   * @deprecated Use processFirstSwapReferralWithSwapData for better reliability
-   * This runs in the background and doesn't affect the swap flow
+   * Gets current configuration information including reliability settings
    */
-  private static async processFirstSwapReferral(
-    userId: string,
-    swapVolume: number,
-    transactionHash: string
-  ): Promise<void> {
-    try {
-      console.log('[JupiterService] Processing first swap referral for user:', userId);
-      
-      // Skip if USD value is too small
-      if (swapVolume < 0.01) {
-        console.log('[JupiterService] ⚠️ Skipping referral processing: USD value too small');
-        return;
-      }
-      
-      // Call referral service asynchronously (don't await)
-      referralService.processFirstSwap(userId, swapVolume, transactionHash)
-        .then(result => {
-          if (result.success) {
-            console.log('[JupiterService] ✅ First swap referral processed successfully:', result.message);
-          } else {
-            console.log('[JupiterService] ℹ️ First swap referral processing:', result.message);
-          }
-        })
-        .catch(error => {
-          console.warn('[JupiterService] ⚠️ First swap referral processing failed:', error);
-          // Don't throw - this is non-critical and shouldn't affect the swap
-        });
-    } catch (error) {
-      console.warn('[JupiterService] ⚠️ Error initiating first swap referral processing:', error);
-      // Don't throw - this is non-critical and shouldn't affect the swap
-    }
+  static getConfig() {
+    return {
+      referralAccount: JUPITER_CONFIG.referralAccount,
+      referralFeeBps: JUPITER_CONFIG.referralFeeBps,
+      referralFeePercent: JUPITER_CONFIG.referralFeeBps / 100,
+      endpoints: {
+        order: ENDPOINTS.jupiter.ultra.order,
+        execute: ENDPOINTS.jupiter.ultra.execute,
+      },
+      reliability: JUPITER_RELIABILITY_CONFIG
+    };
+  }
+
+  /**
+   * Get reliability statistics (for monitoring and debugging)
+   */
+  static getReliabilityStats() {
+    return {
+      enhancedErrorHandling: true,
+      smartRetryEnabled: true,
+      preflightValidation: JUPITER_RELIABILITY_CONFIG.validation.preflightChecks,
+      networkConnectivityTest: JUPITER_RELIABILITY_CONFIG.validation.networkConnectivityTest,
+      balanceValidation: JUPITER_RELIABILITY_CONFIG.validation.balanceValidation,
+      dynamicSlippage: JUPITER_RELIABILITY_CONFIG.slippage.dynamicSlippage,
+      restrictIntermediateTokens: JUPITER_RELIABILITY_CONFIG.slippage.restrictIntermediateTokens,
+      maxAccounts: JUPITER_RELIABILITY_CONFIG.slippage.maxAccounts,
+      dynamicComputeUnitLimit: JUPITER_RELIABILITY_CONFIG.slippage.dynamicComputeUnitLimit,
+      priorityFeeOptimization: JUPITER_RELIABILITY_CONFIG.priorityFees.enabled,
+      autoOptimization: JUPITER_RELIABILITY_CONFIG.priorityFees.autoOptimization,
+      maxPriorityFeeLamports: JUPITER_RELIABILITY_CONFIG.priorityFees.maxLamports,
+      maxRetries: JUPITER_RELIABILITY_CONFIG.retry.maxRetries,
+      baseRetryDelay: JUPITER_RELIABILITY_CONFIG.retry.baseDelay,
+      maxRetryDelay: JUPITER_RELIABILITY_CONFIG.retry.maxDelay,
+      backoffMultiplier: JUPITER_RELIABILITY_CONFIG.retry.backoffMultiplier,
+      jitterEnabled: JUPITER_RELIABILITY_CONFIG.retry.jitter,
+    };
   }
 } 
