@@ -469,7 +469,7 @@ export const modalOverlayStyles = StyleSheet.create({
   // New Compact Layout Styles
   topSection: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 1,
     marginBottom: 16,
     height: 62, // Exact height from specs
   },
@@ -486,7 +486,7 @@ export const modalOverlayStyles = StyleSheet.create({
     paddingLeft: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    width: 147,
+    width: 154,
     height: 62,
     marginRight: 0,
   },
@@ -537,7 +537,7 @@ export const modalOverlayStyles = StyleSheet.create({
 
   // Compact Amount Input Section Styles
   compactAmountSection: {
-    marginLeft: 2,
+    marginLeft: 10,
     width: 204,
     height: 62,
   backgroundColor : COLORS.bgBlueLight,
