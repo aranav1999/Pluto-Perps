@@ -317,7 +317,7 @@ const PerpsScreen = () => {
   useFocusEffect(
     useCallback(() => {
       screenEnterTime.current = Date.now();
-      
+
       // Track screen entry
       analytics.trackPerpsScreenInteraction({
         action: 'screen_entered',
@@ -326,7 +326,7 @@ const PerpsScreen = () => {
         portfolio_value: balance,
         trigger: 'navigation',
       });
-      
+
       return () => {
         // Track screen exit with duration
         const sessionDuration = Date.now() - screenEnterTime.current;
@@ -584,7 +584,7 @@ const PerpsScreen = () => {
 
   const handleDeposit = () => {
     console.log('💳 handleDeposit called - opening deposit modal');
-    
+
     // ✅ ANALYTICS: Track feature usage (re-render safe - only fires on button press)
     analytics.trackPerpsScreenInteraction({
       action: 'feature_opened',
@@ -593,7 +593,7 @@ const PerpsScreen = () => {
       user_has_positions: positions.length > 0,
       portfolio_value: balance,
     });
-    
+
     setDepositModalVisible(true);
   };
 
@@ -1408,7 +1408,6 @@ const PerpsScreen = () => {
                 onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
                 onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
                 onOpenCrossMarginModal={openCrossMarginModal}
-                onDeposit={handleDeposit} // Pass deposit handler
               />
             </View>
 
@@ -1448,8 +1447,9 @@ const PerpsScreen = () => {
       <FixedTradeSlider
         amount={amount}
         isLoadingBalance={isLoadingBalance}
-        onLongPress={hasInsufficientBalance ? handleDeposit : handleOpenLongOrder}
-        onShortPress={hasInsufficientBalance ? handleDeposit : handleOpenShortOrder}
+        disabled={hasInsufficientBalance}
+        onLongPress={handleOpenLongOrder}
+        onShortPress={handleOpenShortOrder}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}

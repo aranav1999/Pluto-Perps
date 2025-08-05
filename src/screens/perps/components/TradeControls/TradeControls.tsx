@@ -24,12 +24,10 @@ interface TradeControlsProps {
   onValueChange: (val: number) => void;
   onAmountChange: (amount: string) => void;
   onOpenCrossMarginModal: () => void;
-  onDeposit: () => void; // Add deposit handler
 }
 
 // ✅ CONSERVATIVE ACCOUNT STATUS APPROACH
 // This component uses the same robust logic as Holdings and other components
-// to ensure "Create Account" button shows consistently when user has no perps account
 // Key principle: Only trust Redux hasUserAccount state, not drift service availability
 const TradeControls = forwardRef<View, TradeControlsProps>(({
   amount,
@@ -42,7 +40,6 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
   onValueChange,
   onAmountChange,
   onOpenCrossMarginModal,
-  onDeposit, // Add onDeposit prop
 }, ref) => {
   // Progressive loading messages
   const getLoadingMessage = () => {
@@ -55,8 +52,6 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
   // ✅ CONSERVATIVE ACCOUNT STATUS LOGIC
   // Use the same conservative approach as other components
   // Only trust the hasUserAccount prop from Redux state
-  const shouldShowCreateAccount = !hasUserAccount;
-  const shouldShowDepositOnly = hasUserAccount && freeCollateral <= 0;
   const hasInsufficientButSomeBalance = hasUserAccount && freeCollateral > 0 && hasInsufficientBalance;
 
   const [isFocused, setIsFocused] = useState(false);
@@ -217,7 +212,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
         </View>
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>Available:</Text>
-          <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance || shouldShowCreateAccount}>
+          <TouchableOpacity onPress={handleMaxPress} disabled={isLoadingBalance}>
             {isLoadingBalance ? (
               <View style={styles.shimmerContainer}>
                 <View style={styles.shimmerBalance}>
@@ -238,21 +233,6 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
                   </View>
                 </View>
               </View>
-            ) : shouldShowCreateAccount ? (
-              // ✅ Show clear state when no account exists
-              <Animated.View style={{
-                opacity: balanceEntryAnimation,
-                transform: [{
-                  scale: balanceEntryAnimation.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.9, 1],
-                  })
-                }]
-              }}>
-                <Text style={[styles.balanceAmount, { opacity: 0.6 }]}>
-                  $0.00
-                </Text>
-              </Animated.View>
             ) : (
               <Animated.View style={{
                 opacity: balanceEntryAnimation,
@@ -325,7 +305,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
                 <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleHalfPress}
-                  disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
+                  disabled={isLoadingBalance}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>50%</Text>
@@ -335,7 +315,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
               <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleHalfPress}
-                disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
+                disabled={isLoadingBalance}
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>50%</Text>
@@ -354,7 +334,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
                 <TouchableOpacity
                   style={styles.compactQuickButtonInner}
                   onPress={handleMaxPress}
-                  disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
+                  disabled={isLoadingBalance}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.compactQuickText, styles.activeQuickText]}>Max</Text>
@@ -364,7 +344,7 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
               <TouchableOpacity
                 style={styles.compactQuickButton}
                 onPress={handleMaxPress}
-                disabled={isLoadingBalance || shouldShowCreateAccount || shouldShowDepositOnly}
+                disabled={isLoadingBalance}
                 activeOpacity={0.7}
               >
                 <Text style={styles.compactQuickText}>Max</Text>
@@ -390,70 +370,13 @@ const TradeControls = forwardRef<View, TradeControlsProps>(({
         </View>
       ) : hasInsufficientBalance ? (
         <View style={styles.statusMessage}>
-          {/* Show deposit button when no account or no balance */}
-          {shouldShowCreateAccount ? (
-            <TouchableOpacity
-              style={styles.depositButton}
-              onPress={onDeposit}
-              activeOpacity={0.8}
-            >
-              <LinearGradient
-                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
-                style={styles.depositButtonGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                <Text style={styles.depositButtonText}>
-                  + Create Account & Deposit
-                </Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          ) : shouldShowDepositOnly ? (
-            <TouchableOpacity
-              style={styles.depositButton}
-              onPress={onDeposit}
-              activeOpacity={0.8}
-            >
-              <LinearGradient
-                colors={[COLORS.brandPrimary, COLORS.brandPurple]}
-                style={styles.depositButtonGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                <Text style={styles.depositButtonText}>
-                  + Deposit Funds
-                </Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          ) : hasInsufficientButSomeBalance ? (
-            // ✅ User has account and some balance, but not enough for the entered amount
-            <Animated.View style={styles.errorMessageContainer}>
-              <Text style={styles.errorText}>Insufficient balance</Text>
-            </Animated.View>
-          ) : (
-            // ✅ Fallback: Show generic insufficient balance (defensive programming)
-            <Animated.View style={styles.errorMessageContainer}>
-              <Text style={styles.errorText}>Insufficient balance</Text>
-            </Animated.View>
-          )}
+          <Animated.View style={styles.errorMessageContainer}>
+            <Text style={styles.errorText}>Insufficient balance</Text>
+          </Animated.View>
         </View>
       ) : null}
 
-      {!isLoadingBalance && !hasInsufficientBalance && (
-        <View style={styles.statusMessage}>
-          {shouldShowCreateAccount ? (
-            // ✅ Guide user to create account
-            <Text style={styles.placeholderText}>
-              Create Perps Account
-            </Text>
-          ) : shouldShowDepositOnly ? (
-            // ✅ Guide user to deposit funds
-            <Text style={styles.placeholderText}>
-              Deposit funds to start trading
-            </Text>
-          ) : null}
-        </View>
-      )}
+
     </View>
   );
 });
