@@ -2,17 +2,14 @@ import React, { useRef, useEffect } from 'react';
 import {
     View,
     Text,
-    Modal,
     TouchableOpacity,
     StyleSheet,
     Animated,
-    Dimensions,
-    StatusBar,
     Share,
     Alert,
     Image,
 } from 'react-native';
-import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { BaseDrawer } from '@/shared/components/drawers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import QRCode from 'react-native-qrcode-styled';
@@ -22,7 +19,7 @@ import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import meanPlutoLogo from '@/assets/images/mean_pluto.png';
 
-const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
+
 
 interface QRCodeModalProps {
     visible: boolean;
@@ -33,8 +30,6 @@ interface QRCodeModalProps {
 function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
     const { t } = useTranslation();
     const insets = useSafeAreaInsets();
-    const translateY = useRef(new Animated.Value(screenHeight)).current;
-    const backdropOpacity = useRef(new Animated.Value(0)).current;
     const qrScale = useRef(new Animated.Value(0.8)).current;
 
     // Copy button animation refs
@@ -48,20 +43,6 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
 
     useEffect(() => {
         if (visible) {
-            // Animate drawer up and backdrop in with smoother timing
-            Animated.parallel([
-                Animated.timing(translateY, {
-                    toValue: 0,
-                    duration: 350,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(backdropOpacity, {
-                    toValue: 1,
-                    duration: 250,
-                    useNativeDriver: true,
-                }),
-            ]).start();
-
             // Delayed QR code scale animation with smoother spring
             setTimeout(() => {
                 Animated.spring(qrScale, {
@@ -70,22 +51,8 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                     friction: 10,
                     useNativeDriver: true,
                 }).start();
-            }, 150);
+            }, 200);
         } else {
-            // Animate drawer down and backdrop out
-            Animated.parallel([
-                Animated.timing(translateY, {
-                    toValue: screenHeight,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(backdropOpacity, {
-                    toValue: 0,
-                    duration: 200,
-                    useNativeDriver: true,
-                }),
-            ]).start();
-
             // Reset QR scale and copy animations
             qrScale.setValue(0.8);
             copyIconOpacity.setValue(1);
@@ -96,7 +63,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
             copyIconRotation.setValue(0);
             checkIconRotation.setValue(0);
         }
-    }, [visible, translateY, backdropOpacity, qrScale]);
+    }, [visible, qrScale]);
 
     const animateCopyButton = () => {
         Animated.sequence([
@@ -221,256 +188,132 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
         onClose();
     };
 
-    const onGestureEvent = (event: any) => {
-        const { translationY: gestureTranslationY } = event.nativeEvent;
 
-        // Clamp the translation to only allow downward movement (positive values)
-        const clampedTranslationY = Math.max(0, gestureTranslationY);
-
-        // Set the clamped value to prevent the drawer from going above the bottom
-        translateY.setValue(clampedTranslationY);
-    };
-
-    const onHandlerStateChange = (event: any) => {
-        if (event.nativeEvent.oldState === State.ACTIVE) {
-            const { translationY: gestureTranslationY, velocityY } = event.nativeEvent;
-
-            // Only handle downward gestures since we're clamping upward movement
-            // If gesture is minimal or upward, spring back to bottom position
-            if (gestureTranslationY <= 0) {
-                Animated.spring(translateY, {
-                    toValue: 0,
-                    tension: 80,
-                    friction: 10,
-                    useNativeDriver: true,
-                }).start();
-                return;
-            }
-
-            // For significant downward swipes, close the modal
-            if (gestureTranslationY > 100 || velocityY > 500) {
-                onClose();
-            } else {
-                // Spring back to anchored position at bottom (translateY: 0)
-                Animated.spring(translateY, {
-                    toValue: 0,
-                    tension: 80,
-                    friction: 10,
-                    useNativeDriver: true,
-                }).start();
-            }
-        }
-    };
-
-    if (!visible) return null;
 
     return (
-        <Modal
+        <BaseDrawer
             visible={visible}
-            transparent
-            animationType="none"
-            statusBarTranslucent
-            onRequestClose={onClose}
+            onClose={onClose}
+            title={t('qrCode.title')}
+            allowDragToClose={true}
+            allowBackdropClose={true}
         >
-            <StatusBar backgroundColor="rgba(0,0,0,0.6)" barStyle="light-content" />
-
-            {/* Backdrop */}
-            <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-                <TouchableOpacity
-                    style={styles.backdropTouchable}
-                    activeOpacity={1}
-                    onPress={handleBackdropPress}
-                />
-            </Animated.View>
-
-            {/* Bottom Drawer */}
-            <PanGestureHandler
-                onGestureEvent={onGestureEvent}
-                onHandlerStateChange={onHandlerStateChange}
-            >
-                <Animated.View
-                    style={[
-                        styles.drawerContainer,
-                        {
-                            transform: [{ translateY }],
-                            paddingBottom: Math.max(insets.bottom, 20),
-                        },
-                    ]}
-                >
-                    {/* Drag Handle */}
-                    <View style={styles.dragHandle} />
-
-                    {/* Header */}
-                    <View style={styles.header}>
-                        <Text style={styles.title}>{t('qrCode.title')}</Text>
+            {/* QR Code Section */}
+            <View style={styles.qrSection}>
+                <Animated.View style={[styles.qrContainer, { transform: [{ scale: qrScale }] }]}>
+                    <View style={styles.qrWrapper}>
+                        <QRCode
+                            data={walletAddress}
+                            style={{ backgroundColor: 'transparent' }}
+                            pieceSize={8}
+                            pieceBorderRadius={4}
+                            color={COLORS.white}
+                            logo={{
+                                hidePieces: true,
+                                padding: 10,
+                                scale: 0.25,
+                                uri: Image.resolveAssetSource(meanPlutoLogo).uri,
+                            }}
+                            outerEyesOptions={{
+                                borderRadius: 18,
+                                color: COLORS.white,
+                            }}
+                            innerEyesOptions={{
+                                borderRadius: 12,
+                                color: COLORS.white,
+                            }}
+                        />
                     </View>
-
-                    {/* QR Code Section */}
-                    <View style={styles.qrSection}>
-                        <Animated.View style={[styles.qrContainer, { transform: [{ scale: qrScale }] }]}>
-                            <View style={styles.qrWrapper}>
-                                <QRCode
-                                    data={walletAddress}
-                                    style={{ backgroundColor: 'transparent' }}
-                                    pieceSize={8}
-                                    pieceBorderRadius={4}
-                                    color={COLORS.white}
-                                    logo={{
-                                        hidePieces: true,
-                                        padding: 10,
-                                        scale: 0.25,
-                                        uri: Image.resolveAssetSource(meanPlutoLogo).uri,
-                                    }}
-                                    outerEyesOptions={{
-                                        borderRadius: 18,
-                                        color: COLORS.white,
-                                    }}
-                                    innerEyesOptions={{
-                                        borderRadius: 12,
-                                        color: COLORS.white,
-                                    }}
-                                />
-                            </View>
-                        </Animated.View>
-
-                        <Text style={styles.qrDescription}>
-                            {t('qrCode.description')}
-                        </Text>
-                    </View>
-
-                    {/* Address Section */}
-                    <View style={styles.addressSection}>
-                        <Text style={styles.sectionLabel}>{t('qrCode.walletAddress')}</Text>
-                        <View style={styles.addressContainer}>
-                            <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
-                                {walletAddress}
-                            </Text>
-                        </View>
-                    </View>
-
-                    {/* Action Buttons */}
-                    <View style={styles.actionsSection}>
-                        <View style={styles.actionButtonsRow}>
-                            <TouchableOpacity
-                                style={styles.copyButton}
-                                onPress={handleCopyAddress}
-                                activeOpacity={0.8}
-                            >
-                                <View style={styles.buttonContent}>
-                                    <View style={styles.copyButtonContainer}>
-                                        <Animated.View
-                                            style={[
-                                                styles.copyButtonBackground,
-                                                {
-                                                    opacity: buttonBackgroundOpacity,
-                                                },
-                                            ]}
-                                        />
-                                        <Animated.View
-                                            style={{
-                                                position: 'absolute',
-                                                opacity: copyIconOpacity,
-                                                transform: [
-                                                    { scale: copyIconScale },
-                                                    {
-                                                        rotate: copyIconRotation.interpolate({
-                                                            inputRange: [0, 1, 2],
-                                                            outputRange: ['0deg', '180deg', '360deg']
-                                                        })
-                                                    }
-                                                ],
-                                            }}>
-                                            <Icons.copyIcon width={20} height={20} color={COLORS.white} />
-                                        </Animated.View>
-                                        <Animated.View
-                                            style={{
-                                                position: 'absolute',
-                                                opacity: checkIconOpacity,
-                                                transform: [
-                                                    { scale: checkIconScale },
-                                                    {
-                                                        rotate: checkIconRotation.interpolate({
-                                                            inputRange: [0, 1, 2],
-                                                            outputRange: ['0deg', '360deg', '720deg']
-                                                        })
-                                                    }
-                                                ],
-                                            }}>
-                                            <Icons.CheckIcon width={20} height={20} color="#22C55E" />
-                                        </Animated.View>
-                                    </View>
-                                    <Text style={styles.buttonText}>{t('common.copy')}</Text>
-                                </View>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.shareButton}
-                                onPress={handleShare}
-                                activeOpacity={0.8}
-                            >
-                                <View style={styles.buttonContent}>
-                                    <Icons.ShareIdle width={20} height={20} color={COLORS.white} />
-                                    <Text style={styles.buttonText}>{t('common.share')}</Text>
-                                </View>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-
                 </Animated.View>
-            </PanGestureHandler>
-        </Modal>
+
+                <Text style={styles.qrDescription}>
+                    {t('qrCode.description')}
+                </Text>
+            </View>
+
+            {/* Address Section */}
+            <View style={styles.addressSection}>
+                <Text style={styles.sectionLabel}>{t('qrCode.walletAddress')}</Text>
+                <View style={styles.addressContainer}>
+                    <Text style={styles.addressText} numberOfLines={1} ellipsizeMode="middle">
+                        {walletAddress}
+                    </Text>
+                </View>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.actionsSection}>
+                <View style={styles.actionButtonsRow}>
+                    <TouchableOpacity
+                        style={styles.copyButton}
+                        onPress={handleCopyAddress}
+                        activeOpacity={0.8}
+                    >
+                        <View style={styles.buttonContent}>
+                            <View style={styles.copyButtonContainer}>
+                                <Animated.View
+                                    style={[
+                                        styles.copyButtonBackground,
+                                        {
+                                            opacity: buttonBackgroundOpacity,
+                                        },
+                                    ]}
+                                />
+                                <Animated.View
+                                    style={{
+                                        position: 'absolute',
+                                        opacity: copyIconOpacity,
+                                        transform: [
+                                            { scale: copyIconScale },
+                                            {
+                                                rotate: copyIconRotation.interpolate({
+                                                    inputRange: [0, 1, 2],
+                                                    outputRange: ['0deg', '180deg', '360deg']
+                                                })
+                                            }
+                                        ],
+                                    }}>
+                                    <Icons.copyIcon width={20} height={20} color={COLORS.white} />
+                                </Animated.View>
+                                <Animated.View
+                                    style={{
+                                        position: 'absolute',
+                                        opacity: checkIconOpacity,
+                                        transform: [
+                                            { scale: checkIconScale },
+                                            {
+                                                rotate: checkIconRotation.interpolate({
+                                                    inputRange: [0, 1, 2],
+                                                    outputRange: ['0deg', '360deg', '720deg']
+                                                })
+                                            }
+                                        ],
+                                    }}>
+                                    <Icons.CheckIcon width={20} height={20} color="#22C55E" />
+                                </Animated.View>
+                            </View>
+                            <Text style={styles.buttonText}>{t('common.copy')}</Text>
+                        </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={styles.shareButton}
+                        onPress={handleShare}
+                        activeOpacity={0.8}
+                    >
+                        <View style={styles.buttonContent}>
+                            <Icons.ShareIdle width={20} height={20} color={COLORS.white} />
+                            <Text style={styles.buttonText}>{t('common.share')}</Text>
+                        </View>
+                    </TouchableOpacity>
+                </View>
+            </View>
+        </BaseDrawer>
     );
 }
 
 const styles = StyleSheet.create({
-    backdrop: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    },
-    backdropTouchable: {
-        flex: 1,
-    },
-    drawerContainer: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        backgroundColor: COLORS.lighterBackground,
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
-        padding: 20,
-        paddingTop: 16,
-        borderWidth: 1,
-        borderBottomWidth: 0,
-        borderColor: COLORS.borderDarkColor,
-        maxHeight: screenHeight * 0.85,
-        shadowColor: COLORS.black,
-        shadowOffset: {
-            width: 0,
-            height: -4,
-        },
-        shadowOpacity: 0.3,
-        shadowRadius: 16,
-        elevation: 20,
-    },
-    dragHandle: {
-        width: 36,
-        height: 5,
-        backgroundColor: COLORS.borderDarkColor,
-        borderRadius: 2.5,
-        alignSelf: 'center',
-        marginBottom: 16,
-    },
-    header: {
-        marginBottom: 16,
-    },
-    title: {
-        fontSize: TYPOGRAPHY.size.xl,
-        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
-        color: COLORS.white,
-        textAlign: 'center',
-    },
+    // Note: backdrop, drawerContainer, dragHandle, header, title styles removed - now handled by BaseDrawer
     qrSection: {
         alignItems: 'center',
         marginBottom: 24,

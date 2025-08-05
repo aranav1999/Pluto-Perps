@@ -15,80 +15,12 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     zIndex: -1,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'flex-end',
-  },
-  modalBackdrop: {
-    flex: 1,
-  },
-  keyboardAvoidingView: {
-    flex: 0,
-  },
-  modalContainer: {
-    backgroundColor: COLORS.lightBackground,
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 20,
-    maxHeight: height * 0.95,
-    minHeight: height * 0.85,
-    width: '100%',
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: -8,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 20,
-  },
-  // Enhanced drawer handle with container
-  drawerHandleContainer: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  drawerHandle: {
-    width: 40,
-    height: 4,
-    backgroundColor: COLORS.greyMid,
-    borderRadius: 2,
-    opacity: 0.6,
-  },
-  // Enhanced modal header
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingBottom: 16,
-    marginBottom: 8,
-  },
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: COLORS.white,
-    letterSpacing: -0.5,
-  },
-  modalCloseButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.darkerBackground,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-  },
+  // Note: Modal container, overlay, handle, header styles removed - now handled by BaseDrawer
   // Enhanced search container
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.darkerBackground,
-    marginHorizontal: 24,
     marginBottom: 20,
     paddingHorizontal: 20,
     borderRadius: 16,
@@ -124,9 +56,8 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     marginLeft: 8,
   },
-  // List styling
+  // List styling (horizontal padding removed - BaseDrawer handles it)
   listContentContainer: {
-    paddingHorizontal: 20,
     paddingBottom: 20,
     flexGrow: 1, // Ensure content container grows to fill available space
   },

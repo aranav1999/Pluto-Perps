@@ -2,30 +2,23 @@ import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import {
   View,
   Text,
-  Modal,
   TextInput,
   TouchableOpacity,
   FlatList,
   Image,
   ActivityIndicator,
-  TouchableWithoutFeedback,
-  KeyboardAvoidingView,
-  Platform,
   Animated,
-  Dimensions,
-  Keyboard,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
-import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { TokenInfo } from '@/modules/data-module';
 import { usePortfolioTokenSearch } from '@/modules/data-module/hooks/usePortfolioTokenSearch';
 import { Shimmer } from './SwapComponents';
+import { BaseDrawer } from '@/shared/components/drawers';
 import { styles } from './SelectTokenModalStyles';
 
-const { height: screenHeight } = Dimensions.get('window');
-const DRAG_THRESHOLD = 150; // Distance to drag before closing
+
 
 // BirdeyeToken interface for portfolio tokens
 interface BirdeyeToken {
@@ -268,11 +261,7 @@ const SelectPortfolioTokenModal = memo(({
   // Local input state for immediate UI feedback
   const [inputValue, setInputValue] = useState('');
 
-  // Proper drawer animation values like in SideDrawer
-  const translateY = useRef(new Animated.Value(screenHeight)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
-  const keyboardOffset = useRef(new Animated.Value(0)).current;
+
 
   // Keep track of component mounting state
   const isMounted = useRef(true);
@@ -283,83 +272,9 @@ const SelectPortfolioTokenModal = memo(({
   // Track if modal has been opened before to manage initial state
   const hasBeenOpenedRef = useRef(false);
 
-  // Keyboard event listeners to handle keyboard show/hide
-  useEffect(() => {
-    if (!visible) return;
 
-    const keyboardWillShow = (e: any) => {
-      const keyboardHeight = e.endCoordinates.height;
-      Animated.timing(keyboardOffset, {
-        toValue: -keyboardHeight / 2, // Move up by half keyboard height for better UX
-        duration: e.duration || 250,
-        useNativeDriver: true,
-      }).start();
-    };
 
-    const keyboardWillHide = (e: any) => {
-      Animated.timing(keyboardOffset, {
-        toValue: 0,
-        duration: e.duration || 250,
-        useNativeDriver: true,
-      }).start();
-    };
 
-    // Use appropriate events for iOS and Android
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showListener = Keyboard.addListener(showEvent, keyboardWillShow);
-    const hideListener = Keyboard.addListener(hideEvent, keyboardWillHide);
-
-    return () => {
-      showListener?.remove();
-      hideListener?.remove();
-    };
-  }, [visible, keyboardOffset]);
-
-  // Proper modal animations like in SideDrawer
-  useEffect(() => {
-    if (visible) {
-      // Reset animations to initial state
-      translateY.setValue(screenHeight);
-      backdropOpacity.setValue(0);
-      dragY.setValue(0);
-      keyboardOffset.setValue(0);
-
-      // Animate the bottom sheet sliding up with backdrop
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          tension: 80,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      // Animate the bottom sheet sliding down with backdrop
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: screenHeight,
-          tension: 100,
-          friction: 10,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        dragY.setValue(0);
-        keyboardOffset.setValue(0);
-      });
-    }
-  }, [visible]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -504,159 +419,76 @@ const SelectPortfolioTokenModal = memo(({
     </View>
   ), [inputValue]);
 
-  // Proper gesture handling like in SideDrawer - only allow dragging down
-  const onGestureEvent = (event: any) => {
-    const { translationY } = event.nativeEvent;
-    // Only allow downward dragging (positive values)
-    if (translationY > 0) {
-      dragY.setValue(translationY);
-    }
-  };
 
-  const onHandlerStateChange = (event: any) => {
-    if (event.nativeEvent.oldState === State.ACTIVE) {
-      const { translationY, velocityY } = event.nativeEvent;
-
-      // If dragged down enough or has sufficient velocity, close the drawer
-      if (translationY > DRAG_THRESHOLD || velocityY > 1000) {
-        handleCloseDrawer();
-      } else {
-        // Snap back to original position
-        Animated.spring(dragY, {
-          toValue: 0,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }).start();
-      }
-    }
-  };
-
-  const handleCloseDrawer = () => {
-    // Animate the bottom sheet sliding down with backdrop
-    Animated.parallel([
-      Animated.spring(translateY, {
-        toValue: screenHeight,
-        tension: 100,
-        friction: 10,
-        useNativeDriver: true,
-      }),
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start((finished) => {
-      if (finished) {
-        dragY.setValue(0);
-        onClose();
-      }
-    });
-  };
 
   return (
-    <Modal visible={visible} transparent animationType="none">
-      {/* Backdrop */}
-      <TouchableWithoutFeedback onPress={handleCloseDrawer}>
-        <Animated.View
-          style={[
-            styles.modalOverlay,
-            { opacity: backdropOpacity }
-          ]}
+    <BaseDrawer
+      visible={visible}
+      onClose={onClose}
+      title="Select Token"
+      allowDragToClose={true}
+      allowBackdropClose={true}
+    >
+      {/* Search */}
+      <View style={styles.searchContainer}>
+        <FontAwesome5
+          name="search"
+          size={16}
+          color={COLORS.greyMid}
+          style={styles.searchIcon}
         />
-      </TouchableWithoutFeedback>
-
-      <View style={styles.keyboardAvoidingView}>
-        {/* Bottom Sheet Container with PanGestureHandler */}
-        <PanGestureHandler
-          onGestureEvent={onGestureEvent}
-          onHandlerStateChange={onHandlerStateChange}
-        >
-          <Animated.View
-            style={[
-              styles.modalContainer,
-              {
-                transform: [
-                  { translateY },
-                  { translateY: dragY },
-                  { translateY: keyboardOffset },
-                ],
-              }
-            ]}
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search your tokens..."
+          placeholderTextColor={COLORS.greyMid}
+          value={inputValue}
+          onChangeText={handleSearchChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!selecting}
+          keyboardAppearance="dark"
+        />
+        {inputValue.length > 0 && (
+          <TouchableOpacity
+            style={styles.clearButton}
+            onPress={() => handleSearchChange('')}
+            disabled={selecting}
+            activeOpacity={0.7}
           >
-            {/* Drawer Handle */}
-            <View style={styles.drawerHandleContainer}>
-              <View style={styles.drawerHandle} />
-            </View>
-
-            {/* Modal Header */}
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Token</Text>
-            </View>
-
-            {/* Search */}
-            <View style={styles.searchContainer}>
-              <FontAwesome5
-                name="search"
-                size={16}
-                color={COLORS.greyMid}
-                style={styles.searchIcon}
-              />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search your tokens..."
-                placeholderTextColor={COLORS.greyMid}
-                value={inputValue}
-                onChangeText={handleSearchChange}
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!selecting}
-                keyboardAppearance="dark"
-              />
-              {inputValue.length > 0 && (
-                <TouchableOpacity
-                  style={styles.clearButton}
-                  onPress={() => handleSearchChange('')}
-                  disabled={selecting}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="close" size={14} color={COLORS.greyMid} />
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Token List */}
-            {loading && tokens.length === 0 ? (
-              renderSkeletonLoaders()
-            ) : (
-              <FlatList
-                data={tokens}
-                keyExtractor={keyExtractor}
-                renderItem={renderItem}
-                style={styles.flatListContainer}
-                contentContainerStyle={[
-                  styles.listContentContainer,
-                  tokens.length === 0 && { justifyContent: 'center', flex: 1 }
-                ]}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                onEndReached={handleEndReached}
-                onEndReachedThreshold={0.5}
-                ListFooterComponent={renderFooter}
-                refreshing={isRefreshing}
-                onRefresh={refresh}
-                ListEmptyComponent={ListEmptyComponent}
-                removeClippedSubviews={true}
-                maxToRenderPerBatch={15}
-                updateCellsBatchingPeriod={50}
-                initialNumToRender={15}
-                windowSize={10}
-              />
-            )}
-          </Animated.View>
-        </PanGestureHandler>
+            <Ionicons name="close" size={14} color={COLORS.greyMid} />
+          </TouchableOpacity>
+        )}
       </View>
-    </Modal>
+
+      {/* Token List */}
+      {loading && tokens.length === 0 ? (
+        renderSkeletonLoaders()
+      ) : (
+        <FlatList
+          data={tokens}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          style={styles.flatListContainer}
+          contentContainerStyle={[
+            styles.listContentContainer,
+            tokens.length === 0 && { justifyContent: 'center', flex: 1 }
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={renderFooter}
+          refreshing={isRefreshing}
+          onRefresh={refresh}
+          ListEmptyComponent={ListEmptyComponent}
+          removeClippedSubviews={true}
+          maxToRenderPerBatch={15}
+          updateCellsBatchingPeriod={50}
+          initialNumToRender={15}
+          windowSize={10}
+        />
+      )}
+    </BaseDrawer>
   );
 });
 
