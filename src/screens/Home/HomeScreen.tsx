@@ -182,11 +182,11 @@ export default function HomeScreen() {
   useEffect(() => {
     if (closingPositionInfo && positions) {
       // Check if the position we're tracking is still in the positions array
-      const positionStillExists = positions.some(pos => 
-        pos.marketIndex === closingPositionInfo.marketIndex && 
+      const positionStillExists = positions.some(pos =>
+        pos.marketIndex === closingPositionInfo.marketIndex &&
         !pos.isOptimistic // Only consider real positions, not optimistic ones
       );
-      
+
       if (!positionStillExists) {
         console.log('✅ HomeScreen: Position closed successfully, clearing closing status');
         setClosingPositionInfo(null);
@@ -199,7 +199,7 @@ export default function HomeScreen() {
     if (positions && positions.length > 0) {
       // Check if there are any optimistic positions (newly opened positions)
       const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
-      
+
       if (hasOptimisticPositions && closingPositionInfo) {
         console.log('✅ HomeScreen: New position opened, clearing old closing status');
         setClosingPositionInfo(null);
@@ -363,14 +363,14 @@ export default function HomeScreen() {
 
   // Animate screen when drawer opens/closes
   useEffect(() => {
-    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible || isSendModalVisible || isReceiveModalVisible;
+    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible || isSendModalVisible || isReceiveModalVisible || isTokenSelectionVisible;
     Animated.spring(screenAnimation, {
       toValue: shouldAnimate ? 1 : 0,
       useNativeDriver: true,
       tension: 50,
       friction: 8,
     }).start();
-  }, [isManageTokensVisible, isTokenDetailsVisible, isSendModalVisible, isReceiveModalVisible, screenAnimation]);
+  }, [isManageTokensVisible, isTokenDetailsVisible, isSendModalVisible, isReceiveModalVisible, isTokenSelectionVisible, screenAnimation]);
 
   // Transform styles for 3D effect
   const screenTransformStyle = {

@@ -2,20 +2,18 @@ import React, { useRef, useEffect, useState, useMemo } from 'react';
 import {
     View,
     Text,
-    Modal,
     TouchableOpacity,
-    TouchableWithoutFeedback,
     Image,
     Dimensions,
     ScrollView,
     ActivityIndicator,
     Animated,
     Easing,
-    PanResponder,
     Platform,
     Alert,
     StyleSheet,
 } from 'react-native';
+import { BaseDrawer } from '@/shared/components/drawers';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -50,145 +48,67 @@ const { width, height } = Dimensions.get('window');
 
 type TokenDetailsNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SwapScreen'>;
 
-// Sleek gray chart skeleton component with smooth highlighting
+// Ultra-lightweight simple skeleton for fast entrance
+const SimpleSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => (
+    <View style={{
+        width,
+        height,
+        backgroundColor: COLORS.lightBackground,
+        borderRadius: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+    }}>
+        <View style={{
+            width: '80%',
+            height: 4,
+            backgroundColor: COLORS.greyMid,
+            borderRadius: 2,
+            opacity: 0.3,
+        }} />
+        <View style={{
+            width: '60%',
+            height: 4,
+            backgroundColor: COLORS.greyMid,
+            borderRadius: 2,
+            opacity: 0.2,
+            marginTop: 8,
+        }} />
+    </View>
+));
+
+// Optimized chart skeleton - only render when chart is ready
 const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
-    // Shimmer animation
     const shimmerAnim = useRef(new Animated.Value(0)).current;
-    const fadeAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
-        // Fade in animation
-        Animated.timing(fadeAnim, {
-            toValue: 1,
-            duration: 300,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-        }).start();
-
-        // Shimmer effect
         const shimmerAnimation = Animated.loop(
             Animated.timing(shimmerAnim, {
                 toValue: 1,
-                duration: 1800,
+                duration: 1200,
                 easing: Easing.inOut(Easing.ease),
                 useNativeDriver: true,
             })
         );
         shimmerAnimation.start();
-
-        return () => {
-            shimmerAnimation.stop();
-        };
+        return () => shimmerAnimation.stop();
     }, []);
 
-    // Generate upward trending points for the skeleton
-    const points = React.useMemo(() => {
-        const pointCount = 25;
-        const padding = 16;
-        const usableWidth = width - (padding * 2);
-        const usableHeight = height - 32;
-
-        const result = [];
-        const startY = height * 0.75; // Start from bottom
-        const endY = height * 0.25;   // End near top
-
-        for (let i = 0; i < pointCount; i++) {
-            const progress = i / (pointCount - 1);
-            const x = padding + progress * usableWidth;
-
-            // Create upward trend with realistic variations
-            const trendY = startY + (endY - startY) * progress;
-            const volatility = Math.sin(i * 0.8) * 12 + Math.cos(i * 1.3) * 8;
-            const microMovement = Math.sin(i * 2.1) * 4;
-
-            const y = Math.max(16, Math.min(height - 16, trendY + volatility + microMovement));
-            result.push({ x, y });
-        }
-        return result;
-    }, [width, height]);
-
-    // Create smooth path
-    const pathData = React.useMemo(() => {
-        if (points.length < 2) return '';
-
-        let path = `M ${points[0].x} ${points[0].y}`;
-
-        for (let i = 1; i < points.length; i++) {
-            const current = points[i];
-            const previous = points[i - 1];
-
-            // Create smooth bezier curves
-            const controlX = (previous.x + current.x) / 2;
-            path += ` Q ${controlX} ${previous.y} ${current.x} ${current.y}`;
-        }
-
-        return path;
-    }, [points]);
-
-    // Shimmer gradient position
-    const shimmerTranslateX = shimmerAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-width * 0.5, width * 1.5],
-    });
-
     return (
-        <Animated.View style={{
+        <View style={{
             width,
             height,
+            backgroundColor: COLORS.background,
             justifyContent: 'center',
             alignItems: 'center',
-            backgroundColor: COLORS.background,
-            opacity: fadeAnim,
-            overflow: 'hidden'
         }}>
-            <Svg width={width} height={height}>
-                <Defs>
-                    <SvgLinearGradient id="skeletonGradient" x1="0" y1="0" x2="1" y2="0">
-                        <Stop offset="0" stopColor="#8E8E93" stopOpacity={0.15} />
-                        <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.4} />
-                        <Stop offset="1" stopColor="#8E8E93" stopOpacity={0.15} />
-                    </SvgLinearGradient>
-                </Defs>
-
-                {/* Main skeleton line */}
-                <Path
-                    d={pathData}
-                    stroke="url(#skeletonGradient)"
-                    strokeWidth={2.5}
-                    fill="none"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-
-                {/* Subtle dots at key points */}
-                {points.filter((_, i) => i % 5 === 0 && i > 0).map((point, i) => (
-                    <Circle
-                        key={i}
-                        cx={point.x}
-                        cy={point.y}
-                        r={1.5}
-                        fill="#8E8E93"
-                        fillOpacity={0.3}
-                    />
-                ))}
-
-                {/* End point highlight */}
-                <Circle
-                    cx={points[points.length - 1]?.x}
-                    cy={points[points.length - 1]?.y}
-                    r={4}
-                    fill="#8E8E93"
-                    fillOpacity={0.2}
-                />
-                <Circle
-                    cx={points[points.length - 1]?.x}
-                    cy={points[points.length - 1]?.y}
-                    r={2}
-                    fill="#8E8E93"
-                    fillOpacity={0.5}
-                />
-            </Svg>
-        </Animated.View>
+            <View style={{
+                width: '90%',
+                height: 2,
+                backgroundColor: COLORS.greyMid,
+                opacity: 0.3,
+                borderRadius: 1,
+            }} />
+        </View>
     );
 });
 
@@ -218,11 +138,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         visible
     });
 
+    // Performance optimization: Lazy chart loading state (moved up for proper scoping)
+    const [isChartReady, setIsChartReady] = useState(false);
+    const [showSimpleSkeleton, setShowSimpleSkeleton] = useState(true);
+
     // State for tracking hovered price from graph
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
     const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
-    
+
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
     const [lastLivePrice, setLastLivePrice] = useState<number | null>(null);
@@ -230,9 +154,14 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Create throttled update function for live data (max 1 update per 2 seconds)
     const throttledChartUpdate = useMemo(() => createUpdateThrottle(2000), []);
 
-    // Merge historical and live data for chart display with debugging
+    // Optimize: Defer heavy chart data processing until chart is ready
     const chartData = useMemo(() => {
-        console.log('📊 chartData useMemo triggered:', {
+        // Skip heavy processing during entrance for better performance
+        if (!isChartReady) {
+            return [];
+        }
+
+        console.log('📊 chartData useMemo triggered (chart ready):', {
             priceHistoryLength: priceHistory?.length || 0,
             currentPrice: realtimeData?.currentPrice,
             lastUpdate: realtimeData?.lastUpdate,
@@ -242,8 +171,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         });
 
         // Handle edge case: no historical data but live data available
-        if ((!priceHistory || priceHistory.length === 0) && 
-            realtimeData?.currentPrice && 
+        if ((!priceHistory || priceHistory.length === 0) &&
+            realtimeData?.currentPrice &&
             realtimeData?.isLive) {
             console.log('📊 No historical data available, using live data only for:', token.symbol);
             const result = mergeHistoricalWithLiveData(
@@ -275,17 +204,23 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         console.log('📊 No chart data available');
         return [];
     }, [
-        priceHistory, 
-        realtimeData?.currentPrice, 
+        priceHistory,
+        realtimeData?.currentPrice,
         realtimeData?.lastUpdate,
         realtimeData?.isLive,
         selectedTimeframe,
-        token.symbol
+        token.symbol,
+        isChartReady // Add dependency to trigger when chart becomes ready
     ]);
 
-    // Extract chart values and timestamps for LineGraph with debugging
+    // Optimize: Only process chart data when chart is ready to avoid heavy computation during entrance
     const { chartValues, chartTimestamps } = useMemo(() => {
-        console.log('📊 chartValues useMemo triggered:', {
+        // Skip heavy processing during entrance
+        if (!isChartReady) {
+            return { chartValues: [], chartTimestamps: [] };
+        }
+
+        console.log('📊 chartValues useMemo triggered (chart ready):', {
             chartDataLength: chartData?.length || 0,
             firstPoint: chartData?.[0],
             lastPoint: chartData?.[chartData?.length - 1]
@@ -298,7 +233,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
         const values = extractChartValues(chartData);
         const timestamps = extractChartTimestamps(chartData);
-        
+
         const result = {
             chartValues: getGraphData(values), // Apply existing smoothing logic
             chartTimestamps: timestamps
@@ -312,7 +247,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         });
 
         return result;
-    }, [chartData]);
+    }, [chartData, isChartReady]);
 
     // Debug chartValues changes to track data flow to LineGraph
     useEffect(() => {
@@ -344,25 +279,25 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
 
         const { currentPrice, lastUpdate, isLive } = realtimeData;
-        
+
         // Only process live updates if we have valid real-time data and WebSocket is connected
-        if (currentPrice && 
-            lastUpdate && 
+        if (currentPrice &&
+            lastUpdate &&
             isLive &&
             typeof currentPrice === 'number' &&
             currentPrice > 0) {
-            
+
             console.log('📊 Processing live price update:', {
                 currentPrice,
                 lastLivePrice,
                 significant: !lastLivePrice || isSignificantPriceChange(lastLivePrice, currentPrice, 0.001),
                 token: token.symbol
             });
-            
+
             // Check if the price change is significant enough to update
-            const shouldUpdate = !lastLivePrice || 
+            const shouldUpdate = !lastLivePrice ||
                 isSignificantPriceChange(lastLivePrice, currentPrice, 0.001);
-            
+
             if (shouldUpdate) {
                 // Remove throttling temporarily to test immediate updates
                 setLastLivePrice(currentPrice);
@@ -379,10 +314,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             setLastLivePrice(null);
         }
     }, [
-        realtimeData?.currentPrice, 
-        realtimeData?.lastUpdate, 
+        realtimeData?.currentPrice,
+        realtimeData?.lastUpdate,
         realtimeData?.isLive,
-        lastLivePrice, 
+        lastLivePrice,
         token.symbol
     ]);
 
@@ -417,12 +352,19 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [realtimeData, token.symbol]);
 
-    // Animation values for smooth transitions
-    const chartFadeAnim = useRef(new Animated.Value(1)).current;
-    const skeletonFadeAnim = useRef(new Animated.Value(0)).current;
+    // Animation values for content transitions (BaseDrawer handles modal animations)
+    const chartFadeAnim = useRef(new Animated.Value(0)).current;
     const swapButtonScale = useRef(new Animated.Value(1)).current;
-    const sectionsOpacity = useRef(new Animated.Value(0)).current;
-    const sectionsTranslateY = useRef(new Animated.Value(20)).current;
+
+    // Reset animations when modal closes
+    useEffect(() => {
+        if (!visible) {
+            chartFadeAnim.setValue(0);
+            swapButtonScale.setValue(1);
+            setIsChartReady(false);
+            setShowSimpleSkeleton(true);
+        }
+    }, [visible]);
 
 
     // Handle price hover from graph
@@ -433,8 +375,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     };
 
     // Get the display price (hovered price if available, otherwise WebSocket price, then fallback to token price)
-    const displayPrice = hoveredPrice !== null 
-        ? hoveredPrice 
+    const displayPrice = hoveredPrice !== null
+        ? hoveredPrice
         : (realtimeData?.currentPrice || token.price);
 
     // Format timestamp for display
@@ -450,180 +392,63 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         });
     };
 
-    const panY = useRef(new Animated.Value(0)).current;
-    const opacity = useRef(new Animated.Value(1)).current;
 
-    const panResponder = useRef(
-        PanResponder.create({
-            // Start responding to any downward gesture
-            onStartShouldSetPanResponder: (evt, gestureState) => {
-                const { dy } = gestureState;
-                const { locationY } = evt.nativeEvent;
-                // Allow drag from top area or anywhere when moving down
-                return (locationY < 150 || dy > 5) && dy >= 0;
-            },
-            // More lenient movement detection for better responsiveness
-            onMoveShouldSetPanResponder: (_, { dx, dy }) => {
-                const verticalThreshold = 5;
-                const horizontalThreshold = 20;
-                // Respond to downward movements with reasonable tolerance
-                return Math.abs(dy) > verticalThreshold &&
-                    dy > 0 &&
-                    Math.abs(dx) < horizontalThreshold;
-            },
-            onPanResponderGrant: () => {
-                // No haptic feedback on drag start
-            },
-            onPanResponderMove: (_, { dy }) => {
-                const clampedDy = Math.max(0, dy);
-                panY.setValue(clampedDy);
 
-                // Smooth opacity transition
-                const opacityProgress = clampedDy / (height * 0.3);
-                const newOpacity = Math.max(0.2, 1 - opacityProgress * 0.8);
-                opacity.setValue(newOpacity);
-            },
-            onPanResponderRelease: (_, { dy, vy }) => {
-                // More sensitive close detection
-                const shouldClose = dy > 80 || vy > 0.6;
-
-                if (shouldClose) {
-                    // Smooth close animation
-                    Animated.parallel([
-                        Animated.timing(panY, {
-                            toValue: height,
-                            duration: 300,
-                            easing: Easing.out(Easing.cubic),
-                            useNativeDriver: true,
-                        }),
-                        Animated.timing(opacity, {
-                            toValue: 0,
-                            duration: 300,
-                            easing: Easing.out(Easing.cubic),
-                            useNativeDriver: true,
-                        })
-                    ]).start(() => {
-                        onClose();
-                    });
-                } else {
-                    // Bouncy return animation
-                    Animated.parallel([
-                        Animated.spring(panY, {
-                            toValue: 0,
-                            tension: 150,
-                            friction: 10,
-                            useNativeDriver: true,
-                        }),
-                        Animated.spring(opacity, {
-                            toValue: 1,
-                            tension: 150,
-                            friction: 10,
-                            useNativeDriver: true,
-                        })
-                    ]).start();
-                }
-            },
-            // Ensure smooth gesture handling
-            onPanResponderTerminationRequest: () => false,
-            onShouldBlockNativeResponder: () => true,
-        }),
-    ).current;
-
+    // Performance optimized chart loading - load chart after drawer animation
     useEffect(() => {
-        if (visible) {
-            panY.setValue(0);
-            opacity.setValue(1);
-            sectionsOpacity.setValue(0);
-            sectionsTranslateY.setValue(20);
+        if (!visible) return;
 
-            // Entrance animation
-            Animated.parallel([
-                Animated.spring(panY, {
-                    toValue: 0,
-                    tension: 100,
-                    friction: 8,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(opacity, {
-                    toValue: 1,
-                    duration: 200,
-                    useNativeDriver: true,
-                })
-            ]).start(() => {
-                // Animate sections in after modal is visible
-                Animated.parallel([
-                    Animated.timing(sectionsOpacity, {
-                        toValue: 1,
-                        duration: 400,
-                        delay: 150,
-                        easing: Easing.out(Easing.cubic),
-                        useNativeDriver: true,
-                    }),
-                    Animated.timing(sectionsTranslateY, {
-                        toValue: 0,
-                        duration: 400,
-                        delay: 150,
-                        easing: Easing.out(Easing.cubic),
-                        useNativeDriver: true,
-                    })
-                ]).start();
-            });
-        }
+        // Phase 1: Show simple skeleton immediately
+        setShowSimpleSkeleton(true);
+        setIsChartReady(false);
+
+        // Phase 2: After BaseDrawer animation (350ms), prepare chart
+        const chartPrepTimer = setTimeout(() => {
+            setShowSimpleSkeleton(false);
+            setIsChartReady(true);
+
+            // Phase 3: Fade in chart smoothly
+            Animated.timing(chartFadeAnim, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+            }).start();
+        }, 350);
+
+        return () => clearTimeout(chartPrepTimer);
     }, [visible]);
 
-    // Handle smooth chart transitions
+    // Handle loading states after chart is ready
     useEffect(() => {
+        if (!isChartReady) return;
+
         if (loading) {
-            // Show skeleton, hide chart
-            Animated.parallel([
-                Animated.timing(skeletonFadeAnim, {
-                    toValue: 1,
-                    duration: 200,
-                    easing: Easing.out(Easing.cubic),
-                    useNativeDriver: true,
-                }),
-                Animated.timing(chartFadeAnim, {
-                    toValue: 0,
-                    duration: 150,
-                    easing: Easing.in(Easing.cubic),
-                    useNativeDriver: true,
-                })
-            ]).start();
+            Animated.timing(chartFadeAnim, {
+                toValue: 0.3,
+                duration: 150,
+                useNativeDriver: true,
+            }).start();
         } else {
-            // Show chart, hide skeleton with slight delay
-            setTimeout(() => {
-                Animated.parallel([
-                    Animated.timing(chartFadeAnim, {
-                        toValue: 1,
-                        duration: 300,
-                        easing: Easing.out(Easing.cubic),
-                        useNativeDriver: true,
-                    }),
-                    Animated.timing(skeletonFadeAnim, {
-                        toValue: 0,
-                        duration: 200,
-                        easing: Easing.in(Easing.cubic),
-                        useNativeDriver: true,
-                    })
-                ]).start();
-            }, 100);
+            Animated.timing(chartFadeAnim, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+            }).start();
         }
-    }, [loading]);
+    }, [loading, isChartReady]);
 
     // Handle swap button press with animation
     const handleSwapPress = () => {
-        // Animate button press
+        // Quick button press animation
         Animated.sequence([
             Animated.timing(swapButtonScale, {
                 toValue: 0.95,
-                duration: 100,
-                easing: Easing.out(Easing.cubic),
+                duration: 80,
                 useNativeDriver: true,
             }),
             Animated.timing(swapButtonScale, {
                 toValue: 1,
-                duration: 100,
-                easing: Easing.out(Easing.cubic),
+                duration: 80,
                 useNativeDriver: true,
             })
         ]).start();
@@ -659,302 +484,278 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     };
 
+    // Custom header component for TokenDetailsSheet
+    const TokenHeader = () => (
+        <View style={styles.header}>
+            <View style={styles.tokenImageContainer}>
+                <Image
+                    source={{ uri: token.logoURI }}
+                    style={styles.tokenLogo}
+                    defaultSource={require('@/assets/images/SENDlogo.png')}
+                />
+                <View style={styles.tokenBadge}>
+                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
+                        {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
+                    </Text>
+                </View>
+            </View>
+            <View style={styles.tokenInfo}>
+                <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
+                <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+            </View>
+            <TouchableOpacity
+                style={[
+                    styles.swapButton,
+                    {
+                        transform: [{ scale: swapButtonScale }],
+                    }
+                ]}
+                onPress={handleSwapPress}
+                activeOpacity={0.9}
+            >
+                <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
+            </TouchableOpacity>
+        </View>
+    );
+
     return (
-        <Modal
-            animationType="slide"
-            transparent
+        <BaseDrawer
             visible={visible}
-            onRequestClose={onClose}
+            onClose={onClose}
+            title={token.symbol}
+            allowDragToClose={true}
+            allowBackdropClose={true}
         >
-            <TouchableWithoutFeedback onPress={onClose}>
-                <View style={styles.overlay} />
-            </TouchableWithoutFeedback>
+            <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingBottom: 20 }}
+                showsVerticalScrollIndicator={false}
+                bounces={true}
+                scrollEnabled={!isGraphInteracting}
+            >
+                {/* Token Header */}
+                <TokenHeader />
 
-            <Animated.View style={[
-                styles.container,
-                {
-                    transform: [{ translateY: panY }],
-                    opacity: opacity
-                }
-            ]}>
-                {/* Draggable Header Area */}
-                <View style={styles.draggableHeader} {...panResponder.panHandlers}>
-                    <View style={styles.handleContainer}>
-                        <View style={styles.handle} />
-                    </View>
+                {/* Price Information */}
+                <View style={styles.priceContainer}>
+                    <AnimatedPrice
+                        value={displayPrice}
+                        style={styles.price}
+                    />
+                    {hoveredTimestamp ? (
+                        <View style={styles.timestampContainer}>
+                            <Text style={styles.timestampText}>
+                                {formatTimestamp(hoveredTimestamp)}
+                            </Text>
+                        </View>
+                    ) : (
+                        <View style={styles.priceChangeContainer}>
+                            <Text style={[
+                                styles.priceChangeAmount,
+                                { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
+                            ]}>
+                                {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)}
+                            </Text>
+                            <Text style={[
+                                styles.percentageText,
+                                { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
+                            ]}>
+                                {formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)}
+                            </Text>
+                        </View>
+                    )}
+                </View>
 
-                    {/* Token Header */}
-                    <View style={styles.header}>
-                        <View style={styles.tokenImageContainer}>
-                            <Image
-                                source={{ uri: token.logoURI }}
-                                style={styles.tokenLogo}
-                                defaultSource={require('@/assets/images/SENDlogo.png')}
-                            />
-                            <View style={styles.tokenBadge}>
-                                <Text style={styles.tokenBadgeText}>
-                                    {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
-                                </Text>
-                            </View>
+                {/* Chart Section */}
+                <View style={styles.chartSection}>
+                    <View style={styles.chartContainer}>
+                        <View style={styles.graphWrapper}>
+                            {/* Phase 1: Ultra-fast simple skeleton during entrance */}
+                            {showSimpleSkeleton && (
+                                <SimpleSkeleton width={width} height={220} />
+                            )}
+
+                            {/* Phase 2: Heavy chart components only after drawer animation */}
+                            {isChartReady && (
+                                <>
+                                    {/* Loading skeleton */}
+                                    {loading && (
+                                        <ChartSkeleton width={width} height={220} />
+                                    )}
+
+                                    {/* Actual chart */}
+                                    {!loading && (
+                                        <Animated.View style={{
+                                            opacity: chartFadeAnim,
+                                        }}>
+                                            {chartValues.length > 0 ? (
+                                                <LineGraph
+                                                    data={chartValues}
+                                                    width={width}
+                                                    timestamps={chartTimestamps}
+                                                    onPriceHover={handlePriceHover}
+                                                    isLive={realtimeData?.isLive || false}
+                                                    key={`chart-${chartValues.length}-${chartValues[chartValues.length - 1]}`}
+                                                />
+                                            ) : (
+                                                <View style={styles.noDataContainer}>
+                                                    <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
+                                                    <Text style={styles.noDataText}>{t('tokenDetails.noDataAvailable')}</Text>
+                                                    <Text style={styles.noDataSubtext}>{t('tokenDetails.chartWillAppear')}</Text>
+                                                </View>
+                                            )}
+                                        </Animated.View>
+                                    )}
+                                </>
+                            )}
                         </View>
-                        <View style={styles.tokenInfo}>
-                            <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
-                            <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+
+                        <View style={styles.timeframeContainer}>
+                            {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
+                                <TouchableOpacity
+                                    key={tf}
+                                    style={[
+                                        styles.timeframeButton,
+                                        selectedTimeframe === tf && styles.selectedTimeframe,
+                                        loading && styles.disabledButton
+                                    ]}
+                                    onPress={() => !loading && handleTimeframeChange(tf as any)}
+                                    disabled={loading}
+                                >
+                                    <Text style={[
+                                        styles.timeframeText,
+                                        selectedTimeframe === tf && styles.selectedTimeframeText,
+                                        loading && styles.disabledText
+                                    ]}>
+                                        {tf}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
                         </View>
-                        <TouchableOpacity
-                            style={[
-                                styles.swapButton,
-                                {
-                                    transform: [{ scale: swapButtonScale }],
-                                }
-                            ]}
-                            onPress={handleSwapPress}
-                            activeOpacity={0.9}
-                        >
-                            <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
-                        </TouchableOpacity>
                     </View>
                 </View>
 
-                <ScrollView
-                    style={styles.content}
-                    showsVerticalScrollIndicator={false}
-                    bounces={true}
-                    scrollEnabled={!isGraphInteracting}
-                >
-                    {/* Price Information */}
-                    <View style={styles.priceContainer}>
-                        <AnimatedPrice 
-                            value={displayPrice} 
-                            style={styles.price} 
-                        />
-                        {hoveredTimestamp ? (
-                            <View style={styles.timestampContainer}>
-                                <Text style={styles.timestampText}>
-                                    {formatTimestamp(hoveredTimestamp)}
-                                </Text>
-                            </View>
-                        ) : (
-                            <View style={styles.priceChangeContainer}>
-                                <Text style={[
-                                    styles.priceChangeAmount,
-                                    { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
-                                ]}>
-                                    {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)}
-                                </Text>
-                                <Text style={[
-                                    styles.percentageText,
-                                    { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
-                                ]}>
-                                    {formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)}
+                {/* Risk Analysis Section */}
+                <View style={styles.firstSection}>
+                    <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                    <RiskAnalysisSection tokenAddress={token.address} />
+                </View>
+
+                {/* Info Section */}
+                <View style={styles.infoSection}>
+                    <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
+                    <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
+                            <Text style={styles.infoValue}>
+                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
+                            </Text>
+                        </View>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.status')}</Text>
+                            <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? t('tokenDetails.listed') : t('tokenDetails.unlisted')}</Text>
+                        </View>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.mint')}</Text>
+                            <Text style={styles.infoValue} numberOfLines={1}>
+                                {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
+                            </Text>
+                        </View>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
+                            <Text style={styles.infoValue}>
+                                ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
+                            </Text>
+                        </View>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.circulatingSupply')}</Text>
+                            <Text style={styles.infoValue}>
+                                {formatNumber(tokenOverview?.supply?.circulating ||
+                                    tokenOverview?.circulatingSupply)}
+                            </Text>
+                        </View>
+                        <View style={styles.infoItem}>
+                            <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
+                            <Text style={styles.infoValue}>
+                                {(() => {
+                                    const count = realtimeData?.holderCount ||
+                                        riskReport?.totalHolders ||
+                                        tokenOverview?.holder_count ||
+                                        tokenOverview?.holderCount;
+                                    return count ? count.toLocaleString() : 'N/A';
+                                })()}
+                            </Text>
+                        </View>
+                        {realtimeData?.authorities && (
+                            <View style={styles.infoItem}>
+                                <Text style={styles.infoLabel}>Mint Authority</Text>
+                                <Text style={styles.infoValue}>
+                                    {formatAuthorityStatus(realtimeData.authorities.mint)}
                                 </Text>
                             </View>
                         )}
                     </View>
+                </View>
 
-                    {/* Chart Section */}
-                    <View style={styles.chartSection}>
-                        <View style={styles.chartContainer}>
-
-                            <View style={styles.graphWrapper}>
-                                {/* Chart Skeleton - Always rendered but with opacity animation */}
-                                <Animated.View style={{
-                                    position: 'absolute',
-                                    width: '100%',
-                                    height: '100%',
-                                    opacity: skeletonFadeAnim,
-                                    zIndex: loading ? 2 : 1
-                                }}>
-                                    <ChartSkeleton width={width} height={220} />
-                                </Animated.View>
-
-                                {/* Actual Chart - Always rendered but with opacity animation */}
-                                {chartValues.length > 0 ? (
-                                    <Animated.View style={{
-                                        position: 'absolute',
-                                        width: '100%',
-                                        height: '100%',
-                                        opacity: chartFadeAnim,
-                                        zIndex: loading ? 1 : 2
-                                    }}>
-                                        <LineGraph
-                                            data={chartValues}
-                                            width={width}
-                                            timestamps={chartTimestamps}
-                                            onPriceHover={handlePriceHover}
-                                            isLive={realtimeData?.isLive || false}
-                                            key={`chart-${chartValues.length}-${chartValues[chartValues.length - 1]}`}
-                                        />
-                                    </Animated.View>
-                                ) : !loading ? (
-                                    <Animated.View style={{
-                                        position: 'absolute',
-                                        width: '100%',
-                                        height: '100%',
-                                        opacity: chartFadeAnim,
-                                        zIndex: 2
-                                    }}>
-                                        <View style={styles.noDataContainer}>
-                                            <Icons.SwapIcon width={32} height={32} style={{ opacity: 0.3 }} />
-                                            <Text style={styles.noDataText}>{t('tokenDetails.noDataAvailable')}</Text>
-                                            <Text style={styles.noDataSubtext}>{t('tokenDetails.chartWillAppear')}</Text>
-                                        </View>
-                                    </Animated.View>
-                                ) : null}
-                            </View>
-
-                            <View style={styles.timeframeContainer}>
-                                {['1H', '1D', '1W', '1M', 'YTD', 'ALL'].map((tf) => (
-                                    <TouchableOpacity
-                                        key={tf}
-                                        style={[
-                                            styles.timeframeButton,
-                                            selectedTimeframe === tf && styles.selectedTimeframe,
-                                            loading && styles.disabledButton
-                                        ]}
-                                        onPress={() => !loading && handleTimeframeChange(tf as any)}
-                                        disabled={loading}
-                                    >
-                                        <Text style={[
-                                            styles.timeframeText,
-                                            selectedTimeframe === tf && styles.selectedTimeframeText,
-                                            loading && styles.disabledText
-                                        ]}>
-                                            {tf}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </View>
+                {/* 24h Performance Section */}
+                <View style={styles.performanceSection}>
+                    <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
+                    <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
+                            <Text style={styles.performanceValue}>
+                                ${formatRealtimeVolume(realtimeData?.dailyVolume, tradeData?.volume_24h_usd)}
+                            </Text>
+                        </View>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.trades')}</Text>
+                            <Text style={styles.performanceValue}>
+                                {(realtimeData?.volume24h ?
+                                    (realtimeData.volume24h.total / ((realtimeData.currentPrice || token.price) || 1)).toFixed(0) :
+                                    tradeData?.trade_24h?.toLocaleString()) || 'N/A'}
+                            </Text>
+                        </View>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.buyVolume')}</Text>
+                            <Text style={styles.performanceValue}>
+                                ${formatNumber(realtimeData?.volume24h?.buy || tradeData?.volume_buy_24h_usd)}
+                            </Text>
+                        </View>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.sellVolume')}</Text>
+                            <Text style={styles.performanceValue}>
+                                ${formatNumber(realtimeData?.volume24h?.sell || tradeData?.volume_sell_24h_usd)}
+                            </Text>
+                        </View>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.uniqueWallets')}</Text>
+                            <Text style={styles.performanceValue}>
+                                {tradeData?.unique_wallet_24h?.toLocaleString() || 'N/A'}
+                            </Text>
+                        </View>
+                        <View style={styles.performanceItem}>
+                            <Text style={styles.performanceLabel}>{t('tokenDetails.walletChange')}</Text>
+                            <Text style={[
+                                styles.performanceValue,
+                                { color: (tradeData?.unique_wallet_24h_change_percent || 0) >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
+                            ]}>
+                                {tradeData?.unique_wallet_24h_change_percent
+                                    ? `${tradeData.unique_wallet_24h_change_percent >= 0 ? '+' : ''}${tradeData.unique_wallet_24h_change_percent.toFixed(2)}%`
+                                    : 'N/A'}
+                            </Text>
                         </View>
                     </View>
-
-                    {/* Risk Analysis Section */}
-                    <View style={styles.firstSection}>
-                        <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
-                        <RiskAnalysisSection tokenAddress={token.address} />
-                    </View>
-
-                    {/* Info Section */}
-                    <Animated.View style={[
-                        styles.infoSection,
-                        {
-                            opacity: sectionsOpacity,
-                            transform: [{ translateY: sectionsTranslateY }],
-                        }
-                    ]}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
-                        <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
-                                <Text style={styles.infoValue}>
-                                    ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
-                                </Text>
-                            </View>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.status')}</Text>
-                                <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? t('tokenDetails.listed') : t('tokenDetails.unlisted')}</Text>
-                            </View>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.mint')}</Text>
-                                <Text style={styles.infoValue} numberOfLines={1}>
-                                    {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
-                                </Text>
-                            </View>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
-                                <Text style={styles.infoValue}>
-                                    ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
-                                </Text>
-                            </View>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.circulatingSupply')}</Text>
-                                <Text style={styles.infoValue}>
-                                    {formatNumber(tokenOverview?.supply?.circulating ||
-                                        tokenOverview?.circulatingSupply)}
-                                </Text>
-                            </View>
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
-                                <Text style={styles.infoValue}>
-                                    {(() => {
-                                        const count = realtimeData?.holderCount ||
-                                            riskReport?.totalHolders ||
-                                            tokenOverview?.holder_count ||
-                                            tokenOverview?.holderCount;
-                                        return count ? count.toLocaleString() : 'N/A';
-                                    })()}
-                                </Text>
-                            </View>
-                            {realtimeData?.authorities && (
-                                <View style={styles.infoItem}>
-                                    <Text style={styles.infoLabel}>Mint Authority</Text>
-                                    <Text style={styles.infoValue}>
-                                        {formatAuthorityStatus(realtimeData.authorities.mint)}
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
-                    </Animated.View>
-
-                    {/* 24h Performance Section */}
-                    <Animated.View style={[
-                        styles.performanceSection,
-                        {
-                            opacity: sectionsOpacity,
-                            transform: [{ translateY: sectionsTranslateY }],
-                        }
-                    ]}>
-                        <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
-                        <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.volume')}</Text>
-                                <Text style={styles.performanceValue}>
-                                    ${formatRealtimeVolume(realtimeData?.dailyVolume, tradeData?.volume_24h_usd)}
-                                </Text>
-                            </View>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.trades')}</Text>
-                                <Text style={styles.performanceValue}>
-                                    {(realtimeData?.volume24h ? 
-                                        (realtimeData.volume24h.total / ((realtimeData.currentPrice || token.price) || 1)).toFixed(0) : 
-                                        tradeData?.trade_24h?.toLocaleString()) || 'N/A'}
-                                </Text>
-                            </View>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.buyVolume')}</Text>
-                                <Text style={styles.performanceValue}>
-                                    ${formatNumber(realtimeData?.volume24h?.buy || tradeData?.volume_buy_24h_usd)}
-                                </Text>
-                            </View>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.sellVolume')}</Text>
-                                <Text style={styles.performanceValue}>
-                                    ${formatNumber(realtimeData?.volume24h?.sell || tradeData?.volume_sell_24h_usd)}
-                                </Text>
-                            </View>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.uniqueWallets')}</Text>
-                                <Text style={styles.performanceValue}>
-                                    {tradeData?.unique_wallet_24h?.toLocaleString() || 'N/A'}
-                                </Text>
-                            </View>
-                            <View style={styles.performanceItem}>
-                                <Text style={styles.performanceLabel}>{t('tokenDetails.walletChange')}</Text>
-                                <Text style={[
-                                    styles.performanceValue,
-                                    { color: (tradeData?.unique_wallet_24h_change_percent || 0) >= 0 ? COLORS.brandPrimary : COLORS.errorRed }
-                                ]}>
-                                    {tradeData?.unique_wallet_24h_change_percent
-                                        ? `${tradeData.unique_wallet_24h_change_percent >= 0 ? '+' : ''}${tradeData.unique_wallet_24h_change_percent.toFixed(2)}%`
-                                        : 'N/A'}
-                                </Text>
-                            </View>
-                        </View>
-                    </Animated.View>
-                </ScrollView>
-            </Animated.View>
-        </Modal>
+                </View>
+            </ScrollView>
+        </BaseDrawer>
     );
 };
 
-export default TokenDetailsSheet; 
+export default React.memo(TokenDetailsSheet, (prevProps, nextProps) => {
+    // Only re-render if essential props change
+    return (
+        prevProps.visible === nextProps.visible &&
+        prevProps.token.address === nextProps.token.address &&
+        prevProps.sourceScreen === nextProps.sourceScreen
+    );
+}); 

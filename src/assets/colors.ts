@@ -17,6 +17,7 @@ const COLORS = {
   brandPrimaryLight: 'rgba(58, 193, 225, 0.1)', // 10% opacity
   brandPrimaryMedium: 'rgba(58, 193, 225, 0.15)', // 15% opacity
   brandPrimaryBorder: 'rgba(58, 193, 225, 0.2)', // 20% opacity
+  textBrandPrimary: 'rgba(0, 179, 255, 1)',
   successGreen: '#22C55E', // Green for success states
   successGreenLight: 'rgba(34, 197, 94, 0.15)', // 15% opacity for success background
   brandPurple: '#275E75', // Midtone Teal
@@ -34,7 +35,7 @@ const COLORS = {
   tabIconInactive: '#b6b6b8', // Inactive tab icon color
 
   // DarkBackground colors - Updated with cosmic-teal palette
-  background: '#0c101a', // Primary Background
+  background: 'rgba(7, 11, 20, 1)', // Primary Background
   lightBackground: '#0D1F2C', // Secondary Background
   lighterBackground: '#14303E', // Tertiary Background
   darkerBackground: '#061017', // Neutral Dark

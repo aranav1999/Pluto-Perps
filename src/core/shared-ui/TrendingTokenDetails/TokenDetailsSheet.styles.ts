@@ -3,35 +3,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 
 export const styles = StyleSheet.create({
-    overlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.08)',
-    },
-    container: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        backgroundColor: COLORS.background,
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        maxHeight: '92%',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -6 },
-        shadowOpacity: 0.4,
-        shadowRadius: 12,
-        elevation: 25,
-    },
-    draggableHeader: {
-        paddingTop: 8,
-        paddingBottom: 16,
-        paddingHorizontal: 24,
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        backgroundColor: COLORS.background,
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.04)',
-    },
+    // Note: overlay, container, draggableHeader styles removed - now handled by BaseDrawer
     closeButton: {
         position: 'absolute',
         right: 0,
@@ -50,31 +22,27 @@ export const styles = StyleSheet.create({
         shadowRadius: 4,
         elevation: 3,
     },
-    content: {
-        padding: 24,
-        paddingTop: 12,
-        paddingBottom: 80, // Significantly increase bottom padding for better breathing room
-    },
+    // Note: content padding removed - BaseDrawer handles padding automatically
     header: {
         flexDirection: 'row',
         alignItems: 'center',
         marginTop: 0,
         marginBottom: 0,
-        paddingVertical: 8,
+        paddingVertical: 4,
     },
     tokenImageContainer: {
         position: 'relative',
-        marginRight: 18,
+        marginRight: 14,
     },
     tokenLogo: {
-        width: 68,
-        height: 68,
-        borderRadius: 34,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
         backgroundColor: COLORS.lighterBackground,
-        borderWidth: 3,
+        borderWidth: 2,
         borderColor: COLORS.background,
         shadowColor: COLORS.brandPrimary,
-        shadowOffset: { width: 0, height: 4 },
+        shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.15,
         shadowRadius: 8,
         elevation: 4,
@@ -85,8 +53,8 @@ export const styles = StyleSheet.create({
         right: 4,
         backgroundColor: COLORS.brandPrimary,
         borderRadius: 10,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
         borderWidth: 2,
         borderColor: COLORS.background,
         shadowColor: COLORS.brandPrimary,
@@ -94,6 +62,9 @@ export const styles = StyleSheet.create({
         shadowOpacity: 0.3,
         shadowRadius: 4,
         elevation: 3,
+        minWidth: 50,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     tokenBadgeText: {
         fontSize: 7,
@@ -104,44 +75,44 @@ export const styles = StyleSheet.create({
     },
     tokenInfo: {
         flex: 1,
-        paddingRight: 16,
+        paddingRight: 12,
         justifyContent: 'center',
     },
     tokenName: {
-        fontSize: TYPOGRAPHY.size.xl + 2,
+        fontSize: TYPOGRAPHY.size.lg,
         fontWeight: '800',
         color: COLORS.white,
-        marginBottom: 4,
-        lineHeight: 24,
+        marginBottom: 2,
+        lineHeight: 20,
         letterSpacing: -0.3,
     },
     tokenSymbol: {
-        fontSize: TYPOGRAPHY.size.md,
+        fontSize: TYPOGRAPHY.size.sm,
         color: COLORS.greyMid,
         fontWeight: '600',
         textTransform: 'uppercase',
-        letterSpacing: 1,
+        letterSpacing: 0.8,
         opacity: 0.8,
     },
     swapButton: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: COLORS.brandPrimary,
-        paddingHorizontal: 20,
-        paddingVertical: 14,
-        borderRadius: 18,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 14,
         shadowColor: COLORS.brandPrimary,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.4,
-        shadowRadius: 12,
-        elevation: 6,
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 4,
         transform: [{ scale: 1 }],
     },
     swapButtonText: {
-        fontSize: TYPOGRAPHY.size.md + 1,
-        fontWeight: '800',
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: '700',
         color: COLORS.background,
-        letterSpacing: 0.5,
+        letterSpacing: 0.3,
         textTransform: 'uppercase',
     },
     priceContainer: {
@@ -218,7 +189,7 @@ export const styles = StyleSheet.create({
     },
     chartSection: {
         marginBottom: 16,
-        marginHorizontal: -24, // Extend to drawer edges
+        marginHorizontal: -16, // Reduce negative margin to prevent cutoff
     },
     chartContainer: {
         height: 290,
@@ -264,13 +235,13 @@ export const styles = StyleSheet.create({
         backgroundColor: 'transparent',
         paddingVertical: 8,
         top: 30,
-        paddingHorizontal: 24, // Add padding for proper spacing
+        paddingHorizontal: 16, // Reduce padding to prevent cutoff
     },
     timeframeButton: {
         paddingVertical: 12,
-        paddingHorizontal: 20,
+        paddingHorizontal: 16,
         borderRadius: 20,
-        minWidth: 48,
+        minWidth: 44,
         alignItems: 'center',
         backgroundColor: 'transparent', // Remove background completely
     },
@@ -310,7 +281,7 @@ export const styles = StyleSheet.create({
     infoGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 20,
+        padding: 16,
         marginHorizontal: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -322,7 +293,7 @@ export const styles = StyleSheet.create({
     },
     infoItem: {
         width: '50%',
-        paddingHorizontal: 0,
+        paddingHorizontal: 8,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',
@@ -353,7 +324,7 @@ export const styles = StyleSheet.create({
     performanceGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 20,
+        padding: 16,
         marginTop: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -365,7 +336,7 @@ export const styles = StyleSheet.create({
     },
     performanceItem: {
         width: '50%',
-        paddingHorizontal: 0,
+        paddingHorizontal: 8,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',
@@ -443,19 +414,7 @@ export const styles = StyleSheet.create({
     disabledText: {
         opacity: 0.5,
     },
-    handleContainer: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingBottom: 16,
-        paddingTop: 8,
-    },
-    handle: {
-        width: 50,
-        height: 5,
-        borderRadius: 3,
-        backgroundColor: COLORS.greyMid,
-        opacity: 0.7,
-    },
+    // Note: handleContainer and handle styles removed - now handled by BaseDrawer
     // Real-time live indicator styles
     performanceLabelContainer: {
         flexDirection: 'row',
