@@ -53,8 +53,8 @@ export const styles = StyleSheet.create({
         right: 4,
         backgroundColor: COLORS.brandPrimary,
         borderRadius: 10,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
         borderWidth: 2,
         borderColor: COLORS.background,
         shadowColor: COLORS.brandPrimary,
@@ -62,6 +62,9 @@ export const styles = StyleSheet.create({
         shadowOpacity: 0.3,
         shadowRadius: 4,
         elevation: 3,
+        minWidth: 50,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     tokenBadgeText: {
         fontSize: 7,
@@ -72,7 +75,7 @@ export const styles = StyleSheet.create({
     },
     tokenInfo: {
         flex: 1,
-        paddingRight: 16,
+        paddingRight: 12,
         justifyContent: 'center',
     },
     tokenName: {
@@ -95,8 +98,8 @@ export const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: COLORS.brandPrimary,
-        paddingHorizontal: 16,
-        paddingVertical: 10,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
         borderRadius: 14,
         shadowColor: COLORS.brandPrimary,
         shadowOffset: { width: 0, height: 3 },
@@ -186,7 +189,7 @@ export const styles = StyleSheet.create({
     },
     chartSection: {
         marginBottom: 16,
-        marginHorizontal: -24, // Extend to drawer edges
+        marginHorizontal: -16, // Reduce negative margin to prevent cutoff
     },
     chartContainer: {
         height: 290,
@@ -232,13 +235,13 @@ export const styles = StyleSheet.create({
         backgroundColor: 'transparent',
         paddingVertical: 8,
         top: 30,
-        paddingHorizontal: 24, // Add padding for proper spacing
+        paddingHorizontal: 16, // Reduce padding to prevent cutoff
     },
     timeframeButton: {
         paddingVertical: 12,
-        paddingHorizontal: 20,
+        paddingHorizontal: 16,
         borderRadius: 20,
-        minWidth: 48,
+        minWidth: 44,
         alignItems: 'center',
         backgroundColor: 'transparent', // Remove background completely
     },
@@ -278,7 +281,7 @@ export const styles = StyleSheet.create({
     infoGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 20,
+        padding: 16,
         marginHorizontal: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -290,7 +293,7 @@ export const styles = StyleSheet.create({
     },
     infoItem: {
         width: '50%',
-        paddingHorizontal: 0,
+        paddingHorizontal: 8,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',
@@ -321,7 +324,7 @@ export const styles = StyleSheet.create({
     performanceGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 20,
+        padding: 16,
         marginTop: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -333,7 +336,7 @@ export const styles = StyleSheet.create({
     },
     performanceItem: {
         width: '50%',
-        paddingHorizontal: 0,
+        paddingHorizontal: 8,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',

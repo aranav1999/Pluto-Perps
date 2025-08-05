@@ -494,7 +494,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     defaultSource={require('@/assets/images/SENDlogo.png')}
                 />
                 <View style={styles.tokenBadge}>
-                    <Text style={styles.tokenBadgeText}>
+                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
                         {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
                     </Text>
                 </View>

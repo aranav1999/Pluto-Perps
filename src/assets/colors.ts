@@ -34,7 +34,7 @@ const COLORS = {
   tabIconInactive: '#b6b6b8', // Inactive tab icon color
 
   // DarkBackground colors - Updated with cosmic-teal palette
-  background: '#0c101a', // Primary Background
+  background: 'rgba(7, 11, 20, 1)', // Primary Background
   lightBackground: '#0D1F2C', // Secondary Background
   lighterBackground: '#14303E', // Tertiary Background
   darkerBackground: '#061017', // Neutral Dark
