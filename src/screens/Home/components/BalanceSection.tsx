@@ -145,10 +145,10 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
-        // Service not ready - show grayed disabled "Transfer to Spot" button
+        // Service not ready - show grayed disabled "Transfer to Spot" button (no container)
         if (!driftServiceReady) {
             return (
-                <TouchableOpacity style={[styles.transferButton, styles.disabledButton]} disabled>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Icons.arrowRIght 
                         width={12} 
                         height={12} 
@@ -156,7 +156,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         style={styles.rotatedArrow} 
                     />
                     <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Transfer to Spot</Text>
-                </TouchableOpacity>
+                </View>
             );
         }
 
@@ -314,27 +314,42 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                             
                             {/* Perps Button */}
                             {hasDriftUserAccount && onTransferToSpot ? (
-                                <TouchableOpacity
-                                    style={[
-                                        styles.transferButton,
-                                        (!driftServiceReady || availableCollateral <= 0) && { opacity: 0.4 }
-                                    ]}
-                                    onPress={(!driftServiceReady || availableCollateral <= 0) ? undefined : onTransferToSpot}
-                                    disabled={!driftServiceReady || availableCollateral <= 0}
-                                >
-                                    <Icons.arrowRIght 
-                                        width={12} 
-                                        height={12} 
-                                        color={(!driftServiceReady || availableCollateral <= 0) ? COLORS.greyMid : "#3AC1E1"}
-                                        style={styles.rotatedArrow} 
-                                    />
-                                    <Text style={[
-                                        styles.transferButtonText,
-                                        { color: (!driftServiceReady || availableCollateral <= 0) ? COLORS.greyMid : "#3AC1E1" }
-                                    ]}>
-                                        Transfer to Spot
-                                    </Text>
-                                </TouchableOpacity>
+                                (!driftServiceReady || availableCollateral <= 0) ? (
+                                    // Disabled state - no container
+                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                        <Icons.arrowRIght 
+                                            width={12} 
+                                            height={12} 
+                                            color={COLORS.greyMid}
+                                            style={styles.rotatedArrow} 
+                                        />
+                                        <Text style={[
+                                            styles.transferButtonText,
+                                            { color: COLORS.greyMid }
+                                        ]}>
+                                            Transfer to Spot
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    // Enabled state - with container
+                                    <TouchableOpacity
+                                        style={styles.transferButton}
+                                        onPress={onTransferToSpot}
+                                    >
+                                        <Icons.arrowRIght 
+                                            width={12} 
+                                            height={12} 
+                                            color="#3AC1E1"
+                                            style={styles.rotatedArrow} 
+                                        />
+                                        <Text style={[
+                                            styles.transferButtonText,
+                                            { color: "#3AC1E1" }
+                                        ]}>
+                                            Transfer to Spot
+                                        </Text>
+                                    </TouchableOpacity>
+                                )
                             ) : (
                                 renderPerpsButton()
                             )}

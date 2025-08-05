@@ -33,6 +33,21 @@ export interface DepositFlowContext {
   currentStep?: string;
   progress?: number;        // 0-100 for progress bar
   error?: DepositFlowError;
+  
+  // Timing tracking
+  timing?: {
+    totalStartTime?: number;
+    validationTime?: number;
+    accountCheckTime?: number;
+    swapStartTime?: number;
+    swapEndTime?: number;
+    swapTotalTime?: number;
+    depositStartTime?: number;
+    depositEndTime?: number;
+    depositTotalTime?: number;
+    totalEndTime?: number;
+    totalFlowTime?: number;
+  };
 }
 
 export interface DepositParams {
@@ -115,21 +130,35 @@ export class DepositFlowManager extends EventEmitter {
    * Execute the complete deposit flow
    */
   async executeDeposit(params: DepositParams): Promise<DepositResult> {
+    const totalStartTime = performance.now();
+    console.log('🚀 DepositFlowManager: Starting deposit flow with params:', params);
+    
     try {
-      console.log('🚀 DepositFlowManager: Starting deposit flow with params:', params);
-      
       this.context = {
         amount: params.amount,
         token: params.token,
         walletAddress: params.walletAddress,
-        startTime: Date.now()
+        startTime: Date.now(),
+        timing: {
+          totalStartTime
+        }
       };
       
+      // Step 1: Validation
+      const validationStartTime = performance.now();
       await this.transition('validating', { progress: 10 });
       await this.validateInputs(params);
+      const validationTime = performance.now() - validationStartTime;
+      this.context.timing!.validationTime = validationTime;
+      console.log(`⏱️ [TIMING] Validation completed in ${validationTime.toFixed(0)}ms`);
       
+      // Step 2: Account Check
+      const accountCheckStartTime = performance.now();
       await this.transition('checking_account', { progress: 20 });
       const accountStatus = await this.checkAccountStatus();
+      const accountCheckTime = performance.now() - accountCheckStartTime;
+      this.context.timing!.accountCheckTime = accountCheckTime;
+      console.log(`⏱️ [TIMING] Account check completed in ${accountCheckTime.toFixed(0)}ms`);
       
       // ✅ FIXED: Use Holdings.tsx validation logic - NEVER auto-create accounts
       if (!accountStatus.exists) {
@@ -141,13 +170,38 @@ export class DepositFlowManager extends EventEmitter {
         await this.loadUserIntoClient();
       }
       
+      // Step 3: Swap (if needed)
       if (params.token.address !== DepositFlowManager.USDC_ADDRESS) {
+        const swapStartTime = performance.now();
+        this.context.timing!.swapStartTime = swapStartTime;
         await this.transition('swapping', { progress: 60 });
         await this.executeSwap(params);
+        const swapEndTime = performance.now();
+        const swapTotalTime = swapEndTime - swapStartTime;
+        this.context.timing!.swapEndTime = swapEndTime;
+        this.context.timing!.swapTotalTime = swapTotalTime;
+        console.log(`⏱️ [TIMING] Swap operation completed in ${swapTotalTime.toFixed(0)}ms`);
       }
       
+      // Step 4: Deposit
+      const depositStartTime = performance.now();
+      this.context.timing!.depositStartTime = depositStartTime;
       await this.transition('depositing', { progress: 80 });
       const result = await this.executeDepositTransaction();
+      const depositEndTime = performance.now();
+      const depositTotalTime = depositEndTime - depositStartTime;
+      this.context.timing!.depositEndTime = depositEndTime;
+      this.context.timing!.depositTotalTime = depositTotalTime;
+      console.log(`⏱️ [TIMING] Deposit operation completed in ${depositTotalTime.toFixed(0)}ms`);
+      
+      // Final timing calculation
+      const totalEndTime = performance.now();
+      const totalFlowTime = totalEndTime - totalStartTime;
+      this.context.timing!.totalEndTime = totalEndTime;
+      this.context.timing!.totalFlowTime = totalFlowTime;
+      
+      // Log comprehensive timing summary
+      this.logTimingSummary();
       
       await this.transition('completed', { progress: 100 });
       
@@ -160,6 +214,12 @@ export class DepositFlowManager extends EventEmitter {
       };
       
     } catch (error) {
+      const totalEndTime = performance.now();
+      const totalFlowTime = totalEndTime - totalStartTime;
+      this.context.timing!.totalEndTime = totalEndTime;
+      this.context.timing!.totalFlowTime = totalFlowTime;
+      
+      console.log(`⏱️ [TIMING] Flow failed after ${totalFlowTime.toFixed(0)}ms`);
       await this.transition('failed');
       
       if (error instanceof DepositFlowError) {
@@ -314,6 +374,7 @@ export class DepositFlowManager extends EventEmitter {
    * Execute token swap with validation
    */
   private async executeSwap(params: DepositParams): Promise<void> {
+    const swapOperationStartTime = performance.now();
     console.log(`🔄 DepositFlowManager: Swapping ${params.amount} ${params.token.symbol} to USDC...`);
     
     const usdcToken: TokenInfo = {
@@ -325,6 +386,7 @@ export class DepositFlowManager extends EventEmitter {
     };
     
     try {
+      const jupiterStartTime = performance.now();
       const swapResult = await this.withTimeout(
         () => JupiterService.executeSwap(
           params.token,
@@ -336,6 +398,9 @@ export class DepositFlowManager extends EventEmitter {
         DepositFlowManager.SWAP_TIMEOUT,
         'Token swap'
       ) as any; // Type the result as any since it comes from external service
+      
+      const jupiterTime = performance.now() - jupiterStartTime;
+      console.log(`⏱️ [TIMING] Jupiter swap execution took ${jupiterTime.toFixed(0)}ms`);
       
       // Immediate validation - fail fast if swap output unusable
       if (!swapResult.success || !swapResult.signature) {
@@ -365,9 +430,14 @@ export class DepositFlowManager extends EventEmitter {
       this.context.finalDepositAmount = finalDepositAmount;
       this.context.swapSignature = swapResult.signature;
       
+      const swapOperationTime = performance.now() - swapOperationStartTime;
       console.log(`✅ DepositFlowManager: Swap successful! Original: ${outputAmount} USDC, Final (after buffer): ${finalDepositAmount} USDC`);
+      console.log(`⏱️ [TIMING] Total swap operation (including validation) took ${swapOperationTime.toFixed(0)}ms`);
       
     } catch (error) {
+      const swapOperationTime = performance.now() - swapOperationStartTime;
+      console.log(`⏱️ [TIMING] Swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
+      
       if (error instanceof DepositFlowError) {
         throw error;
       }
@@ -409,6 +479,7 @@ export class DepositFlowManager extends EventEmitter {
    * Execute the actual deposit transaction
    */
   private async executeDepositTransaction(): Promise<{ signature: string; newBalance?: number; freeCollateral?: number }> {
+    const depositOperationStartTime = performance.now();
     console.log('💰 DepositFlowManager: Executing deposit transaction...');
     
     const depositAmount = this.context.finalDepositAmount || this.context.amount!;
@@ -423,13 +494,16 @@ export class DepositFlowManager extends EventEmitter {
     }
     
     try {
+      const driftDepositStartTime = performance.now();
       const txSig = await this.withTimeout(
-        () => this.services.driftService.deposit(depositAmount, 0, false),
+        () => this.services.driftService.deposit(depositAmount, 0, false, { useJitoBundle: true }),
         DepositFlowManager.DEFAULT_TIMEOUT,
         'Deposit transaction'
       ) as string; // Type the result as string since it's a transaction signature
       
+      const driftDepositTime = performance.now() - driftDepositStartTime;
       console.log('✅ DepositFlowManager: Deposit transaction successful:', txSig);
+      console.log(`⏱️ [TIMING] Drift deposit execution took ${driftDepositTime.toFixed(0)}ms`);
       
       // Try to get updated balance (non-blocking)
       let newBalance: number | undefined;
@@ -447,9 +521,15 @@ export class DepositFlowManager extends EventEmitter {
         console.warn('⚠️ DepositFlowManager: Could not get updated balance (non-critical):', balanceError);
       }
       
+      const depositOperationTime = performance.now() - depositOperationStartTime;
+      console.log(`⏱️ [TIMING] Total deposit operation (including balance fetch) took ${depositOperationTime.toFixed(0)}ms`);
+      
       return { signature: txSig, newBalance, freeCollateral };
       
     } catch (error) {
+      const depositOperationTime = performance.now() - depositOperationStartTime;
+      console.log(`⏱️ [TIMING] Deposit operation failed after ${depositOperationTime.toFixed(0)}ms`);
+      
       const errorMessage = error instanceof Error ? error.message : String(error);
       throw new DepositFlowError('DEPOSIT_EXECUTION_FAILED', `Deposit failed: ${errorMessage}`);
     }
@@ -484,6 +564,71 @@ export class DepositFlowManager extends EventEmitter {
    */
   public getState(): { state: DepositFlowState; context: DepositFlowContext } {
     return { state: this.state, context: { ...this.context } };
+  }
+  
+  /**
+   * Log comprehensive timing summary for the entire deposit flow
+   */
+  private logTimingSummary(): void {
+    const timing = this.context.timing;
+    if (!timing) return;
+    
+    console.log('\n📊 [TIMING SUMMARY] Deposit Flow Performance Analysis');
+    console.log('='.repeat(60));
+    
+    // Individual step timings
+    if (timing.validationTime) {
+      console.log(`⏱️ Validation: ${timing.validationTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.accountCheckTime) {
+      console.log(`⏱️ Account Check: ${timing.accountCheckTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.swapTotalTime) {
+      console.log(`⏱️ Swap Operation: ${timing.swapTotalTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.depositTotalTime) {
+      console.log(`⏱️ Deposit Operation: ${timing.depositTotalTime.toFixed(0)}ms`);
+    }
+    
+    // Total flow timing
+    if (timing.totalFlowTime) {
+      console.log(`⏱️ Total Flow Time: ${timing.totalFlowTime.toFixed(0)}ms`);
+      
+      // Calculate percentages
+      const total = timing.totalFlowTime;
+      const validationPercent = timing.validationTime ? (timing.validationTime / total * 100).toFixed(1) : '0';
+      const accountPercent = timing.accountCheckTime ? (timing.accountCheckTime / total * 100).toFixed(1) : '0';
+      const swapPercent = timing.swapTotalTime ? (timing.swapTotalTime / total * 100).toFixed(1) : '0';
+      const depositPercent = timing.depositTotalTime ? (timing.depositTotalTime / total * 100).toFixed(1) : '0';
+      
+      console.log('\n📈 [PERCENTAGE BREAKDOWN]');
+      console.log(`Validation: ${validationPercent}%`);
+      console.log(`Account Check: ${accountPercent}%`);
+      console.log(`Swap Operation: ${swapPercent}%`);
+      console.log(`Deposit Operation: ${depositPercent}%`);
+      
+      // Performance analysis
+      console.log('\n🔍 [PERFORMANCE ANALYSIS]');
+      if (timing.swapTotalTime && timing.swapTotalTime > 5000) {
+        console.log(`⚠️ Swap operation is slow (${timing.swapTotalTime.toFixed(0)}ms) - consider bundling with deposit`);
+      }
+      
+      if (timing.depositTotalTime && timing.depositTotalTime > 3000) {
+        console.log(`⚠️ Deposit operation is slow (${timing.depositTotalTime.toFixed(0)}ms) - Jito bundle may need optimization`);
+      }
+      
+      if (timing.totalFlowTime > 15000) {
+        console.log(`⚠️ Total flow time is high (${timing.totalFlowTime.toFixed(0)}ms) - consider bundling swap + deposit`);
+      } else if (timing.totalFlowTime < 5000) {
+        console.log(`✅ Excellent performance! Total flow completed in ${timing.totalFlowTime.toFixed(0)}ms`);
+      }
+    }
+    
+    console.log('='.repeat(60));
+    console.log('📊 [TIMING SUMMARY] End\n');
   }
   
   /**

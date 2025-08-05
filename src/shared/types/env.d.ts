@@ -26,4 +26,5 @@ declare module '@env' {
   export const JUPITER_ULTRA_REFERRAL_ACCOUNT: string;
   export const JUPITER_API_KEY: string;
   export const SENDSHOT_API_KEY: string;
+  export const FALLBACK_RPC: string;
 }

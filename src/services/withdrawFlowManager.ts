@@ -41,6 +41,18 @@ export interface WithdrawFlowContext {
   
   // Timing
   stepStartTime?: number;
+  timing?: {
+    totalStartTime?: number;
+    validationTime?: number;
+    withdrawalTime?: number;
+    withdrawalConfirmationTime?: number;
+    swapStartTime?: number;
+    swapEndTime?: number;
+    swapTotalTime?: number;
+    swapConfirmationTime?: number;
+    totalEndTime?: number;
+    totalFlowTime?: number;
+  };
 }
 
 export interface WithdrawParams {
@@ -203,37 +215,78 @@ export class WithdrawFlowManager extends EventEmitter {
    * Execute the complete withdrawal flow
    */
   async executeWithdraw(params: WithdrawParams): Promise<WithdrawResult> {
+    const totalStartTime = performance.now();
+    console.log('🚀 WithdrawFlowManager: Starting withdrawal flow with params:', params);
+    
     try {
-      console.log('🚀 WithdrawFlowManager: Starting withdrawal flow with params:', params);
-      
       this.context = {
         amount: params.amount,
         targetToken: params.targetToken,
         walletAddress: params.walletAddress,
         startTime: Date.now(),
-        retryCount: 0
+        retryCount: 0,
+        timing: {
+          totalStartTime
+        }
       };
       
       // Reset state
       this.operationAborted = false;
       this.clearTimeouts();
       
+      // Step 1: Validation
+      const validationStartTime = performance.now();
       await this.transition('validating', { progress: 10 });
       await this.validateInputs(params);
+      const validationTime = performance.now() - validationStartTime;
+      this.context.timing!.validationTime = validationTime;
+      console.log(`⏱️ [TIMING] Validation completed in ${validationTime.toFixed(0)}ms`);
       
+      // Step 2: Withdrawal
+      const withdrawalStartTime = performance.now();
       await this.transition('withdrawing_usdc', { progress: 20 });
       const withdrawResult = await this.executeWithdrawal();
+      const withdrawalTime = performance.now() - withdrawalStartTime;
+      this.context.timing!.withdrawalTime = withdrawalTime;
+      console.log(`⏱️ [TIMING] Withdrawal execution completed in ${withdrawalTime.toFixed(0)}ms`);
       
+      // Step 3: Withdrawal Confirmation
+      const withdrawalConfirmationStartTime = performance.now();
       await this.transition('confirming_withdraw', { progress: 40 });
       await this.confirmWithdrawal(withdrawResult.signature);
+      const withdrawalConfirmationTime = performance.now() - withdrawalConfirmationStartTime;
+      this.context.timing!.withdrawalConfirmationTime = withdrawalConfirmationTime;
+      console.log(`⏱️ [TIMING] Withdrawal confirmation completed in ${withdrawalConfirmationTime.toFixed(0)}ms`);
       
+      // Step 4: Swap (if needed)
       if (this.needsTokenSwap()) {
+        const swapStartTime = performance.now();
+        this.context.timing!.swapStartTime = swapStartTime;
         await this.transition('swapping_token', { progress: 60 });
         const swapResult = await this.executeTokenSwap();
+        const swapEndTime = performance.now();
+        const swapTotalTime = swapEndTime - swapStartTime;
+        this.context.timing!.swapEndTime = swapEndTime;
+        this.context.timing!.swapTotalTime = swapTotalTime;
+        console.log(`⏱️ [TIMING] Swap operation completed in ${swapTotalTime.toFixed(0)}ms`);
         
+        // Step 5: Swap Confirmation
+        const swapConfirmationStartTime = performance.now();
         await this.transition('confirming_swap', { progress: 80 });
         await this.confirmSwap(swapResult.signature);
+        const swapConfirmationTime = performance.now() - swapConfirmationStartTime;
+        this.context.timing!.swapConfirmationTime = swapConfirmationTime;
+        console.log(`⏱️ [TIMING] Swap confirmation completed in ${swapConfirmationTime.toFixed(0)}ms`);
       }
+      
+      // Final timing calculation
+      const totalEndTime = performance.now();
+      const totalFlowTime = totalEndTime - totalStartTime;
+      this.context.timing!.totalEndTime = totalEndTime;
+      this.context.timing!.totalFlowTime = totalFlowTime;
+      
+      // Log comprehensive timing summary
+      this.logTimingSummary();
       
       await this.transition('completed', { progress: 100 });
       
@@ -246,6 +299,12 @@ export class WithdrawFlowManager extends EventEmitter {
       };
       
     } catch (error) {
+      const totalEndTime = performance.now();
+      const totalFlowTime = totalEndTime - totalStartTime;
+      this.context.timing!.totalEndTime = totalEndTime;
+      this.context.timing!.totalFlowTime = totalFlowTime;
+      
+      console.log(`⏱️ [TIMING] Flow failed after ${totalFlowTime.toFixed(0)}ms`);
       return await this.handleError(error);
     } finally {
       this.clearTimeouts();
@@ -364,23 +423,33 @@ export class WithdrawFlowManager extends EventEmitter {
    * Execute USDC withdrawal from Perps
    */
   private async executeWithdrawal(): Promise<{ signature: string; amount: number }> {
+    const withdrawalOperationStartTime = performance.now();
     console.log('💸 WithdrawFlowManager: Executing USDC withdrawal from Perps...');
     
     const withdrawAmount = this.context.usdcWithdrawnAmount!;
     
     try {
+      const driftWithdrawStartTime = performance.now();
       const signature = await this.withTimeout(
-        () => this.services.driftService.withdraw(withdrawAmount, 0, false),
+        () => this.services.driftService.withdraw(withdrawAmount, 0, false, { useJitoBundle: true }),
         WithdrawFlowManager.TIMEOUTS.WITHDRAWAL,
         'USDC withdrawal'
       );
+      const driftWithdrawTime = performance.now() - driftWithdrawStartTime;
+      console.log(`⏱️ [TIMING] Drift withdrawal execution took ${driftWithdrawTime.toFixed(0)}ms`);
       
       this.context.withdrawSignature = signature;
       
+      const withdrawalOperationTime = performance.now() - withdrawalOperationStartTime;
       console.log('✅ WithdrawFlowManager: USDC withdrawal successful:', signature);
+      console.log(`⏱️ [TIMING] Total withdrawal operation took ${withdrawalOperationTime.toFixed(0)}ms`);
+      
       return { signature, amount: withdrawAmount };
       
     } catch (error) {
+      const withdrawalOperationTime = performance.now() - withdrawalOperationStartTime;
+      console.log(`⏱️ [TIMING] Withdrawal operation failed after ${withdrawalOperationTime.toFixed(0)}ms`);
+      
       const errorMessage = error instanceof Error ? error.message : String(error);
       throw new WithdrawFlowError('WITHDRAWAL_FAILED', `Withdrawal failed: ${errorMessage}`, errorMessage, true);
     }
@@ -418,6 +487,7 @@ export class WithdrawFlowManager extends EventEmitter {
    * Execute token swap from USDC to target token
    */
   private async executeTokenSwap(): Promise<{ signature: string; outputAmount: number }> {
+    const swapOperationStartTime = performance.now();
     console.log(`🔄 WithdrawFlowManager: Swapping USDC to ${this.context.targetToken?.symbol}...`);
     
     const usdcToken: TokenInfo = {
@@ -429,6 +499,7 @@ export class WithdrawFlowManager extends EventEmitter {
     };
     
     try {
+      const jupiterStartTime = performance.now();
       const swapResult = await this.withTimeout(
         () => JupiterService.executeSwap(
           usdcToken,
@@ -440,6 +511,8 @@ export class WithdrawFlowManager extends EventEmitter {
         WithdrawFlowManager.TIMEOUTS.SWAP,
         'Token swap'
       );
+      const jupiterTime = performance.now() - jupiterStartTime;
+      console.log(`⏱️ [TIMING] Jupiter swap execution took ${jupiterTime.toFixed(0)}ms`);
       
       if (!swapResult.success || !swapResult.signature) {
         const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Swap failed');
@@ -451,11 +524,16 @@ export class WithdrawFlowManager extends EventEmitter {
       this.context.swapSignature = swapResult.signature;
       this.context.finalTokenAmount = outputAmount;
       
+      const swapOperationTime = performance.now() - swapOperationStartTime;
       console.log(`✅ WithdrawFlowManager: Swap successful! Received ${outputAmount} ${this.context.targetToken?.symbol}`);
+      console.log(`⏱️ [TIMING] Total swap operation (including validation) took ${swapOperationTime.toFixed(0)}ms`);
       
       return { signature: swapResult.signature, outputAmount };
       
     } catch (error) {
+      const swapOperationTime = performance.now() - swapOperationStartTime;
+      console.log(`⏱️ [TIMING] Swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
+      
       if (error instanceof WithdrawFlowError) throw error;
       
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -614,6 +692,77 @@ export class WithdrawFlowManager extends EventEmitter {
   /**
    * Cleanup resources
    */
+  /**
+   * Log comprehensive timing summary for the entire withdrawal flow
+   */
+  private logTimingSummary(): void {
+    const timing = this.context.timing;
+    if (!timing) return;
+    
+    console.log('\n📊 [TIMING SUMMARY] Withdrawal Flow Performance Analysis');
+    console.log('='.repeat(60));
+    
+    // Individual step timings
+    if (timing.validationTime) {
+      console.log(`⏱️ Validation: ${timing.validationTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.withdrawalTime) {
+      console.log(`⏱️ Withdrawal Execution: ${timing.withdrawalTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.withdrawalConfirmationTime) {
+      console.log(`⏱️ Withdrawal Confirmation: ${timing.withdrawalConfirmationTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.swapTotalTime) {
+      console.log(`⏱️ Swap Operation: ${timing.swapTotalTime.toFixed(0)}ms`);
+    }
+    
+    if (timing.swapConfirmationTime) {
+      console.log(`⏱️ Swap Confirmation: ${timing.swapConfirmationTime.toFixed(0)}ms`);
+    }
+    
+    // Total flow timing
+    if (timing.totalFlowTime) {
+      console.log(`⏱️ Total Flow Time: ${timing.totalFlowTime.toFixed(0)}ms`);
+      
+      // Calculate percentages
+      const total = timing.totalFlowTime;
+      const validationPercent = timing.validationTime ? (timing.validationTime / total * 100).toFixed(1) : '0';
+      const withdrawalPercent = timing.withdrawalTime ? (timing.withdrawalTime / total * 100).toFixed(1) : '0';
+      const withdrawalConfirmationPercent = timing.withdrawalConfirmationTime ? (timing.withdrawalConfirmationTime / total * 100).toFixed(1) : '0';
+      const swapPercent = timing.swapTotalTime ? (timing.swapTotalTime / total * 100).toFixed(1) : '0';
+      const swapConfirmationPercent = timing.swapConfirmationTime ? (timing.swapConfirmationTime / total * 100).toFixed(1) : '0';
+      
+      console.log('\n📈 [PERCENTAGE BREAKDOWN]');
+      console.log(`Validation: ${validationPercent}%`);
+      console.log(`Withdrawal Execution: ${withdrawalPercent}%`);
+      console.log(`Withdrawal Confirmation: ${withdrawalConfirmationPercent}%`);
+      console.log(`Swap Operation: ${swapPercent}%`);
+      console.log(`Swap Confirmation: ${swapConfirmationPercent}%`);
+      
+      // Performance analysis
+      console.log('\n🔍 [PERFORMANCE ANALYSIS]');
+      if (timing.withdrawalTime && timing.withdrawalTime > 3000) {
+        console.log(`⚠️ Withdrawal execution is slow (${timing.withdrawalTime.toFixed(0)}ms) - Jito bundle may need optimization`);
+      }
+      
+      if (timing.swapTotalTime && timing.swapTotalTime > 5000) {
+        console.log(`⚠️ Swap operation is slow (${timing.swapTotalTime.toFixed(0)}ms) - consider bundling with withdrawal`);
+      }
+      
+      if (timing.totalFlowTime > 20000) {
+        console.log(`⚠️ Total flow time is high (${timing.totalFlowTime.toFixed(0)}ms) - consider bundling withdrawal + swap`);
+      } else if (timing.totalFlowTime < 8000) {
+        console.log(`✅ Excellent performance! Total flow completed in ${timing.totalFlowTime.toFixed(0)}ms`);
+      }
+    }
+    
+    console.log('='.repeat(60));
+    console.log('📊 [TIMING SUMMARY] End\n');
+  }
+  
   cleanup(): void {
     this.clearTimeouts();
     this.removeAllListeners();

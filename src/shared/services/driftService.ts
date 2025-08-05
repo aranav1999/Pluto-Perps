@@ -41,6 +41,7 @@ import {
 import axios from 'axios';
 import {DriftMarket} from '../types/drift';
 import {TransactionService} from '@/modules/wallet-providers/services/transaction/transactionService';
+import {TransactionRouter} from './transactions/methods/transactionRouter';
 import {StandardWallet} from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
 
@@ -494,30 +495,52 @@ export class DriftService {
   }
 
   /**
-   * Helper method to sign and send transactions using the existing TransactionService
+   * Helper method to sign and send transactions using the enhanced TransactionRouter
    */
   private async signAndSendTransaction(
     instructions: TransactionInstruction[],
+    options?: {
+      useJitoBundle?: boolean;
+      operationType?: 'deposit' | 'withdraw' | 'swap' | 'trade';
+    }
   ): Promise<string> {
+    const transactionServiceStart = performance.now();
+    console.log(`📤 [TRANSACTION ROUTER] Starting with ${instructions.length} instructions...`);
+    
     if (!this.standardWallet) {
       throw new Error('StandardWallet not provided to DriftService');
     }
 
+
+
     try {
-      console.log('🔄 Signing and sending transaction with', instructions.length, 'instructions...');
+      const transactionCallStart = performance.now();
+      console.log('🚦 [TRANSACTION ROUTER] Calling TransactionRouter.routeTransaction...');
       
-      const signature = await TransactionService.signAndSendTransaction(
-        {
-          type: 'instructions',
-          instructions,
-          feePayer: this.wallet.publicKey,
-        },
-        this.standardWallet,
-        {
-          connection: this.connection,
-          confirmTransaction: true,
-        },
-      );
+      // Get recommended options based on operation type
+      const recommendedOptions = options?.operationType 
+        ? TransactionRouter.getRecommendedOptions(options.operationType)
+        : { useJitoBundle: false, fallbackToStandard: true, confirmTransaction: false };
+      
+      // Override with user preferences
+      const finalOptions = {
+        ...recommendedOptions,
+        useJitoBundle: options?.useJitoBundle ?? recommendedOptions.useJitoBundle,
+        onStatusUpdate: (status: string) => console.log(`🔄 [TRANSACTION STATUS] ${status}`)
+      };
+
+      console.log('🎯 [TRANSACTION ROUTER] Using options:', finalOptions);
+      
+      const signature = await TransactionRouter.routeTransaction({
+        instructions,
+        feePayer: this.wallet.publicKey,
+        walletProvider: this.standardWallet,
+        connection: this.connection,
+        options: finalOptions
+      });
+      
+      const transactionCallTime = performance.now() - transactionCallStart;
+      console.log(`⏱️ [TRANSACTION SERVICE] TransactionService call took ${transactionCallTime.toFixed(0)}ms`);
 
       // ✅ CRITICAL FIX: Validate signature response to prevent "data" access errors
       if (!signature) {
@@ -525,19 +548,23 @@ export class DriftService {
       }
       
       if (typeof signature !== 'string') {
-        console.warn('⚠️ Unexpected signature type:', typeof signature, signature);
+        console.warn('⚠️ [TRANSACTION SERVICE] Unexpected signature type:', typeof signature, signature);
         // Try to extract signature from object response
         if (signature && typeof signature === 'object' && (signature as any).signature) {
-          console.log('✅ Extracted signature from object response:', (signature as any).signature);
+          console.log('✅ [TRANSACTION SERVICE] Extracted signature from object response:', (signature as any).signature);
+          const totalTransactionTime = performance.now() - transactionServiceStart;
+          console.log(`⏱️ [TRANSACTION SERVICE COMPLETE] Total transaction time: ${totalTransactionTime.toFixed(0)}ms`);
           return (signature as any).signature;
         }
         throw new Error('Invalid signature format returned from TransactionService');
       }
 
-      console.log('✅ Transaction signed and sent successfully:', signature);
+      const totalTransactionTime = performance.now() - transactionServiceStart;
+      console.log(`✅ [TRANSACTION SERVICE COMPLETE] Transaction signed and sent successfully in ${totalTransactionTime.toFixed(0)}ms, signature: ${signature}`);
       return signature;
     } catch (error) {
-      console.error('❌ Error signing and sending transaction:', error);
+      const totalTransactionTime = performance.now() - transactionServiceStart;
+      console.error(`❌ [TRANSACTION SERVICE ERROR] Transaction failed after ${totalTransactionTime.toFixed(0)}ms:`, error);
       
       // ✅ ENHANCED ERROR HANDLING: Provide more context about the error
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -1155,40 +1182,64 @@ export class DriftService {
     amount: number,
     spotMarketIndex: number,
     isSol: boolean = false,
+    options?: {
+      useJitoBundle?: boolean;
+    }
   ): Promise<string> {
+    const depositStartTime = performance.now();
+    console.log(`💰 [DEPOSIT START] Amount: ${amount}, Market: ${spotMarketIndex}, SOL: ${isSol}, Time: ${new Date().toISOString()}`);
+    
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // ✅ SIMPLIFIED ACCOUNT VERIFICATION: Only verify account exists and is loaded
-    console.log('🔍 Verifying user account is ready for deposit...');
+    // ⏱️ STEP 1: Account Verification
+    const accountVerificationStart = performance.now();
+    console.log('🔍 [STEP 1] Starting account verification...');
     
     const currentSubAccount = this.driftClient.activeSubAccountId;
     const hasUserInMap = this.driftClient.hasUser(currentSubAccount);
+    console.log(`📍 [VERIFICATION] SubAccount: ${currentSubAccount}, InMap: ${hasUserInMap}`);
     
     if (!hasUserInMap) {
-      // Try to check if account exists and load it if needed
+      // Account existence check (expensive operation)
+      const accountCheckStart = performance.now();
+      console.log('🔍 [VERIFICATION] Account not in map, checking existence...');
+      
       try {
         const accountExists = await this.hasUserAccount();
+        const accountCheckTime = performance.now() - accountCheckStart;
+        console.log(`⏱️ [VERIFICATION] hasUserAccount() took ${accountCheckTime.toFixed(0)}ms, exists: ${accountExists}`);
+        
         if (!accountExists) {
           throw new Error('No trading account found. Please create a trading account first by tapping "Create Account" in the Open Positions tab.');
         }
         
-        // Account exists but not loaded - try to load it
-        console.log('🔄 Loading existing account into DriftClient...');
+        // Account loading (potentially expensive)
+        const loadingStart = performance.now();
+        console.log('🔄 [VERIFICATION] Loading existing account into DriftClient...');
         const addUserSuccess = await this.driftClient.addUser(currentSubAccount);
+        const loadingTime = performance.now() - loadingStart;
+        console.log(`⏱️ [VERIFICATION] addUser() took ${loadingTime.toFixed(0)}ms, success: ${addUserSuccess}`);
+        
         if (!addUserSuccess) {
           throw new Error('Failed to load existing account. Please try again or create a new account.');
         }
-        console.log('✅ Existing account loaded successfully');
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        console.error('❌ Account verification failed:', errorMessage);
+        console.error('❌ [VERIFICATION] Account verification failed:', errorMessage);
         throw new Error(errorMessage);
       }
+    } else {
+      console.log('✅ [VERIFICATION] Account already loaded in DriftClient');
     }
 
-    console.log('✅ User account ready for deposit');
+    const accountVerificationTime = performance.now() - accountVerificationStart;
+    console.log(`⏱️ [STEP 1 COMPLETE] Account verification took ${accountVerificationTime.toFixed(0)}ms`);
+    
+    // ⏱️ STEP 2: Market Data Retrieval
+    const marketDataStart = performance.now();
+    console.log('🏪 [STEP 2] Getting spot market data...');
     
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
@@ -1196,15 +1247,31 @@ export class DriftService {
     }
 
     const amountBN = new BN(amount * 10 ** spotMarket.decimals);
+    const marketDataTime = performance.now() - marketDataStart;
+    console.log(`⏱️ [STEP 2 COMPLETE] Market data retrieval took ${marketDataTime.toFixed(0)}ms`);
 
     if (isSol) {
+      // ⏱️ STEP 3A: SOL Instruction Preparation
+      const solInstructionStart = performance.now();
+      console.log('🔄 [STEP 3A] Preparing SOL deposit instructions...');
+      
       const instructions: TransactionInstruction[] = [];
+      
+      // Get WSOL ATA
+      const ataStart = performance.now();
       const wsolAta = await getAssociatedTokenAddress(
         NATIVE_MINT,
         this.wallet.publicKey,
       );
+      const ataTime = performance.now() - ataStart;
+      console.log(`⏱️ [SOL] getAssociatedTokenAddress took ${ataTime.toFixed(0)}ms`);
 
+      // Check account info
+      const accountInfoStart = performance.now();
       const accountInfo = await this.connection.getAccountInfo(wsolAta);
+      const accountInfoTime = performance.now() - accountInfoStart;
+      console.log(`⏱️ [SOL] getAccountInfo took ${accountInfoTime.toFixed(0)}ms, exists: ${!!accountInfo}`);
+      
       if (!accountInfo) {
         instructions.push(
           createAssociatedTokenAccountInstruction(
@@ -1214,6 +1281,7 @@ export class DriftService {
             NATIVE_MINT,
           ),
         );
+        console.log('📝 [SOL] Added createAssociatedTokenAccount instruction');
       }
 
       instructions.push(
@@ -1224,43 +1292,80 @@ export class DriftService {
         }),
       );
       instructions.push(createSyncNativeInstruction(wsolAta));
+      console.log('📝 [SOL] Added transfer and sync instructions');
 
+      // Get deposit instructions from Drift
+      const driftInstructionStart = performance.now();
       const depositInstructions = await this.driftClient.getDepositTxnIx(
         amountBN,
         spotMarketIndex,
         wsolAta,
       );
+      const driftInstructionTime = performance.now() - driftInstructionStart;
+      console.log(`⏱️ [SOL] getDepositTxnIx took ${driftInstructionTime.toFixed(0)}ms, instructions: ${depositInstructions.length}`);
 
       instructions.push(...depositInstructions);
+      
+      const solInstructionTime = performance.now() - solInstructionStart;
+      console.log(`⏱️ [STEP 3A COMPLETE] SOL instruction preparation took ${solInstructionTime.toFixed(0)}ms, total instructions: ${instructions.length}`);
 
-      return await this.signAndSendTransaction(instructions);
+      // ⏱️ STEP 4A: Transaction Signing & Sending
+      const transactionStart = performance.now();
+      console.log('📤 [STEP 4A] Signing and sending SOL deposit transaction...');
+      
+      const txSig = await this.signAndSendTransaction(instructions, {
+        useJitoBundle: options?.useJitoBundle,
+        operationType: 'deposit'
+      });
+      const transactionTime = performance.now() - transactionStart;
+      
+      const totalTime = performance.now() - depositStartTime;
+      console.log(`⏱️ [STEP 4A COMPLETE] Transaction took ${transactionTime.toFixed(0)}ms`);
+      console.log(`✅ [DEPOSIT COMPLETE] SOL deposit finished in ${totalTime.toFixed(0)}ms, txSig: ${txSig}`);
+      
+      return txSig;
     } else {
+      // ⏱️ STEP 3B: Token Instruction Preparation
+      const tokenInstructionStart = performance.now();
+      console.log('🔄 [STEP 3B] Preparing token deposit instructions...');
+      
+      // Get user token account
+      const ataStart = performance.now();
       const userTokenAccount = await getAssociatedTokenAddress(
         spotMarket.mint,
         this.wallet.publicKey,
       );
+      const ataTime = performance.now() - ataStart;
+      console.log(`⏱️ [TOKEN] getAssociatedTokenAddress took ${ataTime.toFixed(0)}ms`);
 
-      console.log({
-        userTokenAccount,
-        amountBN: amountBN.toString(),
-        spotMarketIndex,
-        mint: spotMarket.mint.toBase58(),
-      });
-
-      // Get the instructions for deposit
+      // Get deposit instructions from Drift
+      const driftInstructionStart = performance.now();
       const instructions = await this.driftClient.getDepositTxnIx(
         amountBN,
         spotMarketIndex,
         userTokenAccount,
       );
+      const driftInstructionTime = performance.now() - driftInstructionStart;
+      console.log(`⏱️ [TOKEN] getDepositTxnIx took ${driftInstructionTime.toFixed(0)}ms, instructions: ${instructions.length}`);
+      
+      const tokenInstructionTime = performance.now() - tokenInstructionStart;
+      console.log(`⏱️ [STEP 3B COMPLETE] Token instruction preparation took ${tokenInstructionTime.toFixed(0)}ms`);
 
-      // Use TransactionService to sign and send
-      const txSig = await this.signAndSendTransaction(instructions);
+      // ⏱️ STEP 4B: Transaction Signing & Sending
+      const transactionStart = performance.now();
+      console.log('📤 [STEP 4B] Signing and sending token deposit transaction...');
+      
+      const txSig = await this.signAndSendTransaction(instructions, {
+        useJitoBundle: options?.useJitoBundle,
+        operationType: 'deposit'
+      });
+      const transactionTime = performance.now() - transactionStart;
+      
+      const totalTime = performance.now() - depositStartTime;
+      console.log(`⏱️ [STEP 4B COMPLETE] Transaction took ${transactionTime.toFixed(0)}ms`);
+      console.log(`✅ [DEPOSIT COMPLETE] Token deposit finished in ${totalTime.toFixed(0)}ms, txSig: ${txSig}`);
 
-      console.log(`✅ Perp deposit completed: ${amount}, txSig: ${txSig}`);
-
-      // ✅ Signal that a perp operation completed to trigger balance refresh
-      // This will be handled by the application layer to refresh portfolio balances
+      // Signal that a perp operation completed to trigger balance refresh
       this.onPerpOperationCompleted?.('deposit', amount, txSig);
 
       return txSig;
@@ -1271,6 +1376,9 @@ export class DriftService {
     amount: number,
     spotMarketIndex: number,
     isSol: boolean = false,
+    options?: {
+      useJitoBundle?: boolean;
+    }
   ): Promise<string> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -1319,7 +1427,10 @@ export class DriftService {
         ),
       );
 
-      return await this.signAndSendTransaction(instructions);
+      return await this.signAndSendTransaction(instructions, {
+        useJitoBundle: options?.useJitoBundle,
+        operationType: 'withdraw'
+      });
     } else {
       const userTokenAccount = await getAssociatedTokenAddress(
         spotMarket.mint,
@@ -1334,7 +1445,10 @@ export class DriftService {
       );
 
       // Use TransactionService to sign and send
-      const txSig = await this.signAndSendTransaction([instruction]);
+      const txSig = await this.signAndSendTransaction([instruction], {
+        useJitoBundle: options?.useJitoBundle,
+        operationType: 'withdraw'
+      });
 
       console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
 

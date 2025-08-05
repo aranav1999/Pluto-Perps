@@ -18,10 +18,10 @@ export const ENDPOINTS = {
     swap: SERVER_URL + '/api/jupiter/swap',
     // Ultra API endpoints
     ultra: {
-      order: 'https://lite-api.jup.ag/ultra/v1/order',
-      execute: 'https://lite-api.jup.ag/ultra/v1/execute',
-      balances: 'https://lite-api.jup.ag/ultra/v1/balances',
-      shield: 'https://lite-api.jup.ag/ultra/v1/shield',
+      order: 'https://api.jup.ag/ultra/v1/order',
+      execute: 'https://api.jup.ag/ultra/v1/execute',
+      balances: 'https://api.jup.ag/ultra/v1/balances',
+      shield: 'https://api.jup.ag/ultra/v1/shield',
     },
     // Token and price endpoints
     tokens: 'https://api.jup.ag/tokens/v1',
