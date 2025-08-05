@@ -109,10 +109,10 @@ export const useDrawerAnimations = ({
         animateIn();
       }, 50);
       return () => clearTimeout(timer);
-    } else {
-      resetAnimations();
     }
-  }, [visible, animateIn, resetAnimations]);
+    // Don't reset animations when visible becomes false
+    // Let the modal disappear naturally with current animation state
+  }, [visible, animateIn]);
 
   return {
     animationState: {

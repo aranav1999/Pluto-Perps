@@ -50,10 +50,8 @@ export const useDrawerGestures = ({
         velocityY > DRAWER_CONFIG.VELOCITY_THRESHOLD;
 
       if (shouldClose) {
-        // Close the drawer with animation
-        animateOut().then(() => {
-          onClose();
-        });
+        // Close immediately like the close button (no animation)
+        onClose();
       } else {
         // Spring back to original position
         Animated.spring(dragY, {
@@ -68,10 +66,9 @@ export const useDrawerGestures = ({
   const handleBackdropPress = useCallback(() => {
     if (!allowBackdropClose) return;
 
-    animateOut().then(() => {
-      onClose();
-    });
-  }, [allowBackdropClose, animateOut, onClose]);
+    // Close immediately like the close button (no animation)
+    onClose();
+  }, [allowBackdropClose, onClose]);
 
   return {
     gestureHandlers: {

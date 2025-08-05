@@ -8,7 +8,7 @@
  * - Configurable content slots
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Modal,
     View,
@@ -103,6 +103,15 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
         visible,
         enabled: avoidKeyboard,
     });
+
+    // Reset animations when component unmounts
+    useEffect(() => {
+        return () => {
+            if (!visible) {
+                resetAnimations();
+            }
+        };
+    }, [visible, resetAnimations]);
 
     // Calculate transforms
     const containerTransform = [
