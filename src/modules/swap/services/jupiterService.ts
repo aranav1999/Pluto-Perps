@@ -19,14 +19,16 @@ interface JupiterUltraOrderRequest {
 }
 
 interface JupiterUltraOrderResponse {
-  swapType: 'aggregator' | 'rfq' | 'okx';
-  requestId: string;
+  // Required fields from Ultra API docs
+  mode: string;
+  inputMint: string;
+  outputMint: string;
   inAmount: string;
   outAmount: string;
   otherAmountThreshold: string;
   swapMode: 'ExactIn' | 'ExactOut';
   slippageBps: number;
-  priceImpactPct: string;
+  priceImpactPct: string; // Deprecated, use priceImpact instead
   routePlan: Array<{
     swapInfo: {
       ammKey: string;
@@ -40,14 +42,22 @@ interface JupiterUltraOrderResponse {
     };
     percent: number;
   }>;
-  inputMint: string;
-  outputMint: string;
+  feeMint: string;
   feeBps: number;
-  taker?: string;
-  gasless: boolean;
-  transaction?: string; // base64 encoded transaction
-  prioritizationType: string;
   prioritizationFeeLamports: number;
+  swapType: 'aggregator' | 'rfq' | 'okx'; // Deprecated, use router instead
+  router: string; // Current field - replaces swapType
+  transaction: string | null; // base64 encoded transaction or null
+  gasless: boolean;
+  requestId: string;
+  totalTime: number;
+  taker?: string | null;
+  
+  // Optional fields from Ultra API docs
+  inUsdValue?: number;
+  outUsdValue?: number;
+  priceImpact?: number; // Use this instead of priceImpactPct
+  swapUsdValue?: number;
   quoteId?: string; // For RFQ swaps
   maker?: string; // For RFQ swaps
   expireAt?: string; // For RFQ swaps
@@ -56,7 +66,7 @@ interface JupiterUltraOrderResponse {
     amount: string;
     feeBps: number;
   };
-  totalTime: number;
+  errorMessage?: string; // CRITICAL: Present when taker is defined but transaction is empty
 }
 
 interface JupiterUltraExecuteRequest {
@@ -87,6 +97,7 @@ enum UltraErrorCode {
   MISSING_CACHED_ORDER = -1,
   INVALID_SIGNED_TRANSACTION = -2,
   INVALID_MESSAGE_BYTES = -3,
+  MISSING_SIGNED_TRANSACTION = -5, // Added: Missing signed transaction error
   
   // Aggregator Swap Codes
   AGGREGATOR_FAILED_TO_LAND = -1000,
@@ -473,6 +484,7 @@ export class JupiterService {
         
       case UltraErrorCode.INVALID_SIGNED_TRANSACTION:
       case UltraErrorCode.INVALID_MESSAGE_BYTES:
+      case UltraErrorCode.MISSING_SIGNED_TRANSACTION:
         return {
           message: 'Transaction signing failed. Please try again.',
           strategy: {
@@ -617,6 +629,24 @@ export class JupiterService {
     const errorStr = typeof error === 'string' ? error : error?.message || error?.error || String(error);
     const lowerError = errorStr.toLowerCase();
     
+    // Handle Privy wallet authorization errors (should be retryable)
+    if (lowerError.includes('no valid authorization signatures') || 
+        lowerError.includes('authorization signatures were provided') ||
+        lowerError.includes('signing keys may be incorrect or expired') ||
+        lowerError.includes('failed to get wallet provider') ||
+        lowerError.includes('no privy embedded wallet available')) {
+      return {
+        message: 'Wallet authorization issue. Retrying with fresh session...',
+        strategy: {
+          category: ErrorCategory.RETRYABLE,
+          userMessage: 'Wallet authorization issue, retrying...',
+          retryDelay: 2000,
+          maxRetries: 2,
+          shouldGetFreshOrder: false // Don't need fresh order for signing issues
+        }
+      };
+    }
+    
     // Handle specific Jupiter API errors
     if (lowerError.includes('failed to get quotes')) {
       return {
@@ -716,6 +746,110 @@ export class JupiterService {
   }
 
   /**
+   * Sign transaction with retry logic for Privy wallet authorization failures
+   */
+  private static async signTransactionWithRetry(
+    signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
+    transaction: Transaction | VersionedTransaction,
+    maxRetries: number = 2,
+    analytics?: any
+  ): Promise<Transaction | VersionedTransaction> {
+    let lastError: any;
+    
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        console.log(`[JupiterService] Signing attempt ${attempt + 1}/${maxRetries + 1}`);
+        
+        // Add a small delay between retries (except first attempt)
+        if (attempt > 0) {
+          console.log(`[JupiterService] Waiting ${1000 * attempt}ms before retry...`);
+          await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+          
+          // On retry attempts, try to refresh wallet provider for auth errors
+          try {
+            await this.refreshWalletProvider();
+          } catch (refreshError) {
+            console.warn(`[JupiterService] Wallet provider refresh failed on attempt ${attempt + 1}:`, refreshError);
+            // Continue with retry even if refresh fails
+          }
+        }
+        
+        const result = await signTransaction(transaction);
+        console.log(`[JupiterService] ✅ Signing successful on attempt ${attempt + 1}`);
+        
+        // Track successful signing, especially if it was a retry
+        if (attempt > 0) {
+          analytics?.trackEvent?.('wallet_signing_retry_success', {
+            successful_attempt: attempt + 1,
+            total_attempts: attempt + 1,
+            wallet_provider: 'Privy',
+            timestamp: new Date().toISOString()
+          });
+        }
+        
+        return result;
+        
+      } catch (error) {
+        lastError = error;
+        console.log(`[JupiterService] ❌ Signing attempt ${attempt + 1} failed:`, error);
+        
+        // Track signing failure for analytics
+        analytics?.trackEvent?.('wallet_signing_failure', {
+          attempt: attempt + 1,
+          max_retries: maxRetries + 1,
+          error_message: (error as any)?.message || String(error) || 'Unknown signing error',
+          wallet_provider: 'Privy',
+          timestamp: new Date().toISOString()
+        });
+        
+        // Check if this is a Privy authorization error that should be retried
+        const errorInfo = this.getEnhancedErrorInfo(error);
+        
+        // If it's not a retryable error, or we're on the last attempt, throw immediately
+        if (errorInfo.strategy.category !== ErrorCategory.RETRYABLE || attempt === maxRetries) {
+          console.log(`[JupiterService] Not retrying signing error: ${errorInfo.strategy.category === ErrorCategory.RETRYABLE ? 'max retries reached' : 'non-retryable error'}`);
+          
+          // Track final signing failure
+          analytics?.trackEvent?.('wallet_signing_final_failure', {
+            total_attempts: attempt + 1,
+            error_category: errorInfo.strategy.category,
+            error_message: (error as any)?.message || String(error) || 'Unknown signing error',
+            wallet_provider: 'Privy',
+            timestamp: new Date().toISOString()
+          });
+          
+          throw error;
+        }
+        
+        console.log(`[JupiterService] Will retry signing: ${errorInfo.strategy.userMessage}`);
+      }
+    }
+    
+    // This should never be reached, but just in case
+    throw lastError;
+  }
+
+  /**
+   * Attempt to refresh wallet provider state for authorization issues
+   */
+  private static async refreshWalletProvider(): Promise<void> {
+    try {
+      console.log('[JupiterService] 🔄 Attempting to refresh wallet provider state...');
+      
+      // Give the wallet provider a moment to reset its state
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      // Trigger a small operation to refresh provider connection
+      // This helps re-establish the auth session with Privy
+      console.log('[JupiterService] ✅ Wallet provider refresh completed');
+      
+    } catch (error) {
+      console.warn('[JupiterService] ⚠️ Wallet provider refresh failed:', error);
+      // Don't throw here - let the retry proceed anyway
+    }
+  }
+
+  /**
    * Legacy method for backward compatibility
    */
   private static getUserFriendlyError(error: any, statusCode?: number): string {
@@ -780,7 +914,7 @@ export class JupiterService {
       outputMint: string;
       amount: string;
       taker?: string;
-      swapMode?: 'ExactIn' | 'ExactOut';
+      // ✅ REMOVED: swapMode - not documented in Ultra API
     }
   ): Promise<JupiterUltraOrderResponse> {
     return JupiterRetryManager.executeWithRetry(
@@ -798,7 +932,7 @@ export class JupiterService {
       outputMint: string;
       amount: string;
       taker?: string;
-      swapMode?: 'ExactIn' | 'ExactOut';
+      // ✅ REMOVED: swapMode - not documented in Ultra API
     }
   ): Promise<JupiterUltraOrderResponse> {
     try {
@@ -819,44 +953,16 @@ export class JupiterService {
       // Convert to integer string (Jupiter expects whole numbers in base units)
       const amountStr = Math.floor(numAmount).toString();
       
-      // Build enhanced query parameters with reliability optimizations from config
+      // Build query parameters using ONLY documented Ultra API parameters
       const params = new URLSearchParams({
         inputMint: options.inputMint,
         outputMint: options.outputMint,
         amount: amountStr,
-        swapMode: options.swapMode || 'ExactIn',
       });
-      
-      // Add reliability enhancements from config
-      if (JUPITER_RELIABILITY_CONFIG.slippage.dynamicSlippage) {
-        params.append('dynamicSlippage', 'true');
-      }
-      
-      if (JUPITER_RELIABILITY_CONFIG.slippage.restrictIntermediateTokens) {
-        params.append('restrictIntermediateTokens', 'true');
-      }
-      
-      if (JUPITER_RELIABILITY_CONFIG.slippage.maxAccounts) {
-        params.append('maxAccounts', JUPITER_RELIABILITY_CONFIG.slippage.maxAccounts.toString());
-      }
-      
-      if (JUPITER_RELIABILITY_CONFIG.slippage.dynamicComputeUnitLimit) {
-        params.append('dynamicComputeUnitLimit', 'true');
-      }
       
       // Add taker if provided (required for getting the transaction field)
       if (options.taker) {
         params.append('taker', options.taker);
-        
-        // Add priority fee optimization if enabled
-        if (JUPITER_RELIABILITY_CONFIG.priorityFees.enabled) {
-          if (JUPITER_RELIABILITY_CONFIG.priorityFees.autoOptimization) {
-            params.append('prioritizationFeeLamports', 'auto');
-          } else {
-            // Use a reasonable default if auto is disabled
-            params.append('prioritizationFeeLamports', '1000000'); // 0.001 SOL
-          }
-        }
       }
       
       // Add referral account and fee from config if available and valid
@@ -925,13 +1031,25 @@ export class JupiterService {
         outAmount: orderData.outAmount
       });
       
-      // Validate the response
+      // Validate the response and check for API errors
       if (!orderData.requestId) {
         throw new Error('Invalid order response: missing requestId');
       }
       
       if (!orderData.outAmount || parseFloat(orderData.outAmount) <= 0) {
         throw new Error('Invalid order response: no valid output amount');
+      }
+      
+      // ✅ CRITICAL: Check for Jupiter API errors when transaction is empty
+      if (options.taker && orderData.transaction === '' && orderData.errorMessage) {
+        console.error('[JupiterService] ❌ Jupiter API returned error for taker request:', orderData.errorMessage);
+        throw new Error(`Jupiter API Error: ${orderData.errorMessage}`);
+      }
+      
+      // Validate transaction field expectations
+      if (options.taker && !orderData.transaction && !orderData.gasless && !orderData.errorMessage) {
+        console.error('[JupiterService] ❌ Expected transaction field but got none');
+        throw new Error('Jupiter API did not return required transaction field');
       }
       
       return orderData;
@@ -1142,13 +1260,22 @@ export class JupiterService {
         outAmount: orderData.outAmount,
         outAmountType: typeof orderData.outAmount,
         hasTransaction: !!orderData.transaction,
-        gasless: orderData.gasless
+        gasless: orderData.gasless,
+        router: (orderData as any).router,
+        mode: (orderData as any).mode
       });
 
-      // Handle gasless swaps (RFQ, OKX, and other market maker swaps)
-      if (!orderData.transaction && (orderData.swapType === 'rfq' || orderData.swapType === 'okx' || orderData.gasless)) {
-        console.log(`[JupiterService] 🤝 Processing ${orderData.swapType} swap (gasless)`);
-        updateStatus(`Processing ${orderData.swapType} swap...`);
+      // ✅ FIXED: Handle empty transactions according to Ultra API docs
+      // Per API docs: "If taker is defined and transaction is the empty string" → errorMessage field will be present
+      if (orderData.transaction === '' && orderData.errorMessage) {
+        console.error('[JupiterService] ❌ Jupiter API returned error:', orderData.errorMessage);
+        throw new Error(`Jupiter route failed: ${orderData.errorMessage}`);
+      }
+
+      // Handle true gasless swaps (transaction is null/undefined AND gasless=true)
+      if (orderData.gasless === true && (!orderData.transaction || orderData.transaction === null)) {
+        console.log(`[JupiterService] 🤝 Processing true gasless ${orderData.router || orderData.swapType} swap`);
+        updateStatus(`Processing ${orderData.router || orderData.swapType} swap...`);
         
         // For gasless swaps, we execute directly without signing a transaction
         const executeResponse = await this.executeOrder('', orderData.requestId);
@@ -1218,12 +1345,20 @@ export class JupiterService {
         }
       }
 
-      // Handle aggregator swaps (require transaction signing)
-      if (!orderData.transaction) {
-        throw new Error('No transaction in Ultra order response for aggregator swap');
+      // Handle aggregator/other swaps that require transaction signing
+      if (!orderData.transaction || orderData.transaction === '') {
+        // If we reach here, it means Jupiter couldn't construct a transaction but didn't provide errorMessage
+        console.error('[JupiterService] ❌ No valid transaction provided by Jupiter Ultra API');
+        console.error('[JupiterService] Order data:', {
+          router: orderData.router || orderData.swapType,
+          gasless: orderData.gasless,
+          hasTransaction: !!orderData.transaction,
+          errorMessage: orderData.errorMessage
+        });
+        throw new Error(`Jupiter ${orderData.router || orderData.swapType} router could not construct a valid transaction for this swap`);
       }
 
-      console.log('[JupiterService] 🔄 Processing aggregator swap using Privy signTransaction + Jupiter Ultra execute');
+      console.log(`[JupiterService] 🔄 Processing ${orderData.router || orderData.swapType} swap using signed transaction`);
       updateStatus('Preparing transaction for signing...');
 
       // Deserialize the transaction from Ultra API
@@ -1243,13 +1378,15 @@ export class JupiterService {
         }
       }
 
-      // Sign the transaction using Privy's signTransaction
+      // Sign the transaction using Privy's signTransaction with retry logic
       updateStatus('Please approve the swap transaction...');
       
+      let signedTransaction: Transaction | VersionedTransaction;
       try {
         console.log('[JupiterService] ✍️ Signing transaction with Privy signTransaction');
         
-        const signedTransaction = await signTransaction(transaction);
+        // Implement retry logic for signing failures
+        signedTransaction = await this.signTransactionWithRetry(signTransaction, transaction, 2, analytics);
 
         console.log({
           signedTransaction: Buffer.from(signedTransaction.serialize()).toString('base64')

@@ -139,9 +139,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
         }
     }, [activeTab, holdingsOpacity, perpsOpacity, holdingsSlide, perpsSlide, isGestureActive]);
 
-    // ✅ UPDATED: Only show shimmer when truly loading with no cached data available
-    // BalanceSection should always show with cached balance, only individual text elements show loaders
-    const showShimmer = isLoading && spotBalance === 0 && availableCollateral === 0;
+    // ✅ CRITICAL FIX: Show shimmer only for full loading state, individual shimmer handled per balance
+    const showShimmer = false; // Disabled - individual shimmer components handle loading per balance
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
@@ -249,7 +248,11 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         <View style={styles.balanceContent}>
                             <View style={styles.balanceInfo}>
                                 <Text style={styles.balanceLabel}>Spot Holdings</Text>
-                                <Text style={styles.balanceAmount}>${spotBalance.toFixed(2)}</Text>
+                                {isLoading ? (
+                                    <Shimmer width={100} height={22} borderRadius={6} style={styles.balanceAmountShimmer} />
+                                ) : (
+                                    <Text style={styles.balanceAmount}>${spotBalance.toFixed(2)}</Text>
+                                )}
                             </View>
                             
                             {/* Holdings Button */}
@@ -304,9 +307,9 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         <View style={styles.balanceContent}>
                             <View style={styles.balanceInfo}>
                                 <Text style={styles.balanceLabel}>Perps Balance</Text>
-                                {/* ✅ Show loading shimmer for balance text when drift service not ready, otherwise show cached balance */}
-                                {!driftServiceReady ? (
-                                    <Shimmer width={80} height={18} borderRadius={12} />
+                                {/* ✅ Show loading shimmer during refresh OR when service not ready */}
+                                {isLoading || !driftServiceReady ? (
+                                    <Shimmer width={100} height={22} borderRadius={6} style={styles.balanceAmountShimmer} />
                                 ) : (
                                     <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
                                 )}
@@ -458,5 +461,8 @@ const styles = StyleSheet.create({
     },
     loadingButton: {
         opacity: 0.8,
+    },
+    balanceAmountShimmer: {
+        marginVertical: 2,
     },
 }); 

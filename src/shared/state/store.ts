@@ -24,15 +24,17 @@ import searchTokensReducer from './searchTokens/reducer';
 import perpsPositionsReducer from './perpsPositions/reducer';
 import walletCustomizationReducer from './walletCustomization/reducer';
 import driftServiceReducer from './driftService/reducer';
+import atomicTransactionsReducer from './atomicTransactions/reducer';
 
 // Middleware
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
+import { combinedAtomicTransactionMiddleware } from './middleware/atomicTransactionMiddleware';
 
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
   whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization'], // Only persist specific reducers
-  blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService'], // These will not be persisted
+  blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
 };
 
 const rootReducer = combineReducers({
@@ -48,6 +50,7 @@ const rootReducer = combineReducers({
   perpsPositions: perpsPositionsReducer,
   walletCustomization: walletCustomizationReducer,
   driftService: driftServiceReducer,
+  atomicTransactions: atomicTransactionsReducer,
 });
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
@@ -59,7 +62,10 @@ export const store = configureStore({
       serializableCheck: {
         ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
       },
-    }).concat(transactionHistoryMiddleware),
+    }).concat(
+      transactionHistoryMiddleware,
+      ...combinedAtomicTransactionMiddleware
+    ),
 });
 
 export const persistor = persistStore(store);

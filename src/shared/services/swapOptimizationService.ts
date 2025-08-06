@@ -2,16 +2,18 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { PublicKey } from '@solana/web3.js';
 
-// Jupiter Ultra API interface for responses
+// Jupiter Ultra API interface for responses (matching API docs)
 interface JupiterUltraOrderResponse {
-  swapType: 'aggregator' | 'rfq' | 'okx';
-  requestId: string;
+  // Required fields from Ultra API docs
+  mode: string;
+  inputMint: string;
+  outputMint: string;
   inAmount: string;
   outAmount: string;
   otherAmountThreshold: string;
   swapMode: 'ExactIn' | 'ExactOut';
   slippageBps: number;
-  priceImpactPct: string;
+  priceImpactPct: string; // Deprecated, use priceImpact instead
   routePlan: Array<{
     swapInfo: {
       ammKey: string;
@@ -25,23 +27,31 @@ interface JupiterUltraOrderResponse {
     };
     percent: number;
   }>;
-  inputMint: string;
-  outputMint: string;
+  feeMint: string;
   feeBps: number;
-  taker?: string;
-  gasless: boolean;
-  transaction?: string;
-  prioritizationType: string;
   prioritizationFeeLamports: number;
-  quoteId?: string;
-  maker?: string;
-  expireAt?: string;
+  swapType: 'aggregator' | 'rfq' | 'okx'; // Deprecated, use router instead
+  router: string; // Current field - replaces swapType
+  transaction: string | null; // base64 encoded transaction or null
+  gasless: boolean;
+  requestId: string;
+  totalTime: number;
+  taker?: string | null;
+  
+  // Optional fields from Ultra API docs
+  inUsdValue?: number;
+  outUsdValue?: number;
+  priceImpact?: number; // Use this instead of priceImpactPct
+  swapUsdValue?: number;
+  quoteId?: string; // For RFQ swaps
+  maker?: string; // For RFQ swaps
+  expireAt?: string; // For RFQ swaps
   contextSlot?: number;
   platformFee?: {
     amount: string;
     feeBps: number;
   };
-  totalTime: number;
+  errorMessage?: string; // CRITICAL: Present when taker is defined but transaction is empty
 }
 
 interface BufferConfig {
@@ -450,8 +460,8 @@ export class SwapOptimizationService {
         inputMint: inputToken.address,
         outputMint: outputToken.address,
         amount: amountInBaseUnits.toString(),
-        taker: walletPublicKey.toBase58(),
-        swapMode: 'ExactIn'
+        taker: walletPublicKey.toBase58()
+        // ✅ REMOVED: swapMode - not documented in Ultra API
       });
       
       console.log('✅ SwapOptimizationService: Jupiter quote received', {

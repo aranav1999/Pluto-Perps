@@ -28,6 +28,5 @@ export {
 export {
   JupiterService,
   type JupiterSwapResponse,
-  type JupiterSwapCallback,
   type JupiterQuoteData
 } from './services/jupiterService'; 

@@ -347,9 +347,9 @@ export default function HomeScreen() {
   const stableSpotBalance = typeof spotWalletValue === 'number' ? spotWalletValue : 0;
   const stablePerpBalance = typeof perpBalance === 'number' ? perpBalance : 0;
 
-  // ✅ Smart loading state - show loading during initial data fetch or when values are genuinely loading
-  // Only show loading if we're initialized but still fetching data and have no meaningful balance data
-  const balanceSectionIsLoading = (loading || perpBalanceLoading) && isInitialized && stableSpotBalance === 0 && stablePerpBalance === 0;
+  // ✅ ENHANCED: Show loading when actively refreshing data or coordinator is active
+  // This ensures shimmer appears during all balance refresh operations
+  const balanceSectionIsLoading = (loading || perpBalanceLoading) && isInitialized;
 
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;
