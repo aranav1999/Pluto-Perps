@@ -877,7 +877,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             message={toastMessage}
             isError={toastIsError}
             isSuccess={toastIsSuccess}
-            showLoading={toastShowLoading}
             onHide={hideToast}
             autoHide={!toastShowLoading} // Don't auto-hide when loading
           />
