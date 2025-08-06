@@ -91,11 +91,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
         // Check for completion status
         if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
-            return { primary: 'Swap Complete!', secondary: 'Transaction confirmed' };
+            return { primary: 'Sent successfully', secondary: '' };
         }
 
         // For all other statuses during swap process, show consistent message
-        return { primary: 'Processing Swap', secondary: 'Getting best rate...' };
+        return { primary: 'Getting best rate...', secondary: '' };
     };
 
     // Update persistent status when we get a new meaningful status
@@ -534,50 +534,23 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 )}
 
                 {/* Text or Status */}
-                {(loading || isCompleted) || (statusToUse || errorMsg) ? (
-                    <Animated.View style={[
-                        styles.statusContainer,
-                        {
-                            opacity: statusOpacity,
-                            transform: [{ scale: statusScale }],
-                        }
-                    ]}>
-                        {/* Compact Dog Animation */}
-                        <Animated.View style={[
-                            styles.compactDogContainer,
-                            { opacity: dogAnimationOpacity }
-                        ]}>
-                            <LottieView
-                                source={dogWakingAnimation}
-                                autoPlay={loading}
-                                loop={loading}
-                                style={styles.compactDogAnimation}
-                                speed={1.0}
-                            />
-                        </Animated.View>
-
-                        {/* Status Text */}
-                        <View style={styles.statusTextContainer}>
-                            {errorMsg ? (
-                                <Text style={styles.errorText} numberOfLines={1}>
-                                    {errorMsg}
-                                </Text>
-                            ) : (
-                                <>
-                                    <Text style={styles.statusPrimaryText} numberOfLines={1}>
-                                        {currentStatus.primary || 'Processing...'}
-                                    </Text>
-                                    <Text style={styles.statusSecondaryText} numberOfLines={1}>
-                                        {currentStatus.secondary || statusToUse || 'Please wait...'}
-                                    </Text>
-                                </>
-                            )}
-                        </View>
-                    </Animated.View>
+                {loading || isCompleted ? (
+                    <View style={styles.statusContainer}>
+                        {/* Simplified Status Text - Centered */}
+                        {errorMsg ? (
+                            <Text style={styles.errorText} numberOfLines={1}>
+                                {errorMsg}
+                            </Text>
+                        ) : (
+                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                                {loading ? 'Getting best rate...' : 'Sent successfully'}
+                            </Text>
+                        )}
+                    </View>
                 ) : (
                     <Animated.View style={[styles.textContainer, { opacity: textOpacity }]}>
                         <Text style={[styles.swipeText, disabled && styles.swipeTextDisabled]}>
-                            {loading || isCompleted ? completedText : text}
+                            {text}
                         </Text>
                     </Animated.View>
                 )}
@@ -604,7 +577,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                     >
                         {loading || isCompleted ? (
                             <Animated.View style={styles.loadingContainer}>
-                                <Icons.SwapIcon width={20} height={20} color={COLORS.brandPrimary} style={{ transform: [{ rotate: '90deg' }] }} />
+                                <Icons.RefreshIcon width={18} height={19} color={COLORS.background} />
                             </Animated.View>
                         ) : (
                             <Icons.ArrowSlider width={20} height={16} color={disabled ? COLORS.greyMid : COLORS.background} />
@@ -680,7 +653,7 @@ const styles = StyleSheet.create({
         elevation: 2,
     },
     thumbLoading: {
-        backgroundColor: COLORS.brandPrimary,
+        backgroundColor: COLORS.neonGreen,
     },
     loadingContainer: {
         justifyContent: 'center',
@@ -715,10 +688,10 @@ const styles = StyleSheet.create({
     statusContainer: {
         position: 'absolute',
         top: 0,
-        left: 12,
-        right: THUMB_SIZE + 12,
+        left: 0,
+        right: 0,
         bottom: 0,
-        flexDirection: 'row',
+        justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 8,
     },
@@ -733,10 +706,13 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     statusPrimaryText: {
-        fontSize: 13,
+        fontSize: 16,
         fontWeight: '600',
+        color: COLORS.neonGreen,
+        textAlign: 'center',
+    },
+    loadingText: {
         color: COLORS.background,
-        marginBottom: 2,
     },
     statusSecondaryText: {
         fontSize: 11,

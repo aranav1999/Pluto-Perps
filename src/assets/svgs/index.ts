@@ -68,6 +68,7 @@ import GreenShield from './greenshield.svg';
 import PerpsIcon from './PerpsIcon';
 import WalletIconNew from './WalletIconNew';
 import ArrowSlider from './arrow_slider.svg';
+import RefreshIcon from './refresh_icon.svg';
 
 export default {
   Google,
@@ -139,4 +140,5 @@ export default {
   PerpsIcon,
   WalletIconNew,
   ArrowSlider,
+  RefreshIcon,
 };

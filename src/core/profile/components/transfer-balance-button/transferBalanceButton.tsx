@@ -45,7 +45,6 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 
 // Import enhanced UI components from SwapComponents
 import {
-  StatusDisplay,
   Shimmer,
   CircularCountdown
 } from '@/modules/swap/components/SwapComponents';
@@ -972,12 +971,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
           </View>
         )}
 
-        {/* Enhanced Status Display */}
-        <StatusDisplay
-          loading={loading}
-          resultMsg={resultMsg}
-          errorMsg={errorMsg}
-        />
 
         {/* Custom Keypad Component matching the design */}
         <Animated.View
