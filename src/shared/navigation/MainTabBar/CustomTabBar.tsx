@@ -28,7 +28,7 @@ const iconStyle = {
 const CustomTabBar = ({ state, navigation }: any) => {
   const { width: screenWidth } = useWindowDimensions();
   const isWideScreen = screenWidth > 400;
-  const mainDockInitialWidth = isWideScreen ? screenWidth - 68 : 350;
+  const mainDockInitialWidth = isWideScreen ? screenWidth - 80 : 350;
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { searchQuery } = useAppSelector((state) => state.searchTokens);
