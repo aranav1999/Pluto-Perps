@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { StyleSheet, Animated, Easing, View, TouchableOpacity, TextInput, Alert } from 'react-native';
+import { StyleSheet, Animated, Easing, View, TouchableOpacity, TextInput, Alert, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
@@ -26,6 +26,9 @@ const iconStyle = {
 
 // Custom Tab Bar Component
 const CustomTabBar = ({ state, navigation }: any) => {
+  const { width: screenWidth } = useWindowDimensions();
+  const isWideScreen = screenWidth > 400;
+  const mainDockInitialWidth = isWideScreen ? screenWidth - 68 : 350;
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { searchQuery } = useAppSelector((state) => state.searchTokens);
@@ -45,7 +48,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const bubbleScale = useRef(new Animated.Value(0.8)).current;
 
   // Animated values for dock transformations
-  const mainDockWidth = useRef(new Animated.Value(320)).current;
+  const mainDockWidth = useRef(new Animated.Value(mainDockInitialWidth)).current;
   const searchDockWidth = useRef(new Animated.Value(48)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
@@ -66,7 +69,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
         useNativeDriver: false,
       }),
       Animated.timing(searchDockWidth, {
-        toValue: 320,
+        toValue: mainDockInitialWidth,
         duration: 200,
         easing: Easing.out(Easing.ease),
         useNativeDriver: false,
@@ -125,7 +128,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Animate the dock widths
     Animated.parallel([
       Animated.timing(mainDockWidth, {
-        toValue: 320,
+        toValue: mainDockInitialWidth,
         duration: 200,
         easing: Easing.out(Easing.ease),
         useNativeDriver: false,
@@ -411,11 +414,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
     <View
       style={[
         styles.dockContainer,
-        {paddingBottom: Math.max(insets.bottom, 16)},
+        { paddingBottom: Math.max(insets.bottom, 16) },
       ]}
       pointerEvents="box-none">
       {/* Main tabs dock */}
-      <Animated.View style={[styles.mainDock, {width: mainDockWidth}]}>
+      <Animated.View style={[styles.mainDock, { width: mainDockWidth }]}>
         <BlurView tint="light" intensity={10}>
           {/* Main glass background */}
           <View style={styles.glassBackground} />
@@ -431,8 +434,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(255, 255, 255, 1)',
                   'transparent',
                 ]}
-                start={{x: -0.5, y: -0.5}}
-                end={{x: 0.2, y: 0.5}}
+                start={{ x: -0.5, y: -0.5 }}
+                end={{ x: 0.2, y: 0.5 }}
                 style={styles.circularTopLeftShine}
               />
               {/* Circular bottom-right shine */}
@@ -443,8 +446,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(255, 255, 255, 1)',
                   'rgba(255, 255, 255, 1)',
                 ]}
-                start={{x: 0.5, y: 0.5}}
-                end={{x: 1.5, y: 1.8}}
+                start={{ x: 0.5, y: 0.5 }}
+                end={{ x: 1.5, y: 1.8 }}
                 style={styles.circularBottomRightShine}
               />
               <LinearGradient
@@ -454,8 +457,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(58, 193, 225, 0.05)',
                   'transparent',
                 ]}
-                start={{x: 0, y: 1}}
-                end={{x: 0, y: 0}}
+                start={{ x: 0, y: 1 }}
+                end={{ x: 0, y: 0 }}
                 style={styles.bottomToTopGradient}
               />
             </>
@@ -470,8 +473,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(255, 255, 255, 0.2)',
                   'transparent',
                 ]}
-                start={{x: 0, y: 0}}
-                end={{x: 0.05, y: 0.5}}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0.05, y: 0.5 }}
                 style={styles.topLeftShine}
               />
               {/* Bottom-right corner shine */}
@@ -482,8 +485,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(255, 255, 255, 0.8)',
                   'rgba(255, 255, 255, 1)',
                 ]}
-                start={{x: 0.95, y: 0.5}}
-                end={{x: 1, y: 1}}
+                start={{ x: 0.95, y: 0.5 }}
+                end={{ x: 1, y: 1 }}
                 style={styles.bottomRightShine}
               />
               {/* Bottom to top gradient overlay */}
@@ -492,8 +495,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   'rgba(58, 193, 225, 0.15)', // brandPrimary tint
                   'transparent',
                 ]}
-                start={{x: 0, y: 1}}
-                end={{x: 0, y: 0}}
+                start={{ x: 0, y: 1 }}
+                end={{ x: 0, y: 0 }}
                 style={styles.bottomToTopGradient}
               />
             </>
@@ -518,7 +521,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   styles.glassBubble,
                   {
                     width: bubbleWidth,
-                    transform: [{translateX: bubbleX}, {scale: bubbleScale}],
+                    transform: [{ translateX: bubbleX }, { scale: bubbleScale }],
                     opacity: bubbleOpacity,
                   },
                 ]}>
@@ -534,8 +537,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(255, 255, 255, 0.03)',
                     'transparent',
                   ]}
-                  start={{x: 0, y: 1}}
-                  end={{x: 0, y: 0}}
+                  start={{ x: 0, y: 1 }}
+                  end={{ x: 0, y: 0 }}
                   style={styles.bottomToTopGradient}
                 />
               </Animated.View>
@@ -575,7 +578,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
       {/* Search dock */}
       {searchTab && (
-        <Animated.View style={[styles.searchDock, {width: searchDockWidth}]}>
+        <Animated.View style={[styles.searchDock, { width: searchDockWidth }]}>
           <BlurView
             tint="light"
             intensity={10}
@@ -594,8 +597,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(255, 255, 255, 0.2)',
                     'transparent',
                   ]}
-                  start={{x: 0, y: 0}}
-                  end={{x: 0.05, y: 0.5}}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0.05, y: 0.5 }}
                   style={styles.topLeftShine}
                 />
                 {/* Expanded Bottom-right corner shine */}
@@ -606,8 +609,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(255, 255, 255, 0.8)',
                     'rgba(255, 255, 255, 1)',
                   ]}
-                  start={{x: 0.95, y: 0.5}}
-                  end={{x: 1, y: 1}}
+                  start={{ x: 0.95, y: 0.5 }}
+                  end={{ x: 1, y: 1 }}
                   style={styles.bottomRightShine}
                 />
                 {/* Expanded Bottom to top gradient overlay */}
@@ -616,8 +619,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(58, 193, 225, 0.15)', // brandPrimary tint
                     'transparent',
                   ]}
-                  start={{x: 0, y: 1}}
-                  end={{x: 0, y: 0}}
+                  start={{ x: 0, y: 1 }}
+                  end={{ x: 0, y: 0 }}
                   style={styles.bottomToTopGradient}
                 />
               </>
@@ -632,8 +635,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(255, 255, 255, 1)',
                     'transparent',
                   ]}
-                  start={{x: -0.5, y: -0.5}}
-                  end={{x: 0.2, y: 0.5}}
+                  start={{ x: -0.5, y: -0.5 }}
+                  end={{ x: 0.2, y: 0.5 }}
                   style={styles.circularTopLeftShine}
                 />
                 {/* Circular bottom-right shine */}
@@ -644,8 +647,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(255, 255, 255, 1)',
                     'rgba(255, 255, 255, 1)',
                   ]}
-                  start={{x: 0.5, y: 0.5}}
-                  end={{x: 1.5, y: 1.8}}
+                  start={{ x: 0.5, y: 0.5 }}
+                  end={{ x: 1.5, y: 1.8 }}
                   style={styles.circularBottomRightShine}
                 />
                 <LinearGradient
@@ -655,8 +658,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     'rgba(58, 193, 225, 0.05)',
                     'transparent',
                   ]}
-                  start={{x: 0, y: 1}}
-                  end={{x: 0, y: 0}}
+                  start={{ x: 0, y: 1 }}
+                  end={{ x: 0, y: 0 }}
                   style={styles.bottomToTopGradient}
                 />
               </>
@@ -673,7 +676,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 <Animated.View
                   style={[
                     styles.searchInputContainer,
-                    {opacity: searchInputOpacity},
+                    { opacity: searchInputOpacity },
                   ]}>
                   <TextInput
                     style={styles.searchInput}
@@ -730,7 +733,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 {renderTabIcon(
                   'Search',
                   state.index ===
-                    state.routes.findIndex((r: any) => r.name === 'Search'),
+                  state.routes.findIndex((r: any) => r.name === 'Search'),
                   24,
                 )}
               </TouchableOpacity>
