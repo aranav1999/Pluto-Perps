@@ -861,7 +861,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       >
         {/* First Section: Token Selection + Amount */}
         <View style={modalOverlayStyles.topSection}>
-          {/* Compact Token Selection Dropdown */}
+          {/* Compact Token Selection Dropdown - now opens token selection modal */}
           <TouchableOpacity
             style={modalOverlayStyles.compactTokenDropdown}
             onPress={() => setShowSelectTokenModal(true)}

@@ -21,19 +21,19 @@ export const DRAWER_CONFIG = {
   VELOCITY_THRESHOLD: 0.6,              // Velocity threshold for close detection
   
   // Animation timing
-  ANIMATION_DURATION: 300,              // Standard duration for all transitions
+  ANIMATION_DURATION: 800,              // Slower duration for smoother transitions
   ENTRANCE_DELAY: 100,                  // Slight delay for content entrance
   
-  // Spring animation configuration
+  // Spring animation configuration - smoother and slower
   SPRING_CONFIG: {
-    tension: 100,
-    friction: 8,
+    tension: 50,                        // Lower tension for smoother animation
+    friction: 15,                       // Higher friction for more controlled movement
     useNativeDriver: true,
   },
   
   // Timing animation configuration
   TIMING_CONFIG: {
-    duration: 300,
+    duration: 800,                      // Slower duration for opacity changes
     useNativeDriver: true,
   },
   

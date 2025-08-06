@@ -47,17 +47,13 @@ export const useDrawerAnimations = ({
 
       // Reset drag offset
       dragY.setValue(0);
+      // Set backdrop opacity immediately without animation
+      backdropOpacity.setValue(1);
 
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          ...finalSpringConfig,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          ...DRAWER_CONFIG.TIMING_CONFIG,
-        }),
-      ]).start(({ finished }) => {
+      Animated.spring(translateY, {
+        toValue: 0,
+        ...finalSpringConfig,
+      }).start(({ finished }) => {
         isAnimatingRef.current = false;
         if (finished) {
           onAnimationEnd?.();
@@ -73,19 +69,16 @@ export const useDrawerAnimations = ({
       isAnimatingRef.current = true;
       onAnimationStart?.();
 
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: SCREEN_HEIGHT,
-          ...finalSpringConfig,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 0,
-          ...DRAWER_CONFIG.TIMING_CONFIG,
-        }),
-      ]).start(({ finished }) => {
+      // Animate the drawer sliding down smoothly
+      Animated.spring(translateY, {
+        toValue: SCREEN_HEIGHT,
+        ...finalSpringConfig,
+      }).start(({ finished }) => {
         isAnimatingRef.current = false;
         if (finished) {
           dragY.setValue(0);
+          // Set backdrop opacity to 0 after smooth slide animation
+          backdropOpacity.setValue(0);
           onAnimationEnd?.();
           resolve();
         }

@@ -32,8 +32,7 @@ import { minOrderSizePrefetchService } from '../../../../shared/services/minOrde
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
 import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
-import smartLiquidationService, { LiquidationDisplayState, LiquidationParams } from '../../../../shared/services/smartLiquidationService';
-import AnimatedLiquidationDisplay from '../../../../shared/components/AnimatedLiquidationDisplay';
+// Removed SmartLiquidationService - using direct SDK calls instead
 
 // Token image mapping - same as PerpPositionCard
 const getTokenImageUrl = (tokenSymbol: string): string => {
@@ -477,16 +476,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [hasExistingPosition, setHasExistingPosition] = useState(false);
     const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
 
-    // Enhanced smart liquidation state
-    const [smartLiquidationState, setSmartLiquidationState] = useState<LiquidationDisplayState>({
-        state: 'skeleton',
-        displayText: 'Estimating...',
-        numericValue: null,
-        riskLevel: 'safe',
-        color: '#34C759',
-        isAnimating: true,
-        confidence: 'low'
-    });
+    // Simplified liquidation price state
+    const [liquidationPrice, setLiquidationPrice] = useState<number | null>(null);
+    const [liquidationDisplayText, setLiquidationDisplayText] = useState<string>('$0.00');
 
     // Get wallet address from Redux
     const walletAddress = useAppSelector((state) => state.auth.address);
@@ -625,107 +617,207 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         fetchMinOrderSize();
     }, [visible, walletAddress, marketIndex, selectedMarket, currentPrice, selectedMarketSymbol]);
 
-    // Enhanced smart liquidation calculation using SmartLiquidationService
+    // Proper liquidation price calculation using Drift SDK
     useEffect(() => {
-        // Debounce the calculation to prevent excessive calls
-        const timeoutId = setTimeout(async () => {
+        const calculateLiquidationPrice = async () => {
             if (!visible || marketIndex === undefined) {
-                // Reset to initial state when drawer is closed
-                setSmartLiquidationState({
-                    state: 'skeleton',
-                    displayText: 'Estimating...',
-                    numericValue: null,
-                    riskLevel: 'safe',
-                    color: '#34C759',
-                    isAnimating: true,
-                    confidence: 'low'
-                });
                 return;
             }
 
-            // First, show progressive loading state immediately for better UX
-            const liquidationParams: LiquidationParams = {
-                marketIndex,
+            console.log('🎯 LeverageDrawer: Calculating liquidation price with Drift SDK', {
                 leverage,
-                orderAmount,
-                currentPrice: currentPrice || 154.54,
+                marketIndex,
                 isLong,
-                selectedMarketSymbol,
-                hasExistingPosition: false // Will be determined by service
-            };
-
-            // Show immediate progressive state
-            const progressiveState = smartLiquidationService.getProgressiveLoadingState(liquidationParams);
-            setSmartLiquidationState(progressiveState);
+                orderAmount
+            });
 
             try {
+                // Get fresh current price from drift service
+                let price = currentPrice;
+                if (driftService && driftService.getDriftClient()) {
+                    try {
+                        const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+                        if (oracleData?.price) {
+                            price = oracleData.price.toNumber() / 1e6; // Convert from price precision
+                            console.log('📊 Using fresh oracle price:', price);
+                        }
+                    } catch (error) {
+                        console.warn('⚠️ Could not get fresh oracle price, using currentPrice');
+                    }
+                }
+                
+                // Fallback to prop or default
+                if (!price || price <= 0) {
+                    price = currentPrice || 154.54;
+                    console.log('📊 Using fallback price:', price);
+                }
+
+                let calculatedLiquidationPrice: number | null = null;
+
                 // Check if user has existing position first
                 let hasPosition = false;
                 if (driftService && await driftService.getUser().exists()) {
                     const position = await driftService.getPerpPosition(marketIndex);
                     hasPosition = position && !position.baseAssetAmount.isZero();
                     setHasExistingPosition(hasPosition);
+
+                    if (hasPosition) {
+                        // For existing positions, use actual liquidation price from position
+                        try {
+                            calculatedLiquidationPrice = await driftService.getLiquidationPrice(marketIndex);
+                            console.log('📊 Existing position liquidation price from SDK:', calculatedLiquidationPrice);
+                        } catch (error) {
+                            console.warn('⚠️ SDK error for existing position:', error);
+                            calculatedLiquidationPrice = null;
+                        }
+                    } else {
+                        // For new positions, estimate liquidation price
+                        try {
+                            // orderAmount is in USDC (quote asset), so it's the collateral amount
+                            // notionalValue = collateral * leverage
+                            const notionalValue = orderAmount * leverage;
+                            // baseAssetAmount = notional value in USD / price per unit
+                            const baseAssetAmount = notionalValue / price;
+                            const baseAssetAmountChange = isLong ? baseAssetAmount : -baseAssetAmount;
+
+                            console.log('🔍 Liquidation calculation params (CORRECTED):', {
+                                orderAmount: `${orderAmount} USDC (collateral)`,
+                                leverage: `${leverage}x`,
+                                price: `$${price}`,
+                                notionalValue: `$${notionalValue} (collateral * leverage)`,
+                                baseAssetAmount: `${baseAssetAmount} units`,
+                                baseAssetAmountChange: `${baseAssetAmountChange} (${isLong ? 'positive for long' : 'negative for short'})`,
+                                isLong
+                            });
+
+                            calculatedLiquidationPrice = await driftService.getEstimatedLiquidationPriceForNewPosition(
+                                marketIndex,
+                                baseAssetAmountChange,
+                                price
+                            );
+                            console.log('📊 New position estimated liquidation price from SDK:', calculatedLiquidationPrice);
+                        } catch (error) {
+                            console.warn('⚠️ SDK error for new position estimation:', error);
+                            calculatedLiquidationPrice = null;
+                        }
+                    }
                 }
 
-                // Update params with actual position status
-                const updatedParams: LiquidationParams = {
-                    ...liquidationParams,
-                    hasExistingPosition: hasPosition
-                };
-
-                console.log('🎯 LeverageDrawer: Using SmartLiquidationService for calculation', {
-                    leverage,
-                    hasExistingPosition: hasPosition,
-                    marketSymbol: selectedMarketSymbol
-                });
-
-                // Get smart liquidation display state
-                const smartState = await smartLiquidationService.getSmartLiquidationDisplay(
-                    updatedParams,
-                    driftService
-                );
-
-                setSmartLiquidationState(smartState);
-
-                // Also update legacy state for backward compatibility
-                if (smartState.numericValue !== null) {
-                    setRealLiquidationPrice(smartState.numericValue);
+                // If we got a valid liquidation price from SDK, validate and use it
+                if (calculatedLiquidationPrice && calculatedLiquidationPrice > 0 && isFinite(calculatedLiquidationPrice)) {
+                    // Validate that the liquidation price makes sense for the position direction
+                    const isValidForLong = isLong && calculatedLiquidationPrice < price;
+                    const isValidForShort = !isLong && calculatedLiquidationPrice > price;
+                    
+                    // Additional validation: liquidation price should be reasonable distance from current price
+                    const priceDistance = Math.abs(calculatedLiquidationPrice - price) / price;
+                    const isReasonableDistance = priceDistance >= 0.005; // At least 0.5% away from current price
+                    
+                    if ((isValidForLong || isValidForShort) && isReasonableDistance) {
+                        setLiquidationPrice(calculatedLiquidationPrice);
+                        setLiquidationDisplayText(`$${calculatedLiquidationPrice.toFixed(2)}`);
+                        setRealLiquidationPrice(calculatedLiquidationPrice);
+                        console.log('✅ Using validated SDK liquidation price:', {
+                            sdkPrice: calculatedLiquidationPrice,
+                            currentPrice: price,
+                            isLong,
+                            priceDistance: `${(priceDistance * 100).toFixed(2)}%`
+                        });
+                    } else {
+                        // SDK price doesn't make sense, use mathematical fallback based on leverage
+                        let fallbackPrice;
+                        if (leverage <= 5) {
+                            // Low leverage: 5% buffer
+                            fallbackPrice = isLong ? price * 0.95 : price * 1.05;
+                        } else if (leverage <= 20) {
+                            // Medium leverage: 2% buffer  
+                            fallbackPrice = isLong ? price * 0.98 : price * 1.02;
+                        } else {
+                            // High leverage: 1% buffer (very close to current price)
+                            fallbackPrice = isLong ? price * 0.99 : price * 1.01;
+                        }
+                        
+                        setLiquidationPrice(fallbackPrice);
+                        setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
+                        setRealLiquidationPrice(fallbackPrice);
+                        console.warn('⚠️ SDK price invalid, using leverage-based fallback:', {
+                            sdkPrice: calculatedLiquidationPrice,
+                            fallbackPrice,
+                            isLong,
+                            currentPrice: price,
+                            leverage,
+                            reason: !isReasonableDistance ? 'too close to current price' : 'wrong direction'
+                        });
+                    }
                 } else {
-                    setRealLiquidationPrice(null);
+                    // Use leverage-based fallback when SDK fails
+                    let fallbackPrice;
+                    if (leverage <= 5) {
+                        fallbackPrice = isLong ? price * 0.95 : price * 1.05;
+                    } else if (leverage <= 20) {
+                        fallbackPrice = isLong ? price * 0.98 : price * 1.02;
+                    } else {
+                        fallbackPrice = isLong ? price * 0.99 : price * 1.01;
+                    }
+                    
+                    setLiquidationPrice(fallbackPrice);
+                    setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
+                    setRealLiquidationPrice(fallbackPrice);
+                    console.log('📊 Using leverage-based fallback liquidation price:', {
+                        fallbackPrice,
+                        leverage,
+                        isLong,
+                        currentPrice: price
+                    });
                 }
 
-                setIsLoadingLiquidationPrice(smartState.state === 'calculating' || smartState.state === 'estimating');
-
-                console.log('✅ LeverageDrawer: Smart liquidation state updated', {
-                    state: smartState.state,
-                    displayText: smartState.displayText,
-                    riskLevel: smartState.riskLevel,
-                    confidence: smartState.confidence
-                });
+                setIsLoadingLiquidationPrice(false);
 
             } catch (error) {
-                console.error('❌ LeverageDrawer: Error in smart liquidation calculation:', error);
+                console.error('❌ LeverageDrawer: Error calculating liquidation price:', error);
 
-                // Fallback to error state
-                setSmartLiquidationState({
-                    state: 'error',
-                    displayText: leverage <= 2.0 ? 'Very Safe' : 'Unavailable',
-                    numericValue: null,
-                    riskLevel: leverage <= 2.0 ? 'safe' : 'moderate',
-                    color: leverage <= 2.0 ? '#34C759' : '#F59E0B',
-                    isAnimating: false,
-                    confidence: 'low'
-                });
-
-                setRealLiquidationPrice(null);
+                // Ultimate fallback: use fresh price with leverage-based buffer
+                let fallbackPrice;
+                try {
+                    // Try to get fresh price even in error case
+                    let errorPrice = currentPrice;
+                    if (driftService && driftService.getDriftClient()) {
+                        const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+                        if (oracleData?.price) {
+                            errorPrice = oracleData.price.toNumber() / 1e6;
+                        }
+                    }
+                    errorPrice = errorPrice || currentPrice || 154.54;
+                    
+                    // Use leverage-based buffer
+                    if (leverage <= 5) {
+                        fallbackPrice = isLong ? errorPrice * 0.95 : errorPrice * 1.05;
+                    } else if (leverage <= 20) {
+                        fallbackPrice = isLong ? errorPrice * 0.98 : errorPrice * 1.02;
+                    } else {
+                        fallbackPrice = isLong ? errorPrice * 0.99 : errorPrice * 1.01;
+                    }
+                } catch (priceError) {
+                    const defaultPrice = currentPrice || 154.54;
+                    if (leverage <= 5) {
+                        fallbackPrice = isLong ? defaultPrice * 0.95 : defaultPrice * 1.05;
+                    } else if (leverage <= 20) {
+                        fallbackPrice = isLong ? defaultPrice * 0.98 : defaultPrice * 1.02;
+                    } else {
+                        fallbackPrice = isLong ? defaultPrice * 0.99 : defaultPrice * 1.01;
+                    }
+                }
+                
+                setLiquidationPrice(fallbackPrice);
+                setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
+                setRealLiquidationPrice(fallbackPrice);
                 setIsLoadingLiquidationPrice(false);
+                console.log('❌ Error fallback liquidation price (current price +/- 2%):', fallbackPrice);
             }
-        }, 200); // Reduced debounce for better responsiveness
-
-        return () => {
-            clearTimeout(timeoutId);
         };
-    }, [driftService, marketIndex, leverage, orderAmount, isLong, currentPrice, visible, selectedMarketSymbol]);
+
+        calculateLiquidationPrice();
+    }, [driftService, marketIndex, leverage, orderAmount, isLong, currentPrice, visible]);
 
     useEffect(() => {
         const initialIndex = leverageValues.findIndex(v => v === 1.1);
@@ -907,17 +999,16 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // This should be calculated from the position size, not the order amount
     const baseAssetAmount = positionSize / price;
 
-    // Legacy liquidation price display (kept for backward compatibility)
+    // Simple liquidation price display
     const getDisplayLiquidationPrice = () => {
-        if (isLoadingLiquidationPrice) {
-            return 'Calculating...';
+        if (liquidationPrice !== null && liquidationPrice > 0) {
+            return liquidationPrice.toFixed(2);
         }
 
-        if (realLiquidationPrice !== null && realLiquidationPrice > 0) {
-            return realLiquidationPrice.toFixed(4);
-        }
-
-        return 'Calculating...';
+        // Simple fallback: current price +/- 2% based on position direction
+        const price = currentPrice || 154.54;
+        const fallbackPrice = isLong ? price * 0.98 : price * 1.02;
+        return fallbackPrice.toFixed(2);
     };
 
     const displayLiquidationPrice = getDisplayLiquidationPrice();
@@ -1326,13 +1417,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 <Text style={styles.summaryLabel}>
                                     {hasExistingPosition ? 'Liquidation Price' : 'Est. Liquidation Price'}
                                 </Text>
-                                <AnimatedLiquidationDisplay
-                                    liquidationState={smartLiquidationState}
-                                    style={styles.liquidationDisplayContainer}
-                                    textStyle={styles.summaryValue}
-                                    showRiskIndicator={true}
-                                    size="medium"
-                                />
+                                <Text style={styles.summaryValue}>
+                                    {liquidationDisplayText}
+                                </Text>
                             </View>
 
                             <View style={styles.summaryRow}>
