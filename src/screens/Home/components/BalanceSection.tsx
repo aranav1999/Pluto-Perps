@@ -149,11 +149,11 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
         if (!driftServiceReady) {
             return (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Icons.arrowRIght 
-                        width={12} 
-                        height={12} 
+                    <Icons.arrowRIght
+                        width={12}
+                        height={12}
                         color={COLORS.greyMid}
-                        style={styles.rotatedArrow} 
+                        style={styles.rotatedArrow}
                     />
                     <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Transfer to Spot</Text>
                 </View>
@@ -183,8 +183,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
         // No account, sufficient SOL - show create account
         if (onCreateAccount) {
             return (
-                <TouchableOpacity 
-                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
+                <TouchableOpacity
+                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
                     onPress={onCreateAccount}
                     disabled={isCreatingAccount}
                 >
@@ -215,7 +215,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
         <View style={styles.container}>
             <View style={styles.balanceCard}>
                 <BlurView intensity={10} style={styles.blurView} />
-                
+
                 {/* Cross-fade content container */}
                 <View style={styles.contentContainer}>
                     {/* Invisible height reference - maintains original height */}
@@ -251,7 +251,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                 <Text style={styles.balanceLabel}>Spot Holdings</Text>
                                 <Text style={styles.balanceAmount}>${spotBalance.toFixed(2)}</Text>
                             </View>
-                            
+
                             {/* Holdings Button */}
                             {!driftServiceReady ? (
                                 <Shimmer width={120} height={16} borderRadius={12} />
@@ -260,7 +260,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     style={styles.transferButton}
                                     onPress={onTransferToPerps}
                                 >
-                                    <Icons.arrowRIght width={12} height={12} color="#3AC1E1" />
+                                    <Icons.arrowRIght width={12} height={12} color={COLORS.neonGreen} />
                                     <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                                 </TouchableOpacity>
                             ) : solBalance < 0.035 ? (
@@ -270,8 +270,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     </Text>
                                 </TouchableOpacity>
                             ) : onCreateAccount ? (
-                                <TouchableOpacity 
-                                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]} 
+                                <TouchableOpacity
+                                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
                                     onPress={onCreateAccount}
                                     disabled={isCreatingAccount}
                                 >
@@ -311,17 +311,17 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
                                 )}
                             </View>
-                            
+
                             {/* Perps Button */}
                             {hasDriftUserAccount && onTransferToSpot ? (
                                 (!driftServiceReady || availableCollateral <= 0) ? (
                                     // Disabled state - no container
                                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                        <Icons.arrowRIght 
-                                            width={12} 
-                                            height={12} 
+                                        <Icons.arrowRIght
+                                            width={12}
+                                            height={12}
                                             color={COLORS.greyMid}
-                                            style={styles.rotatedArrow} 
+                                            style={styles.rotatedArrow}
                                         />
                                         <Text style={[
                                             styles.transferButtonText,
@@ -336,15 +336,15 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                         style={styles.transferButton}
                                         onPress={onTransferToSpot}
                                     >
-                                        <Icons.arrowRIght 
-                                            width={12} 
-                                            height={12} 
-                                            color="#3AC1E1"
-                                            style={styles.rotatedArrow} 
+                                        <Icons.arrowRIght
+                                            width={12}
+                                            height={12}
+                                            color={COLORS.neonGreen}
+                                            style={styles.rotatedArrow}
                                         />
                                         <Text style={[
                                             styles.transferButtonText,
-                                            { color: "#3AC1E1" }
+                                            // { color: "#3AC1E1" }
                                         ]}>
                                             Transfer to Spot
                                         </Text>
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
         borderColor: 'rgba(255, 255, 255, 0.08)',
         overflow: 'hidden',
         shadowColor: 'rgba(0, 0, 0, 0.4)',
-        shadowOffset: {width: 0, height: 8},
+        shadowOffset: { width: 0, height: 8 },
         shadowOpacity: 0.2,
         shadowRadius: 24,
         elevation: 12,
@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
         paddingVertical: 4,
     },
     transferButtonText: {
-        color: '#3AC1E1',
+        color: COLORS.neonGreen,
         fontSize: TYPOGRAPHY.size.xs,
         fontWeight: TYPOGRAPHY.weights.semiBold,
         marginLeft: 5,
