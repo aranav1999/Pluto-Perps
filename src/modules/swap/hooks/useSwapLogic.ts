@@ -820,19 +820,11 @@ export function useSwapLogic(
     }
 
     // ✅ Always fetch fresh balance for MAX button to ensure accuracy
-    if (isMounted.current) {
-      setLoading(true);
-      setResultMsg("Getting latest balance...");
-    }
 
     try {
       // Force refresh balance for MAX button
       const freshBalance = await fetchBalance(inputToken, true);
 
-      if (isMounted.current) {
-        setLoading(false);
-        setResultMsg("");
-      }
 
       // ✅ Handle the balance result
       if (freshBalance !== null && freshBalance >= 0) {
@@ -890,8 +882,6 @@ export function useSwapLogic(
     } catch (error) {
       console.error("[SwapScreen] Error in MAX button handler:", error);
       if (isMounted.current) {
-        setLoading(false);
-        setResultMsg("");
         TransactionService.showError(`Failed to get your ${inputToken?.symbol || 'token'} balance. Please try again.`);
       }
     }
