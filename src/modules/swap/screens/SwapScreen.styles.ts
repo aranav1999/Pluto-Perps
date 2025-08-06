@@ -9,13 +9,13 @@ const { width, height } = Dimensions.get('window');
 // whether SwapScreen is accessed directly or via swipe from HomeScreen
 const getResponsivePadding = (baseSize: number) => {
   if (height < 700) return baseSize * 0.7; // Smaller screens (iPhone SE, etc.)
-  if (height > 900) return baseSize * 1.2; // Larger screens (iPad, Pro Max, etc.)
+  if (height > 900) return baseSize; // Keep same size for very large screens
   return baseSize; // Default size for standard phones
 };
 
 const getResponsiveSpacing = (baseSize: number) => {
   if (width < 400) return baseSize * 0.8; // Smaller width screens
-  if (width > 450) return baseSize * 1.1; // Larger width screens
+  if (width > 450) return baseSize; // Keep same size for wider screens
   return baseSize; // Default size
 };
 
@@ -30,7 +30,7 @@ export const styles = StyleSheet.create({
   },
   scrollViewContainer: {
     flex: 1,
-    marginBottom: 320, // Reserve space for fixed swap button (60px) + keypad (260px)
+    marginBottom: height > 900 ? 400 : 320, // Only adjust for very large screens, keep normal for others
   },
   contentContainer: {
     flexGrow: 1, // Changed from flex: 1 to work with ScrollView contentContainerStyle
@@ -40,9 +40,9 @@ export const styles = StyleSheet.create({
     minHeight: '100%', // Ensure content takes full height when not scrolling
   },
   scrollableContent: {
-    paddingTop: getResponsivePadding(60), // Increased spacing between app header and token cards
+    paddingTop: getResponsivePadding(60), // Keep normal padding for all devices
     paddingHorizontal: getResponsiveSpacing(20), // Keep horizontal padding for other elements
-    paddingBottom: getResponsiveSpacing(40), // Extra padding at bottom for content spacing
+    paddingBottom: getResponsiveSpacing(40), // Keep normal padding for all devices
   },
   header: {
     flexDirection: 'row',
@@ -235,7 +235,7 @@ export const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: COLORS.borderDarkColor,
     position: 'absolute',
-    bottom: 90, // Position at bottom
+    bottom: height > 900 ? 120 : 90, // Only adjust for very large screens
     left: 0,
     right: 0,
   },
@@ -834,7 +834,7 @@ export const styles = StyleSheet.create({
   },
   // Responsive SwipeToConfirmSlider positioning
   swipeSliderContainer: {
-    bottom: height < 700 ? 260 : height > 900 ? 320 : 320, // Responsive bottom positioning
+    bottom: height > 900 ? 330 : 300, // Moved down slightly for both screen types
     marginBottom: getResponsiveSpacing(20),
   },
 }); 
