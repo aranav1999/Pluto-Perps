@@ -15,6 +15,7 @@ import LottieView from 'lottie-react-native';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
+import sliderArrowAnimation from '@/assets/animation/sliderArrow.lottie';
 
 const { width: screenWidth } = Dimensions.get('window');
 const SLIDER_WIDTH = '100%'; // Use full width of container
@@ -580,7 +581,13 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                                 <Icons.RefreshIcon width={18} height={19} color={COLORS.background} />
                             </Animated.View>
                         ) : (
-                            <Icons.ArrowSlider width={20} height={16} color={disabled ? COLORS.greyMid : COLORS.background} />
+                            <LottieView
+                                source={sliderArrowAnimation}
+                                autoPlay={true}
+                                loop={true}
+                                style={{ width: 74, height: 74, marginRight: 6 }}
+                                speed={1.0}
+                            />
                         )}
                     </Animated.View>
                 </PanGestureHandler>
@@ -701,6 +708,7 @@ const styles = StyleSheet.create({
     compactDogAnimation: {
         width: 32,
         height: 32,
+        
     },
     statusTextContainer: {
         flex: 1,
