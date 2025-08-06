@@ -1,6 +1,6 @@
 import { Connection, Transaction, VersionedTransaction, PublicKey } from '@solana/web3.js';
 import { TokenInfo } from '../../data-module/types/tokenTypes';
-import { EnhancedSwapService } from './enhancedSwapService';
+import { JupiterService } from './jupiterService';
 import { AnalyticsService } from '@/shared/services/analyticsService';
 
 export type SwapProvider = 'Jupiter';
@@ -43,9 +43,9 @@ export class TradeService {
     try {
       let swapResponse: TradeResponse;
 
-      // ✅ NEW: Use EnhancedSwapService for swaps with balance refresh
-      console.log('[TradeService] 🚀 Using EnhancedSwapService for swap with balance refresh');
-      swapResponse = await EnhancedSwapService.executeSwap({
+      // Use JupiterService for Jupiter swaps
+      console.log('[TradeService] 🪐 Using JupiterService for swap with Privy signTransaction');
+      swapResponse = await JupiterService.executeSwap(
         inputToken,
         outputToken,
         inputAmount,
@@ -53,18 +53,9 @@ export class TradeService {
         signTransaction,
         callbacks,
         analytics,
-        outputUsdValue: options?.outputUsdValue,
-        refreshOptions: {
-          priority: 'high', // High priority for immediate UI updates
-          expectedSpotDelta: EnhancedSwapService.calculateSwapUsdDelta(
-            inputToken,
-            outputToken,
-            inputAmount,
-            0 // Will be calculated inside the service
-          )
-        }
-      });
-      console.log('[TradeService] ✅ Enhanced swap response:', JSON.stringify(swapResponse));
+        options?.outputUsdValue // Pass USD value from swap screen
+      );
+      console.log('[TradeService] 🪐 Jupiter swap response:', JSON.stringify(swapResponse));
       
       return swapResponse;
     } catch (err: any) {

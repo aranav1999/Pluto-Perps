@@ -21,7 +21,7 @@ export const usePerpsModals = () => {
   const [isDepositModalVisible, setDepositModalVisible] = useState(false);
   const [isWithdrawModalVisible, setWithdrawModalVisible] = useState(false);
   const [isTokenSelectionModalVisible, setTokenSelectionModalVisible] = useState(false);
-  const [isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible] = useState(false);
+
   const [isOrdersModalVisible, setOrdersModalVisible] = useState(false);
   const [isLeverageDrawerVisible, setLeverageDrawerVisible] = useState(false);
   const [leverageDrawerIsLong, setLeverageDrawerIsLong] = useState(true);
@@ -30,7 +30,7 @@ export const usePerpsModals = () => {
   const [depositAmount, setDepositAmount] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [selectedToken, setSelectedToken] = useState<TokenInfo>(defaultSolToken);
-  const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<TokenInfo>(defaultSolToken);
+
   const [searchQuery, setSearchQuery] = useState('');
 
   // Chart state
@@ -127,7 +127,6 @@ export const usePerpsModals = () => {
   const handleCloseWithdrawModal = useCallback(() => {
     setWithdrawModalVisible(false);
     setWithdrawAmount('');
-    setWithdrawTokenSelectionModalVisible(false);
   }, []);
 
   const handleCloseOrdersModal = useCallback(() => {
@@ -182,8 +181,7 @@ export const usePerpsModals = () => {
     setWithdrawModalVisible,
     isTokenSelectionModalVisible,
     setTokenSelectionModalVisible,
-    isWithdrawTokenSelectionModalVisible,
-    setWithdrawTokenSelectionModalVisible,
+
     isOrdersModalVisible,
     setOrdersModalVisible,
     isLeverageDrawerVisible,
@@ -198,8 +196,7 @@ export const usePerpsModals = () => {
     setWithdrawAmount,
     selectedToken,
     setSelectedToken,
-    selectedWithdrawToken,
-    setSelectedWithdrawToken,
+
     searchQuery,
     setSearchQuery,
 

@@ -866,43 +866,24 @@ export class JupiterService {
     inputAmount: string,
     connection?: Connection
   ): Promise<void> {
-    // Skip validation if disabled in config
-    if (!JUPITER_RELIABILITY_CONFIG.validation.preflightChecks) {
-      console.log('[JupiterService] Pre-flight validation disabled in config');
-      return;
-    }
+    // ✅ MINIMAL VALIDATION: Only check absolutely essential parameters to prevent crashes
     
-    // Validate input amount
+    // Validate input amount (absolutely required)
     const numAmount = parseFloat(inputAmount);
     if (isNaN(numAmount) || numAmount <= 0) {
       throw new Error(`Invalid swap amount: ${inputAmount}`);
     }
     
-    // Validate token addresses
-    try {
-      new PublicKey(inputToken.address);
-      new PublicKey(outputToken.address);
-    } catch {
-      throw new Error('Invalid token addresses provided');
-    }
-    
-    // Validate tokens are different
+    // Validate tokens are different (would definitely fail Jupiter API)
     if (inputToken.address === outputToken.address) {
       throw new Error('Input and output tokens cannot be the same');
     }
     
-    // Test network connectivity if enabled and connection provided
-    if (JUPITER_RELIABILITY_CONFIG.validation.networkConnectivityTest && connection) {
-      try {
-        await SmartRPCManager.executeWithFallback(
-          async (conn) => await conn.getLatestBlockhash(),
-          'network connectivity test'
-        );
-        console.log('[JupiterService] ✅ Network connectivity test passed');
-      } catch {
-        console.warn('[JupiterService] ⚠️ Network connectivity test failed, proceeding anyway');
-      }
-    }
+    // ✅ REMOVED: Token address validation - let Jupiter handle invalid addresses
+    // ✅ REMOVED: Network connectivity test - not needed, adds delay
+    // ✅ REMOVED: Config-based validation - always proceed with swaps
+    
+    console.log('[JupiterService] ✅ Essential parameters validated, proceeding with swap');
   }
 
   /**

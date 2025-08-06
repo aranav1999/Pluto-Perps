@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
+import { useAppDispatch } from '@/shared/hooks';
 import { RootState } from '@/shared/state/store';
 import { 
   setWithdrawFlowState, 
@@ -19,6 +20,7 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
+import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 
 /**
  * Enhanced withdrawal flow hook that provides a clean interface for withdrawal operations
@@ -31,7 +33,7 @@ import { showSuccessNotification, showErrorNotification } from '@/shared/state/n
  * - Toast notifications with proper UX
  */
 export const useWithdrawFlow = () => {
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const { publicKey, signTransaction } = useWallet();
   const { driftService } = useDrift();
   
@@ -110,6 +112,17 @@ export const useWithdrawFlow = () => {
       dispatch(clearWithdrawFlowState());
     });
     
+    // ✅ ADDED: Handle balance refresh requests
+    manager.on('balanceRefreshRequested', async (data) => {
+      console.log('🔄 WithdrawFlow: Balance refresh requested', data);
+      try {
+        await dispatch(refreshPerpBalance(data.walletAddress));
+        console.log('✅ WithdrawFlow: Balance refresh completed');
+      } catch (error) {
+        console.warn('⚠️ WithdrawFlow: Balance refresh failed:', error);
+      }
+    });
+    
     return manager;
   }, [driftService, signTransaction, publicKey, dispatch]);
   
@@ -147,11 +160,8 @@ export const useWithdrawFlow = () => {
         console.log('✅ useWithdrawFlow: Withdrawal completed successfully', result);
         
         // Show success notification
-        const isDirectUSDC = params.targetToken.symbol === 'USDC';
         dispatch(showSuccessNotification({
-          message: isDirectUSDC 
-            ? `Successfully withdrew ${params.amount} USDC` 
-            : `Successfully withdrew and swapped to ${result.finalAmount?.toFixed(4)} ${params.targetToken.symbol}`
+          message: `Successfully withdrew ${result.finalAmount?.toFixed(2)} USDC`
         }));
         
         // Mark perp operation as completed to trigger balance refresh
@@ -168,18 +178,7 @@ export const useWithdrawFlow = () => {
       } else {
         console.error('❌ useWithdrawFlow: Withdrawal failed', result);
         
-        // Handle partial success case
-        if (result.partialSuccess?.withdrawalCompleted && !result.partialSuccess.swapCompleted) {
-          dispatch(showErrorNotification({
-            message: `USDC withdrawal successful (${result.partialSuccess.usdcAmount?.toFixed(2)} USDC), but token swap failed. You can manually swap your USDC.`
-          }));
-          
-          // Still mark as perp operation completed since withdrawal succeeded
-          dispatch(markPerpOperationCompleted({
-            operationType: 'withdraw',
-            amount: result.partialSuccess.usdcAmount || params.amount
-          }));
-        }
+
       }
       
       return result;
@@ -276,10 +275,7 @@ export const useWithdrawFlow = () => {
         return 'Processing withdrawal...';
       case 'confirming_withdraw':
         return 'Confirming transaction...';
-      case 'swapping_token':
-        return 'Finalizing withdrawal...'; // Hide swapping details
-      case 'confirming_swap':
-        return 'Completing withdrawal...'; // Hide swapping details
+
       case 'completed':
         return 'Withdrawal completed!';
       case 'failed':
@@ -295,7 +291,7 @@ export const useWithdrawFlow = () => {
    * Check if operation is in progress
    */
   const isProcessing = useMemo(() => {
-    return ['validating', 'withdrawing_usdc', 'confirming_withdraw', 'swapping_token', 'confirming_swap', 'recovering'].includes(withdrawFlowState);
+    return ['validating', 'withdrawing_usdc', 'confirming_withdraw', 'recovering'].includes(withdrawFlowState);
   }, [withdrawFlowState]);
   
   /**

@@ -1,7 +1,5 @@
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { DriftService } from '@/shared/services/driftService';
-import { JupiterService } from '@/modules/swap/services/jupiterService';
-import { SwapOptimizationService } from '@/shared/services/swapOptimizationService';
 import { PublicKey } from '@solana/web3.js';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
@@ -12,8 +10,6 @@ export type WithdrawFlowState =
   | 'validating'
   | 'withdrawing_usdc'      // Withdraw USDC from Perps
   | 'confirming_withdraw'   // Wait for withdrawal confirmation
-  | 'swapping_token'        // Swap USDC → Target Token (if needed)
-  | 'confirming_swap'       // Wait for swap confirmation
   | 'completed'
   | 'failed'
   | 'recovering';           // Error recovery state
@@ -21,14 +17,11 @@ export type WithdrawFlowState =
 export interface WithdrawFlowContext {
   // Input parameters
   amount?: number;
-  targetToken?: TokenInfo;
   walletAddress?: string;
   
   // Computed values
   usdcWithdrawnAmount?: number;
-  finalTokenAmount?: number;
   withdrawSignature?: string;
-  swapSignature?: string;
   
   // State tracking
   startTime?: number;
@@ -47,33 +40,20 @@ export interface WithdrawFlowContext {
     validationTime?: number;
     withdrawalTime?: number;
     withdrawalConfirmationTime?: number;
-    swapStartTime?: number;
-    swapEndTime?: number;
-    swapTotalTime?: number;
-    swapConfirmationTime?: number;
     totalEndTime?: number;
     totalFlowTime?: number;
   };
 }
 
 export interface WithdrawParams {
-  amount: number;           // Amount in target token units
-  targetToken: TokenInfo;
+  amount: number;           // Amount in USDC units
   walletAddress: string;
-  maxSlippage?: number;     // For swap operations
 }
 
 export interface WithdrawResult {
   success: boolean;
   withdrawSignature?: string;
-  swapSignature?: string;
-  finalAmount?: number;
-  finalToken?: TokenInfo;
-  partialSuccess?: {
-    withdrawalCompleted: boolean;
-    swapCompleted: boolean;
-    usdcAmount?: number;
-  };
+  finalAmount?: number;     // Always USDC amount
   error?: string;
   errorType?: WithdrawErrorType;
   canRetry?: boolean;
@@ -90,13 +70,10 @@ export type WithdrawErrorType =
   | 'INSUFFICIENT_BALANCE'     // Insufficient perps balance
   | 'WITHDRAWAL_FAILED'        // Perps withdrawal failed
   | 'WITHDRAWAL_TIMEOUT'       // Withdrawal took too long
-  | 'SWAP_FAILED'             // Token swap failed
-  | 'SWAP_TIMEOUT'            // Swap took too long
   | 'CONFIRMATION_TIMEOUT'     // Transaction confirmation timeout
   | 'NETWORK_ERROR'           // RPC/network issues
   | 'USER_REJECTED'           // User rejected transaction
-  | 'SERVICE_UNAVAILABLE'     // Drift/Jupiter service down
-  | 'PRICE_IMPACT_HIGH';      // Swap price impact too high
+  | 'SERVICE_UNAVAILABLE';     // Drift service down
 
 export class WithdrawFlowError extends Error {
   constructor(
@@ -159,15 +136,7 @@ export class WithdrawFlowError extends Error {
       );
     }
     
-    if (currentState === 'swapping_token' || currentState === 'confirming_swap') {
-      return new WithdrawFlowError(
-        'SWAP_FAILED',
-        `Token swap failed. Your USDC withdrawal was successful, but we couldn't convert it to ${context.targetToken?.symbol}. The USDC is safe in your wallet.`,
-        errorString,
-        true,
-        'You can manually swap your USDC or retry the operation'
-      );
-    }
+
     
     // Default fallback
     return new WithdrawFlowError(
@@ -181,9 +150,9 @@ export class WithdrawFlowError extends Error {
 }
 
 /**
- * WithdrawFlowManager - Orchestrates the entire withdrawal flow as a deterministic state machine
+ * WithdrawFlowManager - Orchestrates the USDC withdrawal flow as a deterministic state machine
  * 
- * Flow: Withdraw USDC from Perps → (Optional) Swap USDC to target token → Complete
+ * Flow: Withdraw USDC from Perps → Complete
  * 
  * This provides a robust, observable withdrawal flow with proper error handling,
  * timeout management, and recovery mechanisms.
@@ -198,7 +167,6 @@ export class WithdrawFlowManager extends EventEmitter {
   private static readonly TIMEOUTS = {
     VALIDATION: 5000,
     WITHDRAWAL: 45000,
-    SWAP: 60000,
     CONFIRMATION: 30000,
   };
   private static readonly MAX_RETRIES = 3;
@@ -217,12 +185,11 @@ export class WithdrawFlowManager extends EventEmitter {
    */
   async executeWithdraw(params: WithdrawParams): Promise<WithdrawResult> {
     const totalStartTime = performance.now();
-    console.log('🚀 WithdrawFlowManager: Starting withdrawal flow with params:', params);
+    console.log('🚀 WithdrawFlowManager: Starting USDC withdrawal flow with params:', params);
     
     try {
       this.context = {
         amount: params.amount,
-        targetToken: params.targetToken,
         walletAddress: params.walletAddress,
         startTime: Date.now(),
         retryCount: 0,
@@ -243,42 +210,21 @@ export class WithdrawFlowManager extends EventEmitter {
       this.context.timing!.validationTime = validationTime;
       console.log(`⏱️ [TIMING] Validation completed in ${validationTime.toFixed(0)}ms`);
       
-      // Step 2: Withdrawal
+      // Step 2: USDC Withdrawal
       const withdrawalStartTime = performance.now();
-      await this.transition('withdrawing_usdc', { progress: 20 });
+      await this.transition('withdrawing_usdc', { progress: 30 });
       const withdrawResult = await this.executeWithdrawal();
       const withdrawalTime = performance.now() - withdrawalStartTime;
       this.context.timing!.withdrawalTime = withdrawalTime;
-      console.log(`⏱️ [TIMING] Withdrawal execution completed in ${withdrawalTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] USDC withdrawal execution completed in ${withdrawalTime.toFixed(0)}ms`);
       
       // Step 3: Withdrawal Confirmation
       const withdrawalConfirmationStartTime = performance.now();
-      await this.transition('confirming_withdraw', { progress: 40 });
+      await this.transition('confirming_withdraw', { progress: 70 });
       await this.confirmWithdrawal(withdrawResult.signature);
       const withdrawalConfirmationTime = performance.now() - withdrawalConfirmationStartTime;
       this.context.timing!.withdrawalConfirmationTime = withdrawalConfirmationTime;
-      console.log(`⏱️ [TIMING] Withdrawal confirmation completed in ${withdrawalConfirmationTime.toFixed(0)}ms`);
-      
-      // Step 4: Swap (if needed)
-      if (this.needsTokenSwap()) {
-        const swapStartTime = performance.now();
-        this.context.timing!.swapStartTime = swapStartTime;
-        await this.transition('swapping_token', { progress: 60 });
-        const swapResult = await this.executeTokenSwap();
-        const swapEndTime = performance.now();
-        const swapTotalTime = swapEndTime - swapStartTime;
-        this.context.timing!.swapEndTime = swapEndTime;
-        this.context.timing!.swapTotalTime = swapTotalTime;
-        console.log(`⏱️ [TIMING] Swap operation completed in ${swapTotalTime.toFixed(0)}ms`);
-        
-        // Step 5: Swap Confirmation
-        const swapConfirmationStartTime = performance.now();
-        await this.transition('confirming_swap', { progress: 80 });
-        await this.confirmSwap(swapResult.signature);
-        const swapConfirmationTime = performance.now() - swapConfirmationStartTime;
-        this.context.timing!.swapConfirmationTime = swapConfirmationTime;
-        console.log(`⏱️ [TIMING] Swap confirmation completed in ${swapConfirmationTime.toFixed(0)}ms`);
-      }
+      console.log(`⏱️ [TIMING] USDC withdrawal confirmation completed in ${withdrawalConfirmationTime.toFixed(0)}ms`);
       
       // Final timing calculation
       const totalEndTime = performance.now();
@@ -286,17 +232,23 @@ export class WithdrawFlowManager extends EventEmitter {
       this.context.timing!.totalEndTime = totalEndTime;
       this.context.timing!.totalFlowTime = totalFlowTime;
       
-      // Log comprehensive timing summary
+      // Log timing summary
       this.logTimingSummary();
+      
+      // ✅ ADDED: Trigger balance refresh after successful withdrawal
+      console.log('🔄 WithdrawFlowManager: Triggering balance refresh after successful withdrawal...');
+      this.emit('balanceRefreshRequested', { 
+        walletAddress: this.context.walletAddress,
+        operationType: 'withdraw',
+        transactionSignature: this.context.withdrawSignature
+      });
       
       await this.transition('completed', { progress: 100 });
       
       return {
         success: true,
         withdrawSignature: this.context.withdrawSignature,
-        swapSignature: this.context.swapSignature,
-        finalAmount: this.context.finalTokenAmount,
-        finalToken: this.context.targetToken,
+        finalAmount: this.context.usdcWithdrawnAmount,  // Always USDC amount
       };
       
     } catch (error) {
@@ -305,7 +257,7 @@ export class WithdrawFlowManager extends EventEmitter {
       this.context.timing!.totalEndTime = totalEndTime;
       this.context.timing!.totalFlowTime = totalFlowTime;
       
-      console.log(`⏱️ [TIMING] Flow failed after ${totalFlowTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] USDC withdrawal flow failed after ${totalFlowTime.toFixed(0)}ms`);
       return await this.handleError(error);
     } finally {
       this.clearTimeouts();
@@ -361,14 +313,10 @@ export class WithdrawFlowManager extends EventEmitter {
    * Validate input parameters
    */
   private async validateInputs(params: WithdrawParams): Promise<void> {
-    console.log('✅ WithdrawFlowManager: Validating inputs...');
+    console.log('✅ WithdrawFlowManager: Validating USDC withdrawal inputs...');
     
     if (!params.amount || params.amount <= 0) {
       throw new WithdrawFlowError('INVALID_AMOUNT', 'Invalid amount: must be greater than 0', 'Amount validation failed');
-    }
-    
-    if (!params.targetToken?.address) {
-      throw new WithdrawFlowError('INVALID_AMOUNT', 'Invalid token: missing address', 'Token validation failed');
     }
     
     if (!params.walletAddress) {
@@ -379,46 +327,56 @@ export class WithdrawFlowManager extends EventEmitter {
       throw new WithdrawFlowError('SERVICE_UNAVAILABLE', 'Trading service not available. Please try again.', 'DriftService not available');
     }
     
-    // Check if user has sufficient balance
+    // ✅ ENHANCED: Check balance with raw value precision and smart adjustment
     try {
       const totalCollateral = await this.services.driftService.getTotalCollateral();
-      const balanceUsd = totalCollateral.toNumber() / 1e6;
+      const balanceRaw = totalCollateral.toNumber(); // Raw units (6 decimals for USDC)
+      const balanceUsd = balanceRaw / 1e6; // Convert to decimal
       
-      // For non-USDC tokens, we need to calculate USD equivalent
-      const usdAmount = this.calculateUsdAmount(params.amount, params.targetToken);
+      // Amount is in USDC units - convert to raw for precise comparison
+      const requestedAmountRaw = Math.floor(params.amount * 1e6);
       
-      if (usdAmount > balanceUsd) {
-        throw new WithdrawFlowError(
-          'INSUFFICIENT_BALANCE', 
-          `Insufficient balance. Available: $${balanceUsd.toFixed(2)}, Required: $${usdAmount.toFixed(2)}`,
-          'Balance check failed'
-        );
+      console.log(`💰 WithdrawFlowManager: Balance check`, {
+        availableRaw: balanceRaw,
+        availableDecimal: balanceUsd.toFixed(6),
+        requestedRaw: requestedAmountRaw,
+        requestedDecimal: params.amount.toFixed(6)
+      });
+      
+      if (requestedAmountRaw > balanceRaw) {
+        // ✅ SMART: Auto-adjust to available balance if close enough (within 1%)
+        const difference = requestedAmountRaw - balanceRaw;
+        const differencePercentage = (difference / requestedAmountRaw) * 100;
+        
+        if (differencePercentage <= 1 && balanceUsd >= 0.01) {
+          // Adjust to available balance minus small buffer
+          const adjustedRaw = Math.max(10000, balanceRaw - 1000); // Leave 0.001 USDC buffer
+          const adjustedAmount = adjustedRaw / 1e6;
+          
+          console.log(`⚠️ WithdrawFlowManager: Auto-adjusting withdrawal from ${params.amount.toFixed(6)} to ${adjustedAmount.toFixed(6)} USDC (${differencePercentage.toFixed(2)}% difference)`);
+          this.context.usdcWithdrawnAmount = adjustedAmount;
+        } else {
+          throw new WithdrawFlowError(
+            'INSUFFICIENT_BALANCE', 
+            `Insufficient USDC balance. Available: $${balanceUsd.toFixed(6)}, Required: $${params.amount.toFixed(6)}`,
+            'Balance check failed'
+          );
+        }
+      } else {
+        // Store the original USDC amount for withdrawal
+        this.context.usdcWithdrawnAmount = params.amount;
       }
       
-      // Store the USD amount for withdrawal
-      this.context.usdcWithdrawnAmount = usdAmount;
-      
-         } catch (error) {
-       if (error instanceof WithdrawFlowError) throw error;
-       const errorMessage = error instanceof Error ? error.message : String(error);
-       throw new WithdrawFlowError('SERVICE_UNAVAILABLE', 'Unable to check balance. Please try again.', errorMessage);
-     }
-    
-    console.log('✅ WithdrawFlowManager: Input validation passed');
-  }
-  
-  /**
-   * Calculate USD amount needed for withdrawal
-   */
-  private calculateUsdAmount(amount: number, token: TokenInfo): number {
-    if (token.address === WithdrawFlowManager.USDC_ADDRESS) {
-      return amount; // Direct USDC withdrawal
+    } catch (error) {
+      if (error instanceof WithdrawFlowError) throw error;
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      throw new WithdrawFlowError('SERVICE_UNAVAILABLE', 'Unable to check balance. Please try again.', errorMessage);
     }
     
-    // For non-USDC tokens, the amount passed in is already the USD equivalent
-    // calculated by the UI based on token price
-    return amount;
+    console.log('✅ WithdrawFlowManager: USDC withdrawal validation passed');
   }
+  
+
   
   /**
    * Execute USDC withdrawal from Perps
@@ -477,186 +435,7 @@ export class WithdrawFlowManager extends EventEmitter {
     }
   }
   
-  /**
-   * Check if token swap is needed
-   */
-  private needsTokenSwap(): boolean {
-    return this.context.targetToken?.address !== WithdrawFlowManager.USDC_ADDRESS;
-  }
-  
-  /**
-   * Execute token swap from USDC to target token with optimized dynamic calculations
-   */
-  private async executeTokenSwap(): Promise<{ signature: string; outputAmount: number }> {
-    const swapOperationStartTime = performance.now();
-    console.log(`🔄 WithdrawFlowManager: Swapping USDC to ${this.context.targetToken?.symbol} with optimized system...`);
-    
-    const usdcToken: TokenInfo = {
-      address: WithdrawFlowManager.USDC_ADDRESS,
-      symbol: 'USDC',
-      name: 'USDC',
-      decimals: 6,
-      logoURI: ''
-    };
-    
-    try {
-      // ✅ NEW: Use SwapOptimizationService for intelligent withdrawal swap
-      const walletPublicKey = new PublicKey(this.context.walletAddress!);
-      const usdcAmount = this.context.usdcWithdrawnAmount!;
-      
-      // Get optimized swap parameters for withdrawal
-      const optimizationStartTime = performance.now();
-      const optimizationResult = await SwapOptimizationService.optimizeSwapAmount({
-        inputToken: usdcToken,
-        outputToken: this.context.targetToken!,
-        inputAmount: usdcAmount,
-        walletPublicKey,
-        userSlippageTolerance: 2.5, // Slightly higher tolerance for withdrawals
-        minOutputAmount: 0 // No minimum for withdrawals
-      });
-      
-      const optimizationTime = performance.now() - optimizationStartTime;
-      console.log(`⏱️ [TIMING] Withdrawal swap optimization took ${optimizationTime.toFixed(0)}ms`);
-      console.log(`🎯 WithdrawFlowManager: Optimization completed`, {
-        originalUsdcAmount: usdcAmount,
-        optimizedAmount: optimizationResult.optimizedAmount,
-        expectedTokenOutput: optimizationResult.expectedOutput,
-        confidence: optimizationResult.confidence,
-        priceImpact: optimizationResult.priceImpact,
-        slippage: optimizationResult.slippage
-      });
-      
-      // Validate the optimization result
-      if (optimizationResult.confidence < 40) {
-        console.warn('⚠️ WithdrawFlowManager: Low confidence swap detected for withdrawal, proceeding with caution');
-      }
-      
-      if (optimizationResult.priceImpact > 5.0) {
-        console.warn(`⚠️ WithdrawFlowManager: High price impact (${optimizationResult.priceImpact.toFixed(1)}%) for withdrawal, but proceeding as requested`);
-      }
-      
-      // Pre-validate price consistency for withdrawal
-      try {
-        await SwapOptimizationService.validatePriceConsistency(
-          usdcToken,
-          optimizationResult.expectedOutput,
-          optimizationResult.quote,
-          7.0 // Allow higher discrepancy for withdrawals (7%)
-        );
-        console.log('✅ WithdrawFlowManager: Price consistency validation passed');
-      } catch (priceError) {
-        console.warn('⚠️ WithdrawFlowManager: Price consistency warning for withdrawal:', priceError.message);
-        // Continue with withdrawal despite price warning
-      }
-      
-      // Execute the optimized swap with adaptive retry
-      const jupiterStartTime = performance.now();
-      const swapResult = await this.withTimeout(
-        () => SwapOptimizationService.executeSwapWithAdaptiveRetry(
-          {
-            inputToken: usdcToken,
-            outputToken: this.context.targetToken!,
-            inputAmount: optimizationResult.optimizedAmount,
-            walletPublicKey,
-            userSlippageTolerance: 2.5,
-            minOutputAmount: 0 // No strict minimum for withdrawals
-          },
-          this.services.signTransaction,
-          undefined, // callbacks
-          3 // max retries
-        ),
-        WithdrawFlowManager.TIMEOUTS.SWAP,
-        'Optimized withdrawal swap'
-      );
-      
-      const jupiterTime = performance.now() - jupiterStartTime;
-      console.log(`⏱️ [TIMING] Optimized withdrawal swap execution took ${jupiterTime.toFixed(0)}ms`);
-      
-      if (!swapResult.success || !swapResult.signature) {
-        const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Optimized withdrawal swap failed');
-        throw new WithdrawFlowError('SWAP_FAILED', errorMsg, errorMsg, true);
-      }
-      
-      const outputAmount = this.validateSwapOutput(swapResult);
-      
-      // ✅ NEW: Log optimization effectiveness for withdrawal
-      const actualOutput = outputAmount;
-      const expectedOutput = optimizationResult.expectedOutput;
-      const outputEfficiency = expectedOutput > 0 ? (actualOutput / expectedOutput) * 100 : 0;
-      
-      console.log(`📊 WithdrawFlowManager: Withdrawal swap efficiency analysis`, {
-        expectedOutput: expectedOutput.toFixed(6),
-        actualOutput: actualOutput.toFixed(6),
-        efficiency: outputEfficiency.toFixed(1) + '%',
-        targetToken: this.context.targetToken?.symbol
-      });
-      
-      this.context.swapSignature = swapResult.signature;
-      this.context.finalTokenAmount = outputAmount;
-      
-      const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`✅ WithdrawFlowManager: Optimized withdrawal swap successful! Received ${outputAmount.toFixed(6)} ${this.context.targetToken?.symbol}`);
-      console.log(`⏱️ [TIMING] Total optimized withdrawal swap operation took ${swapOperationTime.toFixed(0)}ms`);
-      
-      return { signature: swapResult.signature, outputAmount };
-      
-    } catch (error) {
-      const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`⏱️ [TIMING] Optimized withdrawal swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
-      
-      if (error instanceof WithdrawFlowError) throw error;
-      
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new WithdrawFlowError('SWAP_FAILED', `Optimized withdrawal swap failed: ${errorMessage}`, errorMessage, true);
-    }
-  }
-  
-  /**
-   * Validate swap output amount
-   */
-  private validateSwapOutput(swapResult: any): number {
-    console.log('🔍 WithdrawFlowManager: Validating swap output...');
-    
-    if (!swapResult.outputAmount) {
-      throw new WithdrawFlowError('SWAP_FAILED', 'No output amount in swap result', 'Invalid swap output', true);
-    }
-    
-    // Convert from base units to decimal
-    const outputAmount = Number(swapResult.outputAmount) / Math.pow(10, this.context.targetToken!.decimals);
-    
-    if (isNaN(outputAmount) || outputAmount <= 0) {
-      throw new WithdrawFlowError(
-        'SWAP_FAILED',
-        `Invalid output amount: ${outputAmount}`,
-        `Invalid output amount: ${outputAmount} (raw: ${swapResult.outputAmount})`,
-        true
-      );
-    }
-    
-    console.log('✅ WithdrawFlowManager: Swap output validated:', outputAmount);
-    return outputAmount;
-  }
-  
-  /**
-   * Confirm swap transaction
-   */
-  private async confirmSwap(signature: string): Promise<void> {
-    console.log('⏳ WithdrawFlowManager: Confirming swap transaction...');
-    
-    try {
-      await this.withTimeout(
-        () => this.waitForConfirmation(signature),
-        WithdrawFlowManager.TIMEOUTS.CONFIRMATION,
-        'Swap confirmation'
-      );
-      
-      console.log('✅ WithdrawFlowManager: Swap confirmed');
-      
-    } catch (error) {
-      // Confirmation timeout is not critical - transaction might still succeed
-      console.warn('⚠️ WithdrawFlowManager: Swap confirmation timeout (proceeding anyway):', error);
-    }
-  }
+
   
   /**
    * Wait for transaction confirmation
@@ -717,7 +496,6 @@ export class WithdrawFlowManager extends EventEmitter {
       error: classifiedError.userMessage,
       errorType: classifiedError.type,
       canRetry: classifiedError.isRetryable,
-      partialSuccess: this.getPartialSuccessInfo(),
     };
   }
   
@@ -725,7 +503,7 @@ export class WithdrawFlowManager extends EventEmitter {
    * Retry the operation
    */
   private async retry(): Promise<WithdrawResult> {
-    console.log('🔄 WithdrawFlowManager: Retrying operation...');
+    console.log('🔄 WithdrawFlowManager: Retrying USDC withdrawal operation...');
     
     this.context.retryCount = (this.context.retryCount || 0) + 1;
     
@@ -735,7 +513,6 @@ export class WithdrawFlowManager extends EventEmitter {
     // Retry the entire flow
     return await this.executeWithdraw({
       amount: this.context.amount!,
-      targetToken: this.context.targetToken!,
       walletAddress: this.context.walletAddress!,
     });
   }
@@ -743,13 +520,7 @@ export class WithdrawFlowManager extends EventEmitter {
   /**
    * Get partial success information
    */
-  private getPartialSuccessInfo(): WithdrawResult['partialSuccess'] {
-    return {
-      withdrawalCompleted: !!this.context.withdrawSignature,
-      swapCompleted: !!this.context.swapSignature,
-      usdcAmount: this.context.usdcWithdrawnAmount,
-    };
-  }
+
   
   /**
    * Clear all timeout handles
@@ -769,7 +540,7 @@ export class WithdrawFlowManager extends EventEmitter {
     const timing = this.context.timing;
     if (!timing) return;
     
-    console.log('\n📊 [TIMING SUMMARY] Withdrawal Flow Performance Analysis');
+    console.log('\n📊 [TIMING SUMMARY] USDC Withdrawal Performance Analysis');
     console.log('='.repeat(60));
     
     // Individual step timings
@@ -785,32 +556,22 @@ export class WithdrawFlowManager extends EventEmitter {
       console.log(`⏱️ Withdrawal Confirmation: ${timing.withdrawalConfirmationTime.toFixed(0)}ms`);
     }
     
-    if (timing.swapTotalTime) {
-      console.log(`⏱️ Swap Operation: ${timing.swapTotalTime.toFixed(0)}ms`);
-    }
-    
-    if (timing.swapConfirmationTime) {
-      console.log(`⏱️ Swap Confirmation: ${timing.swapConfirmationTime.toFixed(0)}ms`);
-    }
+
     
     // Total flow timing
     if (timing.totalFlowTime) {
-      console.log(`⏱️ Total Flow Time: ${timing.totalFlowTime.toFixed(0)}ms`);
+      console.log(`⏱️ Total USDC Withdrawal Time: ${timing.totalFlowTime.toFixed(0)}ms`);
       
       // Calculate percentages
       const total = timing.totalFlowTime;
       const validationPercent = timing.validationTime ? (timing.validationTime / total * 100).toFixed(1) : '0';
       const withdrawalPercent = timing.withdrawalTime ? (timing.withdrawalTime / total * 100).toFixed(1) : '0';
       const withdrawalConfirmationPercent = timing.withdrawalConfirmationTime ? (timing.withdrawalConfirmationTime / total * 100).toFixed(1) : '0';
-      const swapPercent = timing.swapTotalTime ? (timing.swapTotalTime / total * 100).toFixed(1) : '0';
-      const swapConfirmationPercent = timing.swapConfirmationTime ? (timing.swapConfirmationTime / total * 100).toFixed(1) : '0';
       
       console.log('\n📈 [PERCENTAGE BREAKDOWN]');
       console.log(`Validation: ${validationPercent}%`);
-      console.log(`Withdrawal Execution: ${withdrawalPercent}%`);
-      console.log(`Withdrawal Confirmation: ${withdrawalConfirmationPercent}%`);
-      console.log(`Swap Operation: ${swapPercent}%`);
-      console.log(`Swap Confirmation: ${swapConfirmationPercent}%`);
+      console.log(`USDC Withdrawal Execution: ${withdrawalPercent}%`);
+      console.log(`USDC Withdrawal Confirmation: ${withdrawalConfirmationPercent}%`);
       
       // Performance analysis
       console.log('\n🔍 [PERFORMANCE ANALYSIS]');
@@ -818,14 +579,10 @@ export class WithdrawFlowManager extends EventEmitter {
         console.log(`⚠️ Withdrawal execution is slow (${timing.withdrawalTime.toFixed(0)}ms) - Jito bundle may need optimization`);
       }
       
-      if (timing.swapTotalTime && timing.swapTotalTime > 5000) {
-        console.log(`⚠️ Swap operation is slow (${timing.swapTotalTime.toFixed(0)}ms) - consider bundling with withdrawal`);
-      }
-      
-      if (timing.totalFlowTime > 20000) {
-        console.log(`⚠️ Total flow time is high (${timing.totalFlowTime.toFixed(0)}ms) - consider bundling withdrawal + swap`);
-      } else if (timing.totalFlowTime < 8000) {
-        console.log(`✅ Excellent performance! Total flow completed in ${timing.totalFlowTime.toFixed(0)}ms`);
+      if (timing.totalFlowTime > 10000) {
+        console.log(`⚠️ Total USDC withdrawal time is high (${timing.totalFlowTime.toFixed(0)}ms) - network congestion possible`);
+      } else if (timing.totalFlowTime < 5000) {
+        console.log(`✅ Excellent performance! USDC withdrawal completed in ${timing.totalFlowTime.toFixed(0)}ms`);
       }
     }
     

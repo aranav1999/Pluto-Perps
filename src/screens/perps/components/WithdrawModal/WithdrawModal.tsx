@@ -12,8 +12,9 @@ import { useDispatch } from 'react-redux';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
-import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
-import { formatUsdValue } from '@/modules/data-module/utils/tokenUtils';
+import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
+
+
 import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
@@ -66,23 +67,12 @@ const calculateDynamicBufferPercent = (
 interface WithdrawModalProps {
   visible: boolean;
   onClose: () => void;
-  onWithdraw: (amount: string, token: TokenInfo) => Promise<boolean>;
+  onWithdraw: (amount: string) => Promise<boolean>;
   isProcessingWithdraw: boolean;
-  selectedWithdrawToken: TokenInfo;
-  onSelectWithdrawToken: (token: TokenInfo) => void;
-  onOpenTokenSelection: () => void;
   balance: number;
-  tokenImages: Record<string, string>;
-  tokenPrices: Record<string, number>;
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription?: string | null;
   clearWithdrawState?: () => void;
-  // ✅ NEW: Token-specific balances for proper display
-  tokenBalances?: {
-    SOL: number;
-    USDC: number;
-    SEND: number;
-  };
 }
 
 // Component for token icon with fallback colors
@@ -152,17 +142,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   onClose,
   onWithdraw,
   isProcessingWithdraw,
-  selectedWithdrawToken,
-  onSelectWithdrawToken,
-  onOpenTokenSelection,
   balance,
-  tokenImages,
-  tokenPrices,
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription,
   clearWithdrawState,
-  // ✅ NEW: Token-specific balances for proper display
-  tokenBalances,
 }) => {
   const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -174,9 +157,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
   const [toastShowLoading, setToastShowLoading] = useState(false);
 
-  // Real-time price fetching state
-  const [dynamicTokenPrices, setDynamicTokenPrices] = useState<Record<string, number>>({});
-  const [fetchingPrice, setFetchingPrice] = useState(false);
+
 
   // Ref to track if component is mounted and operation is in progress
   const isMountedRef = useRef(true);
@@ -310,24 +291,21 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     }, 90000); // 90 second absolute maximum
   }, [toastShowLoading, hideToast, showToast]);
 
-  // Function to calculate USD value
-  const calculateUsdValue = useCallback((amount: string, price: number) => {
-    if (!price || !amount || isNaN(parseFloat(amount))) {
+  // For USDC withdrawals, amount is already USD value
+  const calculateUsdValue = useCallback((amount: string) => {
+    if (!amount || isNaN(parseFloat(amount))) {
       return '$0.00';
     }
-
     const numericAmount = parseFloat(amount);
-    const usdValue = numericAmount * price;
-    return formatUsdValue(numericAmount, price);
+    return `$${numericAmount.toFixed(2)}`;
   }, []);
 
-  // Function to get numeric USD value for validation
-  const getUsdValue = useCallback((amount: string, price: number): number => {
-    if (!price || !amount || isNaN(parseFloat(amount))) {
+  // For USDC withdrawals, amount is already in USD
+  const getUsdValue = useCallback((amount: string): number => {
+    if (!amount || isNaN(parseFloat(amount))) {
       return 0;
     }
-    const numericAmount = parseFloat(amount);
-    return numericAmount * price;
+    return parseFloat(amount);
   }, []);
 
   // Function to format the withdraw amount for better UI display
@@ -397,80 +375,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     [formatWithdrawAmount],
   );
 
-  // Fetch token price if not available in tokenPrices prop
-  const fetchTokenPriceIfNeeded = useCallback(async (token: TokenInfo) => {
-    // If price is already available in props or dynamic state, don't fetch
-    const propsPrice = tokenPrices[token.symbol];
-    const dynamicPrice = dynamicTokenPrices[token.symbol];
 
-    if (propsPrice > 0 || dynamicPrice > 0 || fetchingPrice) {
-      return;
-    }
-
-    console.log(`[WithdrawModal] Fetching real-time price for ${token.symbol} using Birdeye API`);
-    setFetchingPrice(true);
-
-    try {
-      const price = await fetchTokenPrice(token);
-      if (price && price > 0) {
-        console.log(`[WithdrawModal] ✅ Fetched ${token.symbol} price: $${price}`);
-        setDynamicTokenPrices(prev => ({
-          ...prev,
-          [token.symbol]: price
-        }));
-      } else {
-        console.warn(`[WithdrawModal] ⚠️ Could not fetch price for ${token.symbol}`);
-      }
-    } catch (error) {
-      console.error(`[WithdrawModal] ❌ Error fetching ${token.symbol} price:`, error);
-    } finally {
-      setFetchingPrice(false);
-    }
-  }, [tokenPrices, dynamicTokenPrices, fetchingPrice]);
-
-  // Fetch price when token changes or modal opens
-  useEffect(() => {
-    if (visible && selectedWithdrawToken) {
-      fetchTokenPriceIfNeeded(selectedWithdrawToken);
-    }
-  }, [visible, selectedWithdrawToken, fetchTokenPriceIfNeeded]);
-
-  // Function to get the current token price (from props or dynamic fetch)
-  const getCurrentTokenPrice = useCallback((token: TokenInfo): number => {
-    const propsPrice = tokenPrices[token.symbol] || 0;
-    const dynamicPrice = dynamicTokenPrices[token.symbol] || 0;
-    return propsPrice > 0 ? propsPrice : dynamicPrice;
-  }, [tokenPrices, dynamicTokenPrices]);
-
-  // Get token price from props or dynamic fetch
-  const tokenPrice = getCurrentTokenPrice(selectedWithdrawToken);
-
-  // Function to get the appropriate balance for the selected token
-  const getTokenBalance = useCallback((): { balance: number; symbol: string } => {
-    const symbol = selectedWithdrawToken.symbol;
-
-    // For USDC withdrawals from perps, use the perps balance
-    if (symbol === 'USDC') {
-      return { balance, symbol: 'USDC' };
-    }
-
-    // For other tokens, use wallet balances if available
-    if (tokenBalances) {
-      switch (symbol) {
-        case 'SOL':
-        case 'Solana':
-          return { balance: tokenBalances.SOL, symbol: 'SOL' };
-        case 'SEND':
-          return { balance: tokenBalances.SEND, symbol: 'SEND' };
-        default:
-          // Fallback to USDC balance for unknown tokens
-          return { balance, symbol: 'USDC' };
-      }
-    }
-
-    // Fallback to original balance (USDC equivalent)
-    return { balance, symbol: 'USDC' };
-  }, [selectedWithdrawToken.symbol, balance, tokenBalances]);
 
   const handleKeypadPress = useCallback(
     (key: string) => {
@@ -496,117 +401,17 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-
-    const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-
-    if (selectedWithdrawToken.address === USDC_ADDRESS) {
-      // For USDC, max is simply the balance since we're withdrawing USDC directly
-      setWithdrawAmount(balance.toString());
-    } else {
-      // For other tokens (like SEND/SOL), calculate max token amount that can be obtained
-      // with available USDC balance. The flow will be:
-      // 1. User sees max token amount they can get (e.g., 58.17 SEND)
-      // 2. System calculates USD equivalent (e.g., 58.17 * SEND_price = $11.75 USDC)
-      // 3. System withdraws that USDC amount from Perps
-      // 4. System swaps USDC to SEND and sends SEND to user's wallet
-      if (tokenPrice > 0) {
-        const maxTokenAmount = balance / tokenPrice;
-        // ✅ NEW: Use dynamic buffer calculation instead of hardcoded 0.5%
-        const swapSizeUsd = balance; // USDC amount being swapped
-        const tokenVolatility = getTokenVolatility(selectedWithdrawToken.symbol);
-        const dynamicBufferPercent = calculateDynamicBufferPercent(
-          maxTokenAmount,
-          tokenVolatility,
-          swapSizeUsd,
-          0.5 // Medium network congestion
-        );
-        const adjustedAmount = maxTokenAmount * (1 - dynamicBufferPercent);
-
-        // Format the amount appropriately based on size
-        let formattedAmount: string;
-        if (adjustedAmount < 0.001) {
-          formattedAmount = adjustedAmount.toFixed(8); // Very small amounts need more precision
-        } else if (adjustedAmount < 1) {
-          formattedAmount = adjustedAmount.toFixed(6); // Small amounts
-        } else if (adjustedAmount < 100) {
-          formattedAmount = adjustedAmount.toFixed(4); // Medium amounts
-        } else if (adjustedAmount < 1000) {
-          formattedAmount = adjustedAmount.toFixed(2); // Large amounts
-        } else {
-          formattedAmount = Math.floor(adjustedAmount).toString(); // Very large amounts, no decimals
-        }
-
-        setWithdrawAmount(formattedAmount);
-      } else {
-        // If no price available and not currently fetching, try to fetch it
-        if (!fetchingPrice) {
-          console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
-          fetchTokenPriceIfNeeded(selectedWithdrawToken);
-        }
-
-        // For now, fallback to showing USDC amount (existing behavior)
-        console.warn(
-          'No token price available for MAX calculation, using USDC amount',
-        );
-        setWithdrawAmount(balance.toString());
-      }
-    }
+    
+    // For USDC withdrawals, max is simply the available balance
+    setWithdrawAmount(balance.toString());
   };
 
   const handlePercentageAmount = (percentage: number) => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-
-    const USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    
+    // For USDC withdrawals, percentage amount is simply the percentage of USDC balance
     const percentageOfBalance = balance * percentage;
-
-    if (selectedWithdrawToken.address === USDC_ADDRESS) {
-      // For USDC, percentage amount is simply the percentage of USDC balance
-      setWithdrawAmount(percentageOfBalance.toString());
-    } else {
-      // For other tokens (like SEND/SOL), calculate token amount that can be obtained
-      // with the percentage of available USDC balance
-      if (tokenPrice > 0) {
-        const tokenAmountFromPercentage = percentageOfBalance / tokenPrice;
-        // ✅ NEW: Use dynamic buffer calculation instead of hardcoded 0.5%
-        const swapSizeUsd = percentageOfBalance; // USDC amount being swapped
-        const tokenVolatility = getTokenVolatility(selectedWithdrawToken.symbol);
-        const dynamicBufferPercent = calculateDynamicBufferPercent(
-          tokenAmountFromPercentage,
-          tokenVolatility,
-          swapSizeUsd,
-          0.5 // Medium network congestion
-        );
-        const adjustedAmount = tokenAmountFromPercentage * (1 - dynamicBufferPercent);
-
-        // Format the amount appropriately based on size
-        let formattedAmount: string;
-        if (adjustedAmount < 0.001) {
-          formattedAmount = adjustedAmount.toFixed(8); // Very small amounts need more precision
-        } else if (adjustedAmount < 1) {
-          formattedAmount = adjustedAmount.toFixed(6); // Small amounts
-        } else if (adjustedAmount < 100) {
-          formattedAmount = adjustedAmount.toFixed(4); // Medium amounts
-        } else if (adjustedAmount < 1000) {
-          formattedAmount = adjustedAmount.toFixed(2); // Large amounts
-        } else {
-          formattedAmount = Math.floor(adjustedAmount).toString(); // Very large amounts, no decimals
-        }
-
-        setWithdrawAmount(formattedAmount);
-      } else {
-        // If no price available and not currently fetching, try to fetch it
-        if (!fetchingPrice) {
-          console.log(`[WithdrawModal] No price available for ${selectedWithdrawToken.symbol}, attempting to fetch...`);
-          fetchTokenPriceIfNeeded(selectedWithdrawToken);
-        }
-
-        // For now, fallback to showing USDC amount (existing behavior)
-        console.warn(
-          `No token price available for ${percentage * 100}% calculation, using USDC amount`,
-        );
-        setWithdrawAmount(percentageOfBalance.toString());
-      }
-    }
+    setWithdrawAmount(percentageOfBalance.toString());
   };
 
   const handleClearAmount = () => {
@@ -634,11 +439,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       return;
     }
 
-    // Check if USD equivalent exceeds balance (consistent with UI validation)
-    const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
-    // Use current balance for pre-withdrawal validation (not frozen balance)
+    // Check if amount exceeds balance
+    const usdEquivalent = getUsdValue(withdrawAmount);
     if (usdEquivalent > balance) {
-      console.log('❌ Validation failed: USD equivalent exceeds balance', {
+      console.log('❌ Validation failed: Amount exceeds balance', {
         usdEquivalent,
         balance,
       });
@@ -699,10 +503,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // ✅ ENHANCED: Wrap the withdraw call with additional error handling
       let success: boolean = false;
       try {
-        // Pass USD equivalent amount for proper withdrawal flow
+        // Pass USDC amount for withdrawal flow
         success = await onWithdraw(
-          usdEquivalent.toString(),
-          selectedWithdrawToken,
+          usdEquivalent.toString()
         );
         console.log('📤 onWithdraw completed with success value:', success);
       } catch (withdrawError) {
@@ -831,7 +634,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
   // Updated validation logic to check USDC equivalent
   const withdrawAmountNum = parseFloat(withdrawAmount) || 0;
-  const usdEquivalent = getUsdValue(withdrawAmount, tokenPrice);
+  const usdEquivalent = getUsdValue(withdrawAmount);
 
   // Don't show insufficient balance errors when withdrawal is processing OR has ever started
   const isWithdrawInProgress =
@@ -856,8 +659,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     usdEquivalent > balanceForValidation &&
     !isWithdrawInProgress;
 
-  // Check if we're still loading the price for the current token
-  const isLoadingTokenPrice = fetchingPrice && tokenPrice === 0;
+  // For USDC withdrawals, no price loading needed
+  const isLoadingTokenPrice = false;
 
   return (
     <Modal
@@ -887,7 +690,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                 {formatWithdrawAmount(withdrawAmount)}
               </Text>
               <Text style={styles.tokenSymbol}>
-                {selectedWithdrawToken.symbol}
+                USDC
               </Text>
             </View>
 
@@ -901,33 +704,27 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   usdEquivalent > balanceForValidation &&
                   !isWithdrawInProgress && { color: COLORS.errorRed },
                 ]}>
-                {calculateUsdValue(withdrawAmount, tokenPrice)}
+                {calculateUsdValue(withdrawAmount)}
               </Text>
             </View>
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: {(() => {
-                const { balance: tokenBalance, symbol } = getTokenBalance();
-                return `${(tokenBalance || 0).toFixed(symbol === 'USDC' ? 2 : 6)} ${symbol}`;
-              })()}
+              Available Balance: ${balance.toFixed(2)} USDC
             </Text>
 
-            {/* Token Selector */}
-            <TouchableOpacity
-              style={styles.tokenSelector}
-              onPress={onOpenTokenSelection}>
+            {/* USDC Label */}
+            <View style={styles.tokenSelector}>
               <TokenIcon
-                tokenName={selectedWithdrawToken.symbol}
+                tokenName="USDC"
                 size={24}
                 style={{ marginRight: 8 }}
-                tokenImages={tokenImages}
+                tokenImages={{ USDC: TOKEN_IMAGES.USDC }}
               />
               <Text style={styles.tokenSelectorText}>
-                {selectedWithdrawToken.symbol}
+                USDC
               </Text>
-              <Text style={styles.dropdownIcon}>▼</Text>
-            </TouchableOpacity>
+            </View>
           </View>
 
           {/* Enhanced Numeric Keypad */}
@@ -1056,9 +853,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                         ? 'Enter Amount'
                         : exceedsBalance
                           ? 'Insufficient Balance'
-                          : isLoadingTokenPrice
-                            ? 'Loading Price...'
-                            : 'Enter Amount'}
+                          : 'Enter Amount'}
                   </Text>
                 </TouchableOpacity>
               )}

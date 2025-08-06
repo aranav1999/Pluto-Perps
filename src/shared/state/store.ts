@@ -28,7 +28,6 @@ import atomicTransactionsReducer from './atomicTransactions/reducer';
 
 // Middleware
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
-import { combinedAtomicTransactionMiddleware } from './middleware/atomicTransactionMiddleware';
 
 const persistConfig = {
   key: 'root',
@@ -64,7 +63,6 @@ export const store = configureStore({
       },
     }).concat(
       transactionHistoryMiddleware,
-      ...combinedAtomicTransactionMiddleware
     ),
 });
 

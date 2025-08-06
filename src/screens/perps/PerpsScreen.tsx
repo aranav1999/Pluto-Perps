@@ -193,9 +193,9 @@ const PerpsScreen = () => {
   const {
     isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
     isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
-    isTokenSelectionModalVisible, setTokenSelectionModalVisible, isWithdrawTokenSelectionModalVisible, setWithdrawTokenSelectionModalVisible,
+    isTokenSelectionModalVisible, setTokenSelectionModalVisible,
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
-    depositAmount, withdrawAmount, selectedToken, setSelectedToken, selectedWithdrawToken, setSelectedWithdrawToken,
+    depositAmount, withdrawAmount, selectedToken, setSelectedToken,
     searchQuery, chartTimeframe, currentPrice, currentPriceChange, value, amount,
     handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
     handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
@@ -1239,8 +1239,8 @@ const PerpsScreen = () => {
       <WithdrawModal
         visible={isWithdrawModalVisible}
         onClose={handleCloseWithdrawModal}
-        onWithdraw={async (amount: string, token: TokenInfo) => {
-          console.log('🎯 PerpsScreen onWithdraw called with:', { amount, token: token.symbol });
+        onWithdraw={async (amount: string) => {
+          console.log('🎯 PerpsScreen onWithdraw called with USDC amount:', amount);
 
           const numericAmount = parseFloat(amount);
           if (isNaN(numericAmount)) {
@@ -1249,14 +1249,21 @@ const PerpsScreen = () => {
           }
 
           console.log('✅ Amount validation passed:', numericAmount);
-          console.log('🔄 Calling handleWithdraw...');
+          console.log('🔄 Calling handleWithdraw for USDC...');
 
           try {
-            // Let the error bubble up to WithdrawModal for proper error parsing
-            const result = await handleWithdraw(numericAmount, token);
+            // Always pass USDC token for withdrawal
+            const usdcToken: TokenInfo = {
+              address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+              symbol: 'USDC',
+              name: 'USDC',
+              decimals: 6,
+              logoURI: ''
+            };
+            const result = await handleWithdraw(numericAmount, usdcToken);
             console.log('📤 handleWithdraw completed with result:', result);
-            console.log('🎉 PerpsScreen onWithdraw returning:', result);
-            return result; // Return the actual result, not always true
+            console.log('🎉 PerpsScreen USDC withdrawal returning:', result);
+            return result;
           } catch (error) {
             console.error('❌ PerpsScreen onWithdraw caught error:', error);
             console.log('🔍 Error details in PerpsScreen:', {
@@ -1269,44 +1276,10 @@ const PerpsScreen = () => {
           }
         }}
         isProcessingWithdraw={isProcessingWithdraw}
-        selectedWithdrawToken={selectedWithdrawToken}
-        onSelectWithdrawToken={(token: TokenInfo) => setSelectedWithdrawToken(token)}
-        onOpenTokenSelection={() => setWithdrawTokenSelectionModalVisible(true)}
         balance={balance}
-        tokenImages={tokenImages}
-        tokenPrices={{
-          SOL: solPrice,
-          USDC: usdcPrice,
-          SEND: sendPrice
-        }}
         // ✅ NEW: Enhanced withdrawal flow state
         withdrawStateDescription={withdrawStateDescription}
         clearWithdrawState={clearWithdrawState}
-        // ✅ NEW: Token-specific balances for proper display
-        tokenBalances={{
-          SOL: actualSolBalance,
-          USDC: parseFloat(actualUsdcBalance) || 0,
-          SEND: parseFloat(actualSendBalance) || 0
-        }}
-      />
-
-      <TokenSelectionModal
-        visible={isWithdrawTokenSelectionModalVisible}
-        onClose={() => setWithdrawTokenSelectionModalVisible(false)}
-        onSelectToken={(token: TokenInfo) => {
-          setSelectedWithdrawToken(token);
-          setWithdrawTokenSelectionModalVisible(false);
-        }}
-        walletBalances={{
-          SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
-          USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
-          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
-        }}
-        tokenImages={tokenImages}
-        title="Select Preferred Token"
-        isWithdraw={true}
-        availableBalance={balance}
-        tokenOptions={DEPOSIT_TOKENS}
       />
 
       <OrderConfirmationModal

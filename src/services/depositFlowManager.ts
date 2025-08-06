@@ -1,7 +1,7 @@
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { DriftService } from '@/shared/services/driftService';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
-import { SwapOptimizationService } from '@/shared/services/swapOptimizationService';
+
 import { PublicKey } from '@solana/web3.js';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
@@ -28,6 +28,7 @@ export interface DepositFlowContext {
   // Computed values
   finalDepositAmount?: number;
   swapSignature?: string;
+  updatedWalletBalance?: number; // Wallet balance after deposit completion
   
   // State tracking
   startTime?: number;
@@ -72,6 +73,7 @@ export interface DepositFlowServices {
   driftService: DriftService;
   signTransaction: (tx: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>;
   walletAddress: string;
+  fetchTokenBalance: (publicKey: PublicKey, token: TokenInfo) => Promise<number | null>;
 }
 
 export type DepositErrorCode = 
@@ -204,6 +206,15 @@ export class DepositFlowManager extends EventEmitter {
       // Log comprehensive timing summary
       this.logTimingSummary();
       
+      // ✅ ADDED: Trigger balance refresh after successful deposit
+      console.log('🔄 DepositFlowManager: Triggering balance refresh after successful deposit...');
+      this.emit('balanceRefreshRequested', { 
+        walletAddress: this.context.walletAddress,
+        operationType: 'deposit',
+        transactionSignature: result.signature
+      });
+      
+      // ✅ FIXED: Only transition to completed after ALL operations are done
       await this.transition('completed', { progress: 100 });
       
       return {
@@ -376,7 +387,7 @@ export class DepositFlowManager extends EventEmitter {
    */
   private async executeSwap(params: DepositParams): Promise<void> {
     const swapOperationStartTime = performance.now();
-    console.log(`🔄 DepositFlowManager: Swapping ${params.amount} ${params.token.symbol} to USDC with optimized dynamic buffer...`);
+    console.log(`🔄 DepositFlowManager: Swapping ${params.amount} ${params.token.symbol} to USDC with direct Jupiter API...`);
     
     const usdcToken: TokenInfo = {
       address: DepositFlowManager.USDC_ADDRESS,
@@ -387,155 +398,106 @@ export class DepositFlowManager extends EventEmitter {
     };
     
     try {
-      // ✅ NEW: Use SwapOptimizationService for intelligent swap execution
       const walletPublicKey = new PublicKey(params.walletAddress);
       
-      // First, get optimized swap parameters
-      const optimizationStartTime = performance.now();
-      const optimizationResult = await SwapOptimizationService.optimizeSwapAmount({
-        inputToken: params.token,
-        outputToken: usdcToken,
-        inputAmount: params.amount,
-        walletPublicKey,
-        userSlippageTolerance: 2.0, // 2% slippage tolerance
-        minOutputAmount: 15 // Minimum $15 USDC for deposits
-      });
-      
-      const optimizationTime = performance.now() - optimizationStartTime;
-      console.log(`⏱️ [TIMING] Swap optimization took ${optimizationTime.toFixed(0)}ms`);
-      console.log(`🎯 DepositFlowManager: Optimization completed`, {
-        originalAmount: params.amount,
-        optimizedAmount: optimizationResult.optimizedAmount,
-        expectedOutput: optimizationResult.expectedOutput,
-        dynamicBuffer: optimizationResult.bufferAmount,
-        confidence: optimizationResult.confidence,
-        priceImpact: optimizationResult.priceImpact
-      });
-      
-      // Validate the optimization result
-      if (optimizationResult.confidence < 50) {
-        console.warn('⚠️ DepositFlowManager: Low confidence swap detected, proceeding with caution');
-      }
-      
-      if (optimizationResult.priceImpact > 3.0) {
-        throw new DepositFlowError('SWAP_HIGH_PRICE_IMPACT', 
-          `Price impact too high (${optimizationResult.priceImpact.toFixed(1)}%). Consider reducing the amount.`);
-      }
-      
-      // Check if we'll have enough after dynamic buffer
-      const finalDepositAmount = optimizationResult.expectedOutput - optimizationResult.bufferAmount;
-      if (finalDepositAmount < 0.01) {
-        throw new DepositFlowError('SWAP_OUTPUT_INSUFFICIENT', 
-          `Swap output ${optimizationResult.expectedOutput.toFixed(2)} USDC minus dynamic buffer ${optimizationResult.bufferAmount.toFixed(2)} USDC leaves insufficient amount for deposit.`);
-      }
-      
-      // Execute the optimized swap with adaptive retry
+      // ✅ SIMPLIFIED: Direct Jupiter Ultra API call - no optimization layers
       const jupiterStartTime = performance.now();
       const swapResult = await this.withTimeout(
-        () => SwapOptimizationService.executeSwapWithAdaptiveRetry(
-          {
-            inputToken: params.token,
-            outputToken: usdcToken,
-            inputAmount: optimizationResult.optimizedAmount,
-            walletPublicKey,
-            userSlippageTolerance: 2.0,
-            minOutputAmount: finalDepositAmount
-          },
+        () => JupiterService.executeSwap(
+          params.token,
+          usdcToken,
+          params.amount.toString(),
+          walletPublicKey,
           this.services.signTransaction,
           undefined, // callbacks
-          3 // max retries
+          undefined, // analytics
+          undefined  // outputUsdValue
         ),
         DepositFlowManager.SWAP_TIMEOUT,
-        'Optimized token swap'
+        'Direct Jupiter swap'
       ) as any;
       
       const jupiterTime = performance.now() - jupiterStartTime;
-      console.log(`⏱️ [TIMING] Optimized swap execution took ${jupiterTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] Direct Jupiter swap execution took ${jupiterTime.toFixed(0)}ms`);
       
       // Immediate validation - fail fast if swap output unusable
       if (!swapResult.success || !swapResult.signature) {
-        const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Optimized swap failed');
+        const errorMsg = swapResult.error instanceof Error ? swapResult.error.message : (swapResult.error || 'Jupiter swap failed');
         throw new DepositFlowError('SWAP_FAILED', errorMsg);
       }
       
-      const outputAmount = this.validateSwapOutput(swapResult, usdcToken);
-      if (outputAmount <= 0) {
+      // ✅ FIXED: outputAmount is in raw units (e.g., 77487871 for 77.487871 USDC)
+      const rawOutputAmount = swapResult.outputAmount || 0;
+      if (rawOutputAmount <= 0) {
         throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
-          `Optimized swap succeeded but output amount ${outputAmount} is invalid`);
+          `Swap succeeded but raw output amount ${rawOutputAmount} is invalid`);
       }
       
-      // ✅ NEW: Apply dynamic buffer instead of hardcoded 1.5 USDC
-      const actualSwapSizeUsd = outputAmount; // USDC output is already in USD
-      const dynamicBuffer = SwapOptimizationService.calculateDynamicBuffer(
-        outputAmount,
-        0.03, // 3% volatility estimate for the input token
-        actualSwapSizeUsd,
-        0.5 // Medium network congestion
+      // ✅ FIXED: Smart buffer calculation - percentage-based for small amounts, fixed for larger amounts
+      const outputDecimalAmount = rawOutputAmount / Math.pow(10, usdcToken.decimals);
+      
+      // Use percentage-based buffer for small swaps, fixed buffer for larger swaps
+      let bufferDecimal: number;
+      if (outputDecimalAmount < 10) {
+        // For swaps < $10: Use 1% buffer (minimum 0.01 USDC)
+        bufferDecimal = Math.max(0.01, outputDecimalAmount * 0.01);
+      } else if (outputDecimalAmount < 100) {
+        // For swaps $10-$100: Use 0.5% buffer (minimum 0.1 USDC)
+        bufferDecimal = Math.max(0.1, outputDecimalAmount * 0.005);
+      } else {
+        // For swaps > $100: Use fixed 0.5 USDC buffer
+        bufferDecimal = 0.5;
+      }
+      
+      const bufferInRawUnits = Math.floor(bufferDecimal * Math.pow(10, usdcToken.decimals));
+      
+      // Calculate final raw amount with buffer
+      const finalRawAmount = Math.max(
+        Math.floor(0.01 * Math.pow(10, usdcToken.decimals)), // Minimum 0.01 USDC in raw units (10,000)
+        rawOutputAmount - bufferInRawUnits
       );
       
-      const finalAmount = Math.max(0.01, outputAmount - dynamicBuffer);
+      // Convert to decimal for DriftService.deposit() which expects decimal amount
+      const finalDecimalAmount = finalRawAmount / Math.pow(10, usdcToken.decimals);
       
-      // Enhanced validation with better error messages
-      if (outputAmount <= dynamicBuffer) {
+      // Only fail if we have virtually nothing left after buffer
+      if (finalDecimalAmount < 0.01) {
         throw new DepositFlowError('SWAP_OUTPUT_INSUFFICIENT', 
-          `Swap output ${outputAmount.toFixed(2)} USDC is too small after applying dynamic buffer of ${dynamicBuffer.toFixed(2)} USDC. Please increase the input amount.`);
+          `Swap output ${outputDecimalAmount.toFixed(2)} USDC is too small after buffer. Please increase the input amount.`);
       }
       
-      console.log(`📊 DepositFlowManager: Dynamic buffer system applied`, {
-        swapOutput: outputAmount.toFixed(6),
-        dynamicBuffer: dynamicBuffer.toFixed(6),
-        finalDepositAmount: finalAmount.toFixed(6),
-        bufferPercentage: ((dynamicBuffer / outputAmount) * 100).toFixed(2) + '%'
+      console.log(`📊 DepositFlowManager: Swap completed`, {
+        swapOutputRaw: rawOutputAmount,
+        swapOutputDecimal: outputDecimalAmount.toFixed(6),
+        bufferType: outputDecimalAmount < 10 ? 'percentage(1%)' : outputDecimalAmount < 100 ? 'percentage(0.5%)' : 'fixed(0.5)',
+        bufferRaw: bufferInRawUnits,
+        bufferDecimal: bufferDecimal.toFixed(6),
+        finalRaw: finalRawAmount,
+        finalDecimal: finalDecimalAmount.toFixed(6)
       });
       
-      // Store buffered amount for deposit
-      this.context.finalDepositAmount = finalAmount;
+      // ✅ Store final decimal amount for deposit (DriftService expects decimal)
+      this.context.finalDepositAmount = finalDecimalAmount;
       this.context.swapSignature = swapResult.signature;
       
       const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`✅ DepositFlowManager: Optimized swap successful! Output: ${outputAmount.toFixed(6)} USDC, Final (after dynamic buffer): ${finalAmount.toFixed(6)} USDC`);
-      console.log(`⏱️ [TIMING] Total optimized swap operation took ${swapOperationTime.toFixed(0)}ms`);
+      console.log(`✅ DepositFlowManager: Direct swap successful! Raw: ${rawOutputAmount} → ${finalRawAmount}, Decimal: ${outputDecimalAmount.toFixed(6)} → ${finalDecimalAmount.toFixed(6)} USDC`);
+      console.log(`⏱️ [TIMING] Total swap operation took ${swapOperationTime.toFixed(0)}ms`);
       
     } catch (error) {
       const swapOperationTime = performance.now() - swapOperationStartTime;
-      console.log(`⏱️ [TIMING] Optimized swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
+      console.log(`⏱️ [TIMING] Swap operation failed after ${swapOperationTime.toFixed(0)}ms`);
       
       if (error instanceof DepositFlowError) {
         throw error;
       }
       
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new DepositFlowError('SWAP_FAILED', `Optimized token swap failed: ${errorMessage}`);
+      throw new DepositFlowError('SWAP_FAILED', `Direct Jupiter swap failed: ${errorMessage}`);
     }
   }
   
-  /**
-   * Validate swap output amount
-   */
-  private validateSwapOutput(swapResult: any, targetToken: TokenInfo): number {
-    console.log('🔍 DepositFlowManager: Validating swap output...');
-    
-    if (!swapResult.outputAmount) {
-      throw new DepositFlowError('SWAP_OUTPUT_INVALID', 'No output amount in swap result');
-    }
-    
-    // Convert from base units to decimal
-    const outputAmount = Number(swapResult.outputAmount) / Math.pow(10, targetToken.decimals);
-    
-    if (isNaN(outputAmount) || outputAmount <= 0) {
-      throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
-        `Invalid output amount: ${outputAmount} (raw: ${swapResult.outputAmount})`);
-    }
-    
-    // Check minimum amount
-    if (outputAmount < 0.01) {
-      throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
-        `Output amount too small: ${outputAmount} USDC (minimum: 0.01)`);
-    }
-    
-    console.log('✅ DepositFlowManager: Swap output validated:', outputAmount);
-    return outputAmount;
-  }
+
   
   /**
    * Execute the actual deposit transaction
@@ -544,7 +506,7 @@ export class DepositFlowManager extends EventEmitter {
     const depositOperationStartTime = performance.now();
     console.log('💰 DepositFlowManager: Executing deposit transaction...');
     
-    const depositAmount = this.context.finalDepositAmount || this.context.amount!;
+    let depositAmount = this.context.finalDepositAmount || this.context.amount!;
     
     // Final validation
     if (depositAmount <= 0) {
@@ -553,6 +515,45 @@ export class DepositFlowManager extends EventEmitter {
     
     if (depositAmount < 0.01) {
       throw new DepositFlowError('INVALID_AMOUNT', 'Deposit amount too small: minimum 0.01 USDC');
+    }
+    
+    // ✅ ADDED: Fresh balance verification before deposit to prevent insufficient funds
+    try {
+      const walletPublicKey = new PublicKey(this.context.walletAddress!);
+      const usdcToken: TokenInfo = {
+        address: DepositFlowManager.USDC_ADDRESS,
+        symbol: 'USDC',
+        name: 'USDC',
+        decimals: 6,
+        logoURI: ''
+      };
+      
+      console.log('🔍 DepositFlowManager: Verifying USDC balance before deposit...');
+      const currentBalance = await this.services.fetchTokenBalance(walletPublicKey, usdcToken);
+      
+      if (currentBalance !== null) {
+        console.log(`💰 DepositFlowManager: Current USDC balance: ${currentBalance.toFixed(6)}, Attempting to deposit: ${depositAmount.toFixed(6)}`);
+        
+        if (currentBalance < depositAmount) {
+          // Adjust deposit amount to available balance with small buffer for fees
+          const adjustedAmount = Math.max(0.01, currentBalance - 0.001); // Leave 0.001 USDC buffer
+          
+          if (adjustedAmount >= 0.01) {
+            console.log(`⚠️ DepositFlowManager: Adjusting deposit amount from ${depositAmount.toFixed(6)} to ${adjustedAmount.toFixed(6)} USDC based on available balance`);
+            this.context.finalDepositAmount = adjustedAmount;
+            depositAmount = adjustedAmount; // Update local variable
+          } else {
+            throw new DepositFlowError('INSUFFICIENT_BALANCE', 
+              `Insufficient USDC balance. Available: ${currentBalance.toFixed(6)}, Required: ${depositAmount.toFixed(6)}`);
+          }
+        } else {
+          console.log('✅ DepositFlowManager: Balance verification passed');
+        }
+      } else {
+        console.warn('⚠️ DepositFlowManager: Could not verify balance, proceeding with original amount');
+      }
+    } catch (balanceError) {
+      console.warn('⚠️ DepositFlowManager: Balance verification failed, proceeding anyway:', balanceError);
     }
     
     try {
@@ -567,20 +568,46 @@ export class DepositFlowManager extends EventEmitter {
       console.log('✅ DepositFlowManager: Deposit transaction successful:', txSig);
       console.log(`⏱️ [TIMING] Drift deposit execution took ${driftDepositTime.toFixed(0)}ms`);
       
-      // Try to get updated balance (non-blocking)
+      // ✅ FIXED: Get updated balances after deposit (both Drift and wallet balances)
       let newBalance: number | undefined;
       let freeCollateral: number | undefined;
       
       try {
+        // Get updated Drift (perps) balances
         const totalCollateral = await this.services.driftService.getTotalCollateral();
         const freeCollateralBN = await this.services.driftService.getFreeCollateral();
         
         newBalance = totalCollateral.toNumber() / 1e6;
         freeCollateral = freeCollateralBN.toNumber() / 1e6;
         
-        console.log('📊 DepositFlowManager: Updated balances:', { newBalance, freeCollateral });
+        console.log('📊 DepositFlowManager: Updated Drift balances:', { newBalance, freeCollateral });
       } catch (balanceError) {
-        console.warn('⚠️ DepositFlowManager: Could not get updated balance (non-critical):', balanceError);
+        console.warn('⚠️ DepositFlowManager: Could not get updated Drift balance (non-critical):', balanceError);
+      }
+      
+      // ✅ ADDED: Also fetch updated wallet USDC balance after deposit
+      try {
+        const walletPublicKey = new PublicKey(this.context.walletAddress!);
+        const usdcToken: TokenInfo = {
+          address: DepositFlowManager.USDC_ADDRESS,
+          symbol: 'USDC',
+          name: 'USDC',
+          decimals: 6,
+          logoURI: ''
+        };
+        
+        console.log('🔍 DepositFlowManager: Fetching updated wallet USDC balance after deposit...');
+        const updatedWalletBalance = await this.services.fetchTokenBalance(walletPublicKey, usdcToken);
+        
+        if (updatedWalletBalance !== null) {
+          console.log(`💰 DepositFlowManager: Updated wallet USDC balance: ${updatedWalletBalance.toFixed(6)}`);
+          // Store for potential UI updates
+          this.context.updatedWalletBalance = updatedWalletBalance;
+        } else {
+          console.warn('⚠️ DepositFlowManager: Could not fetch updated wallet balance');
+        }
+      } catch (walletBalanceError) {
+        console.warn('⚠️ DepositFlowManager: Could not get updated wallet balance (non-critical):', walletBalanceError);
       }
       
       const depositOperationTime = performance.now() - depositOperationStartTime;

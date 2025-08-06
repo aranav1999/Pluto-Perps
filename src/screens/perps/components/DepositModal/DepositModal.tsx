@@ -19,7 +19,7 @@ import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { SwapOptimizationService } from '@/shared/services/swapOptimizationService';
+
 import { PublicKey } from '@solana/web3.js';
 
 interface DepositModalProps {
@@ -277,10 +277,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
     if (balance > 0) {
       let adjustedBalance = balance;
 
-      // Leave a buffer for gas fees
+      // ✅ FIXED: Smart fee buffer - only reserve when actually needed
       if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
-        // For SOL, leave 0.01 SOL buffer for transaction fees
-        adjustedBalance = Math.max(0, balance - 0.01);
+        // For SOL, leave 0.015 SOL buffer for transaction fees
+        adjustedBalance = Math.max(0, balance - 0.015);
       } else {
         // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
         const bufferAmount = Math.max(balance * 0.01, 0.001);
@@ -405,45 +405,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       return inputAmount * uiPrice;
     }
     
-    // ✅ NEW: Real-time price validation for larger amounts
-    if (inputAmount > 0 && inputAmount * uiPrice > 100) { // Only validate swaps > $100
-      try {
-        // Get a Jupiter quote to validate UI price consistency
-        const usdcToken: TokenInfo = {
-          address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-          symbol: 'USDC',
-          name: 'USDC',
-          decimals: 6,
-          logoURI: ''
-        };
-        
-        if (targetToken.address !== usdcToken.address) {
-          const mockWalletKey = new PublicKey('11111111111111111111111111111112'); // Mock key for quotes
-          
-          // Get a small quote to validate price consistency
-          const quote = await SwapOptimizationService.optimizeSwapAmount({
-            inputToken: targetToken,
-            outputToken: usdcToken,
-            inputAmount: Math.min(inputAmount, 1), // Use smaller amount for validation
-            walletPublicKey: mockWalletKey,
-            userSlippageTolerance: 3.0
-          });
-          
-          const marketPrice = quote.expectedOutput / Math.min(inputAmount, 1);
-          const priceDiscrepancy = Math.abs(uiPrice - marketPrice) / uiPrice * 100;
-          
-          if (priceDiscrepancy > 5) {
-            console.warn(`⚠️ DepositModal: Price discrepancy detected: UI ${uiPrice.toFixed(4)}, Market ${marketPrice.toFixed(4)} (${priceDiscrepancy.toFixed(1)}%)`);
-            return {
-              usdValue: inputAmount * marketPrice,
-              priceWarning: `Price updated: UI showed $${uiPrice.toFixed(4)}, current market $${marketPrice.toFixed(4)}`
-            };
-          }
-        }
-      } catch (error) {
-        console.warn('Price validation failed, using UI price:', error);
-      }
-    }
+          // ✅ REMOVED: Real-time price validation - not needed, adds complexity and delay
     
     return inputAmount * uiPrice;
   }, [depositAmount, selectedToken, getCurrentTokenPrice]);
@@ -513,16 +475,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       return;
     }
 
-    // ✅ NEW: Enhanced price validation for larger deposits
-    try {
-      const validationResult = await calculateUsdValue(amount, selectedToken, true);
-      if (typeof validationResult === 'object' && validationResult.priceWarning) {
-        console.warn('⚠️ Price discrepancy detected:', validationResult.priceWarning);
-        showToast(validationResult.priceWarning, false, false, true); // Show warning toast
-      }
-    } catch (error) {
-      console.warn('Price validation failed, proceeding with deposit:', error);
-    }
+    // ✅ REMOVED: Price validation - not needed, proceed directly with deposit
 
     // Check if user has sufficient balance
     if (!hasSufficientBalance()) {

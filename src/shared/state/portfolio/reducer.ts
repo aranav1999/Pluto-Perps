@@ -333,12 +333,18 @@ const fetchAllPortfolioData = createAsyncThunk(
   async (walletAddress: string, thunkAPI) => {
     const dispatch = thunkAPI.dispatch as any;
     
-    // Fetch all data in parallel
+    // ✅ FIXED: Prioritize Birdeye API for consistent data, make Helius optional
     const promises = [
-      dispatch(fetchHeliusPortfolio(walletAddress)),
-      dispatch(fetchBirdeyePortfolio(walletAddress)),
-      dispatch(fetchSolPrice()),
+      dispatch(fetchBirdeyePortfolio(walletAddress)), // Primary data source
+      dispatch(fetchSolPrice()), // Always needed for fallback calculations
     ];
+    
+    // Add Helius as optional fallback data source
+    try {
+      promises.push(dispatch(fetchHeliusPortfolio(walletAddress)));
+    } catch (error) {
+      console.warn('⚠️ Helius API not available, using Birdeye only:', error);
+    }
     
     await Promise.allSettled(promises);
     
@@ -448,10 +454,10 @@ const refreshAllDataComprehensive = createAsyncThunk(
   async (walletAddress: string, { dispatch }) => {
     console.log('🔄 Comprehensive refresh: clearing all caches and refreshing spot + perp data');
     
-    // ✅ ALWAYS fetch fresh portfolio data (spot balances) - this is critical
-    console.log('💰 Starting comprehensive spot balance refresh...');
+    // ✅ ALWAYS fetch fresh portfolio data (spot balances) from Birdeye - this is critical
+    console.log('💰 Starting comprehensive spot balance refresh (Birdeye primary)...');
     const refreshPromises: Promise<any>[] = [
-      dispatch(fetchAllPortfolioData(walletAddress))
+      dispatch(fetchAllPortfolioData(walletAddress)) // Now prioritizes Birdeye
     ];
     
     // ✅ ENHANCED: More resilient perp balance refresh
@@ -776,28 +782,30 @@ const portfolioSlice = createSlice({
       state.hiddenTokens = [];
     },
     updateComputedValues: (state) => {
-      // Calculate SOL balance from Helius data
-      const nativeBalanceLamports = state.heliusData.nativeBalance?.lamports || 0;
-      state.solBalance = nativeBalanceLamports > 0 ? (nativeBalanceLamports / SOL_DECIMAL) : 0;
+      // ✅ FIXED: SOL balance will now come from Birdeye data, not Helius
+      // Keep Helius as fallback only when Birdeye data is not available
       
       // Use Birdeye data for token values if available, otherwise fall back to Helius
       let spotWalletTotal = 0;
       
       if (state.birdeyeData.tokens?.length > 0) {
-        // Use Birdeye data for more accurate pricing
-        const tokensValue = state.birdeyeData.tokens.reduce((total, token) => {
-          // Skip SOL token to avoid double-counting since Birdeye includes SOL as a token
-          if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
-            return total;
-          }
+        // ✅ FIXED: Use Birdeye data for ALL tokens including SOL - no more race condition!
+        spotWalletTotal = state.birdeyeData.tokens.reduce((total, token) => {
           return total + (token.balanceInUSD || 0);
         }, 0);
         
-        // Add SOL value
-        const solValue = state.solBalance * state.solPrice;
-        spotWalletTotal = tokensValue + solValue;
+        // ✅ FIXED: Extract SOL balance from Birdeye data for consistency
+        const solToken = state.birdeyeData.tokens.find(token => 
+          token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112'
+        );
+        if (solToken) {
+          state.solBalance = parseFloat(solToken.balance || '0');
+        }
       } else {
-        // Fall back to Helius data
+        // Fall back to Helius data when Birdeye is not available
+        const nativeBalanceLamports = state.heliusData.nativeBalance?.lamports || 0;
+        state.solBalance = nativeBalanceLamports > 0 ? (nativeBalanceLamports / SOL_DECIMAL) : 0;
+        
         const tokens = state.heliusData.items?.filter(item => item.assetType === 'token') || [];
         const tokensValue = tokens.reduce((total, token) => {
           const tokenBalance = token.token_info ? 
@@ -806,7 +814,7 @@ const portfolioSlice = createSlice({
           return total + (tokenBalance * tokenPrice);
         }, 0);
         
-        // Add SOL value
+        // Add SOL value from Helius
         const solValue = state.solBalance * state.solPrice;
         spotWalletTotal = tokensValue + solValue;
       }

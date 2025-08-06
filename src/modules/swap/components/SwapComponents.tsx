@@ -1337,7 +1337,7 @@ export const SwapDetailsDrawer = memo(({
   );
 });
 
-// Enhanced Insufficient Balance Warning Component
+// ✅ Enhanced Insufficient Balance Warning Component with better UX
 export const InsufficientBalanceWarning = ({
   inputToken,
   currentBalance,
@@ -1349,23 +1349,26 @@ export const InsufficientBalanceWarning = ({
 }) => {
   const { t } = useTranslation();
   const inputAmount = parseFloat(inputValue);
-  const hasInsufficientBalance = inputAmount > 0 && currentBalance !== null && inputToken && inputAmount > currentBalance;
+  
+  // ✅ Only show warning if we have confirmed balance info and it's truly insufficient
+  const hasInsufficientBalance = inputAmount > 0 && currentBalance !== null && currentBalance >= 0 && inputToken && inputAmount > currentBalance;
 
   if (!hasInsufficientBalance) return null;
 
   const shortfall = inputAmount - (currentBalance || 0);
+  const availableBalance = currentBalance || 0;
 
   return (
     <View style={styles.insufficientBalanceContainer}>
       <View style={styles.insufficientBalanceContent}>
         <Ionicons name="warning" size={20} color={COLORS.errorRed} />
         <View style={styles.insufficientBalanceTextContainer}>
-          <Text style={styles.insufficientBalanceTitle}>{t('swap.insufficientBalance.title')}</Text>
+          <Text style={styles.insufficientBalanceTitle}>Insufficient Balance</Text>
           <Text style={styles.insufficientBalanceText}>
-            {t('swap.insufficientBalance.description', {
-              amount: shortfall.toFixed(6),
-              symbol: inputToken?.symbol
-            })}
+            {availableBalance === 0 
+              ? `You don't have any ${inputToken?.symbol} in your wallet.`
+              : `You need ${shortfall.toFixed(6)} more ${inputToken?.symbol}. Available: ${availableBalance.toFixed(6)}`
+            }
           </Text>
         </View>
       </View>

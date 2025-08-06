@@ -1,10 +1,25 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
+import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { 
+  selectIsDriftServiceReady,
+  selectHasDriftUserAccount
+} from '@/shared/state/driftService';
+import { 
+  selectHasUserAccountByWallet
+} from '@/shared/state/perpsPositions';
+import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { store } from '@/shared/state/store';
+import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { PublicKey } from '@solana/web3.js';
+import { DepositFlowManager } from '@/services/depositFlowManager';
 import { useWithdrawFlow } from '@/shared/hooks/useWithdrawFlow';
 import { useDepositFlow } from '@/shared/hooks/useDepositFlow';
-import { useUnifiedBalances } from '@/shared/hooks/useUnifiedBalances';
 
 const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
   if (!driftService) {
@@ -15,26 +30,12 @@ const checkCanCreateDriftUserAccount = (driftService: any): boolean => {
 };
 
 export const usePerpsBalances = () => {
+  const dispatch = useAppDispatch();
+  const { driftService, isInitializing } = useDrift();
+  const { refreshAfterPerpOperation } = useBalanceRefresh();
   const { signTransaction } = useWallet();
+  const walletAddress = useAppSelector((state) => state.auth.address);
   const analytics = useAnalytics();
-  
-  // ✅ NEW: Use unified balance system
-  const {
-    perpBalance,
-    freeCollateral,
-    hasPerpUserAccount,
-    isDriftServiceReady,
-    isLoading: perpBalanceLoading,
-    totalPortfolioValue,
-    solBalance: actualSolBalance,
-    usdcBalance: actualUsdcBalance,
-    sendBalance: actualSendBalance,
-    solPrice,
-    usdcPrice,
-    sendPrice,
-    refreshAfterTransaction,
-    manualRefresh
-  } = useUnifiedBalances();
   
   // ✅ NEW: Use the enhanced withdrawal flow
   const {
@@ -54,42 +55,227 @@ export const usePerpsBalances = () => {
     clearState: clearDepositState
   } = useDepositFlow();
   
-  // State for wallet balances - using actual data
-  const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ 
-    sol: actualSolBalance, 
-    usdc: actualUsdcBalance 
-  });
+  // Get state from Redux
+  const perpBalance = useAppSelector((state) => state.portfolio.perpBalance) || 0;
+  const perpBalanceLoading = useAppSelector((state) => state.portfolio.perpBalanceLoading ?? true);
+  const hasPerpUserAccount = useAppSelector((state) => state.portfolio.hasPerpUserAccount ?? false);
+  const freeCollateral = useAppSelector((state) => state.portfolio.freeCollateral) || 0;
+  const portfolioState = useAppSelector((state) => state.portfolio);
   
-  // Update wallet balances when actual values change
+  // Get drift service state from Redux using perpsPositions selectors
+  const isDriftServiceReadyRedux = useAppSelector(selectIsDriftServiceReady);
+  const hasDriftUserAccountRedux = useAppSelector((state) => 
+    walletAddress ? selectHasUserAccountByWallet(state, walletAddress) : false
+  );
+  
+  // Check drift service readiness directly from UnifiedDriftManager as fallback
+  const isDriftServiceReadyDirect = unifiedDriftManager.isReady();
+  
+  // Use the more permissive check - either Redux or direct check
+  const isDriftServiceReady = isDriftServiceReadyRedux || isDriftServiceReadyDirect;
+  // ✅ FIXED: Only use Redux state for account status - drift service existence doesn't mean user has account
+  const hasDriftUserAccount = hasDriftUserAccountRedux;
+
+  // Get drift service with robust fallback - this is the key fix
+  const getActiveDriftService = useCallback(() => {
+    // Always use unifiedDriftManager as the single source of truth
+    const managerService = unifiedDriftManager.getDriftService();
+    if (managerService) {
+      return managerService;
+    }
+    
+    // If manager doesn't have service, it means drift is not initialized
+    console.warn('Drift service not available from unifiedDriftManager');
+    return null;
+  }, []);
+  
+  // Get actual wallet balances from portfolio Redux state
+  const actualSolBalance = useAppSelector((state) => state.portfolio.solBalance) || 0;
+  const birdeyeTokens = useAppSelector((state) => state.portfolio.birdeyeData.tokens) || [];
+  const solPrice = useAppSelector((state) => state.portfolio.solPrice) || 0;
+  
+  // Calculate actual token balances and prices
+  const usdcToken = birdeyeTokens.find(token => 
+    token.symbol === 'USDC' || token.address === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  );
+  const actualUsdcBalance = usdcToken?.balance || '0';
+  const usdcPrice = usdcToken?.priceInUSD || 1; // USDC should be ~$1
+  
+  const sendToken = birdeyeTokens.find(token => 
+    token.symbol === 'SEND' || token.address === 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa'
+  );
+  const actualSendBalance = sendToken?.balance || '0';
+  const sendPrice = sendToken?.priceInUSD || 0;
+  
+  // State for wallet balances - using actual data
+  const [walletBalances, setWalletBalances] = useState<{ sol: number; usdc: number }>({ sol: 0, usdc: 0 });
+  
+  // ✅ REMOVED: Old deposit processing state (now handled by DepositFlowManager)
+  // ✅ REMOVED: Old isProcessingWithdraw state (now handled by WithdrawFlowManager)
+  
+  // Track if we've fetched initial balance
+  const hasInitialFetch = useRef(false);
+  
+  // ✅ PERFORMANCE: Add debouncing to prevent excessive refresh calls
+  const refreshDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  const lastRefreshTimeRef = useRef<number>(0);
+  const REFRESH_DEBOUNCE_MS = 2000; // Wait 2 seconds between refreshes
+  
+  // Refresh balance function
+  const refreshBalance = useCallback(async () => {
+    const activeDriftService = getActiveDriftService();
+    if (!activeDriftService || !isDriftServiceReady) {
+      console.log('⏭️ Skipping balance refresh - service not ready');
+      return;
+    }
+
+    // ✅ PERFORMANCE: Debounce rapid successive calls
+    const now = Date.now();
+    if (now - lastRefreshTimeRef.current < REFRESH_DEBOUNCE_MS) {
+      console.log('⏳ Balance refresh debounced - too soon after last refresh');
+      return;
+    }
+    
+    // Clear any pending debounced calls
+    if (refreshDebounceRef.current) {
+      clearTimeout(refreshDebounceRef.current);
+      refreshDebounceRef.current = null;
+    }
+    
+    lastRefreshTimeRef.current = now;
+
+    try {
+      dispatch(setPerpBalanceLoading(true));
+
+      // ✅ NEW: Quick validation to prevent fetching from invalid subaccounts
+      try {
+        const hasValidAccount = await activeDriftService.hasValidActiveUserAccount();
+        if (!hasValidAccount) {
+          console.log('⏭️ Skipping balance refresh - no valid active subaccount');
+          dispatch(setPerpBalance({ 
+            balance: 0, 
+            hasUserAccount: false,
+            freeCollateral: 0 
+          }));
+          return;
+        }
+      } catch (validationError) {
+        console.warn('⚠️ Balance validation failed, proceeding with fallback checks:', validationError);
+      }
+
+      // Check if user account exists with retry logic for network failures
+      let userExists = false;
+      try {
+        userExists = await activeDriftService.hasUserAccountWithRetry();
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (errorMessage.includes('Network error')) {
+          console.warn('⚠️ Network error during balance refresh, will retry later:', error);
+          // Don't update state on network errors, keep existing state
+          return;
+        }
+        // For non-network errors, treat as account doesn't exist
+        console.warn('❌ Error checking user account:', error);
+        userExists = false;
+      }
+
+      if (userExists) {
+        const totalCollateralBN = await activeDriftService.getTotalCollateral();
+        const freeCollateralBN = await activeDriftService.getFreeCollateral();
+        
+        const totalCollateralUsd = totalCollateralBN.toNumber() / 1e6;
+        const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
+
+        // Update Redux state with both balance and freeCollateral
+        dispatch(setPerpBalance({ 
+          balance: totalCollateralUsd, 
+          hasUserAccount: true,
+          freeCollateral: freeCollateralUsd 
+        }));
+        
+        console.log('✅ Balance refreshed:', { totalCollateralUsd, freeCollateralUsd });
+      } else {
+        // ✅ CONSERVATIVE: Update Redux state for no account ONLY if we're certain
+        console.log('⚠️ No user account found - setting account status to false');
+        dispatch(setPerpBalance({ 
+          balance: 0, 
+          hasUserAccount: false,
+          freeCollateral: 0 
+        }));
+        console.log('⚠️ No user account found');
+      }
+    } catch (error) {
+      console.error('❌ Error refreshing drift balance:', error);
+      // ✅ CONSERVATIVE: On error, don't change account status - preserve existing state
+      const currentState = store.getState()?.portfolio;
+      if (currentState) {
+        console.log('⚠️ Error occurred, preserving existing account status:', currentState.hasPerpUserAccount);
+        dispatch(setPerpBalance({ 
+          balance: currentState.perpBalance || 0, 
+          hasUserAccount: currentState.hasPerpUserAccount || false,
+          freeCollateral: currentState.freeCollateral || 0
+        }));
+      } else {
+        // Fallback if can't get current state
+        dispatch(setPerpBalance({ 
+          balance: 0, 
+          hasUserAccount: false,
+          freeCollateral: 0 
+        }));
+      }
+    } finally {
+      dispatch(setPerpBalanceLoading(false));
+    }
+  }, [getActiveDriftService, isDriftServiceReady, dispatch]);
+  
+  // Initial fetch when drift service becomes ready
+  useEffect(() => {
+    if (!isDriftServiceReady || !walletAddress) {
+      hasInitialFetch.current = false;
+      return;
+    }
+    
+    if (!hasInitialFetch.current) {
+      console.log('🚀 Initial perp balance fetch');
+      hasInitialFetch.current = true;
+      refreshBalance();
+    }
+  }, [isDriftServiceReady, walletAddress, refreshBalance]);
+  
+  // Reset when wallet changes
+  useEffect(() => {
+    hasInitialFetch.current = false;
+  }, [walletAddress]);
+  
+  // Update wallet balances with actual portfolio data
   useEffect(() => {
     setWalletBalances({ 
       sol: actualSolBalance, 
-      usdc: actualUsdcBalance
+      usdc: parseFloat(actualUsdcBalance) || 0 
     });
   }, [actualSolBalance, actualUsdcBalance]);
   
-  // ✅ SIMPLIFIED: Use unified refresh system  
-  const refreshBalance = useCallback(async () => {
-    try {
-      await manualRefresh();
-    } catch (error) {
-      console.error('❌ Error refreshing balance:', error);
-    }
-  }, [manualRefresh]);
-  
-  // ✅ SIMPLIFIED: Enhanced handleDeposit using unified system
+  // ✅ NEW: Enhanced handleDeposit using DepositFlowManager
   const handleDeposit = useCallback(async (amount: number, token?: TokenInfo): Promise<boolean> => {
     console.log('🚀 Enhanced handleDeposit called with amount:', amount, 'token:', token?.symbol);
     
+    // ✅ ANALYTICS: Track deposit execution time (re-render safe - only fires on button press)
     const depositStartTime = Date.now();
     
     // Validation checks
     if (!isDepositFlowReady) {
+      console.error('❌ Deposit service not ready');
       throw new Error('Wallet or trading service not available. Please ensure your wallet is connected and try again.');
     }
     
     if (amount <= 0) {
+      console.error('❌ Invalid amount:', amount);
       throw new Error('Invalid amount: must be greater than 0');
+    }
+
+    if (!walletAddress) {
+      console.error('❌ No wallet address available');
+      throw new Error('Wallet not connected');
     }
 
     // Use default USDC token if none specified
@@ -106,23 +292,20 @@ export const usePerpsBalances = () => {
       const result = await executeDepositFlow({
         amount,
         token: depositToken,
-        walletAddress: '', // Will be handled by flow
-        minUsdValue: 10
+        walletAddress,
+        minUsdValue: 10 // $10 minimum
       });
 
-      // ✅ NEW: Trigger unified balance refresh after successful deposit
-      if (result.success) {
-        await refreshAfterTransaction('deposit', amount, result.signature);
-      }
-
-      // Analytics tracking
+      console.log('📤 Enhanced executeDepositFlow completed with result:', result);
+      
+      // ✅ ANALYTICS: Track funding operation (re-render safe - only fires once per deposit)
       analytics.trackPerpsTradeAction({
         action: 'deposit',
-        market_symbol: 'FUNDING',
+        market_symbol: 'FUNDING', // Special marker for funding operations
         amount_usd: amount,
         success: result.success,
         execution_time_ms: Date.now() - depositStartTime,
-        user_portfolio_value: totalPortfolioValue,
+        user_portfolio_value: perpBalance, // Current balance before deposit
         error_type: result.success ? undefined : 'other',
         error_message: result.success ? undefined : 'Deposit flow failed',
       });
@@ -130,7 +313,9 @@ export const usePerpsBalances = () => {
       return result.success;
       
     } catch (error) {
-      // Analytics for error
+      console.error('❌ Enhanced handleDeposit error:', error);
+      
+      // ✅ ANALYTICS: Track deposit error (re-render safe - only fires once per error)
       analytics.trackPerpsTradeAction({
         action: 'deposit',
         market_symbol: 'FUNDING',
@@ -141,27 +326,37 @@ export const usePerpsBalances = () => {
         error_message: error instanceof Error ? error.message : String(error),
       });
       
+      // Re-throw to let the UI handle error parsing
       throw error;
     }
-  }, [isDepositFlowReady, executeDepositFlow, analytics, totalPortfolioValue, refreshAfterTransaction]);
+  }, [isDepositFlowReady, executeDepositFlow, walletAddress, analytics, perpBalance]);
   
-  // ✅ SIMPLIFIED: Enhanced handleWithdraw using unified system
+  // ✅ NEW: Enhanced handleWithdraw using WithdrawFlowManager
   const handleWithdraw = useCallback(async (usdAmount: number, token?: TokenInfo): Promise<boolean> => {
     console.log('🚀 Enhanced handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
     
+    // ✅ ANALYTICS: Track withdrawal execution time (re-render safe - only fires on button press)
     const withdrawStartTime = Date.now();
     
     // Validation checks
     if (!isWithdrawFlowReady) {
+      console.error('❌ Withdrawal service not ready');
       throw new Error('Wallet or trading service not available. Please ensure your wallet is connected and try again.');
     }
     
     if (usdAmount <= 0) {
+      console.error('❌ Invalid amount:', usdAmount);
       throw new Error('Invalid amount: must be greater than 0');
     }
 
     if (usdAmount > perpBalance) {
+      console.error('❌ Insufficient balance:', { requested: usdAmount, available: perpBalance });
       throw new Error('Insufficient balance');
+    }
+
+    if (!walletAddress) {
+      console.error('❌ No wallet address available');
+      throw new Error('Wallet not connected');
     }
 
     // Use default USDC token if none specified
@@ -174,34 +369,75 @@ export const usePerpsBalances = () => {
     };
     
     try {
-      // Execute withdrawal using the enhanced flow
+      console.log('🚀 Executing withdrawal with WithdrawFlowManager...');
+      
+      // Execute withdrawal using the new WithdrawFlowManager
       const result = await executeWithdrawFlow({
         amount: usdAmount,
         targetToken,
-        walletAddress: ''  // Will be handled by flow
+        walletAddress
       });
       
-      // ✅ NEW: Trigger unified balance refresh after successful withdrawal
-      if (result.success || result.partialSuccess?.withdrawalCompleted) {
-        await refreshAfterTransaction('withdraw', usdAmount, result.withdrawSignature);
+      if (result.success) {
+        console.log('✅ Enhanced withdrawal completed successfully!', {
+          withdrawSignature: result.withdrawSignature,
+          swapSignature: result.swapSignature,
+          finalAmount: result.finalAmount,
+          finalToken: result.finalToken?.symbol
+        });
+        
+        // ✅ ANALYTICS: Track successful withdrawal (re-render safe - only fires once per withdrawal)
+        analytics.trackPerpsTradeAction({
+          action: 'withdraw',
+          market_symbol: 'FUNDING', // Special marker for funding operations
+          amount_usd: usdAmount,
+          success: true,
+          execution_time_ms: Date.now() - withdrawStartTime,
+          user_portfolio_value: perpBalance, // Balance before withdrawal
+        });
+        
+        return true;
+      } else {
+        console.error('❌ Enhanced withdrawal failed:', result.error);
+        
+        // Handle partial success gracefully
+        if (result.partialSuccess?.withdrawalCompleted) {
+          console.warn('⚠️ Partial success: Withdrawal completed but swap failed');
+          
+          // ✅ ANALYTICS: Track partial success as success (re-render safe - only fires once per withdrawal)
+          analytics.trackPerpsTradeAction({
+            action: 'withdraw',
+            market_symbol: 'FUNDING',
+            amount_usd: usdAmount,
+            success: true,
+            execution_time_ms: Date.now() - withdrawStartTime,
+            user_portfolio_value: perpBalance,
+            error_message: 'Partial success: withdrawal completed but swap failed',
+          });
+          
+          // Still return true since the core withdrawal succeeded
+          return true;
+        }
+        
+        // ✅ ANALYTICS: Track withdrawal failure (re-render safe - only fires once per error)
+        analytics.trackPerpsTradeAction({
+          action: 'withdraw',
+          market_symbol: 'FUNDING',
+          amount_usd: usdAmount,
+          success: false,
+          execution_time_ms: Date.now() - withdrawStartTime,
+          error_type: 'other',
+          error_message: result.error || 'Withdrawal failed',
+        });
+        
+        // Throw error with proper context
+        throw new Error(result.error || 'Withdrawal failed');
       }
       
-      // Analytics tracking
-      analytics.trackPerpsTradeAction({
-        action: 'withdraw',
-        market_symbol: 'FUNDING',
-        amount_usd: usdAmount,
-        success: result.success || !!result.partialSuccess?.withdrawalCompleted,
-        execution_time_ms: Date.now() - withdrawStartTime,
-        user_portfolio_value: totalPortfolioValue,
-        error_type: result.success ? undefined : 'other',
-        error_message: result.success ? undefined : result.error,
-      });
-        
-      return result.success || !!result.partialSuccess?.withdrawalCompleted;
-      
     } catch (error) {
-      // Analytics for error
+      console.error('❌ Error in enhanced handleWithdraw:', error);
+      
+      // ✅ ANALYTICS: Track withdrawal error (re-render safe - only fires once per error)
       analytics.trackPerpsTradeAction({
         action: 'withdraw',
         market_symbol: 'FUNDING',
@@ -212,48 +448,56 @@ export const usePerpsBalances = () => {
         error_message: error instanceof Error ? error.message : String(error),
       });
       
-      throw error;
+      // Re-throw with preserved error details
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('An unexpected error occurred during withdrawal');
+      }
     }
-  }, [isWithdrawFlowReady, perpBalance, executeWithdrawFlow, analytics, totalPortfolioValue, refreshAfterTransaction]);
+  }, [isWithdrawFlowReady, perpBalance, walletAddress, executeWithdrawFlow, analytics]);
+  
+  // ✅ PERFORMANCE: Cleanup debounce timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current);
+      }
+    };
+  }, []);
   
   return {
-    // ✅ UNIFIED: Core balance data
     perpBalance,
     perpBalanceLoading,
     hasPerpUserAccount,
-    totalPortfolioValue,
-    freeCollateral,
+    totalPortfolioValue: portfolioState.totalPortfolioValue || 0,
     refreshBalance,
-    
-    // ✅ UNIFIED: Processing states
-    isProcessingDeposit: isProcessingDepositFlow,
-    isProcessingWithdraw: isProcessingWithdrawFlow,
-    
-    // ✅ UNIFIED: Flow states
+    // Additional balance data from Redux state
+    freeCollateral: freeCollateral,
+    marginRequirement: 0, // These can be added to Redux state later if needed
+    unrealizedPnl: 0,
+    unrealizedFundingPnl: 0,
+    // Processing states
+    isProcessingDeposit: isProcessingDepositFlow, // ✅ NEW: Use DepositFlowManager processing state
+    isProcessingWithdraw: isProcessingWithdrawFlow, // ✅ NEW: Use WithdrawFlowManager processing state
+    // ✅ NEW: Enhanced deposit flow state
     depositStateDescription,
     clearDepositState,
+    // ✅ NEW: Enhanced withdrawal flow state
     withdrawStateDescription,
     clearWithdrawState,
-    
-    // ✅ UNIFIED: Actions
+    // Actions
     handleDeposit,
     handleWithdraw,
-    
-    // ✅ UNIFIED: Token balances and prices
+    // Wallet balances
     walletBalances,
+    // Individual token balances for easy access
     actualSolBalance,
     actualUsdcBalance,
     actualSendBalance,
+    // Token prices for USD conversion
     solPrice,
     usdcPrice,
-    sendPrice,
-    
-    // ✅ UNIFIED: Service readiness
-    isDriftServiceReady,
-    
-    // Legacy compatibility
-    marginRequirement: 0,
-    unrealizedPnl: 0,
-    unrealizedFundingPnl: 0
+    sendPrice
   };
 }; 

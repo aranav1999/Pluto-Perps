@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
+import { useAppDispatch } from '@/shared/hooks';
 import { RootState } from '@/shared/state/store';
 import { 
   setDepositFlowState, 
@@ -19,6 +20,8 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
+import { fetchTokenBalance } from '@/modules/data-module/services/tokenService';
+import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 
 /**
  * Enhanced deposit flow hook that provides a clean interface for deposit operations
@@ -31,7 +34,7 @@ import { showSuccessNotification, showErrorNotification } from '@/shared/state/n
  * - Toast notifications with proper UX
  */
 export const useDepositFlow = () => {
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const { publicKey, signTransaction } = useWallet();
   const { driftService } = useDrift();
   
@@ -61,7 +64,8 @@ export const useDepositFlow = () => {
     const services: DepositFlowServices = {
       driftService,
       signTransaction,
-      walletAddress: publicKey.toString()
+      walletAddress: publicKey.toString(),
+      fetchTokenBalance
     };
     
     const manager = new DepositFlowManager(services);
@@ -98,6 +102,17 @@ export const useDepositFlow = () => {
         dispatch(showErrorNotification({
           message: `Deposit Failed: ${error.message}`
         }));
+      }
+    });
+    
+    // ✅ ADDED: Handle balance refresh requests
+    manager.on('balanceRefreshRequested', async (data) => {
+      console.log('🔄 DepositFlow: Balance refresh requested', data);
+      try {
+        await dispatch(refreshPerpBalance(data.walletAddress));
+        console.log('✅ DepositFlow: Balance refresh completed');
+      } catch (error) {
+        console.warn('⚠️ DepositFlow: Balance refresh failed:', error);
       }
     });
     

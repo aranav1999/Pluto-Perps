@@ -245,8 +245,8 @@ export function useSwapLogic(
     }
   }, [userPublicKey, routeParams, setPendingTokenOps, connected]);
 
-  // Fetch token balance
-  const fetchBalance = useCallback(async (tokenToUse?: TokenInfo | null) => {
+  // Enhanced fetch token balance with retry and caching
+  const fetchBalance = useCallback(async (tokenToUse?: TokenInfo | null, forceRefresh: boolean = false) => {
     if (!connected || !userPublicKey) {
       console.log("[SwapScreen] No wallet connected, cannot fetch balance");
       return null;
@@ -260,28 +260,77 @@ export function useSwapLogic(
       return null;
     }
 
-    try {
-      console.log(`[SwapScreen] Fetching balance for ${tokenForBalance.symbol}...`);
-      const balance = await fetchTokenBalance(userPublicKey, tokenForBalance);
-
-      // Only update state if component is still mounted and balance is non-null
-      if (isMounted.current) {
-        // Only update if the balance actually changed
-        if (balance !== null && balance !== currentBalance) {
-        console.log(`[SwapScreen] Token balance fetched for ${tokenForBalance.symbol}: ${balance}`);
-        setCurrentBalance(balance);
+    // ✅ Check cache first unless force refresh is requested
+    if (!forceRefresh) {
+      const cachedBalance = swapDataCache.getUserBalance(userPublicKey.toString(), tokenForBalance.address);
+      if (cachedBalance !== null && cachedBalance >= 0) {
+        console.log(`[SwapScreen] Using cached balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
+        if (isMounted.current && cachedBalance !== currentBalance) {
+          setCurrentBalance(cachedBalance);
         }
-        return balance;
-      }
-    } catch (err) {
-      console.error('[SwapScreen] Error fetching balance:', err);
-      if (isMounted.current) {
-        setCurrentBalance(0);
-        setErrorMsg(`Failed to fetch ${tokenForBalance.symbol} balance`);
-        setTimeout(() => isMounted.current && setErrorMsg(''), 3000);
+        return cachedBalance;
       }
     }
-    return null;
+
+    try {
+      console.log(`[SwapScreen] Fetching fresh balance for ${tokenForBalance.symbol}...`);
+      
+      // ✅ Retry mechanism for balance fetching
+      let balance = null;
+      let lastError = null;
+      
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          balance = await fetchTokenBalance(userPublicKey, tokenForBalance);
+          if (balance !== null && balance >= 0) {
+            break; // Success, exit retry loop
+          }
+        } catch (error) {
+          lastError = error;
+          console.warn(`[SwapScreen] Balance fetch attempt ${attempt} failed:`, error);
+          if (attempt < 3) {
+            await new Promise(resolve => setTimeout(resolve, 1000 * attempt)); // Exponential backoff
+          }
+        }
+      }
+
+      // ✅ Handle balance result
+      if (balance !== null && balance >= 0) {
+        console.log(`[SwapScreen] Token balance fetched for ${tokenForBalance.symbol}: ${balance}`);
+        
+        // Cache the successful result
+        swapDataCache.cacheUserBalance(userPublicKey.toString(), tokenForBalance.address, balance);
+        
+        // Update state if component is still mounted
+        if (isMounted.current) {
+          setCurrentBalance(balance);
+        }
+        return balance;
+      } else {
+        throw lastError || new Error('Failed to fetch balance after retries');
+      }
+      
+    } catch (err) {
+      console.error('[SwapScreen] Error fetching balance after retries:', err);
+      
+      // ✅ Fallback to cached balance if available
+      const fallbackBalance = swapDataCache.getUserBalance(userPublicKey.toString(), tokenForBalance.address);
+      if (fallbackBalance !== null && fallbackBalance >= 0) {
+        console.log(`[SwapScreen] Using fallback cached balance: ${fallbackBalance}`);
+        if (isMounted.current) {
+          setCurrentBalance(fallbackBalance);
+        }
+        return fallbackBalance;
+      }
+      
+      // ✅ Only show error for actual failures, not for zero balances
+      if (isMounted.current) {
+        setCurrentBalance(0); // Set to 0 rather than null to indicate "no balance" vs "unknown balance"
+        // Don't show error for zero balance - it's a valid state
+        console.log(`[SwapScreen] Setting balance to 0 for ${tokenForBalance.symbol} - user may not have this token`);
+      }
+    }
+    return 0; // Return 0 instead of null for failed fetches
   }, [connected, userPublicKey, inputToken, currentBalance]);
 
   // Fetch token price
@@ -634,14 +683,15 @@ export function useSwapLogic(
         setTimeout(async () => {
           if (isMounted.current && userPublicKey) {
             try {
-              // Only fetch if not already cached
-              if (cachedBalance === null && userPublicKey && connected) {
-                const newBalance = await fetchBalance(completeToken);
+              // ✅ Always fetch fresh balance when input token changes for accuracy
+              if (userPublicKey && connected) {
+                const newBalance = await fetchBalance(completeToken, cachedBalance === null);
                 if (!isMounted.current) return;
                 
-                if (newBalance !== null) {
+                if (newBalance !== null && newBalance >= 0) {
                   // Cache the balance
                   swapDataCache.cacheUserBalance(userPublicKey.toString(), completeToken.address, newBalance);
+                  console.log(`[SwapScreen] Updated balance for ${completeToken.symbol}: ${newBalance}`);
                 }
               }
               
@@ -753,78 +803,99 @@ export function useSwapLogic(
     }
   }, [selectingWhichSide, fetchBalance, getTokenPrice, userPublicKey, estimateSwap, inputValue, inputToken]);
 
-  // Handle max button click
+  // Enhanced MAX button with always-fresh balance
   const handleMaxButtonClick = useCallback(async () => {
     console.log("[SwapScreen] MAX button clicked, current balance:", currentBalance);
-
-    // Track MAX button press
-    analytics?.trackAmountEntered(
-      String(currentBalance || 0),
-      inputToken?.symbol || 'Unknown',
-      'max',
-      userPublicKey?.toBase58()
-    );
 
     if (isMounted.current) {
       setErrorMsg(''); // Clear any existing error messages
     }
 
     // Validate wallet connection
-          if (!connected || !userPublicKey || !inputToken) {
-        if (isMounted.current) {
-          TransactionService.showError("Wallet not connected. Please connect your wallet to view your balance.");
-        }
-        return;
+    if (!connected || !userPublicKey || !inputToken) {
+      if (isMounted.current) {
+        TransactionService.showError("Wallet not connected. Please connect your wallet to view your balance.");
       }
-
-    // If we already have a balance, use it
-    if (currentBalance !== null && currentBalance > 0) {
-      let maxAmount = currentBalance;
-      // For SOL, leave 0.01 SOL buffer for transaction fees
-      if (inputToken?.symbol === 'SOL' || inputToken?.symbol === 'Solana') {
-        maxAmount = Math.max(0, currentBalance - 0.01);
-      }
-      setInputValue(String(maxAmount));
       return;
     }
 
-    // Otherwise, fetch fresh balance
+    // ✅ Always fetch fresh balance for MAX button to ensure accuracy
     if (isMounted.current) {
       setLoading(true);
-      setResultMsg("Fetching your balance...");
+      setResultMsg("Getting latest balance...");
     }
 
     try {
-      const balance = await fetchBalance(inputToken);
+      // Force refresh balance for MAX button
+      const freshBalance = await fetchBalance(inputToken, true);
 
       if (isMounted.current) {
         setLoading(false);
         setResultMsg("");
       }
 
-      // Check if we have a balance after fetching
-      if (balance !== null && balance > 0 && isMounted.current) {
-        console.log("[SwapScreen] Setting max amount from fetched balance:", balance);
-        let maxAmount = balance;
-        // For SOL, leave 0.01 SOL buffer for transaction fees
-        if (inputToken?.symbol === 'SOL' || inputToken?.symbol === 'Solana') {
-          maxAmount = Math.max(0, balance - 0.01);
+      // ✅ Handle the balance result
+      if (freshBalance !== null && freshBalance >= 0) {
+        console.log("[SwapScreen] Fresh balance fetched for MAX:", freshBalance);
+        
+        if (freshBalance === 0) {
+          // User has no balance for this token
+          if (isMounted.current) {
+            TransactionService.showError(`You don't have any ${inputToken.symbol} in your wallet.`);
+          }
+          return;
         }
-        setInputValue(String(maxAmount));
-              } else if (isMounted.current) {
-          console.log("[SwapScreen] Balance fetch returned:", balance);
-          TransactionService.showError(`Could not get your ${inputToken.symbol} balance. Please check your wallet connection.`);
+        
+        // Calculate max usable amount
+        let maxAmount = freshBalance;
+        
+        // ✅ Smart fee buffer calculation - only reserve fees when actually needed
+        if (inputToken?.symbol === 'SOL' || inputToken?.symbol === 'Solana' || 
+            inputToken?.address === 'So11111111111111111111111111111111111111112') {
+          // For SOL, leave adequate buffer for transaction fees
+          const feeBuffer = Math.max(0.01, freshBalance * 0.001); // At least 0.01 SOL or 0.1% of balance
+          maxAmount = Math.max(0, freshBalance - feeBuffer);
+        } else {
+          // ✅ FIXED: For non-SOL tokens, use 100% - no buffer needed since fees are paid in SOL
+          // Jupiter swaps pay fees in SOL, not the input token, so we can use the full balance
+          maxAmount = freshBalance;
         }
+        
+        if (maxAmount <= 0) {
+          if (isMounted.current) {
+            TransactionService.showError(`Insufficient ${inputToken.symbol} balance after accounting for transaction fees.`);
+          }
+          return;
+        }
+        
+        // ✅ Set the max amount with proper formatting
+        const formattedMaxAmount = parseFloat(maxAmount.toFixed(inputToken.decimals || 6));
+        setInputValue(String(formattedMaxAmount));
+        
+        // Track MAX button press with actual amount
+        analytics?.trackAmountEntered(
+          String(formattedMaxAmount),
+          inputToken.symbol,
+          'max',
+          userPublicKey.toBase58()
+        );
+        
+      } else {
+        // Balance fetch failed or returned null
+        if (isMounted.current) {
+          TransactionService.showError(`Unable to fetch your ${inputToken.symbol} balance. Please check your connection and try again.`);
+        }
+      }
+      
     } catch (error) {
       console.error("[SwapScreen] Error in MAX button handler:", error);
       if (isMounted.current) {
         setLoading(false);
         setResultMsg("");
-        setErrorMsg(`Failed to fetch your ${inputToken?.symbol || 'token'} balance`);
-        setTimeout(() => isMounted.current && setErrorMsg(''), 3000);
+        TransactionService.showError(`Failed to get your ${inputToken?.symbol || 'token'} balance. Please try again.`);
       }
     }
-  }, [currentBalance, fetchBalance, inputToken, userPublicKey, connected]);
+  }, [fetchBalance, inputToken, userPublicKey, connected, analytics]);
 
   // Calculate conversion rate
   const getConversionRate = useCallback(() => {
@@ -842,7 +913,7 @@ export function useSwapLogic(
   // Memoize the conversion rate to prevent unnecessary calculations
   const conversionRate = useMemo(() => getConversionRate(), [getConversionRate]);
 
-  // Check if the swap button should be enabled
+  // ✅ Enhanced swap button validation with better balance handling
   const isSwapButtonEnabled = useCallback(() => {
     // Basic wallet and loading checks
     if (!connected || loading) return false;
@@ -854,9 +925,14 @@ export function useSwapLogic(
     const inputAmount = parseFloat(inputValue);
     if (isNaN(inputAmount) || inputAmount <= 0) return false;
     
-    // Check if input amount doesn't exceed available balance
-    if (currentBalance !== null && inputAmount > currentBalance) {
-      return false;
+    // ✅ More lenient balance check - allow if balance is 0 (unknown) or if amount is reasonable
+    if (currentBalance !== null && currentBalance > 0 && inputAmount > currentBalance) {
+      return false; // Only block if we have confirmed balance and it's insufficient
+    }
+    
+    // ✅ Additional validation for very large amounts (potential user error)
+    if (inputAmount > 1000000) {
+      return false; // Block unreasonably large amounts
     }
     
     return true;
@@ -1028,19 +1104,38 @@ export function useSwapLogic(
       return;
     }
 
-    // Additional insufficient balance check for safety
+    // ✅ Enhanced insufficient balance check with fresh balance verification
     const inputAmount = parseFloat(inputValue);
+    
+    // First check against current balance
     if (currentBalance !== null && inputAmount > currentBalance) {
-      console.log('[SwapScreen] Error: Insufficient balance');
-      analytics?.trackSwapFailure({
-        error_message: `Insufficient balance. Missing ${inputAmount - currentBalance} ${inputToken.symbol}`,
-        input_token_symbol: inputToken.symbol,
-        output_token_symbol: outputToken.symbol,
-        input_amount: inputValue,
-        swap_provider: 'Jupiter',
-      });
-      TransactionService.showError(`Insufficient balance. You don't have enough ${inputToken.symbol} for this swap.`);
-      return;
+      console.log('[SwapScreen] Potential insufficient balance detected, fetching fresh balance...');
+      
+      try {
+        // Fetch fresh balance to confirm
+        const freshBalance = await fetchBalance(inputToken, true);
+        
+        if (freshBalance !== null && inputAmount > freshBalance) {
+          console.log('[SwapScreen] Error: Confirmed insufficient balance');
+          const shortfall = inputAmount - freshBalance;
+          analytics?.trackSwapFailure({
+            error_message: `Insufficient balance. Missing ${shortfall.toFixed(6)} ${inputToken.symbol}`,
+            input_token_symbol: inputToken.symbol,
+            output_token_symbol: outputToken.symbol,
+            input_amount: inputValue,
+            swap_provider: 'Jupiter',
+          });
+          TransactionService.showError(`Insufficient balance. You need ${shortfall.toFixed(6)} more ${inputToken.symbol} for this swap.`);
+          return;
+        } else if (freshBalance !== null && inputAmount <= freshBalance) {
+          console.log('[SwapScreen] Fresh balance check passed, continuing with swap');
+          // Update the current balance for future checks
+          setCurrentBalance(freshBalance);
+        }
+      } catch (balanceError) {
+        console.warn('[SwapScreen] Could not verify balance, proceeding with swap attempt');
+        // Continue with swap if balance check fails - let Jupiter handle it
+      }
     }
 
     console.log('[SwapScreen] Starting swap with:', {

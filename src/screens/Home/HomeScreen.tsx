@@ -287,11 +287,16 @@ export default function HomeScreen() {
   // Calculate SOL value
   const solValue = solBalance * solPrice;
 
-  // Calculate spot wallet value (SOL + tokens from birdeye, excluding perp) - memoized for stability
+  // ✅ FIXED: Calculate spot wallet value using ONLY Birdeye data (eliminates race condition)
   const spotWalletValue = React.useMemo(() => {
-    // Exclude SOL from token values to avoid double-counting since Birdeye includes SOL as a token
+    if (birdeyeData.tokens?.length > 0) {
+      // Use all tokens from Birdeye including SOL - single source of truth
+      return birdeyeData.tokens.reduce((total, token) => {
+        return total + (token.balanceInUSD || 0);
+      }, 0);
+    }
+    // Fallback to SOL + tokens calculation when Birdeye data not available
     const tokenValue = birdeyeData.tokens?.reduce((total, token) => {
-      // Skip SOL token to avoid double-counting
       if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
         return total;
       }
@@ -347,9 +352,9 @@ export default function HomeScreen() {
   const stableSpotBalance = typeof spotWalletValue === 'number' ? spotWalletValue : 0;
   const stablePerpBalance = typeof perpBalance === 'number' ? perpBalance : 0;
 
-  // ✅ ENHANCED: Show loading when actively refreshing data or coordinator is active
-  // This ensures shimmer appears during all balance refresh operations
-  const balanceSectionIsLoading = (loading || perpBalanceLoading) && isInitialized;
+  // ✅ Smart loading state - show loading during initial data fetch or when values are genuinely loading
+  // Only show loading if we're initialized but still fetching data and have no meaningful balance data
+  const balanceSectionIsLoading = (loading || perpBalanceLoading) && isInitialized && stableSpotBalance === 0 && stablePerpBalance === 0;
 
   // Use memoized stable portfolio data
   const displayTotalValue = stablePortfolioData.totalValue;

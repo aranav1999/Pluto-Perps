@@ -229,12 +229,13 @@ const SendFundsScreen: React.FC<SendFundsScreenProps> = () => {
             // Update the current balance state with fresh data
             setCurrentBalance(freshBalance);
 
-            // For SOL, reserve some for fees
+            // ✅ FIXED: Smart fee reservation - only for SOL since that's what pays transaction fees
             let maxTransferAmount = freshBalance;
             if (selectedToken.symbol === 'SOL' ||
                 selectedToken.address === 'So11111111111111111111111111111111111111112') {
                 maxTransferAmount = Math.max(0, freshBalance - 0.01); // Reserve 0.01 SOL for fees
             }
+            // ✅ For non-SOL tokens, use 100% since transaction fees are paid in SOL
 
             if (maxTransferAmount <= 0) {
                 Alert.alert('Insufficient Balance', `Your wallet does not have enough ${selectedToken.symbol} to transfer after fees.`);
