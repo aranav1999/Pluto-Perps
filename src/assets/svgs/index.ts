@@ -67,6 +67,7 @@ import ReceiveArrow from './receive-arrow.svg';
 import GreenShield from './greenshield.svg';
 import PerpsIcon from './PerpsIcon';
 import WalletIconNew from './WalletIconNew';
+import ArrowSlider from './arrow_slider.svg';
 
 export default {
   Google,
@@ -137,4 +138,5 @@ export default {
   GreenShield,
   PerpsIcon,
   WalletIconNew,
+  ArrowSlider,
 };

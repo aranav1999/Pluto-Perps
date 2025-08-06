@@ -472,18 +472,18 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
     const getThumbColor = () => {
         if (disabled) return COLORS.greyMid;
-        if (loading || isCompleted) return COLORS.white;
-        return COLORS.white;
+        if (loading || isCompleted) return COLORS.neonGreen;
+        return COLORS.neonGreen;
     };
 
     const getTrackBackground = () => {
         if (loading || isCompleted) {
-            return COLORS.brandPrimary; // Prioritize loading/completed state
+            return COLORS.neonGreen; // Neon green for loading/completed state
         }
         if (disabled) {
             return COLORS.lighterBackground; // Grey when disabled
         }
-        return COLORS.brandPrimary; // Brand blue when enabled
+        return COLORS.neonGreenBg; // Neon green background when enabled
     };
 
     return (
@@ -502,7 +502,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                         colors={
                             (disabled && !loading && !isCompleted)
                                 ? [COLORS.greyMid, COLORS.greyDark]
-                                : [COLORS.brandPrimary, COLORS.brandBlue]
+                                : [COLORS.neonGreen, COLORS.neonGreen]
                         }
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
@@ -510,31 +510,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                     />
                 </Animated.View>
 
-                {/* Rocket arrows */}
-                {!loading && !isCompleted && (
-                    <>
-                        {ARROW_POSITIONS.map((position, index) => (
-                            <Animated.View
-                                key={index}
-                                style={[
-                                    styles.arrowContainer,
-                                    {
-                                        left: `${position * 100}%`,
-                                        opacity: arrowOpacities[index],
-                                        transform: [{ translateX: arrowTranslateX[index] }],
-                                    },
-                                ]}
-                            >
-                                <Text style={[
-                                    styles.arrowText,
-                                    disabled && styles.arrowTextDisabled
-                                ]}>
-                                    ›››
-                                </Text>
-                            </Animated.View>
-                        ))}
-                    </>
-                )}
+                {/* Arrows removed - now using single arrow in thumb */}
 
                 {/* Simple wave animation overlay */}
                 {(loading || isCompleted) && (
@@ -631,7 +607,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                                 <Icons.SwapIcon width={20} height={20} color={COLORS.brandPrimary} style={{ transform: [{ rotate: '90deg' }] }} />
                             </Animated.View>
                         ) : (
-                            <Icons.ArrowDown width={20} height={20} color={disabled ? COLORS.greyMid : COLORS.brandPrimary} style={{ transform: [{ rotate: '-90deg' }] }} />
+                            <Icons.ArrowSlider width={20} height={16} color={disabled ? COLORS.greyMid : COLORS.background} />
                         )}
                     </Animated.View>
                 </PanGestureHandler>
@@ -648,7 +624,7 @@ const styles = StyleSheet.create({
     track: {
         width: SLIDER_WIDTH,
         height: TRACK_HEIGHT,
-        borderRadius: 28,
+        borderRadius: 12,
         position: 'relative',
         overflow: 'hidden',
     },
@@ -657,7 +633,7 @@ const styles = StyleSheet.create({
         top: 0,
         left: 0,
         bottom: 0,
-        borderRadius: 28,
+        borderRadius: 12,
         overflow: 'hidden',
     },
     progressGradient: {
@@ -666,17 +642,17 @@ const styles = StyleSheet.create({
     textContainer: {
         position: 'absolute',
         top: 0,
-        left: THUMB_SIZE + 16,
-        right: 16,
+        left: 0,
+        right: 0,
         bottom: 0,
         justifyContent: 'center',
-        alignItems: 'flex-start',
+        alignItems: 'center',
     },
     swipeText: {
         fontSize: 16,
         fontWeight: '600',
-        color: COLORS.background,
-        textAlign: 'left',
+        color: COLORS.neonGreen,
+        textAlign: 'center',
     },
     swipeTextDisabled: {
         color: COLORS.greyMid,
@@ -687,7 +663,7 @@ const styles = StyleSheet.create({
         top: 4,
         width: THUMB_SIZE,
         height: THUMB_SIZE,
-        borderRadius: THUMB_SIZE / 2,
+        borderRadius: 8,
         justifyContent: 'center',
         alignItems: 'center',
         shadowColor: COLORS.black,
@@ -716,7 +692,7 @@ const styles = StyleSheet.create({
         width: 120,
         height: '100%',
         backgroundColor: 'rgba(255, 255, 255, 0.3)',
-        borderRadius: 28,
+        borderRadius: 12,
     },
     arrowContainer: {
         position: 'absolute',
