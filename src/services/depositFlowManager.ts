@@ -99,6 +99,20 @@ export class DepositFlowError extends Error {
   }
 }
 
+// Balance refresh event types
+export interface BalanceRefreshRequestData {
+  walletAddress: string;
+  operationType: string;
+  transactionSignature: string;
+  confirmedInBackground?: boolean;
+  fallbackRefresh?: boolean;
+}
+
+export interface BackgroundBalanceRefreshCompletedData {
+  walletAddress: string;
+  transactionSignature: string;
+}
+
 // Account Status Interface
 interface AccountStatus {
   exists: boolean;
@@ -206,13 +220,9 @@ export class DepositFlowManager extends EventEmitter {
       // Log comprehensive timing summary
       this.logTimingSummary();
       
-      // ✅ ADDED: Trigger balance refresh after successful deposit
-      console.log('🔄 DepositFlowManager: Triggering balance refresh after successful deposit...');
-      this.emit('balanceRefreshRequested', { 
-        walletAddress: this.context.walletAddress,
-        operationType: 'deposit',
-        transactionSignature: result.signature
-      });
+      // ✅ ENHANCED: Handle background confirmation and balance refresh
+      console.log('🔄 DepositFlowManager: Starting background confirmation and balance refresh...');
+      this.handleBackgroundConfirmationAndRefresh(result.signature);
       
       // ✅ FIXED: Only transition to completed after ALL operations are done
       await this.transition('completed', { progress: 100 });
@@ -462,7 +472,7 @@ export class DepositFlowManager extends EventEmitter {
       
       // Only fail if we have virtually nothing left after buffer
       if (finalDecimalAmount < 0.01) {
-        throw new DepositFlowError('SWAP_OUTPUT_INSUFFICIENT', 
+        throw new DepositFlowError('SWAP_OUTPUT_INVALID', 
           `Swap output ${outputDecimalAmount.toFixed(2)} USDC is too small after buffer. Please increase the input amount.`);
       }
       
@@ -720,6 +730,68 @@ export class DepositFlowManager extends EventEmitter {
     console.log('📊 [TIMING SUMMARY] End\n');
   }
   
+  /**
+   * Handle transaction confirmation and balance refresh in background
+   * This runs completely separate from the UI flow
+   */
+  private handleBackgroundConfirmationAndRefresh(transactionSignature: string): void {
+    // Run in background - don't await or block the UI
+    this.confirmAndRefreshInBackground(transactionSignature)
+      .catch(error => {
+        console.warn('⚠️ Background confirmation/refresh failed (non-critical):', error);
+      });
+  }
+
+  /**
+   * Background process: Wait for confirmation then refresh balances
+   */
+  private async confirmAndRefreshInBackground(transactionSignature: string): Promise<void> {
+    try {
+      console.log('🔄 [Background] Starting confirmation wait for deposit transaction:', transactionSignature);
+      
+      // Wait for transaction confirmation (this happens in background)
+      const connection = this.services.driftService.getConnection();
+      await connection.confirmTransaction(transactionSignature, 'confirmed');
+      
+      console.log('✅ [Background] Deposit transaction confirmed, waiting 1.5 seconds before balance refresh...');
+      
+      // Add a small delay to ensure blockchain state is fully updated
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      
+      console.log('🔄 [Background] Starting comprehensive balance refresh after confirmation and delay...');
+      
+      // Import the Redux store and dispatch directly
+      const { store } = await import('@/shared/state/store');
+      const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
+      
+      // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
+      await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
+      
+      console.log('✅ [Background] Comprehensive balance refresh completed after deposit confirmation (spot + perp)');
+      
+    } catch (error) {
+      console.warn('⚠️ [Background] Failed to confirm transaction or refresh balance:', error);
+      
+      // Fallback: Try balance refresh anyway after a delay
+      setTimeout(async () => {
+        try {
+          console.log('🔄 [Background] Fallback comprehensive balance refresh after confirmation timeout');
+          
+          // Import and dispatch fallback refresh
+          const { store } = await import('@/shared/state/store');
+          const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
+          
+          // ✅ ENHANCED: Use comprehensive refresh in fallback too
+          await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
+          
+          console.log('✅ [Background] Fallback comprehensive balance refresh completed (spot + perp)');
+        } catch (fallbackError) {
+          console.warn('⚠️ [Background] Fallback balance refresh also failed:', fallbackError);
+        }
+      }, 5000); // 5 second fallback delay
+    }
+  }
+
   /**
    * Cleanup resources
    */

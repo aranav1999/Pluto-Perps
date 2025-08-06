@@ -7,14 +7,17 @@ import {
   setDepositFlowError, 
   clearDepositFlowState, 
   setDepositFlowProgress,
-  markPerpOperationCompleted
+  markPerpOperationCompleted,
+  refreshAllBalancesAfterPerpOperation
 } from '@/shared/state/portfolio/reducer';
 import { 
   DepositFlowManager, 
   DepositParams, 
   DepositResult, 
   DepositFlowError,
-  DepositFlowServices
+  DepositFlowServices,
+  BalanceRefreshRequestData,
+  BackgroundBalanceRefreshCompletedData
 } from '@/services/depositFlowManager';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
@@ -105,14 +108,46 @@ export const useDepositFlow = () => {
       }
     });
     
-    // ✅ ADDED: Handle balance refresh requests
-    manager.on('balanceRefreshRequested', async (data) => {
-      console.log('🔄 DepositFlow: Balance refresh requested', data);
+    // ✅ ENHANCED: Handle background balance refresh requests with comprehensive refresh
+    manager.on('balanceRefreshRequested', async (data: BalanceRefreshRequestData) => {
+      const isBackgroundRefresh = data.confirmedInBackground || data.fallbackRefresh;
+      const refreshType = isBackgroundRefresh ? 'Background' : 'Immediate';
+      
+      console.log(`🔄 DepositFlow: ${refreshType} comprehensive balance refresh requested`, data);
+      
       try {
-        await dispatch(refreshPerpBalance(data.walletAddress));
-        console.log('✅ DepositFlow: Balance refresh completed');
+        // ✅ ENHANCED: Use comprehensive refresh for background refresh too
+        await dispatch(refreshAllBalancesAfterPerpOperation(data.walletAddress));
+        console.log(`✅ DepositFlow: ${refreshType} comprehensive balance refresh completed (spot + perp)`);
+        
+        // If this was a background refresh, emit a success event for any listening components
+        if (isBackgroundRefresh) {
+          manager.emit('backgroundBalanceRefreshCompleted', {
+            walletAddress: data.walletAddress,
+            transactionSignature: data.transactionSignature
+          } as BackgroundBalanceRefreshCompletedData);
+        }
       } catch (error) {
-        console.warn('⚠️ DepositFlow: Balance refresh failed:', error);
+        console.warn(`⚠️ DepositFlow: ${refreshType} comprehensive balance refresh failed:`, error);
+        
+        // For background refreshes, try again after a delay with fallback to basic refresh
+        if (isBackgroundRefresh && !data.fallbackRefresh) {
+          setTimeout(async () => {
+            try {
+              await dispatch(refreshAllBalancesAfterPerpOperation(data.walletAddress));
+              console.log('✅ DepositFlow: Delayed comprehensive background balance refresh completed');
+            } catch (retryError) {
+              console.warn('⚠️ DepositFlow: Delayed comprehensive refresh failed, trying basic refresh:', retryError);
+              // Final fallback to basic perp refresh
+              try {
+                await dispatch(refreshPerpBalance(data.walletAddress));
+                console.log('✅ DepositFlow: Fallback basic balance refresh completed');
+              } catch (basicRefreshError) {
+                console.error('❌ DepositFlow: All refresh attempts failed:', basicRefreshError);
+              }
+            }
+          }, 3000);
+        }
       }
     });
     
@@ -160,11 +195,17 @@ export const useDepositFlow = () => {
             : `Successfully deposited and swapped ${params.amount} ${params.token.symbol} to USDC`
         }));
         
-        // Mark perp operation as completed to trigger balance refresh
+        // ✅ ENHANCED: Trigger comprehensive balance refresh immediately for optimal UX
+        console.log('🔄 useDepositFlow: Triggering immediate comprehensive balance refresh...');
+        dispatch(refreshAllBalancesAfterPerpOperation(params.walletAddress));
+        
+        // Also mark perp operation as completed for cache invalidation
         dispatch(markPerpOperationCompleted({
           operationType: 'deposit',
           amount: params.amount
         }));
+        
+        console.log('✅ useDepositFlow: Comprehensive refresh initiated for immediate UX update');
         
         // Clear state after success
         setTimeout(() => {

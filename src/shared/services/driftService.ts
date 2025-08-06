@@ -481,6 +481,13 @@ export class DriftService {
     return this.driftClient;
   }
 
+  /**
+   * Get the Solana connection for external use (e.g., transaction confirmation)
+   */
+  public getConnection(): Connection {
+    return this.connection;
+  }
+
   public async cleanup(): Promise<void> {
     if (this.isInitialized) {
       console.log('Cleaning up DriftService...');

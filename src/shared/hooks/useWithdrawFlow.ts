@@ -7,7 +7,8 @@ import {
   setWithdrawFlowError, 
   clearWithdrawFlowState, 
   setWithdrawFlowProgress,
-  markPerpOperationCompleted
+  markPerpOperationCompleted,
+  refreshAllBalancesAfterPerpOperation
 } from '@/shared/state/portfolio/reducer';
 import { 
   WithdrawFlowManager, 
@@ -164,11 +165,17 @@ export const useWithdrawFlow = () => {
           message: `Successfully withdrew ${result.finalAmount?.toFixed(2)} USDC`
         }));
         
-        // Mark perp operation as completed to trigger balance refresh
+        // ✅ ENHANCED: Trigger comprehensive balance refresh immediately for optimal UX
+        console.log('🔄 useWithdrawFlow: Triggering immediate comprehensive balance refresh...');
+        dispatch(refreshAllBalancesAfterPerpOperation(params.walletAddress));
+        
+        // Also mark perp operation as completed for cache invalidation
         dispatch(markPerpOperationCompleted({
           operationType: 'withdraw',
           amount: params.amount
         }));
+        
+        console.log('✅ useWithdrawFlow: Comprehensive refresh initiated for immediate UX update');
         
         // Clear state after success
         setTimeout(() => {

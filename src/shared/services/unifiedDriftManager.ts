@@ -6,7 +6,7 @@ import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetc
 import { minOrderSizePrefetchService } from '@/shared/services/minOrderSizePrefetchService';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { store } from '@/shared/state/store';
-import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData, refreshAllDataComprehensive } from '@/shared/state/portfolio/reducer';
+import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData, refreshAllDataComprehensive, refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import type { Position } from '@/shared/state/perpsPositions/types';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
@@ -1083,7 +1083,7 @@ class UnifiedDriftManager {
   }
 
   /**
-   * ✅ NEW: Handle perp operation completion with balance refresh
+   * ✅ ENHANCED: Handle perp operation completion with comprehensive balance refresh
    */
   private async handlePerpOperationCompleted(
     operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
@@ -1092,22 +1092,39 @@ class UnifiedDriftManager {
     walletAddress: string,
     marketIndex?: number
   ): Promise<void> {
-    console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion, refreshing balances...`);
+    console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion...`);
 
-          try {
-        // Dispatch perp balance refresh - this only refreshes balance, not positions
-        store.dispatch(refreshPerpBalance(walletAddress));
+    try {
+      // ✅ FIXED: Use comprehensive refresh for ALL operations including deposits
+      // This ensures both spot wallet and perp balances are updated immediately
+      console.log(`💰 Triggering comprehensive balance refresh for ${operationType}...`);
+      
+      // Use the imported refreshAllBalancesAfterPerpOperation for comprehensive refresh
+      store.dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
       
       // Log additional context for specific operations
-      if (operationType === 'position_closed' && marketIndex !== undefined) {
-        console.log(`💰 Position closed on market ${marketIndex}, balance refresh triggered`);
+      if (operationType === 'deposit') {
+        console.log(`💰 Deposit completed: ${amount}, comprehensive refresh triggered (spot + perp)`);
+      } else if (operationType === 'withdraw') {
+        console.log(`💰 Withdrawal completed: ${amount}, comprehensive refresh triggered (spot + perp)`);
+      } else if (operationType === 'position_closed' && marketIndex !== undefined) {
+        console.log(`💰 Position closed on market ${marketIndex}, comprehensive refresh triggered`);
       } else if (operationType === 'order_placed' && marketIndex !== undefined) {
-        console.log(`💰 Order placed on market ${marketIndex}, available collateral refresh triggered`);
+        console.log(`💰 Order placed on market ${marketIndex}, comprehensive refresh triggered`);
       }
       
-      console.log(`✅ ${operationType} handling completed`);
+      console.log(`✅ ${operationType} handling completed with comprehensive refresh`);
     } catch (error) {
       console.warn(`⚠️ Failed to refresh after ${operationType}:`, error);
+      
+      // Fallback: try basic perp refresh if comprehensive refresh fails
+      try {
+        console.log(`🔄 Fallback: Attempting basic perp refresh for ${operationType}...`);
+        store.dispatch(refreshPerpBalance(walletAddress));
+        console.log(`✅ Fallback refresh completed for ${operationType}`);
+      } catch (fallbackError) {
+        console.error(`❌ Both comprehensive and fallback refresh failed for ${operationType}:`, fallbackError);
+      }
     }
   }
 
