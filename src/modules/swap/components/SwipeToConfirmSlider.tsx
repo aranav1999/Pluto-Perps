@@ -82,6 +82,9 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         ARROW_POSITIONS.map(() => new Animated.Value(0))
     ).current;
 
+    // Refresh icon rotation animation
+    const refreshRotation = useRef(new Animated.Value(0)).current;
+
     const maxTranslateX = screenWidth - 40 - THUMB_SIZE - 8; // Screen width minus container margins minus thumb size minus padding
 
     // Simple status processing for inline display
@@ -260,6 +263,35 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
             });
         }
     }, [loading, isCompleted, disabled, arrowOpacities, arrowTranslateX]);
+
+    // Refresh icon rotation animation
+    useEffect(() => {
+        if (loading || isCompleted) {
+            // Reset to 0 before starting
+            refreshRotation.setValue(0);
+            
+            // Start continuous smooth rotation animation
+            const rotateAnimation = Animated.loop(
+                Animated.timing(refreshRotation, {
+                    toValue: 1,
+                    duration: 1500, // Slower, smoother rotation
+                    useNativeDriver: true,
+                    // Add easing for smoother animation
+                    easing: Easing.linear,
+                }),
+                { iterations: -1 }
+            );
+            rotateAnimation.start();
+
+            return () => {
+                rotateAnimation.stop();
+                refreshRotation.setValue(0);
+            };
+        } else {
+            // Reset rotation when not loading
+            refreshRotation.setValue(0);
+        }
+    }, [loading, isCompleted, refreshRotation]);
 
     // Status display animation
     useEffect(() => {
@@ -578,7 +610,18 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                     >
                         {loading || isCompleted ? (
                             <Animated.View style={styles.loadingContainer}>
-                                <Icons.RefreshIcon width={18} height={19} color={COLORS.background} />
+                                <Animated.View
+                                    style={{
+                                        transform: [{
+                                            rotate: refreshRotation.interpolate({
+                                                inputRange: [0, 1],
+                                                outputRange: ['0deg', '360deg'],
+                                            })
+                                        }]
+                                    }}
+                                >
+                                    <Icons.RefreshIcon width={18} height={19} color={COLORS.background} />
+                                </Animated.View>
                             </Animated.View>
                         ) : (
                             <LottieView
