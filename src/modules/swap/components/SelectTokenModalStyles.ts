@@ -9,7 +9,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.darkerBackground,
     marginBottom: 20,
-    paddingHorizontal: 16,
+    paddingHorizontal: 10,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
@@ -50,7 +50,7 @@ export const styles = StyleSheet.create({
   },
   // Enhanced token item
   tokenItem: {
-    backgroundColor: 'transparent',
+    backgroundColor: COLORS.bgBlue,
     borderRadius: 16,
     marginVertical: 3,
     overflow: 'hidden',
@@ -60,7 +60,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 16,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     backgroundColor: COLORS.darkerBackground + '60',
     borderRadius: 16,
     borderWidth: 1,
@@ -114,7 +114,7 @@ export const styles = StyleSheet.create({
   },
   // Enhanced text container
   tokenTextContainer: {
-    marginLeft: 16,
+    marginLeft: 12,
     flex: 1,
     justifyContent: 'center',
   },
@@ -170,7 +170,7 @@ export const styles = StyleSheet.create({
   emptyContainer: {
     paddingVertical: 80,
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 12,
   },
   emptyIcon: {
     marginBottom: 16,
@@ -260,7 +260,7 @@ export const styles = StyleSheet.create({
   favoriteHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingVertical: 16,
     backgroundColor: COLORS.darkerBackground + '40',
     borderRadius: 12,
@@ -277,7 +277,7 @@ export const styles = StyleSheet.create({
   separator: {
     height: 1,
     backgroundColor: COLORS.borderDarkColor + '60',
-    marginHorizontal: 20,
+    marginHorizontal: 12,
     marginVertical: 8,
   },
   // Performance optimizations

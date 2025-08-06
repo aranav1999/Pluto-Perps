@@ -58,13 +58,13 @@ export const styles = StyleSheet.create({
     color: COLORS.white,
   },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 0, // BaseDrawer already provides padding: 24
     maxHeight: '80%',
   },
   typeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
+    padding: 6, // Reduced since BaseDrawer provides padding
     borderRadius: 16,
     marginTop: 20,
     marginBottom: 8,
@@ -491,7 +491,7 @@ export const styles = StyleSheet.create({
   perpTransactionContainer: {
     backgroundColor: COLORS.slightlyLighterBackground,
     borderRadius: 16,
-    padding: 20,
+    padding: 16, // Reduced since BaseDrawer provides padding
     marginBottom: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
@@ -605,7 +605,7 @@ export const styles = StyleSheet.create({
   // New Swap Transaction UI Styles
   newSwapContainer: {
     alignItems: 'center',
-    paddingVertical: 20,
+    paddingVertical: 12, // Reduced since BaseDrawer provides padding
   },
   swapTokensContainer: {
     width: 88,
@@ -656,8 +656,8 @@ export const styles = StyleSheet.create({
   swapDetailsContainer: {
     backgroundColor: COLORS.slightlyLighterBackground,
     borderRadius: 16,
-    paddingVertical: 20,
-    paddingHorizontal: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 16, // Reduced since BaseDrawer provides padding
     marginTop: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',

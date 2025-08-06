@@ -163,7 +163,7 @@ const TokenItem = memo(({
                 styles.tokenPrice,
                 isDisabled && { color: COLORS.errorRed + '60' }
               ]}>
-                ${(Number(tokenPrice) * Number(tokenBalance)).toFixed(4)}
+                {tokenBalance + " " + tokenSymbol}
               </Text>
             )}
           </View>
@@ -207,7 +207,7 @@ const TokenItem = memo(({
                     isDisabled && { opacity: 0.5 }
                   ]}
                 >
-                  {tokenBalance + " " + tokenSymbol}
+                  ~{" "}${(Number(tokenPrice) * Number(tokenBalance)).toFixed(4)}
                 </Text>
               )}
             </View>
@@ -428,6 +428,7 @@ const SelectPortfolioTokenModal = memo(({
       title="Select Token"
       allowDragToClose={true}
       allowBackdropClose={true}
+      contentStyle={{ paddingHorizontal: 16 }}
     >
       {/* Search */}
       <View style={styles.searchContainer}>

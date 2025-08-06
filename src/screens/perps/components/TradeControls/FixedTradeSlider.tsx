@@ -15,6 +15,7 @@ import SVGS from '@/assets/svgs';
 interface FixedTradeSliderProps {
   amount: string;
   isLoadingBalance: boolean;
+  disabled?: boolean;
   onLongPress: () => void;
   onShortPress: () => void;
 }
@@ -22,6 +23,7 @@ interface FixedTradeSliderProps {
 const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   amount,
   isLoadingBalance,
+  disabled = false,
   onLongPress,
   onShortPress,
 }) => {
@@ -29,11 +31,11 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const [sliderAnimation] = useState(new Animated.Value(0));
   const [isSliding, setIsSliding] = useState(false);
   const [dragDirection, setDragDirection] = useState<'long' | 'short' | null>(null);
-  
+
   // Haptic feedback tracking
   const lastHapticDirection = useRef<'left' | 'right' | null>(null);
   const hapticThreshold = useRef(20); // Minimum dx to trigger haptic feedback
-  
+
   // Liquid animation refs
   const liquidAnim1 = useRef(new Animated.Value(0)).current;
   const liquidAnim2 = useRef(new Animated.Value(0)).current;
@@ -41,11 +43,11 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
 
   // Handle border animation
   const borderColorAnim = useRef(new Animated.Value(0)).current;
-  
+
   // Background gradient animations
   const leftGradientProgress = useRef(new Animated.Value(0)).current;
   const rightGradientProgress = useRef(new Animated.Value(0)).current;
-  
+
   // Text fade animations
   const shortTextOpacity = useRef(new Animated.Value(1)).current;
   const longTextOpacity = useRef(new Animated.Value(1)).current;
@@ -59,7 +61,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const sliderWidth = screenWidth - 64; // Account for padding
   const dragThreshold = sliderWidth * 0.3; // Reduced from 0.7 to 0.5 for easier triggering
 
-  const isDisabled = !amount || parseFloat(amount) <= 0 || isLoadingBalance;
+  const isDisabled = !amount || parseFloat(amount) <= 0 || isLoadingBalance || disabled;
 
   // Start shimmer animations
   React.useEffect(() => {
@@ -142,19 +144,19 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    
+
     onPanResponderGrant: () => {
-      console.log('🎯 Slider drag started', { amount, isLoadingBalance });
-      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) {
+      console.log('🎯 Slider drag started', { amount, isLoadingBalance, disabled });
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance || disabled) {
         console.log('❌ Slider blocked - invalid conditions');
         return;
       }
       setIsSliding(true);
       console.log('✅ Slider ready for drag');
-      
+
       // Reset haptic tracking when starting a new drag
       lastHapticDirection.current = null;
-      
+
       // Fade out arrows when dragging starts
       Animated.timing(arrowsOpacity, {
         toValue: 0,
@@ -162,43 +164,43 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         useNativeDriver: true,
       }).start();
     },
-    
+
     onPanResponderMove: (_, gestureState) => {
-      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) return;
-      
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance || disabled) return;
+
       const { dx } = gestureState;
       // Simple direct mapping - no position tracking needed
       const normalizedDx = Math.max(-sliderWidth / 2, Math.min(sliderWidth / 2, dx));
-      
+
       // Always update slider position immediately for smooth movement
       sliderAnimation.setValue(normalizedDx);
-      
+
       // Calculate progress for gradients (0 to 1)
       const progress = Math.min(Math.abs(normalizedDx) / (sliderWidth / 2), 1);
-      
+
       // More sensitive border color transition (changes sooner)
       const borderSensitivity = sliderWidth / 3; // More sensitive than sliderWidth / 2
       const borderValue = Math.max(-1, Math.min(1, normalizedDx / borderSensitivity));
       borderColorAnim.setValue(borderValue);
-      
+
       // Haptic feedback for direction changes
       if (Math.abs(dx) > hapticThreshold.current) {
         const currentDirection = dx > 0 ? 'right' : 'left';
-        
+
         if (lastHapticDirection.current !== currentDirection) {
           // Trigger medium intensity haptic feedback when changing direction
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           lastHapticDirection.current = currentDirection;
         }
       }
-      
+
       // Update direction for triggering actions (but don't affect animations)
       if (dx > 10) {
         setDragDirection('long');
       } else if (dx < -10) {
         setDragDirection('short');
       }
-      
+
       // Simple binary logic - eliminates center glitches
       if (normalizedDx >= 0) {
         // Moving right or at center - show green gradient on left, fade short text
@@ -214,14 +216,15 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         shortTextOpacity.setValue(1);
       }
     },
-    
+
     onPanResponderRelease: (_, gestureState) => {
-      console.log('🏁 Slider drag ended', { 
-        amount, 
-        isLoadingBalance, 
-        dx: gestureState.dx, 
+      console.log('🏁 Slider drag ended', {
+        amount,
+        isLoadingBalance,
+        disabled,
+        dx: gestureState.dx,
         dragDirection,
-        dragThreshold 
+        dragThreshold
       });
 
       // Fade arrows back in when dragging ends
@@ -236,7 +239,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         duration: 300,
         useNativeDriver: false,
       }).start();
-      
+
       // Reset gradient animations
       Animated.parallel([
         Animated.timing(leftGradientProgress, {
@@ -261,21 +264,21 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
           useNativeDriver: true,
         }),
       ]).start();
-      
-      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance) {
+
+      if (!amount || parseFloat(amount) <= 0 || isLoadingBalance || disabled) {
         console.log('❌ Release blocked - invalid conditions');
         return;
       }
-      
+
       const { dx } = gestureState;
       const shouldTrigger = Math.abs(dx) >= dragThreshold;
-      
-      console.log('🎯 Trigger check:', { 
-        shouldTrigger, 
-        absDx: Math.abs(dx), 
-        threshold: dragThreshold 
+
+      console.log('🎯 Trigger check:', {
+        shouldTrigger,
+        absDx: Math.abs(dx),
+        threshold: dragThreshold
       });
-      
+
       if (shouldTrigger && dragDirection === 'long' && dx > 0) {
         console.log('🚀 LONG ACTION TRIGGERED!');
         // Trigger success haptic feedback
@@ -307,14 +310,14 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
           useNativeDriver: false,
         }).start();
       }
-      
+
       setIsSliding(false);
       setDragDirection(null);
       // Reset haptic tracking when drag ends
       lastHapticDirection.current = null;
     },
   });
-  
+
   const animatedBorderColor = borderColorAnim.interpolate({
     inputRange: [-1, 0, 1],
     outputRange: ['#FF3B30', COLORS.brandPrimaryBorder, COLORS.successGreen],
@@ -474,12 +477,12 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
           {/* Enhanced Labels with better positioning */}
           <View style={styles.sliderLabels}>
             <View style={styles.longLabel}>
-              <Animated.View 
-                style={{ 
-                  flexDirection: 'row', 
-                  alignItems: 'center', 
+              <Animated.View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
                   gap: 6,
-                  opacity: shortTextOpacity 
+                  opacity: shortTextOpacity
                 }}
               >
                 <SVGS.ShortArrow />
@@ -488,12 +491,12 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
             </View>
             <View style={styles.centerSection} />
             <View style={styles.shortLabel}>
-              <Animated.View 
-                style={{ 
-                  flexDirection: 'row', 
-                  alignItems: 'center', 
+              <Animated.View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
                   gap: 6,
-                  opacity: longTextOpacity 
+                  opacity: longTextOpacity
                 }}
               >
                 <Text style={styles.shortLabelText}>Long</Text>
@@ -522,9 +525,9 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
               colors={
                 isDisabled
                   ? [
-                      'rgba(153, 153, 153, 0.2)',
-                      'rgba(183, 183, 183, 0.2)',
-                    ]
+                    'rgba(153, 153, 153, 0.2)',
+                    'rgba(183, 183, 183, 0.2)',
+                  ]
                   : [COLORS.brandPrimaryLight, COLORS.brandPrimaryMedium]
               }
               style={styles.sliderHandleGradient}
@@ -542,7 +545,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                     end={{ x: 1, y: 1 }}
                   />
                 </Animated.View>
-                
+
                 {/* Primary liquid blobs with better blending */}
                 <Animated.View style={[styles.liquidBlob, blob1Style]}>
                   <LinearGradient
@@ -552,7 +555,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                     end={{ x: 1, y: 1 }}
                   />
                 </Animated.View>
-                
+
                 <Animated.View style={[styles.liquidBlob, blob2Style]}>
                   <LinearGradient
                     colors={['rgba(255, 59, 48, 0.7)', 'rgba(34, 197, 94, 0.6)', 'rgba(255, 59, 48, 0.4)']}
@@ -561,7 +564,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                     end={{ x: 0, y: 1 }}
                   />
                 </Animated.View>
-                
+
                 <Animated.View style={[styles.liquidBlob, blob3Style]}>
                   <LinearGradient
                     colors={['rgba(34, 197, 94, 0.5)', 'rgba(255, 59, 48, 0.5)', 'rgba(34, 197, 94, 0.3)']}
@@ -570,7 +573,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                     end={{ x: 0.5, y: 1 }}
                   />
                 </Animated.View>
-                
+
                 {/* Overlay blending layer */}
                 <View style={styles.liquidOverlay}>
                   <LinearGradient

@@ -5,13 +5,14 @@ import {
     TouchableOpacity,
     StyleSheet,
     Animated,
-    Share,
     Alert,
     Image,
 } from 'react-native';
+import Share from 'react-native-share';
 import { BaseDrawer } from '@/shared/components/drawers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import { useToast } from '@/shared/contexts/ToastContext';
 import QRCode from 'react-native-qrcode-styled';
 import * as Clipboard from 'expo-clipboard';
 import COLORS from '@/assets/colors';
@@ -30,6 +31,7 @@ interface QRCodeModalProps {
 function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
     const { t } = useTranslation();
     const insets = useSafeAreaInsets();
+    const { showToast } = useToast();
     const qrScale = useRef(new Animated.Value(0.8)).current;
 
     // Copy button animation refs
@@ -170,18 +172,25 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
 
     const handleShare = async () => {
         try {
-            await Share.share({
-                message: t('qrCode.shareMessage', { address: walletAddress }),
+            const shareOptions = {
                 title: t('qrCode.shareTitle'),
-            });
+                message: t('qrCode.shareMessage', { address: walletAddress }),
+                theme: 'dark',
+            };
+
+            await Share.open(shareOptions);
         } catch (error) {
-            Alert.alert(t('common.error'), t('qrCode.shareError'));
+            console.log('Error sharing:', error);
+            if (error && typeof error === 'object' && 'message' in error && error.message !== 'User did not share') {
+                Alert.alert(t('common.error'), t('qrCode.shareError'));
+            }
         }
     };
 
     const handleCopyAddress = async () => {
         await Clipboard.setStringAsync(walletAddress);
         animateCopyButton();
+        showToast('Address copied to clipboard', false, true);
     };
 
     const handleBackdropPress = () => {
@@ -290,7 +299,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                     <Icons.CheckIcon width={20} height={20} color="#22C55E" />
                                 </Animated.View>
                             </View>
-                            <Text style={styles.buttonText}>{t('common.copy')}</Text>
+                            <Text style={styles.buttonTextCopy}>{t('common.copy')}</Text>
                         </View>
                     </TouchableOpacity>
 
@@ -300,7 +309,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                         activeOpacity={0.8}
                     >
                         <View style={styles.buttonContent}>
-                            <Icons.ShareIdle width={20} height={20} color={COLORS.white} />
+                            <Icons.ShareIdle width={20} height={20} color={COLORS.neonGreen} />
                             <Text style={styles.buttonText}>{t('common.share')}</Text>
                         </View>
                     </TouchableOpacity>
@@ -381,7 +390,7 @@ const styles = StyleSheet.create({
         minHeight: 48,
     },
     shareButton: {
-        backgroundColor: COLORS.lightBackground,
+        backgroundColor: COLORS.neonGreenBg,
         borderRadius: 12,
         paddingVertical: 12,
         paddingHorizontal: 16,
@@ -411,6 +420,11 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(34, 197, 94, 0.15)',
     },
     buttonText: {
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
+        color: COLORS.neonGreen,
+    },
+    buttonTextCopy: {
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
         color: COLORS.white,

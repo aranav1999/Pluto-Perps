@@ -24,8 +24,7 @@ export interface BaseDrawerProps {
   /** Whether to show the drag handle */
   showHandle?: boolean;
   
-  /** Whether to show the close button in header */
-  showCloseButton?: boolean;
+
   
   /** Whether the drawer can be closed by dragging */
   allowDragToClose?: boolean;
@@ -68,15 +67,6 @@ export interface DrawerHeaderProps {
   
   /** Custom title component */
   titleComponent?: ReactNode;
-  
-  /** Whether to show close button */
-  showCloseButton?: boolean;
-  
-  /** Custom close button component */
-  closeButton?: ReactNode;
-  
-  /** Function called when close button is pressed */
-  onClose?: () => void;
   
   /** Additional header content (appears on the right) */
   rightContent?: ReactNode;

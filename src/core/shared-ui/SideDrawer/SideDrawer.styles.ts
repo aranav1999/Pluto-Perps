@@ -396,7 +396,7 @@ export const styles = StyleSheet.create({
     launchTokenText: {
         fontSize: isSmallScreen ? 16 : 18, // Slightly larger than regular menu text (16)
         fontWeight: '700',
-        color: COLORS.brandBlue,
+        color: COLORS.white,
         fontFamily: TYPOGRAPHY.fontFamily,
     },
     // Token Options Bottom Sheet Styles

@@ -15,6 +15,7 @@ import LottieView from 'lottie-react-native';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
+import sliderArrowAnimation from '@/assets/animation/sliderArrow.lottie';
 
 const { width: screenWidth } = Dimensions.get('window');
 const SLIDER_WIDTH = '100%'; // Use full width of container
@@ -81,6 +82,9 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         ARROW_POSITIONS.map(() => new Animated.Value(0))
     ).current;
 
+    // Refresh icon rotation animation
+    const refreshRotation = useRef(new Animated.Value(0)).current;
+
     const maxTranslateX = screenWidth - 40 - THUMB_SIZE - 8; // Screen width minus container margins minus thumb size minus padding
 
     // Simple status processing for inline display
@@ -91,11 +95,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
         // Check for completion status
         if (lowerStatus.includes('success') || lowerStatus.includes('complete')) {
-            return { primary: 'Swap Complete!', secondary: 'Transaction confirmed' };
+            return { primary: 'Sent successfully', secondary: '' };
         }
 
         // For all other statuses during swap process, show consistent message
-        return { primary: 'Processing Swap', secondary: 'Getting best rate...' };
+        return { primary: 'Getting best rate...', secondary: '' };
     };
 
     // Update persistent status when we get a new meaningful status
@@ -259,6 +263,35 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
             });
         }
     }, [loading, isCompleted, disabled, arrowOpacities, arrowTranslateX]);
+
+    // Refresh icon rotation animation
+    useEffect(() => {
+        if (loading || isCompleted) {
+            // Reset to 0 before starting
+            refreshRotation.setValue(0);
+            
+            // Start continuous smooth rotation animation
+            const rotateAnimation = Animated.loop(
+                Animated.timing(refreshRotation, {
+                    toValue: 1,
+                    duration: 1500, // Slower, smoother rotation
+                    useNativeDriver: true,
+                    // Add easing for smoother animation
+                    easing: Easing.linear,
+                }),
+                { iterations: -1 }
+            );
+            rotateAnimation.start();
+
+            return () => {
+                rotateAnimation.stop();
+                refreshRotation.setValue(0);
+            };
+        } else {
+            // Reset rotation when not loading
+            refreshRotation.setValue(0);
+        }
+    }, [loading, isCompleted, refreshRotation]);
 
     // Status display animation
     useEffect(() => {
@@ -472,18 +505,18 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
     const getThumbColor = () => {
         if (disabled) return COLORS.greyMid;
-        if (loading || isCompleted) return COLORS.white;
-        return COLORS.white;
+        if (loading || isCompleted) return COLORS.neonGreen;
+        return COLORS.neonGreen;
     };
 
     const getTrackBackground = () => {
         if (loading || isCompleted) {
-            return COLORS.brandPrimary; // Prioritize loading/completed state
+            return COLORS.neonGreen; // Neon green for loading/completed state
         }
         if (disabled) {
             return COLORS.lighterBackground; // Grey when disabled
         }
-        return COLORS.brandPrimary; // Brand blue when enabled
+        return COLORS.neonGreenBg; // Neon green background when enabled
     };
 
     return (
@@ -502,7 +535,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                         colors={
                             (disabled && !loading && !isCompleted)
                                 ? [COLORS.greyMid, COLORS.greyDark]
-                                : [COLORS.brandPrimary, COLORS.brandBlue]
+                                : [COLORS.neonGreen, COLORS.neonGreen]
                         }
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
@@ -510,31 +543,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                     />
                 </Animated.View>
 
-                {/* Rocket arrows */}
-                {!loading && !isCompleted && (
-                    <>
-                        {ARROW_POSITIONS.map((position, index) => (
-                            <Animated.View
-                                key={index}
-                                style={[
-                                    styles.arrowContainer,
-                                    {
-                                        left: `${position * 100}%`,
-                                        opacity: arrowOpacities[index],
-                                        transform: [{ translateX: arrowTranslateX[index] }],
-                                    },
-                                ]}
-                            >
-                                <Text style={[
-                                    styles.arrowText,
-                                    disabled && styles.arrowTextDisabled
-                                ]}>
-                                    ›››
-                                </Text>
-                            </Animated.View>
-                        ))}
-                    </>
-                )}
+                {/* Arrows removed - now using single arrow in thumb */}
 
                 {/* Simple wave animation overlay */}
                 {(loading || isCompleted) && (
@@ -558,50 +567,23 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 )}
 
                 {/* Text or Status */}
-                {(loading || isCompleted) || (statusToUse || errorMsg) ? (
-                    <Animated.View style={[
-                        styles.statusContainer,
-                        {
-                            opacity: statusOpacity,
-                            transform: [{ scale: statusScale }],
-                        }
-                    ]}>
-                        {/* Compact Dog Animation */}
-                        <Animated.View style={[
-                            styles.compactDogContainer,
-                            { opacity: dogAnimationOpacity }
-                        ]}>
-                            <LottieView
-                                source={dogWakingAnimation}
-                                autoPlay={loading}
-                                loop={loading}
-                                style={styles.compactDogAnimation}
-                                speed={1.0}
-                            />
-                        </Animated.View>
-
-                        {/* Status Text */}
-                        <View style={styles.statusTextContainer}>
-                            {errorMsg ? (
-                                <Text style={styles.errorText} numberOfLines={1}>
-                                    {errorMsg}
-                                </Text>
-                            ) : (
-                                <>
-                                    <Text style={styles.statusPrimaryText} numberOfLines={1}>
-                                        {currentStatus.primary || 'Processing...'}
-                                    </Text>
-                                    <Text style={styles.statusSecondaryText} numberOfLines={1}>
-                                        {currentStatus.secondary || statusToUse || 'Please wait...'}
-                                    </Text>
-                                </>
-                            )}
-                        </View>
-                    </Animated.View>
+                {loading || isCompleted ? (
+                    <View style={styles.statusContainer}>
+                        {/* Simplified Status Text - Centered */}
+                        {errorMsg ? (
+                            <Text style={styles.errorText} numberOfLines={1}>
+                                {errorMsg}
+                            </Text>
+                        ) : (
+                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                                {loading ? 'Getting best rate...' : 'Sent successfully'}
+                            </Text>
+                        )}
+                    </View>
                 ) : (
                     <Animated.View style={[styles.textContainer, { opacity: textOpacity }]}>
                         <Text style={[styles.swipeText, disabled && styles.swipeTextDisabled]}>
-                            {loading || isCompleted ? completedText : text}
+                            {text}
                         </Text>
                     </Animated.View>
                 )}
@@ -628,10 +610,27 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                     >
                         {loading || isCompleted ? (
                             <Animated.View style={styles.loadingContainer}>
-                                <Icons.SwapIcon width={20} height={20} color={COLORS.brandPrimary} style={{ transform: [{ rotate: '90deg' }] }} />
+                                <Animated.View
+                                    style={{
+                                        transform: [{
+                                            rotate: refreshRotation.interpolate({
+                                                inputRange: [0, 1],
+                                                outputRange: ['0deg', '360deg'],
+                                            })
+                                        }]
+                                    }}
+                                >
+                                    <Icons.RefreshIcon width={18} height={19} color={COLORS.background} />
+                                </Animated.View>
                             </Animated.View>
                         ) : (
-                            <Icons.ArrowDown width={20} height={20} color={disabled ? COLORS.greyMid : COLORS.brandPrimary} style={{ transform: [{ rotate: '-90deg' }] }} />
+                            <LottieView
+                                source={sliderArrowAnimation}
+                                autoPlay={true}
+                                loop={true}
+                                style={{ width: 74, height: 74, marginRight: 6 }}
+                                speed={1.0}
+                            />
                         )}
                     </Animated.View>
                 </PanGestureHandler>
@@ -648,7 +647,7 @@ const styles = StyleSheet.create({
     track: {
         width: SLIDER_WIDTH,
         height: TRACK_HEIGHT,
-        borderRadius: 28,
+        borderRadius: 12,
         position: 'relative',
         overflow: 'hidden',
     },
@@ -657,7 +656,7 @@ const styles = StyleSheet.create({
         top: 0,
         left: 0,
         bottom: 0,
-        borderRadius: 28,
+        borderRadius: 12,
         overflow: 'hidden',
     },
     progressGradient: {
@@ -666,17 +665,17 @@ const styles = StyleSheet.create({
     textContainer: {
         position: 'absolute',
         top: 0,
-        left: THUMB_SIZE + 16,
-        right: 16,
+        left: 0,
+        right: 0,
         bottom: 0,
         justifyContent: 'center',
-        alignItems: 'flex-start',
+        alignItems: 'center',
     },
     swipeText: {
         fontSize: 16,
         fontWeight: '600',
-        color: COLORS.background,
-        textAlign: 'left',
+        color: COLORS.neonGreen,
+        textAlign: 'center',
     },
     swipeTextDisabled: {
         color: COLORS.greyMid,
@@ -687,7 +686,7 @@ const styles = StyleSheet.create({
         top: 4,
         width: THUMB_SIZE,
         height: THUMB_SIZE,
-        borderRadius: THUMB_SIZE / 2,
+        borderRadius: 8,
         justifyContent: 'center',
         alignItems: 'center',
         shadowColor: COLORS.black,
@@ -704,7 +703,7 @@ const styles = StyleSheet.create({
         elevation: 2,
     },
     thumbLoading: {
-        backgroundColor: COLORS.brandPrimary,
+        backgroundColor: COLORS.neonGreen,
     },
     loadingContainer: {
         justifyContent: 'center',
@@ -716,7 +715,7 @@ const styles = StyleSheet.create({
         width: 120,
         height: '100%',
         backgroundColor: 'rgba(255, 255, 255, 0.3)',
-        borderRadius: 28,
+        borderRadius: 12,
     },
     arrowContainer: {
         position: 'absolute',
@@ -739,10 +738,10 @@ const styles = StyleSheet.create({
     statusContainer: {
         position: 'absolute',
         top: 0,
-        left: 12,
-        right: THUMB_SIZE + 12,
+        left: 0,
+        right: 0,
         bottom: 0,
-        flexDirection: 'row',
+        justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 8,
     },
@@ -752,15 +751,19 @@ const styles = StyleSheet.create({
     compactDogAnimation: {
         width: 32,
         height: 32,
+        
     },
     statusTextContainer: {
         flex: 1,
     },
     statusPrimaryText: {
-        fontSize: 13,
+        fontSize: 16,
         fontWeight: '600',
+        color: COLORS.neonGreen,
+        textAlign: 'center',
+    },
+    loadingText: {
         color: COLORS.background,
-        marginBottom: 2,
     },
     statusSecondaryText: {
         fontSize: 11,

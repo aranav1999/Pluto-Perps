@@ -5,7 +5,7 @@ import GridIcon from './grid-icon.svg';
 import BlueCheck from './blue-check.svg';
 import DotsThree from './dots-three.svg';
 import RetweetIdle from './retweet-idle.svg';
-import ShareIdle from './share-idle.svg';
+import ShareIdle from './ShareIdleIcon';
 import ProfilePlusIcon from './profile-plus-icon.svg';
 import infoIcon from './Union.svg';
 import PinLocation from "./pin-location.svg";
@@ -13,6 +13,8 @@ import SubscriptionTick from "./subscription-tick.svg";
 import SwapIcon from "./Swap.svg";
 import Arrow from "./arrow.svg"
 import ArrowDown from "./ArrowDown.svg";
+import ArrowDownIcon from "./ArrowDownIcon";
+import BackspaceIcon from "./BackspaceIcon";
 import SendIdle from './send-idle.svg';
 import MagnifyingGlass from './magnifying-glass.svg';
 import MagnifyingGlassSelected from './magnifying-glass-selected.svg';
@@ -20,7 +22,8 @@ import tensor from './Vector.svg';
 import arrowRIght from "./Back.svg"
 import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
-import copyIcon from './copy.svg'
+import copyIcon from './CopyIcon'
+import ClipboardAlt from './Clipboard-alt.svg'
 import walletIcon from './Wallet_icon.svg'
 import searchIcon from './Search_Icon.svg'
 import RocketIcon from './rocket.svg';
@@ -64,6 +67,8 @@ import ReceiveArrow from './receive-arrow.svg';
 import GreenShield from './greenshield.svg';
 import PerpsIcon from './PerpsIcon';
 import WalletIconNew from './WalletIconNew';
+import ArrowSlider from './arrow_slider.svg';
+import RefreshIcon from './refresh_icon.svg';
 
 export default {
   Google,
@@ -81,6 +86,8 @@ export default {
   SwapIcon,
   Arrow,
   ArrowDown,
+  ArrowDownIcon,
+  BackspaceIcon,
   SendIdle,
   MagnifyingGlass,
   MagnifyingGlassSelected,
@@ -89,6 +96,7 @@ export default {
   ArrowLeft,
   AppLogo,
   copyIcon,
+  ClipboardAlt,
   walletIcon,
   searchIcon,
   RocketIcon,
@@ -131,4 +139,6 @@ export default {
   GreenShield,
   PerpsIcon,
   WalletIconNew,
+  ArrowSlider,
+  RefreshIcon,
 };

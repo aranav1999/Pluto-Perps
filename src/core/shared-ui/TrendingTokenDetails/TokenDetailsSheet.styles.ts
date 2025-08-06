@@ -189,7 +189,7 @@ export const styles = StyleSheet.create({
     },
     chartSection: {
         marginBottom: 16,
-        marginHorizontal: -16, // Reduce negative margin to prevent cutoff
+        marginHorizontal: -8, // Reduce negative margin to prevent cutoff
     },
     chartContainer: {
         height: 290,
@@ -235,11 +235,11 @@ export const styles = StyleSheet.create({
         backgroundColor: 'transparent',
         paddingVertical: 8,
         top: 30,
-        paddingHorizontal: 16, // Reduce padding to prevent cutoff
+        paddingHorizontal: 8, // Reduce padding to prevent cutoff
     },
     timeframeButton: {
         paddingVertical: 12,
-        paddingHorizontal: 16,
+        paddingHorizontal: 12,
         borderRadius: 20,
         minWidth: 44,
         alignItems: 'center',
@@ -281,7 +281,7 @@ export const styles = StyleSheet.create({
     infoGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 16,
+        padding: 12,
         marginHorizontal: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -293,7 +293,7 @@ export const styles = StyleSheet.create({
     },
     infoItem: {
         width: '50%',
-        paddingHorizontal: 8,
+        paddingHorizontal: 6,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',
@@ -324,7 +324,7 @@ export const styles = StyleSheet.create({
     performanceGrid: {
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 16,
+        padding: 12,
         marginTop: 0,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
@@ -336,7 +336,7 @@ export const styles = StyleSheet.create({
     },
     performanceItem: {
         width: '50%',
-        paddingHorizontal: 8,
+        paddingHorizontal: 6,
         paddingVertical: 12,
         marginBottom: 16,
         position: 'relative',
@@ -360,7 +360,7 @@ export const styles = StyleSheet.create({
         marginBottom: 32,
         backgroundColor: 'rgba(255, 255, 255, 0.02)',
         borderRadius: 20,
-        padding: 20,
+        padding: 16,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.06)',
         shadowColor: '#000',
@@ -426,7 +426,7 @@ export const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: 'rgba(0, 200, 81, 0.12)',
-        paddingHorizontal: 8,
+        paddingHorizontal: 6,
         paddingVertical: 3,
         borderRadius: 10,
         borderWidth: 1,

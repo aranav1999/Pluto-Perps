@@ -525,6 +525,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             title={token.symbol}
             allowDragToClose={true}
             allowBackdropClose={true}
+            contentStyle={{ paddingHorizontal: 16 }}
         >
             <ScrollView
                 style={{ flex: 1 }}

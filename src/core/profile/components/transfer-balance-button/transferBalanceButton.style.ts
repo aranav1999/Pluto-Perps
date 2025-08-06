@@ -402,7 +402,7 @@ export const modalOverlayStyles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: COLORS.errorRed,
   },
-  errorText: {
+  errorTextDisplay: {
     color: COLORS.errorRed,
     fontSize: TYPOGRAPHY.size.sm,
     textAlign: 'center',
@@ -463,6 +463,362 @@ export const modalOverlayStyles = StyleSheet.create({
     opacity: 0.5,
   },
   keypadActionButtonTextDisabled: {
+    color: COLORS.greyDark,
+  },
+
+  // New Compact Layout Styles
+  topSection: {
+    flexDirection: 'row',
+    gap: 1,
+    marginBottom: 16,
+    height: 62, // Exact height from specs
+  },
+  
+  // Compact Token Dropdown Styles
+  compactTokenDropdown: {
+    backgroundColor: COLORS.bgBlue,
+    borderRadius: 12,
+    borderWidth: 0.86,
+    borderColor: COLORS.borderDarkColor,
+    paddingTop: 12,
+    paddingRight: 16,
+    paddingBottom: 12,
+    paddingLeft: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 154,
+    height: 62,
+    marginRight: 0,
+  },
+  compactTokenIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 40,
+    marginRight: 8,
+  },
+  compactTokenIconPlaceholder: {
+    backgroundColor: COLORS.lighterBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  compactTokenIconText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  compactTokenInfo: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  compactTokenNameRow: {
+    marginBottom: 2,
+  },
+  compactTokenSymbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start', // Don't stretch across full width
+  },
+  compactTokenSymbol: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
+  },
+  compactTokenArrow: {
+    marginLeft: 4,
+  },
+  compactTokenArrowText: {
+    color: COLORS.greyMid,
+    fontSize: 8,
+  },
+  compactTokenBalance: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+  },
+
+  // Compact Amount Input Section Styles
+  compactAmountSection: {
+    marginLeft: 10,
+    width: 204,
+    height: 62,
+  backgroundColor : COLORS.bgBlueLight,
+  borderRadius : 12,
+  },
+  compactAmountHeader: {
+    // Remove this - Amount label will be inside container
+  },
+  compactAmountLabel: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+    marginBottom: 1,
+  },
+  compactAmountInputContainer: {
+    backgroundColor: COLORS.darkerBackground,
+    borderRadius: 12,
+    borderWidth: 0.86,
+    borderColor: COLORS.borderDarkColor,
+    paddingTop: 6,
+    paddingRight: 16,
+    paddingBottom: 6,
+    paddingLeft: 16,
+    width: 204,
+    height: 62,
+    justifyContent: 'space-between',
+  },
+  compactAmountInputDisplay: {
+    color: COLORS.white,
+    fontSize: 22,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  compactUsdEquivalent: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+  compactAmountRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  // Legacy styles (keeping for backward compatibility)
+  tokenDropdown: {
+    backgroundColor: COLORS.darkerBackground,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 0.4,
+    marginRight: 6,
+  },
+  tokenDropdownIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    marginRight: 12,
+  },
+  tokenDropdownIconPlaceholder: {
+    backgroundColor: COLORS.lighterBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tokenDropdownIconText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  tokenDropdownContent: {
+    flex: 1,
+  },
+  tokenDropdownSymbol: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
+    marginBottom: 2,
+  },
+  tokenDropdownBalance: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+  },
+  tokenDropdownArrow: {
+    marginLeft: 8,
+  },
+  tokenDropdownArrowText: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.xs,
+  },
+  amountInputSection: {
+    flex: 0.6,
+    marginLeft: 6,
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.bgBlueLight,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+  },
+  amountHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  amountLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+  amountInputContainer: {
+    backgroundColor: COLORS.darkerBackground,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  amountInputDisplay: {
+    color: COLORS.white,
+    fontSize: 28,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  usdEquivalent: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+
+  // Address Section Styles
+  addressSection: {
+    marginBottom: 20,
+  },
+  addressLabel: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm,
+    marginBottom: 8,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+  },
+  addressInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bgBlueLight,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    overflow: 'hidden',
+    minHeight: 52,
+  },
+  addressDisplayContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.darkerBackground,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    padding: 16,
+    minHeight: 52,
+  },
+  addressDisplayText: {
+    flex: 1,
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+  },
+  addressClearButton: {
+    marginLeft: 12,
+    padding: 4,
+  },
+  addressInput: {
+    flex: 1,
+    padding: 16,
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    backgroundColor: 'transparent',
+    minHeight: 52,
+  },
+  addressButtons: {
+    flexDirection: 'row',
+    marginRight: 8,
+    gap: 8,
+  },
+  addressActionButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    // backgroundColor: COLORS.lightBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+    // borderWidth: 1,
+    // borderColor: COLORS.borderDarkColor,
+  },
+
+  // Single Send Button
+  singleSendButton: {
+    backgroundColor: COLORS.brandPrimary,
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
+    marginBottom: 20,
+  },
+  singleSendButtonText: {
+    color: COLORS.background,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+
+  // New Keypad Styles (4x4 grid layout matching the image)
+  newKeypadContainer: {
+    position: 'absolute',
+    bottom: 0,
+    left: -24, // Offset the content padding
+    right: -24, // Offset the content padding
+    height: 360, // Increased height to accommodate slider
+    backgroundColor: 'transparent',
+    paddingTop: 12,
+    paddingBottom: 36,
+    paddingHorizontal: 20,
+    justifyContent: 'flex-end', // Align content to bottom
+    alignItems: 'center',
+    zIndex: 1000, // Ensure it's above other content
+  },
+  sliderContainer: {
+    width: '100%',
+    paddingHorizontal: 16,
+    marginBottom: 20,
+    zIndex: 1001,
+  },
+  newKeypadRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+    width: '100%',
+    paddingHorizontal: 12,
+  },
+  newKeypadButton: {
+    width: 77.75,
+    height: 56,
+    borderRadius: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
+    // backgroundColor: COLORS.darkerBackground,
+    // borderWidth: 1,
+    // borderColor: COLORS.borderDarkColor,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  newKeypadButtonText: {
+    color: COLORS.white,
+    fontSize: 26,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  newKeypadActionButton: {
+    width: 77.75,
+    height: 56,
+    borderRadius: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
+    backgroundColor: COLORS.bgBlueLight,
+    // borderWidth: 1,
+    // borderColor: COLORS.brandPrimary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  newKeypadActionButtonText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.bold),
+  },
+  newKeypadActionButtonDisabled: {
+    backgroundColor: COLORS.greyDark + '20',
+    borderColor: COLORS.greyDark,
+    opacity: 0.5,
+  },
+  newKeypadActionButtonTextDisabled: {
     color: COLORS.greyDark,
   },
 });
