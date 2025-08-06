@@ -27,8 +27,10 @@ const iconStyle = {
 // Custom Tab Bar Component
 const CustomTabBar = ({ state, navigation }: any) => {
   const { width: screenWidth } = useWindowDimensions();
-  const isWideScreen = screenWidth > 400;
-  const mainDockInitialWidth = isWideScreen ? screenWidth - 80 : 350;
+  // Use percentage-based calculations for responsive design
+  const mainDockInitialWidth = screenWidth * 0.78; // 78% of screen width
+  const searchDockInitialWidth = 48; // Keep search button fixed size
+  const dockGap = 16; // Gap between docks
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { searchQuery } = useAppSelector((state) => state.searchTokens);
@@ -49,7 +51,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
   // Animated values for dock transformations
   const mainDockWidth = useRef(new Animated.Value(mainDockInitialWidth)).current;
-  const searchDockWidth = useRef(new Animated.Value(48)).current;
+  const searchDockWidth = useRef(new Animated.Value(searchDockInitialWidth)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
   // Add trigger states after other states.
@@ -63,7 +65,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
     Animated.parallel([
       Animated.timing(mainDockWidth, {
-        toValue: 48,
+        toValue: searchDockInitialWidth,
         duration: 200,
         easing: Easing.out(Easing.ease),
         useNativeDriver: false,
@@ -134,7 +136,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
         useNativeDriver: false,
       }),
       Animated.timing(searchDockWidth, {
-        toValue: 48,
+        toValue: searchDockInitialWidth,
         duration: 200,
         easing: Easing.out(Easing.ease),
         useNativeDriver: false,
