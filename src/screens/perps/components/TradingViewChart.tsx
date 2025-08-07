@@ -124,6 +124,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const [currentSymbol, setCurrentSymbol] = useState('');
     const [currentInterval, setCurrentInterval] = useState('');
     
+    // ✅ NEW: Timeframe change state tracking
+    const [isTimeframeChanging, setIsTimeframeChanging] = useState(false);
+    const timeframeChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    
     // Loading animation
     const loadingOpacity = useRef(new Animated.Value(1)).current;
     
@@ -456,11 +460,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'INTERVAL_CHANGED':
-                    // ✅ FIX: Re-send order lines after timeframe change is confirmed
-                    console.log('📊 TradingViewChart: Timeframe changed, re-sending order lines');
+                    // ✅ FIXED: Coordinate timeframe changes with position management
+                    console.log('📊 TradingViewChart: Timeframe changed, coordinating position restoration');
                     
-                    // Re-send all current orders and positions to ensure they persist through timeframe changes
-                    setTimeout(() => {
+                    // Set timeframe changing state to prevent aggressive clearing
+                    setIsTimeframeChanging(true);
+                    
+                    // Clear any existing timeout
+                    if (timeframeChangeTimeoutRef.current) {
+                        clearTimeout(timeframeChangeTimeoutRef.current);
+                    }
+                    
+                    // Re-send all current orders and positions after timeframe change
+                    timeframeChangeTimeoutRef.current = setTimeout(() => {
                         if (webViewRef.current && isChartReady) {
                             const validPositions = allPositions.filter((p): p is PositionData => p !== null);
                             
@@ -481,11 +493,15 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                                     type: 'SET_POSITION_LINES',
                                     payload: { positions: validPositions },
                                     timestamp: Date.now(),
-                                    reason: 'timeframe_changed'
+                                    reason: 'timeframe_changed',
+                                    sequenceId: Date.now() + 1000 // Higher priority sequence
                                 }));
                             }
+                            
+                            // Clear timeframe changing state after restoration
+                            setIsTimeframeChanging(false);
                         }
-                    }, 500); // Small delay to ensure timeframe change is fully processed
+                    }, 600); // Slightly longer delay to ensure chart is fully ready
                     break;
 
                 case 'SYMBOL_CHANGED':
@@ -782,6 +798,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const changeTimeframe = useCallback((newTimeframe: string) => {
         const newInterval = getIntervalFromTimeframe(newTimeframe);
         if (webViewRef.current && isChartReady) {
+            // Set timeframe changing state before sending the change
+            setIsTimeframeChanging(true);
+            
             webViewRef.current.postMessage(JSON.stringify({
                 type: 'UPDATE_INTERVAL',
                 payload: { interval: newInterval }
@@ -939,7 +958,16 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             // Cleanup debounced function on unmount
             debouncedSendPositions.cancel();
         };
-    }, [structuralPositionReference, isChartReady, debouncedSendPositions, allPositions, orders]);
+    }, [structuralPositionReference, isChartReady, debouncedSendPositions, allPositions, orders, isTimeframeChanging]);
+    
+    // ✅ CLEANUP: Clear timeframe change timeout on unmount
+    useEffect(() => {
+        return () => {
+            if (timeframeChangeTimeoutRef.current) {
+                clearTimeout(timeframeChangeTimeoutRef.current);
+            }
+        };
+    }, []);
 
     // ✅ NEW: Track closing positions and immediately remove chart lines
     const previousClosingPositionsRef = useRef<Set<number>>(new Set());
@@ -1000,27 +1028,23 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     }, [reduxPositions, isChartReady]);
 
-    // ✅ NEW: Force immediate position line removal when close is initiated
+    // ✅ FIXED: Conditional position clearing that respects timeframe changes
     useEffect(() => {
         if (!isChartReady || !webViewRef.current) return;
+        
+        // ✅ CRITICAL FIX: Don't clear positions during timeframe changes
+        if (isTimeframeChanging) {
+            console.log('⏳ TradingViewChart: Skipping position clear during timeframe change');
+            return;
+        }
         
         // Track positions that are being closed
         const closingPositions = reduxPositions.filter(pos => (pos as any).isClosing);
         
         if (closingPositions.length > 0) {  
-            // AGGRESSIVE FIX: Send empty position array to force clear ALL lines
-            const forceClearMessage = {
-                type: 'SET_POSITION_LINES',
-                payload: { 
-                    positions: [] // Empty array forces removal of ALL position lines
-                },
-                reason: 'force_clear_on_position_close',
-                timestamp: Date.now()
-            };
+            console.log('🧹 TradingViewChart: Clearing position lines for closing positions:', closingPositions.length);
             
-            webViewRef.current.postMessage(JSON.stringify(forceClearMessage));
-            
-            // Also send individual removal messages for each closing position
+            // ✅ TARGETED CLEARING: Only clear specific closing positions, not all positions
             closingPositions.forEach(position => {
                 const positionId = `position-${position.marketIndex}`;
                 
@@ -1033,8 +1057,23 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     }));
                 }
             });
+            
+            // ✅ SMART CLEARING: Only send empty positions if ALL positions are closing
+            const allPositionsClosing = reduxPositions.length > 0 && 
+                reduxPositions.every(pos => (pos as any).isClosing || pos.isOptimistic);
+            
+            if (allPositionsClosing) {
+                console.log('🧹 TradingViewChart: All positions closing - sending empty position array');
+                const forceClearMessage = {
+                    type: 'SET_POSITION_LINES',
+                    payload: { positions: [] },
+                    reason: 'all_positions_closing',
+                    timestamp: Date.now()
+                };
+                webViewRef.current.postMessage(JSON.stringify(forceClearMessage));
+            }
         }
-    }, [reduxPositions.filter(p => (p as any).isClosing).length, isChartReady]); // Only re-run when closing positions change
+    }, [reduxPositions.filter(p => (p as any).isClosing).length, isChartReady, isTimeframeChanging]);
 
     // ✅ FIXED: Separate PnL updates from position filtering to prevent stale PnL
     const sendPnLUpdatesForAllPositions = useCallback((positions: Position[]) => {
