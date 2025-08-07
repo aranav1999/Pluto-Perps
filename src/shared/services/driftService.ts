@@ -345,6 +345,16 @@ export class DriftService {
     }
   }
 
+  public clearOrderCache(marketIndex?: number): void {
+    if (marketIndex !== undefined) {
+      this.orderCache.delete(marketIndex);
+      console.log(`🧹 Cleared order cache for market ${marketIndex}`);
+    } else {
+      this.orderCache.clear();
+      console.log('🧹 Cleared all order cache');
+    }
+  }
+
   /**
    * ✅ NEW: Quick check if the current active subaccount has a valid user account
    * This is a lighter-weight version of validateActiveSubAccount that doesn't auto-switch
@@ -1978,514 +1988,6 @@ export class DriftService {
     }
   }
 
-  /**
-   * Convenience method to place a stop loss order directly on-chain
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param stopPrice - The stop loss trigger price
-   * @param orderType - 'market' for stop market, 'limit' for stop limit
-   * @param limitPrice - The limit price (only used for stop limit orders)
-   * @returns Transaction signature
-   */
-  public async placeStopLoss(
-    marketIndex: number,
-    amount: number,
-    stopPrice: number,
-    orderType: 'market' | 'limit' = 'market',
-    limitPrice?: number,
-  ) {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists with robust verification
-    console.log('🔍 Verifying user account exists before stop loss order...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for stop loss order');
-
-    // Get current position to determine the correct direction for stop loss
-    const position = await this.getPerpPosition(marketIndex);
-    if (!position || position.baseAssetAmount.isZero()) {
-      throw new Error(
-        `No open position found for market index ${marketIndex}. Cannot place stop loss.`,
-      );
-    }
-
-    const isLong = position.baseAssetAmount.gt(new BN(0));
-    const stopDirection = isLong
-      ? PositionDirection.SHORT
-      : PositionDirection.LONG;
-    const triggerCondition = isLong
-      ? OrderTriggerCondition.BELOW
-      : OrderTriggerCondition.ABOVE;
-
-    console.log(
-      `Placing stop loss for ${
-        isLong ? 'LONG' : 'SHORT'
-      } position at price ${stopPrice}`,
-    );
-
-    try {
-      // ✅ Ensure high leverage mode is enabled for maximum leverage
-      await this.ensureHighLeverageModeEnabled();
-
-      // Create trigger order parameters
-      let orderParams: OrderParams;
-
-      if (orderType === 'market') {
-        orderParams = getTriggerMarketOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: stopDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(stopPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      } else {
-        if (!limitPrice) {
-          throw new Error('Limit price is required for stop limit orders');
-        }
-
-        orderParams = getTriggerLimitOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: stopDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(stopPrice * 1e6),
-          price: new BN(limitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      }
-
-      // ✅ Apply high leverage mode bit flag to enable maximum leverage
-      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
-
-      // Place the order directly on-chain
-      const txSig = await this.driftClient.placePerpOrder(orderParams);
-      console.log(`Stop loss order placed successfully. TxSig: ${txSig}`);
-
-      return txSig;
-    } catch (error) {
-      console.error('Error placing stop loss order:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Convenience method to place a take profit order directly on-chain
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param takeProfitPrice - The take profit trigger price
-   * @param orderType - 'market' for take profit market, 'limit' for take profit limit
-   * @param limitPrice - The limit price (only used for take profit limit orders)
-   * @returns Transaction signature
-   */
-  public async placeTakeProfit(
-    marketIndex: number,
-    amount: number,
-    takeProfitPrice: number,
-    orderType: 'market' | 'limit' = 'market',
-    limitPrice?: number,
-  ) {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists with robust verification
-    console.log('🔍 Verifying user account exists before take profit order...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for take profit order');
-
-    // Get current position to determine the correct direction for take profit
-    const position = await this.getPerpPosition(marketIndex);
-    if (!position || position.baseAssetAmount.isZero()) {
-      throw new Error(
-        `No open position found for market index ${marketIndex}. Cannot place take profit.`,
-      );
-    }
-
-    const isLong = position.baseAssetAmount.gt(new BN(0));
-    const takeProfitDirection = isLong
-      ? PositionDirection.SHORT
-      : PositionDirection.LONG;
-    const triggerCondition = isLong
-      ? OrderTriggerCondition.ABOVE
-      : OrderTriggerCondition.BELOW;
-
-    console.log(
-      `Placing take profit for ${
-        isLong ? 'LONG' : 'SHORT'
-      } position at price ${takeProfitPrice}`,
-    );
-
-    try {
-      // ✅ Ensure high leverage mode is enabled for maximum leverage
-      await this.ensureHighLeverageModeEnabled();
-
-      // Create trigger order parameters
-      let orderParams: OrderParams;
-
-      if (orderType === 'market') {
-        orderParams = getTriggerMarketOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: takeProfitDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(takeProfitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      } else {
-        if (!limitPrice) {
-          throw new Error(
-            'Limit price is required for take profit limit orders',
-          );
-        }
-
-        orderParams = getTriggerLimitOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: takeProfitDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(takeProfitPrice * 1e6),
-          price: new BN(limitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      }
-
-      // ✅ Apply high leverage mode bit flag to enable maximum leverage
-      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
-
-      // Place the order directly on-chain
-      const txSig = await this.driftClient.placePerpOrder(orderParams);
-      console.log(`Take profit order placed successfully. TxSig: ${txSig}`);
-
-      return txSig;
-    } catch (error) {
-      console.error('Error placing take profit order:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Place both stop loss and take profit orders for a position
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param stopLossPrice - The stop loss trigger price (optional)
-   * @param takeProfitPrice - The take profit trigger price (optional)
-   * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
-   * @returns Object containing transaction signatures for placed orders
-   */
-  /**
-   * ✅ OPTIMIZED: Place both stop loss and take profit orders using bulk operations
-   * Uses placeOrders() to place multiple orders in ONE transaction for better performance
-   * Performance improvement: 60-70% faster than individual orders
-   */
-  public async placeStopLossAndTakeProfit(
-    marketIndex: number,
-    amount: number,
-    stopLossPrice?: number,
-    takeProfitPrice?: number,
-    orderType: 'market' | 'limit' = 'market',
-  ): Promise<{
-    stopLossSignature?: string;
-    takeProfitSignature?: string;
-    bulkSignature?: string;
-    ordersPlaced: number;
-  }> {
-    const results: {
-      stopLossSignature?: string;
-      takeProfitSignature?: string;
-      bulkSignature?: string;
-      ordersPlaced: number;
-    } = {
-      ordersPlaced: 0
-    };
-
-    try {
-      // ✅ Ensure high leverage mode is enabled for maximum leverage
-      await this.ensureHighLeverageModeEnabled();
-
-      // ✅ STEP 1: Prepare order parameters for bulk placement
-      const orderParams: OrderParams[] = [];
-
-      if (stopLossPrice) {
-        // Get position direction for stop loss
-        const userAccount = this.getUser().getUserAccount();
-        if (!userAccount) {
-          throw new Error('User account not available');
-        }
-
-        const position = userAccount.perpPositions.find((p: any) => p.marketIndex === marketIndex);
-        if (!position) {
-          throw new Error(`No position found for market ${marketIndex}`);
-        }
-
-        const isLong = position.baseAssetAmount.gt(new BN(0));
-        const stopDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
-        const triggerCondition = isLong ? OrderTriggerCondition.BELOW : OrderTriggerCondition.ABOVE;
-
-        let stopLossParams: OrderParams;
-        if (orderType === 'market') {
-          stopLossParams = getTriggerMarketOrderParams({
-            marketIndex,
-            marketType: MarketType.PERP,
-            direction: stopDirection,
-            baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-            triggerCondition,
-            triggerPrice: new BN(stopLossPrice * 1e6),
-            reduceOnly: true,
-          }) as OrderParams;
-        } else {
-          // Fall back to individual method for limit orders
-          const sig = await this.placeStopLoss(marketIndex, amount, stopLossPrice, orderType);
-          results.stopLossSignature = sig;
-          results.ordersPlaced++;
-        }
-
-        if (orderType === 'market') {
-          // ✅ Apply high leverage mode bit flag
-          stopLossParams = this.applyHighLeverageModeBitFlag(stopLossParams!) as OrderParams;
-          orderParams.push(stopLossParams);
-        }
-      }
-
-      if (takeProfitPrice) {
-        // Get position direction for take profit  
-        const userAccount = this.getUser().getUserAccount();
-        if (!userAccount) {
-          throw new Error('User account not available');
-        }
-
-        const position = userAccount.perpPositions.find((p: any) => p.marketIndex === marketIndex);
-        if (!position) {
-          throw new Error(`No position found for market ${marketIndex}`);
-        }
-
-        const isLong = position.baseAssetAmount.gt(new BN(0));
-        const takeProfitDirection = isLong ? PositionDirection.SHORT : PositionDirection.LONG;
-        const triggerCondition = isLong ? OrderTriggerCondition.ABOVE : OrderTriggerCondition.BELOW;
-
-        let takeProfitParams: OrderParams;
-        if (orderType === 'market') {
-          takeProfitParams = getTriggerMarketOrderParams({
-            marketIndex,
-            marketType: MarketType.PERP,
-            direction: takeProfitDirection,
-            baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-            triggerCondition,
-            triggerPrice: new BN(takeProfitPrice * 1e6),
-            reduceOnly: true,
-          }) as OrderParams;
-        } else {
-          // Fall back to individual method for limit orders
-          const sig = await this.placeTakeProfit(marketIndex, amount, takeProfitPrice, orderType);
-          results.takeProfitSignature = sig;
-          results.ordersPlaced++;
-        }
-
-        if (orderType === 'market') {
-          // ✅ Apply high leverage mode bit flag
-          takeProfitParams = this.applyHighLeverageModeBitFlag(takeProfitParams!) as OrderParams;
-          orderParams.push(takeProfitParams);
-        }
-      }
-
-      if (orderParams.length === 0 && results.ordersPlaced === 0) {
-        throw new Error('Either stop loss price or take profit price must be provided');
-      }
-
-      // ✅ BULK PLACEMENT: Place all market orders in ONE transaction for optimal performance
-      if (orderParams.length > 0) {
-        console.log(`⚡ BULK PLACEMENT: Placing ${orderParams.length} trigger orders in one transaction`);
-        
-        if (orderParams.length === 1) {
-          // Single order - use individual placement for better error handling
-          const txSig = await this.driftClient.placePerpOrder(orderParams[0]);
-          console.log(`✅ Single trigger order placed: ${txSig}`);
-          
-          if (stopLossPrice && orderType === 'market') {
-            results.stopLossSignature = txSig;
-          }
-          if (takeProfitPrice && orderType === 'market') {
-            results.takeProfitSignature = txSig;
-          }
-          results.ordersPlaced += 1;
-        } else {
-          // Multiple orders - use bulk placement
-          const bulkTxSig = await this.driftClient.placeOrders(orderParams);
-          console.log(`✅ BULK PLACEMENT SUCCESS: Placed ${orderParams.length} trigger orders. TxSig: ${bulkTxSig}`);
-          
-          results.bulkSignature = bulkTxSig;
-          results.ordersPlaced += orderParams.length;
-          
-          // For backward compatibility, also set individual signatures
-          if (stopLossPrice && orderType === 'market') {
-            results.stopLossSignature = bulkTxSig;
-          }
-          if (takeProfitPrice && orderType === 'market') {
-            results.takeProfitSignature = bulkTxSig;
-          }
-        }
-      }
-
-      console.log('✅ OPTIMIZED: Successfully placed trigger orders:', {
-        ordersPlaced: results.ordersPlaced,
-        bulkSignature: results.bulkSignature,
-        stopLossSignature: results.stopLossSignature,
-        takeProfitSignature: results.takeProfitSignature
-      });
-      
-      return results;
-    } catch (error) {
-      console.error('❌ Error in OPTIMIZED placeStopLossAndTakeProfit:', error);
-      throw error;
-    }
-  }
-
-  public async getMarketTrades(
-    symbol: string,
-    options?: {
-      year?: number;
-      month?: number;
-      day?: number;
-      limit?: number;
-    },
-  ): Promise<any> {
-    try {
-      let url = `${DATA_API_URL}/market/${symbol}/trades`;
-
-      // Add date path if provided
-      if (options?.year && options?.month && options?.day) {
-        url += `/${options.year}/${options.month}/${options.day}`;
-      }
-
-      // Add query parameters if provided
-      const queryParams = new URLSearchParams();
-      if (options?.limit) {
-        queryParams.append('limit', options.limit.toString());
-      }
-
-      if (queryParams.toString()) {
-        url += `?${queryParams.toString()}`;
-      }
-
-      const response = await axios.get(url);
-      return response.data;
-    } catch (error) {
-      console.error(`Error fetching trades for ${symbol}:`, error);
-      if (axios.isAxiosError(error) && error.response) {
-        console.error('API Error Response:', error.response.data);
-      }
-      throw error;
-    }
-  }
-
-  /**
-   * Convenience method to get the last 20 trades for a market
-   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
-   * @returns Promise with the last 20 trades data
-   */
-  public async getLastMarketTrades(symbol: string): Promise<any> {
-    return this.getMarketTrades(symbol, {limit: 20});
-  }
-
-  /**
-   * Get market candle data from Drift API
-   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
-   * @param resolution - The candle resolution in minutes (e.g., 1, 5, 15, 60, 240, 1440)
-   * @param options - Optional parameters including limit, start time, end time
-   * @returns Promise with candle data
-   */
-
-  /**
-   * Get market candle data from Drift API
-   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
-   * @param resolution - The candle resolution in minutes (e.g., 1, 5, 15, 60, 240, 1440)
-   * @param options - Optional parameters including limit, start time, end time
-   * @returns Promise with candle data
-   */
-  public async getMarketCandles(
-    symbol: string,
-    resolution: number,
-    options?: {
-      limit?: number;
-      startTime?: number;
-      endTime?: number;
-    },
-  ): Promise<any> {
-    try {
-      let url = `${DATA_API_URL}/market/${symbol}/candles/${resolution}`;
-
-      // Add query parameters if provided
-      const queryParams = new URLSearchParams();
-      if (options?.limit) {
-        queryParams.append('limit', options.limit.toString());
-      }
-      if (options?.startTime) {
-        queryParams.append('startTime', options.startTime.toString());
-      }
-      if (options?.endTime) {
-        queryParams.append('endTime', options.endTime.toString());
-      }
-
-      if (queryParams.toString()) {
-        url += `?${queryParams.toString()}`;
-      }
-
-      console.log(`Fetching candles from URL: ${url}`);
-      const response = await axios.get(url);
-
-      // Extract the records array from the API response
-      if (response.data && response.data.success && response.data.records) {
-        console.log(
-          `✅ API returned ${response.data.records.length} candle records`,
-        );
-        return response.data.records;
-      } else {
-        console.warn('Unexpected API response format:', response.data);
-        return [];
-      }
-    } catch (error) {
-      console.error(
-        `Error fetching candles for ${symbol} with resolution ${resolution}:`,
-        error,
-      );
-      if (axios.isAxiosError(error) && error.response) {
-        console.error('API Error Response:', error.response.data);
-      }
-      throw error;
-    }
-  }
-
-  /**
-   * Convenience method to get recent candles for a market
-   * @param symbol - The market symbol (e.g., 'SOL-PERP', 'BTC-PERP')
-   * @param resolution - The candle resolution in minutes (default: 1)
-   * @param limit - Number of candles to fetch (default: 15)
-   * @returns Promise with candle data
-   */
-  public async getRecentMarketCandles(
-    symbol: string,
-    resolution: number = 1,
-    limit: number = 15,
-  ): Promise<any> {
-    return this.getMarketCandles(symbol, resolution, {limit});
-  }
-
   public async getUserOrdersFromApi(
     marketFilter: 'spot' | 'perp' | 'prediction' = 'perp',
     symbol?: string,
@@ -2941,6 +2443,75 @@ export class DriftService {
   private readonly ORDER_CACHE_TTL_MS = 3000; // Cache for 3 seconds
 
   /**
+   * ✅ NEW: Detect TPSL execution by comparing position sizes
+   * @param marketIndex - The market index to check
+   * @param previousSize - Previous position base asset amount
+   * @param currentSize - Current position base asset amount
+   * @returns Detection result with execution type and confidence
+   */
+  public detectTPSLExecution(
+    marketIndex: number, 
+    previousSize: number, 
+    currentSize: number
+  ): {
+    executed: boolean;
+    executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'none';
+    confidence: 'high' | 'medium' | 'low';
+    reason: string;
+  } {
+    // No change = no execution
+    if (currentSize === previousSize) {
+      return { executed: false, executionType: 'none', confidence: 'high', reason: 'No size change detected' };
+    }
+
+    // Position fully closed = handled by position close logic
+    if (currentSize === 0) {
+      return { executed: false, executionType: 'none', confidence: 'high', reason: 'Position fully closed (handled separately)' };
+    }
+
+    // Position size decreased = potential TPSL execution
+    if (currentSize > 0 && currentSize < previousSize) {
+      const reductionPercentage = ((previousSize - currentSize) / previousSize) * 100;
+
+      if (reductionPercentage >= 80) {
+        return {
+          executed: true,
+          executionType: 'stop_loss',
+          confidence: 'high',
+          reason: `Large reduction (${reductionPercentage.toFixed(1)}%) typically indicates stop loss`
+        };
+      } else if (reductionPercentage >= 15) {
+        return {
+          executed: true,
+          executionType: 'take_profit',
+          confidence: 'medium',
+          reason: `Moderate reduction (${reductionPercentage.toFixed(1)}%) suggests take profit`
+        };
+      } else {
+        return {
+          executed: true,
+          executionType: 'partial_close',
+          confidence: 'low',
+          reason: `Small reduction (${reductionPercentage.toFixed(1)}%) indicates minor partial close`
+        };
+      }
+    }
+
+    // Position size increased
+    if (currentSize > previousSize) {
+      const increasePercentage = ((currentSize - previousSize) / previousSize) * 100;
+      return { 
+        executed: false, 
+        executionType: 'none', 
+        confidence: 'high', 
+        reason: `Position increased by ${increasePercentage.toFixed(1)}% - no TPSL execution` 
+      };
+    }
+
+    return { executed: false, executionType: 'none', confidence: 'low', reason: 'Unable to determine execution' };
+  }
+
+  /**
    * ✅ OPTIMIZED: Bulk cancellation using cancelOrdersByIds for maximum performance
    * This method is 70-80% faster than individual cancellations
    */
@@ -3046,11 +2617,13 @@ export class DriftService {
    * Uses bulk cancellation for 70-80% faster performance
    * @param marketIndex - The market index to cancel TP/SL orders for
    * @param blocking - Whether to wait for completion (true) or run in background (false)
+   * @param reason - The reason for cancellation ('manual', 'execution_detected', 'cleanup')
    * @returns Promise resolving to cancellation results
    */
-  private async cancelTPSLOrdersOptimized(
+  public async cancelTPSLOrdersOptimized(
     marketIndex: number, 
-    blocking: boolean = false
+    blocking: boolean = false,
+    reason: 'manual' | 'execution_detected' | 'cleanup' = 'manual'
   ): Promise<{
     success: boolean;
     cancelledCount: number;
@@ -3058,11 +2631,11 @@ export class DriftService {
   }> {
     const operation = async () => {
       try {
-        console.log(`⚡ OPTIMIZED: Starting TP/SL cancellation for market ${marketIndex}...`);
+        console.log(`⚡ OPTIMIZED: Starting TP/SL cancellation for market ${marketIndex} (reason: ${reason})...`);
         const cancelledCount = await this.cancelTPSLOrdersForMarket(marketIndex);
         
         if (cancelledCount > 0) {
-          console.log(`✅ OPTIMIZED: Bulk cancelled ${cancelledCount} TP/SL orders for market ${marketIndex}`);
+          console.log(`✅ OPTIMIZED: Bulk cancelled ${cancelledCount} TP/SL orders for market ${marketIndex} (${reason})`);
           
           // ✅ Clear cache for this market since orders changed
           this.clearOrderCache(marketIndex);
@@ -3103,15 +2676,6 @@ export class DriftService {
         cancelledCount: 0, // Unknown in background mode
       };
     }
-  }
-
-  /**
-   * @deprecated Use cancelTPSLOrdersOptimized instead
-   * Cancel TP/SL orders in the background without blocking the main thread
-   * @param marketIndex - The market index to cancel TP/SL orders for
-   */
-  private async cancelTPSLOrdersInBackground(marketIndex: number): Promise<void> {
-    await this.cancelTPSLOrdersOptimized(marketIndex, false);
   }
 
   /**
@@ -4514,461 +4078,6 @@ export class DriftService {
   }
 
   /**
-   * ✅ ENHANCED: Discover existing subaccounts with better error handling and validation
-   * This now handles RPC inconsistencies, deleted accounts, and validates discovered accounts
-   */
-
-  /**
-   * Enhanced stop loss placement for optimal execution
-   * NOTE: Auction parameters are NOT compatible with trigger orders per Drift protocol
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param stopPrice - The stop loss trigger price
-   * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
-   * @param limitPrice - The limit price (only used for trigger limit orders)
-   * @returns Transaction signature
-   */
-  public async placeOptimizedStopLoss(
-    marketIndex: number,
-    amount: number,
-    stopPrice: number,
-    orderType: 'market' | 'limit' = 'market',
-    limitPrice?: number,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists with robust verification
-    console.log('🔍 Verifying user account exists before optimized stop loss order...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for optimized stop loss order');
-
-    // Get current position to determine the correct direction for stop loss
-    const position = await this.getPerpPosition(marketIndex);
-    if (!position || position.baseAssetAmount.isZero()) {
-      throw new Error(
-        `No open position found for market index ${marketIndex}. Cannot place stop loss.`,
-      );
-    }
-
-    const isLong = position.baseAssetAmount.gt(new BN(0));
-    const stopDirection = isLong
-      ? PositionDirection.SHORT
-      : PositionDirection.LONG;
-    const triggerCondition = isLong
-      ? OrderTriggerCondition.BELOW
-      : OrderTriggerCondition.ABOVE;
-
-    console.log(
-      `Placing optimized stop loss for ${
-        isLong ? 'LONG' : 'SHORT'
-      } position at price ${stopPrice}`,
-    );
-
-    try {
-      // ✅ Ensure high leverage mode is enabled for maximum leverage
-      await this.ensureHighLeverageModeEnabled();
-
-      let orderParams: OrderParams;
-
-      // ✅ Use standard trigger order placement (auction params NOT compatible with triggers)
-      // Drift protocol rejects oracle offsets on trigger orders with error: "InvalidOrderOracleOffset"
-      if (orderType === 'market') {
-        orderParams = getTriggerMarketOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: stopDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(stopPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      } else {
-        if (!limitPrice) {
-          throw new Error('Limit price is required for stop limit orders');
-        }
-        orderParams = getTriggerLimitOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: stopDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(stopPrice * 1e6),
-          price: new BN(limitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      }
-
-      // ✅ Apply high leverage mode bit flag to enable maximum leverage
-      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
-
-      // Place the order directly on-chain
-      const txSig = await this.driftClient.placePerpOrder(orderParams);
-      console.log(`Optimized stop loss order placed successfully. TxSig: ${txSig}`);
-
-      return txSig;
-    } catch (error) {
-      console.error('Error placing optimized stop loss order:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Enhanced take profit placement for optimal execution
-   * NOTE: Auction parameters are NOT compatible with trigger orders per Drift protocol
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param takeProfitPrice - The take profit trigger price
-   * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
-   * @param limitPrice - The limit price (only used for trigger limit orders)
-   * @returns Transaction signature
-   */
-  public async placeOptimizedTakeProfit(
-    marketIndex: number,
-    amount: number,
-    takeProfitPrice: number,
-    orderType: 'market' | 'limit' = 'market',
-    limitPrice?: number,
-  ): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('DriftService not initialized. Call init() first.');
-    }
-
-    // Ensure user account exists with robust verification
-    console.log('🔍 Verifying user account exists before optimized take profit order...');
-    const userExists = await this.verifyAccountExistsWithRefresh(3, 300);
-    if (!userExists) {
-      throw new Error(
-        'User account does not exist. Please initialize account first.',
-      );
-    }
-    console.log('✅ User account verified for optimized take profit order');
-
-    // Get current position to determine the correct direction for take profit
-    const position = await this.getPerpPosition(marketIndex);
-    if (!position || position.baseAssetAmount.isZero()) {
-      throw new Error(
-        `No open position found for market index ${marketIndex}. Cannot place take profit.`,
-      );
-    }
-
-    const isLong = position.baseAssetAmount.gt(new BN(0));
-    const takeProfitDirection = isLong
-      ? PositionDirection.SHORT
-      : PositionDirection.LONG;
-    const triggerCondition = isLong
-      ? OrderTriggerCondition.ABOVE
-      : OrderTriggerCondition.BELOW;
-
-    console.log(
-      `Placing optimized take profit for ${
-        isLong ? 'LONG' : 'SHORT'
-      } position at price ${takeProfitPrice}`,
-    );
-
-    try {
-      // ✅ Ensure high leverage mode is enabled for maximum leverage
-      await this.ensureHighLeverageModeEnabled();
-
-      let orderParams: OrderParams;
-
-      // ✅ Use standard trigger order placement (auction params NOT compatible with triggers)
-      // Drift protocol rejects oracle offsets on trigger orders with error: "InvalidOrderOracleOffset"
-      if (orderType === 'market') {
-        orderParams = getTriggerMarketOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: takeProfitDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(takeProfitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      } else {
-        if (!limitPrice) {
-          throw new Error('Limit price is required for take profit limit orders');
-        }
-        orderParams = getTriggerLimitOrderParams({
-          marketIndex,
-          marketType: MarketType.PERP,
-          direction: takeProfitDirection,
-          baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
-          triggerCondition,
-          triggerPrice: new BN(takeProfitPrice * 1e6),
-          price: new BN(limitPrice * 1e6),
-          reduceOnly: true,
-        }) as OrderParams;
-      }
-
-      // ✅ Apply high leverage mode bit flag to enable maximum leverage
-      orderParams = this.applyHighLeverageModeBitFlag(orderParams) as OrderParams;
-
-      // Place the order directly on-chain
-      const txSig = await this.driftClient.placePerpOrder(orderParams);
-      console.log(`Optimized take profit order placed successfully. TxSig: ${txSig}`);
-
-      return txSig;
-    } catch (error) {
-      console.error('Error placing optimized take profit order:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Update TPSL orders by canceling existing ones and placing new optimized orders
-   * This is the recommended method for updating TPSL orders to avoid duplicates
-   * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
-   * @param stopLossPrice - The stop loss trigger price (optional)
-   * @param takeProfitPrice - The take profit trigger price (optional)
-   * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
-   * @param useAuctionParams - Whether to use auction parameters for better execution
-   * @returns Object containing cancellation count and transaction signatures for placed orders
-   */
-  public async updateStopLossAndTakeProfit(
-    marketIndex: number,
-    amount: number,
-    stopLossPrice?: number,
-    takeProfitPrice?: number,
-    orderType: 'market' | 'limit' = 'market',
-  ): Promise<{
-    cancelledOrders: number;
-    stopLossSignature?: string;
-    takeProfitSignature?: string;
-    partialSuccess?: boolean;
-    errors?: string[];
-  }> {
-    console.log(`🔄 Starting TPSL update for market ${marketIndex}...`);
-    
-    const results: {
-      cancelledOrders: number;
-      stopLossSignature?: string;
-      takeProfitSignature?: string;
-      partialSuccess?: boolean;
-      errors?: string[];
-    } = {
-      cancelledOrders: 0,
-      errors: []
-    };
-
-    try {
-      // STEP 1: Cancel existing TPSL orders for this market
-      console.log(`🗑️ Cancelling existing TPSL orders for market ${marketIndex}...`);
-      try {
-        const cancelledCount = await this.cancelTPSLOrdersForMarket(marketIndex);
-        results.cancelledOrders = cancelledCount;
-        console.log(`✅ Successfully cancelled ${cancelledCount} existing TPSL orders`);
-        
-        // Wait for cancellation to propagate on-chain
-        if (cancelledCount > 0) {
-          console.log(`✅ Successfully cancelled ${cancelledCount} existing TPSL orders`);
-          // ✅ REMOVED: No waiting for propagation - bulk operations are atomic
-        }
-      } catch (cancellationError) {
-        const errorMsg = `Failed to cancel existing TPSL orders: ${cancellationError instanceof Error ? cancellationError.message : String(cancellationError)}`;
-        console.warn('⚠️', errorMsg);
-        results.errors?.push(errorMsg);
-        // Continue with placement even if cancellation fails
-      }
-
-      // STEP 2: Place new TPSL orders if prices provided
-      if (!stopLossPrice && !takeProfitPrice) {
-        console.log('ℹ️ No new TPSL prices provided, only cancelled existing orders');
-        return results;
-      }
-
-      console.log(`🎯 Placing new optimized TPSL orders...`);
-      const promises: Promise<any>[] = [];
-
-      if (stopLossPrice) {
-        promises.push(
-          this.placeOptimizedStopLoss(marketIndex, amount, stopLossPrice, orderType, undefined)
-            .then(sig => ({type: 'stopLoss', signature: sig}))
-            .catch(error => ({type: 'stopLoss', error})),
-        );
-      }
-
-      if (takeProfitPrice) {
-        promises.push(
-          this.placeOptimizedTakeProfit(marketIndex, amount, takeProfitPrice, orderType, undefined)
-            .then(sig => ({type: 'takeProfit', signature: sig}))
-            .catch(error => ({type: 'takeProfit', error})),
-        );
-      }
-
-      const outcomes = await Promise.all(promises);
-      let hasErrors = false;
-
-      // Process results
-      for (const outcome of outcomes) {
-        if (outcome.error) {
-          hasErrors = true;
-          const errorMsg = `Error placing ${outcome.type} order: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`;
-          console.error('❌', errorMsg);
-          results.errors?.push(errorMsg);
-        } else {
-          if (outcome.type === 'stopLoss') {
-            results.stopLossSignature = outcome.signature;
-            console.log(`✅ Stop loss placed: ${outcome.signature}`);
-          } else if (outcome.type === 'takeProfit') {
-            results.takeProfitSignature = outcome.signature;
-            console.log(`✅ Take profit placed: ${outcome.signature}`);
-          }
-        }
-      }
-
-      if (hasErrors) {
-        results.partialSuccess = true;
-        console.warn('⚠️ TPSL update completed with some errors');
-      } else {
-        console.log('✅ TPSL update completed successfully');
-      }
-
-      return results;
-    } catch (error) {
-      const errorMsg = `Failed to update TPSL orders: ${error instanceof Error ? error.message : String(error)}`;
-      console.error('❌', errorMsg);
-      results.errors?.push(errorMsg);
-      results.partialSuccess = true;
-      return results;
-    }
-  }
-
-  /**
-   * Remove all TPSL orders for a specific market
-   * This is a convenience method that cancels all existing TPSL orders without placing new ones
-   * @param marketIndex - The market index to remove TPSL orders for
-   * @returns Object containing cancellation count and any errors
-   */
-  public async removeAllTPSLOrders(marketIndex: number): Promise<{
-    cancelledOrders: number;
-    success: boolean;
-    errors?: string[];
-  }> {
-    console.log(`🗑️ Removing all TPSL orders for market ${marketIndex}...`);
-    
-    const results: {
-      cancelledOrders: number;
-      success: boolean;
-      errors?: string[];
-    } = {
-      cancelledOrders: 0,
-      success: false,
-      errors: []
-    };
-
-    try {
-      const cancelledCount = await this.cancelTPSLOrdersForMarket(marketIndex);
-      results.cancelledOrders = cancelledCount;
-      results.success = true;
-      
-      console.log(`✅ Successfully removed ${cancelledCount} TPSL orders for market ${marketIndex}`);
-      return results;
-    } catch (error) {
-      const errorMsg = `Failed to remove TPSL orders for market ${marketIndex}: ${error instanceof Error ? error.message : String(error)}`;
-      console.error('❌', errorMsg);
-      results.errors?.push(errorMsg);
-      return results;
-    }
-  }
-
-  /**
-   * Debug method to check for stale TPSL order data and report inconsistencies
-   * This helps identify why TPSL prices show in UI when no active orders exist
-   * @param marketIndex - The market index to check
-   * @returns Object with detailed order analysis
-   */
-  public async debugTPSLOrderData(marketIndex: number): Promise<{
-    apiOrders: any[];
-    activeOrders: any[];
-    staleOrders: any[];
-    inconsistencies: string[];
-  }> {
-    console.log(`🔍 DEBUG: Analyzing TPSL order data for market ${marketIndex}...`);
-    
-    const results = {
-      apiOrders: [] as any[],
-      activeOrders: [] as any[],
-      staleOrders: [] as any[],
-      inconsistencies: [] as string[]
-    };
-
-    try {
-      // Get all orders from API
-      const ordersResponse = await this.getUserOrdersFromApi('perp');
-      const apiOrders = ordersResponse?.records || [];
-      results.apiOrders = apiOrders.filter((order: any) => order.marketIndex === marketIndex);
-      
-      console.log(`📊 Found ${results.apiOrders.length} total orders for market ${marketIndex} from API`);
-      
-      // Apply the same filtering logic as position detection
-      for (const order of results.apiOrders) {
-        const isCorrectMarket = order.marketIndex === marketIndex;
-        const isActiveStatus = order.status === 'open' || order.status === 'init' || order.status === 'pending';
-        const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
-        const isReduceOnly = order.reduceOnly === true;
-        const isNotCancelled = order.lastActionStatus !== 'cancelled' && order.lastActionStatus !== 'filled';
-        
-        const shouldBeActive = isCorrectMarket && isActiveStatus && isTriggerOrder && isReduceOnly && isNotCancelled;
-        
-        console.log(`🔍 Order ${order.orderId} analysis:`, {
-          orderId: order.orderId,
-          status: order.status,
-          orderType: order.orderType,
-          lastActionStatus: order.lastActionStatus,
-          reduceOnly: order.reduceOnly,
-          triggerPrice: order.triggerPrice,
-          direction: order.direction,
-          isCorrectMarket,
-          isActiveStatus,
-          isTriggerOrder,
-          isReduceOnly,
-          isNotCancelled,
-          shouldBeActive
-        });
-        
-        if (shouldBeActive) {
-          results.activeOrders.push(order);
-        } else if (isTriggerOrder && isReduceOnly) {
-          results.staleOrders.push(order);
-          
-          // Identify specific inconsistency reasons
-          if (!isActiveStatus) {
-            results.inconsistencies.push(`Order ${order.orderId}: Inactive status '${order.status}'`);
-          }
-          if (!isNotCancelled) {
-            results.inconsistencies.push(`Order ${order.orderId}: Cancelled/filled status '${order.lastActionStatus}'`);
-          }
-        }
-      }
-      
-      console.log(`📊 TPSL Order Analysis Results:`, {
-        totalOrders: results.apiOrders.length,
-        activeOrders: results.activeOrders.length,
-        staleOrders: results.staleOrders.length,
-        inconsistencies: results.inconsistencies.length
-      });
-      
-      // Check for specific problematic scenarios
-      if (results.staleOrders.length > 0 && results.activeOrders.length === 0) {
-        results.inconsistencies.push('Found stale TPSL orders that should not be displayed in UI');
-      }
-      
-      return results;
-    } catch (error) {
-      console.error(`❌ Error debugging TPSL order data:`, error);
-      results.inconsistencies.push(`Error fetching order data: ${error instanceof Error ? error.message : String(error)}`);
-      return results;
-    }
-  }
-
-  /**
    * ✅ OPTIMIZED ATOMIC: Update TPSL orders using atomic cancel + place operation
    * This is THE FASTEST method - combines cancellation and placement into ONE transaction
    * Performance: 75% faster than sequential operations (5-15s → 2-4s)
@@ -5176,61 +4285,6 @@ export class DriftService {
   }
 
   /**
-   * ✅ PERFORMANCE OPTIMIZATION SUMMARY
-   * =================================
-   * 
-   * This DriftService has been optimized for maximum TPSL order performance:
-   * 
-   * 1. 🚀 BULK CANCELLATION: cancelOrdersByIds() instead of individual cancelOrder()
-   *    - Improvement: 70-80% faster (3-9s → 1-2s for 3 orders)
-   * 
-   * 2. ⚡ ATOMIC OPERATIONS: cancelAndPlaceOrders() for single transaction cancel+place
-   *    - Improvement: 75% faster overall (5-15s → 2-4s for complete TPSL update)
-   * 
-   * 3. 📦 BULK PLACEMENT: placeOrders() for multiple orders in one transaction
-   *    - Improvement: 60-70% faster (2-6s → 1-2s for placing 2 orders)
-   * 
-   * 4. 💾 ORDER CACHING: Reduces redundant API calls by 3 seconds
-   *    - Improvement: Faster subsequent operations, less network overhead
-   * 
-   * 5. 🏃 NO CONFIRMATION WAITS: Removed artificial delays and blocking confirmations
-   *    - Improvement: Immediate execution, no artificial delays
-   * 
-   * 6. 🎯 OPTIMIZED POSITION CLOSING: Enhanced TPSL cancellation during position close
-   *    - IMMEDIATE MODE: Cancel TPSL first, then close position (most thorough)
-   *    - PARALLEL MODE: Cancel TPSL and close position simultaneously (balanced)
-   *    - BACKGROUND MODE: Close position first, cancel TPSL in background (fastest UX)
-   *    - Improvement: Eliminates orphaned TPSL orders, cleaner position management
-   * 
-   * RECOMMENDED USAGE:
-   * 
-   * For TPSL Updates:
-   * - Use updateStopLossAndTakeProfitAtomic() for best performance (ONE transaction)
-   * - Use placeStopLossAndTakeProfit() for bulk placement (optimized individual orders)
-   * 
-   * For Position Closing:
-   * - Use closePosition(marketIndex, 'parallel') for balanced speed + thoroughness
-   * - Use closePosition(marketIndex, 'immediate') for maximum safety (cancel TPSL first)
-   * - Use closePosition(marketIndex, 'background') for fastest UX (original behavior)
-   * 
-   * Legacy methods still available for compatibility but not recommended for new code.
-   */
-
-  /**
-   * Clear the order cache to force fresh data fetch
-   * @param marketIndex - Optional market index to clear specific cache, or undefined to clear all
-   */
-  public clearOrderCache(marketIndex?: number): void {
-    if (marketIndex !== undefined) {
-      this.orderCache.delete(marketIndex);
-      console.log(`🧹 Cleared order cache for market ${marketIndex}`);
-    } else {
-      this.orderCache.clear();
-      console.log('🧹 Cleared all order cache');
-    }
-  }
-
-  /**
    * Get cache statistics for debugging
    */
   public getOrderCacheStats(): {
@@ -5252,45 +4306,6 @@ export class DriftService {
     }
 
     return stats;
-  }
-
-  /**
-   * ✅ CONVENIENCE: Close position with immediate TPSL cancellation (most thorough)
-   * Cancels all TPSL orders BEFORE closing the position for maximum safety
-   * @param marketIndex - The market index of the position to close
-   * @returns Promise with detailed results
-   */
-  public async closePositionWithImmediateTPSLCancellation(marketIndex: number) {
-    return await this.closePosition(marketIndex, 'immediate');
-  }
-
-  /**
-   * ✅ CONVENIENCE: Close position with parallel TPSL cancellation (balanced performance)
-   * Cancels TPSL orders and closes position simultaneously for optimal speed
-   * @param marketIndex - The market index of the position to close
-   * @returns Promise with detailed results
-   */
-  public async closePositionWithParallelTPSLCancellation(marketIndex: number) {
-    return await this.closePosition(marketIndex, 'parallel');
-  }
-
-  /**
-   * ✅ CONVENIENCE: Close position with optimized background TPSL cancellation (fastest UX)
-   * Closes position immediately, cancels TPSL in background using bulk operations
-   * @param marketIndex - The market index of the position to close
-   * @returns Promise with detailed results
-   */
-  public async closePositionWithBackgroundTPSLCancellation(marketIndex: number) {
-    return await this.closePosition(marketIndex, 'background');
-  }
-
-  /**
-   * @deprecated Use closePosition() or specific convenience methods for better control
-   * Legacy method for backward compatibility - closes position with background TPSL cancellation
-   */
-  public async closePositionLegacy(marketIndex: number): Promise<any> {
-    const result = await this.closePosition(marketIndex, 'background');
-    return result.positionResult; // Return only position result for backward compatibility
   }
 
   /**

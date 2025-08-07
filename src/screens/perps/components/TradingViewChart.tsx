@@ -96,7 +96,7 @@ export interface TradingViewChartRef {
 
 const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(({
     symbol,
-    interval = '1',
+    interval = '5',
     theme = 'dark',
     height = 400,
     width,
@@ -456,6 +456,36 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'INTERVAL_CHANGED':
+                    // ✅ FIX: Re-send order lines after timeframe change is confirmed
+                    console.log('📊 TradingViewChart: Timeframe changed, re-sending order lines');
+                    
+                    // Re-send all current orders and positions to ensure they persist through timeframe changes
+                    setTimeout(() => {
+                        if (webViewRef.current && isChartReady) {
+                            const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+                            
+                            // Re-send orders if any exist
+                            if (orders.length > 0) {
+                                console.log('📤 Re-sending order lines after timeframe change:', orders.length);
+                                webViewRef.current.postMessage(JSON.stringify({
+                                    type: 'SET_ORDER_LINES',
+                                    payload: { orders },
+                                    reason: 'timeframe_changed'
+                                }));
+                            }
+                            
+                            // Re-send positions if any exist
+                            if (validPositions.length > 0) {
+                                console.log('📤 Re-sending position lines after timeframe change:', validPositions.length);
+                                webViewRef.current.postMessage(JSON.stringify({
+                                    type: 'SET_POSITION_LINES',
+                                    payload: { positions: validPositions },
+                                    timestamp: Date.now(),
+                                    reason: 'timeframe_changed'
+                                }));
+                            }
+                        }
+                    }, 500); // Small delay to ensure timeframe change is fully processed
                     break;
 
                 case 'SYMBOL_CHANGED':

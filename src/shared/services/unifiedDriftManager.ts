@@ -1316,13 +1316,20 @@ class UnifiedDriftManager {
           source: 'polling' // ✅ NEW: Polling source for background refreshes
         }));
         
-        // Update position count in polling manager
+        // ✅ ENHANCED: Update position count AND position data in polling manager
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter((pos: Position) => !pos.isOptimistic).length;
+          const realPositions = positions.filter((pos: Position) => !pos.isOptimistic);
+          const realPositionCount = realPositions.length;
           
-          console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount}`);
-          await positionPollingManager.updatePositionCount(walletAddress, realPositionCount);
+          // ✅ NEW: Extract position data for TPSL execution detection
+          const positionData = realPositions.map((pos: Position) => ({
+            marketIndex: pos.marketIndex,
+            baseAssetAmount: pos.baseAssetAmount
+          }));
+          
+          console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount} with enhanced TPSL detection`);
+          await positionPollingManager.updatePositionData(walletAddress, realPositionCount, positionData);
           
           // Update Redux state for consistency
           store.dispatch(updatePositionCount({ walletAddress, count: realPositionCount }));
@@ -1362,13 +1369,21 @@ class UnifiedDriftManager {
         
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositionCount = positions.filter((pos: any) => !pos.isOptimistic).length;
+          const realPositions = positions.filter((pos: any) => !pos.isOptimistic);
+          const realPositionCount = realPositions.length;
           
-          console.log(`📊 Initial position check found ${realPositionCount} positions`);
+          // ✅ NEW: Extract position data for initial TPSL detection
+          const positionData = realPositions.map((pos: any) => ({
+            marketIndex: pos.marketIndex,
+            baseAssetAmount: pos.baseAssetAmount
+          }));
+          
+          console.log(`📊 Initial position check found ${realPositionCount} positions with enhanced TPSL detection`);
           
           if (realPositionCount > 0) {
             console.log(`🚀 Starting polling for ${realPositionCount} existing positions`);
-            positionPollingManager.ensurePollingActive(this.walletAddress!, realPositionCount);
+            // Use enhanced method instead of basic ensurePollingActive
+            await positionPollingManager.updatePositionData(this.walletAddress!, realPositionCount, positionData);
           } else {
             console.log('ℹ️ No positions found, polling will remain idle');
           }

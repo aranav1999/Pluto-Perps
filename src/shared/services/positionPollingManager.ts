@@ -72,6 +72,10 @@ export class PositionPollingManager {
   // ✅ NEW: Track consecutive close confirmations to avoid RPC inconsistencies
   private closeConfirmations: Map<string, number> = new Map();
   private requiredCloseConfirmations = 3; // Require 3 consecutive confirmations
+
+  // ✅ NEW: Enhanced TPSL execution detection - track position sizes for each market
+  private positionSizes: Map<string, Map<number, number>> = new Map(); // walletAddress -> marketIndex -> baseAssetAmount
+  private tpslExecutionDetector: Map<string, Set<number>> = new Map(); // walletAddress -> Set<marketIndex> with pending TPSL cleanup
   
   // Callbacks
   private stateTransitionCallbacks: Set<StateTransitionCallback> = new Set();
@@ -161,7 +165,68 @@ export class PositionPollingManager {
   }
   
   /**
-   * Update position count and trigger state changes if needed
+   * ✅ NEW: Update position data and detect TPSL execution via position size changes
+   * Enhanced to detect both position closes AND partial position size changes (TPSL execution)
+   * @param walletAddress - Wallet address
+   * @param newCount - New position count  
+   * @param positionData - Array of position data with market indices and sizes
+   */
+  public async updatePositionData(
+    walletAddress: string, 
+    newCount: number, 
+    positionData: Array<{marketIndex: number, baseAssetAmount: number}> = []
+  ): Promise<void> {
+    const oldCount = this.positionCounts.get(walletAddress) || 0;
+    const currentState = this.getPollingState(walletAddress);
+    
+    // ✅ NEW: Get previous position sizes for comparison
+    const previousSizes = this.positionSizes.get(walletAddress) || new Map();
+    const currentSizes = new Map<number, number>();
+    
+    // Build current position size map
+    positionData.forEach(pos => {
+      currentSizes.set(pos.marketIndex, Math.abs(pos.baseAssetAmount));
+    });
+    
+    console.log(`📊 Enhanced position data update for ${walletAddress.substring(0, 8)}...`, {
+      oldCount,
+      newCount,
+      currentState,
+      previousMarketsCount: previousSizes.size,
+      currentMarketsCount: currentSizes.size,
+      hasInterval: this.pollingIntervals.has(walletAddress),
+      source: 'sdk-polling-enhanced'
+    });
+
+    // ✅ NEW: Detect TPSL execution via position size changes (same market, different size)
+    const tpslExecutions = this.detectTPSLExecution(walletAddress, previousSizes, currentSizes);
+    
+    if (tpslExecutions.length > 0) {
+      console.log(`🎯 TPSL EXECUTION DETECTED for ${walletAddress.substring(0, 8)}...!`, {
+        executedMarkets: tpslExecutions.map(t => ({
+          market: t.marketIndex,
+          previousSize: t.previousSize,
+          currentSize: t.currentSize,
+          executionType: t.executionType
+        })),
+        source: 'position-size-analysis'
+      });
+
+      // Handle each TPSL execution
+      for (const execution of tpslExecutions) {
+        await this.handleTPSLExecution(walletAddress, execution);
+      }
+    }
+
+    // Update stored position sizes
+    this.positionSizes.set(walletAddress, currentSizes);
+    
+    // Continue with existing position count logic
+    await this.updatePositionCount(walletAddress, newCount);
+  }
+
+  /**
+   * Update position count and trigger state changes if needed  
    * ✅ SDK-BASED: This is the primary mechanism for detecting position closes via SDK polling
    */
   public async updatePositionCount(walletAddress: string, newCount: number): Promise<void> {
@@ -682,6 +747,152 @@ export class PositionPollingManager {
   }
   
   /**
+   * ✅ NEW: Detect TPSL execution by analyzing position size changes
+   * Detects partial closes (TPSL) vs full closes vs increases
+   */
+  private detectTPSLExecution(
+    walletAddress: string, 
+    previousSizes: Map<number, number>, 
+    currentSizes: Map<number, number>
+  ): Array<{
+    marketIndex: number;
+    previousSize: number;
+    currentSize: number;
+    executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'unknown';
+    reason: string;
+  }> {
+    const executions: Array<{
+      marketIndex: number;
+      previousSize: number;
+      currentSize: number;
+      executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'unknown';
+      reason: string;
+    }> = [];
+
+    // Check each market that existed previously
+    for (const [marketIndex, previousSize] of previousSizes) {
+      const currentSize = currentSizes.get(marketIndex) || 0;
+      
+      // Skip if no size change or position fully closed (handled by position close logic)
+      if (currentSize === previousSize || currentSize === 0) {
+        continue;
+      }
+
+      // ✅ DETECT: Position size decreased but not to zero = TPSL execution
+      if (currentSize > 0 && currentSize < previousSize) {
+        const reductionPercentage = ((previousSize - currentSize) / previousSize) * 100;
+        
+        console.log(`🎯 Position size reduction detected on market ${marketIndex}:`, {
+          previousSize: previousSize.toFixed(6),
+          currentSize: currentSize.toFixed(6),
+          reduction: (previousSize - currentSize).toFixed(6),
+          reductionPercentage: reductionPercentage.toFixed(2) + '%',
+          walletAddress: walletAddress.substring(0, 8) + '...'
+        });
+
+        // Classify the execution type based on reduction amount
+        let executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'unknown';
+        let reason: string;
+
+        if (reductionPercentage >= 90) {
+          // Near-complete close (90%+ reduction) - likely stop loss
+          executionType = 'stop_loss';
+          reason = `Large reduction (${reductionPercentage.toFixed(1)}%) suggests stop loss execution`;
+        } else if (reductionPercentage >= 20 && reductionPercentage < 90) {
+          // Significant partial close - likely take profit
+          executionType = 'take_profit';
+          reason = `Moderate reduction (${reductionPercentage.toFixed(1)}%) suggests take profit execution`;
+        } else {
+          // Small reduction - general partial close
+          executionType = 'partial_close';
+          reason = `Small reduction (${reductionPercentage.toFixed(1)}%) indicates partial close`;
+        }
+
+        executions.push({
+          marketIndex,
+          previousSize,
+          currentSize,
+          executionType,
+          reason
+        });
+      }
+    }
+
+    return executions;
+  }
+
+  /**
+   * ✅ NEW: Handle TPSL execution by cleaning up orphaned orders
+   */
+  private async handleTPSLExecution(
+    walletAddress: string, 
+    execution: {
+      marketIndex: number;
+      previousSize: number; 
+      currentSize: number;
+      executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'unknown';
+      reason: string;
+    }
+  ): Promise<void> {
+    console.log(`🧹 Handling TPSL execution cleanup for market ${execution.marketIndex}:`, {
+      executionType: execution.executionType,
+      reason: execution.reason,
+      sizeChange: `${execution.previousSize.toFixed(6)} → ${execution.currentSize.toFixed(6)}`
+    });
+
+    try {
+      // Mark this market for TPSL cleanup tracking
+      if (!this.tpslExecutionDetector.has(walletAddress)) {
+        this.tpslExecutionDetector.set(walletAddress, new Set());
+      }
+      this.tpslExecutionDetector.get(walletAddress)!.add(execution.marketIndex);
+
+      // Get drift service for TPSL cleanup
+      const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+      const driftService = unifiedDriftManager.getDriftService();
+      
+      if (driftService) {
+        console.log(`⚡ Triggering automatic TPSL cleanup for market ${execution.marketIndex}...`);
+        
+        // Use existing optimized TPSL cancellation method - run in background for better UX
+        const result = await driftService.cancelTPSLOrdersOptimized(execution.marketIndex, false, 'execution_detected');
+        
+        if (result.success && result.cancelledCount > 0) {
+          console.log(`✅ Auto-cleaned ${result.cancelledCount} orphaned TPSL orders after ${execution.executionType} execution on market ${execution.marketIndex}`);
+          
+          // Trigger balance refresh to reflect changes
+          try {
+            store.dispatch(refreshPerpBalance(walletAddress));
+            console.log(`💰 Balance refresh triggered after TPSL cleanup`);
+          } catch (refreshError) {
+            console.warn('⚠️ Failed to trigger balance refresh after TPSL cleanup (non-critical):', refreshError);
+          }
+        } else if (result.success && result.cancelledCount === 0) {
+          console.log(`ℹ️ No orphaned TPSL orders found for market ${execution.marketIndex} (already clean)`);
+        } else {
+          console.warn(`⚠️ TPSL cleanup failed for market ${execution.marketIndex}:`, result.error);
+        }
+      } else {
+        console.warn(`⚠️ Drift service not available for TPSL cleanup on market ${execution.marketIndex}`);
+      }
+
+      // Remove from tracking after processing
+      setTimeout(() => {
+        const marketSet = this.tpslExecutionDetector.get(walletAddress);
+        if (marketSet) {
+          marketSet.delete(execution.marketIndex);
+          if (marketSet.size === 0) {
+            this.tpslExecutionDetector.delete(walletAddress);
+          }
+        }
+      }, 5000); // Clear tracking after 5 seconds
+
+    } catch (error) {
+      console.error(`❌ Error handling TPSL execution for market ${execution.marketIndex}:`, error);
+    }
+  }
+
+  /**
    * Stop all polling for a wallet (e.g., when wallet disconnects)
    */
   public stopPolling(walletAddress: string): void {
@@ -691,6 +902,10 @@ export class PositionPollingManager {
     
     // ✅ NEW: Clear close confirmation tracking
     this.closeConfirmations.delete(walletAddress);
+    
+    // ✅ NEW: Clear TPSL execution detection tracking
+    this.positionSizes.delete(walletAddress);
+    this.tpslExecutionDetector.delete(walletAddress);
     
     // ✅ NEW: Sync with Redux state
     try {

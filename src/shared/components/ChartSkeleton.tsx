@@ -4,7 +4,7 @@ import {
   Easing,
   Dimensions,
 } from 'react-native';
-import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop, ClipPath, Rect } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import COLORS from '@/assets/colors';
 
@@ -13,7 +13,7 @@ interface ChartSkeletonProps {
   height: number;
 }
 
-// Sleek gray chart skeleton component with smooth highlighting
+// Sleek gray chart skeleton component with candles and loading shimmer effects
 const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height }) => {
   // Shimmer animation
   const shimmerAnim = useRef(new Animated.Value(0)).current;
@@ -28,13 +28,13 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
       useNativeDriver: true,
     }).start();
 
-    // Shimmer effect
+    // Faster shimmer effect with loading-style animation
     const shimmerAnimation = Animated.loop(
       Animated.timing(shimmerAnim, {
         toValue: 1,
-        duration: 1800,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
+        duration: 1200,
+        easing: Easing.bezier(0.4, 0.0, 0.2, 1),
+        useNativeDriver: false, // Changed to false for opacity and transform interpolation
       })
     );
     shimmerAnimation.start();
@@ -44,54 +44,68 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
     };
   }, []);
 
-  // Generate upward trending points for the skeleton
-  const points = React.useMemo(() => {
-    const pointCount = 25;
-    const padding = 16;
+  // Generate candle data for the skeleton
+  const candles = React.useMemo(() => {
+    const candleCount = 25;
+    const padding = 8;
     const usableWidth = width - (padding * 2);
-    const usableHeight = height - 32;
+    const candleWidth = usableWidth / candleCount * 0.75; // Wider candles, less spacing
+    const candleSpacing = usableWidth / candleCount;
 
     const result = [];
-    const startY = height * 0.75; // Start from bottom
-    const endY = height * 0.25;   // End near top
+    const minY = 8;
+    const maxY = height - 8;
+    const usableHeight = maxY - minY;
 
-    for (let i = 0; i < pointCount; i++) {
-      const progress = i / (pointCount - 1);
-      const x = padding + progress * usableWidth;
-
-      // Create upward trend with realistic variations
-      const trendY = startY + (endY - startY) * progress;
-      const volatility = Math.sin(i * 0.8) * 12 + Math.cos(i * 1.3) * 8;
-      const microMovement = Math.sin(i * 2.1) * 4;
-
-      const y = Math.max(16, Math.min(height - 16, trendY + volatility + microMovement));
-      result.push({ x, y });
+    for (let i = 0; i < candleCount; i++) {
+      const x = padding + i * candleSpacing + candleSpacing / 2;
+      
+      // Create upward trend with more dramatic variations, moved up in container
+      const trendProgress = i / (candleCount - 1);
+      const baseY = maxY - (trendProgress * usableHeight * 0.7) - usableHeight * 0.15; // Move up by 15%
+      const volatility = Math.sin(i * 0.3) * 25 + Math.cos(i * 0.7) * 20;
+      
+      const centerY = baseY + volatility;
+      
+      // Generate much larger candle bodies
+      const bodyHeight = 30 + Math.random() * 50; // Increased from 20-60 to 30-80
+      const wickLength = 8 + Math.random() * 25; // Slightly shorter wicks
+      
+      // Create more realistic price spreads
+      const priceSpread = 8 + Math.random() * 20;
+      const open = centerY + (Math.random() - 0.5) * priceSpread;
+      const close = centerY + (Math.random() - 0.5) * priceSpread;
+      
+      // Ensure larger body height
+      const actualBodyHeight = Math.max(bodyHeight, Math.abs(close - open) + 15);
+      const bodyTop = Math.min(open, close);
+      const bodyBottom = bodyTop + actualBodyHeight;
+      
+      const high = Math.max(minY, bodyTop - wickLength);
+      const low = Math.min(maxY, bodyBottom + wickLength);
+      
+      result.push({
+        x,
+        width: candleWidth,
+        open: Math.max(minY, Math.min(maxY, open)),
+        high: Math.max(minY, Math.min(maxY, high)),
+        low: Math.max(minY, Math.min(maxY, low)),
+        close: Math.max(minY, Math.min(maxY, close)),
+        isGreen: close < open,
+      });
     }
     return result;
   }, [width, height]);
 
-  // Create smooth path
-  const pathData = React.useMemo(() => {
-    if (points.length < 2) return '';
+  // Loading-style shimmer animation with movement and opacity
+  const shimmerOpacity = shimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.1, 0.6],
+  });
 
-    let path = `M ${points[0].x} ${points[0].y}`;
-
-    for (let i = 1; i < points.length; i++) {
-      const current = points[i];
-      const previous = points[i - 1];
-
-      // Create smooth bezier curves
-      const controlX = (previous.x + current.x) / 2;
-      path += ` Q ${controlX} ${previous.y} ${current.x} ${current.y}`;
-    }
-
-    return path;
-  }, [points]);
-
-  // Shimmer gradient position
   const shimmerTranslateX = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [-width * 0.5, width * 1.5],
+    outputRange: [-100, 100],
   });
 
   return (
@@ -102,85 +116,103 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
       alignItems: 'center',
       backgroundColor: COLORS.background,
       opacity: fadeAnim,
-      overflow: 'hidden'
     }}>
       <Svg width={width} height={height}>
         <Defs>
           <SvgLinearGradient 
-            id="shimmerGradient" 
+            id="candleBase" 
             x1="0" 
             y1="0" 
             x2="1" 
             y2="0"
           >
             <Stop offset="0" stopColor="#8E8E93" stopOpacity={0.15} />
-            <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.6} />
+            <Stop offset="0.5" stopColor="#8E8E93" stopOpacity={0.25} />
             <Stop offset="1" stopColor="#8E8E93" stopOpacity={0.15} />
           </SvgLinearGradient>
         </Defs>
 
-        {/* Main skeleton line with shimmer */}
-        <Path
-          d={pathData}
-          stroke="url(#shimmerGradient)"
-          strokeWidth={2.5}
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Subtle dots at key points */}
-        {points.filter((_, i) => i % 5 === 0 && i > 0).map((point, i) => (
-          <Circle
-            key={i}
-            cx={point.x}
-            cy={point.y}
-            r={1.5}
-            fill="#8E8E93"
-            fillOpacity={0.3}
-          />
-        ))}
-
-        {/* End point highlight */}
-        <Circle
-          cx={points[points.length - 1]?.x}
-          cy={points[points.length - 1]?.y}
-          r={4}
-          fill="#8E8E93"
-          fillOpacity={0.2}
-        />
-        <Circle
-          cx={points[points.length - 1]?.x}
-          cy={points[points.length - 1]?.y}
-          r={2}
-          fill="#8E8E93"
-          fillOpacity={0.5}
-        />
+        {/* Render candles */}
+        {candles.map((candle, i) => {
+          const bodyTop = Math.min(candle.open, candle.close);
+          const bodyBottom = Math.max(candle.open, candle.close);
+          
+          return (
+            <React.Fragment key={i}>
+              {/* Wick */}
+              <Path
+                d={`M ${candle.x} ${candle.high} L ${candle.x} ${candle.low}`}
+                stroke="#8E8E93"
+                strokeWidth={1}
+                strokeOpacity={0.3}
+              />
+              
+              {/* Candle body - base layer */}
+              <Rect
+                x={candle.x - candle.width/2}
+                y={bodyTop}
+                width={candle.width}
+                height={bodyBottom - bodyTop}
+                fill="url(#candleBase)"
+                stroke="#8E8E93"
+                strokeWidth={0.5}
+                strokeOpacity={0.2}
+                rx={1}
+              />
+            </React.Fragment>
+          );
+        })}
       </Svg>
 
-      {/* Shimmer overlay using Animated.View instead of SVG */}
-      <Animated.View
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          transform: [{ translateX: shimmerTranslateX }],
-        }}
-      >
-        <LinearGradient
-          colors={['transparent', 'rgba(142, 142, 147, 0.2)', 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={{
-            width: width * 0.5,
-            height: '100%',
-          }}
-        />
-      </Animated.View>
+      {/* Loading shimmer effects with sweep animation */}
+      {candles.map((candle, i) => {
+        const bodyTop = Math.min(candle.open, candle.close);
+        const bodyBottom = Math.max(candle.open, candle.close);
+        const bodyHeight = bodyBottom - bodyTop;
+        
+        return (
+          <Animated.View
+            key={`shimmer-${i}`}
+            style={{
+              position: 'absolute',
+              left: candle.x - candle.width/2,
+              top: bodyTop,
+              width: candle.width,
+              height: bodyHeight,
+              opacity: shimmerOpacity,
+              overflow: 'hidden',
+              borderRadius: 1,
+            }}
+          >
+            <Animated.View
+              style={{
+                width: '200%',
+                height: '100%',
+                transform: [{ translateX: shimmerTranslateX }],
+              }}
+            >
+              <LinearGradient
+                colors={[
+                  'transparent',
+                  'rgba(142, 142, 147, 0.3)',
+                  'rgba(142, 142, 147, 0.6)',
+                  'rgba(142, 142, 147, 0.3)',
+                  'transparent'
+                ]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: 1,
+                }}
+              />
+            </Animated.View>
+          </Animated.View>
+        );
+      })}
     </Animated.View>
   );
 });
 
-export default ChartSkeleton; 
+export default ChartSkeleton;

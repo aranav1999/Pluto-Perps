@@ -34,7 +34,7 @@ export const usePerpsModals = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Chart state
-  const [chartTimeframe, setChartTimeframe] = useState('1m');
+  const [chartTimeframe, setChartTimeframe] = useState('5m');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
   const [currentPriceChange, setCurrentPriceChange] = useState<number | null>(null);
 
