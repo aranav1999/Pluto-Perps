@@ -1,4 +1,5 @@
 import { PollingState, PositionClosingState, PositionClosingInfo } from './pollingTypes';
+import { BN } from '@drift-labs/sdk';
 
 export interface Position {
   marketIndex: number;
@@ -13,8 +14,10 @@ export interface Position {
   takeProfitPrice: number | null;
   stopLossPrice: number | null;
   liquidationPrice: number;
-  baseAssetAmount: number;
+  baseAssetAmount: number; // ⚠️ DEPRECATED: Keep for backward compatibility, use baseAssetAmountPrecise
   notionalValue: number;
+  // ✅ NEW: Precise amount stored as string for Redux, convert to BN when needed for TPSL orders
+  baseAssetAmountPrecise: string;
   // ✅ NEW: Optimistic update support
   isOptimistic?: boolean;
   optimisticId?: string;

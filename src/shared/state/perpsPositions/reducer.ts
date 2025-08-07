@@ -215,17 +215,20 @@ export const fetchUserPositions = createAsyncThunk(
             return null;
           }
 
-          // Calculate position details using Drift SDK precision
-          const baseAssetAmount = convertToNumber(position.baseAssetAmount, new BN(1e9));
+          // ✅ PRECISION FIX: Keep BN precise for TPSL, convert to number for UI display
+          const baseAssetAmountPrecise = position.baseAssetAmount; // Keep original BN
+          const baseAssetAmount = convertToNumber(position.baseAssetAmount, new BN(1e9)); // For display only
           const quoteAssetAmount = convertToNumber(position.quoteAssetAmount, QUOTE_PRECISION);
 
           console.log(`📈 Position ${marketIndex}: baseAsset=${baseAssetAmount}, quoteAsset=${quoteAssetAmount}`);
           
-          // 🔍 LOG: Raw position data from Drift SDK
+          // 🔍 LOG: Raw position data from Drift SDK with precision tracking
           console.log(`🔍 PerpsPositions.fetchUserPositions - Raw position data from Drift SDK:`, {
             marketIndex,
             baseAssetAmountRaw: position.baseAssetAmount.toString(),
             baseAssetAmountHuman: baseAssetAmount,
+            baseAssetAmountPrecise: baseAssetAmountPrecise.toString(), // ✅ NEW: Track precise BN
+            precisionPreserved: 'BN kept for TPSL accuracy',
             quoteAssetAmountRaw: position.quoteAssetAmount.toString(),
             quoteAssetAmountHuman: quoteAssetAmount,
             fromDriftSDK: 'getActivePerpPositions()'
@@ -438,7 +441,8 @@ export const fetchUserPositions = createAsyncThunk(
             takeProfitPrice: actualTakeProfitPrice,
             stopLossPrice: actualStopLossPrice,
             liquidationPrice: liquidationPrice || 0,
-            baseAssetAmount,
+            baseAssetAmount, // Keep for backward compatibility  
+            baseAssetAmountPrecise: baseAssetAmountPrecise.toString(), // ✅ PRECISION FIX: Store BN as string for Redux
             notionalValue,
           };
           

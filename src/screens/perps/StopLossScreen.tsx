@@ -39,6 +39,7 @@ import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { showErrorNotification } from '@/shared/state/notification/reducer';
+import { BN } from '@drift-labs/sdk';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
@@ -49,7 +50,8 @@ interface StopLossScreenParams {
   marketIndex: number;
   currentPrice: number;
   entryPrice?: number;
-  positionSize: number;
+  positionSize: number; // Keep for backward compatibility
+  positionSizePrecise?: BN; // ✅ PRECISION FIX: Precise BN amount
   isLong: boolean;
   symbol: string;
   existingStopLoss?: number | null;
@@ -87,6 +89,7 @@ export default function StopLossScreen() {
     currentPrice,
     entryPrice,
     positionSize,
+    positionSizePrecise, // ✅ PRECISION FIX: Get precise BN amount
     isLong,
     symbol,
     existingStopLoss,
@@ -324,10 +327,20 @@ export default function StopLossScreen() {
         throw new Error('Drift service not available');
       }
 
+      // ✅ PRECISION FIX: Use precise BN amount if available, fallback to number
+      const precisePositionSize = positionSizePrecise || positionSize;
+      
+      console.log('🔢 PRECISION DEBUG: Using position size for TPSL:', {
+        positionSizePrecise: positionSizePrecise?.toString(),
+        positionSizeNumber: positionSize,
+        usingPrecise: !!positionSizePrecise,
+        preciseAmount: typeof precisePositionSize === 'object' ? precisePositionSize.toString() : precisePositionSize
+      });
+
       // ✅ OPTIMIZED: Use atomic TPSL update for maximum performance (75% faster)
       const results = await driftService.updateStopLossAndTakeProfitAtomic(
         marketIndex,
-        positionSize,
+        precisePositionSize, // ✅ Use precise BN amount
         stopLossPrice || undefined,
         takeProfitPrice || undefined,
         'market',

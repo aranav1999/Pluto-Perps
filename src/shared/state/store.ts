@@ -60,6 +60,7 @@ export const store = configureStore({
     getDefaultMiddleware({
       serializableCheck: {
         ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
+        // ✅ PRECISION FIX: Now storing BN as string, so no special handling needed
       },
     }).concat(
       transactionHistoryMiddleware,

@@ -187,6 +187,17 @@ export class PositionPollingManager {
     positionData.forEach(pos => {
       currentSizes.set(pos.marketIndex, Math.abs(pos.baseAssetAmount));
     });
+
+    // ✅ DEBUG: Log position size changes for TPSL detection analysis
+    if (previousSizes.size > 0) {
+      console.log(`🔍 TPSL Detection Analysis for ${walletAddress.substring(0, 8)}...`, {
+        previousMarketsCount: previousSizes.size,
+        currentMarketsCount: currentSizes.size,
+        previousSizes: Array.from(previousSizes.entries()).map(([k, v]) => `${k}:${v.toFixed(6)}`),
+        currentSizes: Array.from(currentSizes.entries()).map(([k, v]) => `${k}:${v.toFixed(6)}`),
+        source: 'position-size-tracking'
+      });
+    }
     
     console.log(`📊 Enhanced position data update for ${walletAddress.substring(0, 8)}...`, {
       oldCount,
@@ -207,14 +218,35 @@ export class PositionPollingManager {
           market: t.marketIndex,
           previousSize: t.previousSize,
           currentSize: t.currentSize,
-          executionType: t.executionType
+          executionType: t.executionType,
+          reason: t.reason
         })),
-        source: 'position-size-analysis'
+        source: 'position-size-analysis',
+        positionCountChange: `${oldCount} → ${newCount}`
       });
 
       // Handle each TPSL execution
       for (const execution of tpslExecutions) {
         await this.handleTPSLExecution(walletAddress, execution);
+      }
+    } else if (previousSizes.size > 0 && newCount === 0) {
+      // ✅ FALLBACK: If position count went to 0 but no TPSL execution was detected,
+      // there might still be orphaned TPSL orders that need cleanup
+      console.log(`🧹 Position closed but no TPSL execution detected - checking for orphaned orders`, {
+        walletAddress: walletAddress.substring(0, 8) + '...',
+        previousMarkets: Array.from(previousSizes.keys()),
+        source: 'fallback-cleanup'
+      });
+      
+      // Check each previously active market for orphaned TPSL orders
+      for (const [marketIndex] of previousSizes) {
+        await this.handleTPSLExecution(walletAddress, {
+          marketIndex,
+          previousSize: previousSizes.get(marketIndex) || 0,
+          currentSize: 0,
+          executionType: 'unknown',
+          reason: 'Fallback cleanup - position closed without detected TPSL execution'
+        });
       }
     }
 
@@ -773,13 +805,13 @@ export class PositionPollingManager {
     for (const [marketIndex, previousSize] of previousSizes) {
       const currentSize = currentSizes.get(marketIndex) || 0;
       
-      // Skip if no size change or position fully closed (handled by position close logic)
-      if (currentSize === previousSize || currentSize === 0) {
+      // Skip if no size change
+      if (currentSize === previousSize) {
         continue;
       }
 
-      // ✅ DETECT: Position size decreased but not to zero = TPSL execution
-      if (currentSize > 0 && currentSize < previousSize) {
+      // ✅ DETECT: Position size decreased = TPSL execution (includes full closes)
+      if (currentSize < previousSize && previousSize > 0) {
         const reductionPercentage = ((previousSize - currentSize) / previousSize) * 100;
         
         console.log(`🎯 Position size reduction detected on market ${marketIndex}:`, {
@@ -794,7 +826,11 @@ export class PositionPollingManager {
         let executionType: 'take_profit' | 'stop_loss' | 'partial_close' | 'unknown';
         let reason: string;
 
-        if (reductionPercentage >= 90) {
+        if (currentSize === 0) {
+          // ✅ COMPLETE CLOSE: Position fully closed - definitely TPSL execution
+          executionType = 'take_profit'; // Assume TP (more common) - both trigger cleanup anyway
+          reason = `Complete position close (100%) - TPSL order execution detected`;
+        } else if (reductionPercentage >= 90) {
           // Near-complete close (90%+ reduction) - likely stop loss
           executionType = 'stop_loss';
           reason = `Large reduction (${reductionPercentage.toFixed(1)}%) suggests stop loss execution`;

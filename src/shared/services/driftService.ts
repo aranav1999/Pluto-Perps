@@ -4082,7 +4082,7 @@ export class DriftService {
    * This is THE FASTEST method - combines cancellation and placement into ONE transaction
    * Performance: 75% faster than sequential operations (5-15s → 2-4s)
    * @param marketIndex - The market index to trade
-   * @param amount - The base asset amount to trade
+   * @param amount - The base asset amount to trade (accepts BN for precision or number for compatibility)
    * @param stopLossPrice - The stop loss trigger price (optional)
    * @param takeProfitPrice - The take profit trigger price (optional)
    * @param orderType - 'market' for trigger market orders, 'limit' for trigger limit orders
@@ -4090,7 +4090,7 @@ export class DriftService {
    */
   public async updateStopLossAndTakeProfitAtomic(
     marketIndex: number,
-    amount: number,
+    amount: number | BN, // ✅ PRECISION FIX: Accept BN for precision
     stopLossPrice?: number,
     takeProfitPrice?: number,
     orderType: 'market' | 'limit' = 'market',
@@ -4119,6 +4119,18 @@ export class DriftService {
       // ✅ Ensure high leverage mode is enabled for maximum leverage
       await this.ensureHighLeverageModeEnabled();
 
+      // ✅ PRECISION FIX: Convert amount to precise BN if it's a number
+      const preciseBNAmount: BN = BN.isBN(amount) 
+        ? amount // Already a BN, use directly 
+        : this.driftClient.convertToPerpPrecision(amount); // Convert number to BN
+      
+      console.log('🔢 PRECISION DEBUG: Amount conversion in atomic TPSL:', {
+        originalAmount: typeof amount === 'object' ? amount.toString() : amount,
+        isBN: BN.isBN(amount),
+        preciseBNAmount: preciseBNAmount.toString(),
+        conversionPath: BN.isBN(amount) ? 'BN→BN (direct)' : 'Number→BN (convertToPerpPrecision)'
+      });
+
       // ✅ STEP 1: Prepare order parameters for placement
       const newOrderParams: OrderParams[] = [];
 
@@ -4144,7 +4156,7 @@ export class DriftService {
             marketIndex,
             marketType: MarketType.PERP,
             direction: stopDirection,
-            baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+            baseAssetAmount: preciseBNAmount, // ✅ PRECISION FIX: Use precise BN amount
             triggerCondition,
             triggerPrice: new BN(stopLossPrice * 1e6),
             reduceOnly: true,
@@ -4181,7 +4193,7 @@ export class DriftService {
             marketIndex,
             marketType: MarketType.PERP,
             direction: takeProfitDirection,
-            baseAssetAmount: this.driftClient.convertToPerpPrecision(amount),
+            baseAssetAmount: preciseBNAmount, // ✅ PRECISION FIX: Use precise BN amount
             triggerCondition,
             triggerPrice: new BN(takeProfitPrice * 1e6),
             reduceOnly: true,

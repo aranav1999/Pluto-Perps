@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Image, ActivityIndicator, Animated } from
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
+import { BN } from '@drift-labs/sdk';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from '../HomeScreen.styles';
@@ -27,6 +28,8 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
+  // ✅ PRECISION FIX: Precise amount stored as string, converted to BN when needed
+  baseAssetAmountPrecise: string;
   // ✅ NEW: Optimistic update support
   isOptimistic?: boolean;
   optimisticId?: string;
@@ -216,7 +219,8 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       marketIndex: position.marketIndex,
       currentPrice: position.currentPrice,
       entryPrice: position.entryPrice,
-      positionSize: position.baseAssetAmount,
+      positionSize: position.baseAssetAmount, // Keep for backward compatibility
+      positionSizePrecise: new BN(position.baseAssetAmountPrecise), // ✅ PRECISION FIX: Convert string to BN
       isLong: position.direction === 'LONG',
       symbol: position.market,
       existingStopLoss: position.stopLossPrice,
