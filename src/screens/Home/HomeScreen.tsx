@@ -923,8 +923,9 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-      <Animated.View style={[{ flex: 1, overflow: 'hidden' }, screenTransformStyle]}>
+    <View style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
+      <Animated.View
+        style={[{flex: 1, overflow: 'hidden'}, screenTransformStyle]}>
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
           <BackgroundEffects />
 
@@ -945,14 +946,19 @@ export default function HomeScreen() {
                 tintColor={COLORS.white}
                 colors={[COLORS.brandPrimary]}
               />
-            }
-          >
+            }>
             {/* Net Worth Section */}
             <View style={styles.netWorthSection}>
               <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
 
               {/* Container for smooth transition between shimmer and net worth value */}
-              <View style={{ height: 70, justifyContent: 'center', alignItems: 'center', marginVertical: 0 }}>
+              <View
+                style={{
+                  height: 70,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  marginVertical: 0,
+                }}>
                 {/* Shimmer - shows when truly loading with no cached data */}
                 {showNetWorthShimmer ? (
                   <NetWorthShimmer />
@@ -964,13 +970,14 @@ export default function HomeScreen() {
                         position: 'absolute',
                         opacity: dogAnimationOpacity,
                       }}
-                      pointerEvents={loading && !showNetWorthShimmer ? 'auto' : 'none'}
-                    >
+                      pointerEvents={
+                        loading && !showNetWorthShimmer ? 'auto' : 'none'
+                      }>
                       <LottieView
                         source={dogWakingAnimation}
                         autoPlay={loading && !showNetWorthShimmer}
                         loop={loading && !showNetWorthShimmer}
-                        style={{ width: 100, height: 100 }}
+                        style={{width: 100, height: 100}}
                       />
                     </Animated.View>
 
@@ -979,10 +986,9 @@ export default function HomeScreen() {
                       style={{
                         position: 'absolute',
                         opacity: netWorthOpacity,
-                        transform: [{ scale: netWorthScale }],
+                        transform: [{scale: netWorthScale}],
                       }}
-                      pointerEvents={!loading ? 'auto' : 'none'}
-                    >
+                      pointerEvents={!loading ? 'auto' : 'none'}>
                       <Text style={styles.netWorthValue}>
                         ${displayTotalValue.toFixed(2)}
                       </Text>
@@ -992,13 +998,27 @@ export default function HomeScreen() {
               </View>
 
               {/* Fixed height container for loading indicator to prevent layout shifts */}
-              <View style={{ height: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
+              <View
+                style={{
+                  height: 20,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  marginBottom: 12,
+                }}>
                 <BalanceLoadingIndicator
-                  show={(perpBalanceLoading && isInitialAppLoad && !showNetWorthShimmer && (spotWalletValue > 0 || stableSpotBalance > 0)) || perpLoadingCompleted}
-                  message={"setting up your perps account"}
+                  show={
+                    (perpBalanceLoading &&
+                      isInitialAppLoad &&
+                      !showNetWorthShimmer &&
+                      (spotWalletValue > 0 || stableSpotBalance > 0)) ||
+                    perpLoadingCompleted
+                  }
+                  message={'setting up your perps account'}
                   isComplete={perpLoadingCompleted}
                   onComplete={() => {
-                    console.log('Initial perps account setup animation completed!');
+                    console.log(
+                      'Initial perps account setup animation completed!',
+                    );
                     // Reset the completion state immediately since animation is truly done
                     setPerpLoadingCompleted(false);
                     setWasPerpLoading(false);
@@ -1008,7 +1028,7 @@ export default function HomeScreen() {
             </View>
 
             {/* Send, Receive, and Deposit Buttons */}
-            <View style={{ marginTop: -12 }}>
+            <View style={{marginTop: -12}}>
               <HeaderActions
                 onSend={handleSendPress}
                 onReceive={handleReceivePress}
@@ -1021,11 +1041,10 @@ export default function HomeScreen() {
               style={[
                 {
                   opacity: holdingsSectionOpacity,
-                  transform: [{ translateY: holdingsSectionTranslateY }],
-                  marginTop: 36
-                }
-              ]}
-            >
+                  transform: [{translateY: holdingsSectionTranslateY}],
+                  marginTop: 36,
+                },
+              ]}>
               <Holdings
                 activeTab={activeHoldingsTab}
                 setActiveTab={setActiveHoldingsTab}
@@ -1089,7 +1108,7 @@ export default function HomeScreen() {
         showCustomWalletInput={true}
         buttonLabel={t('home.send')}
         externalModalVisible={isSendModalVisible}
-        externalSetModalVisible={(visible) => {
+        externalSetModalVisible={visible => {
           setIsSendModalVisible(visible);
           // Clear preselected token and reset all states when modal closes
           if (!visible) {

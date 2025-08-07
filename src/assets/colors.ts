@@ -30,8 +30,10 @@ const COLORS = {
   // New colors
   neonGreen: 'rgba(173, 255, 2, 1)',
   neonGreenBg: 'rgba(173, 255, 2, 0.06)',
-  bgBlue : "rgba(0, 179, 255, 0.12)",
-  bgBlueLight: "rgba(0, 179, 255, 0.03)",
+  bgBlue: 'rgba(0, 179, 255, 0.12)',
+  bgBlueLight: 'rgba(0, 179, 255, 0.03)',
+  neonRed: 'rgba(255, 52, 31, 1)',
+  drawerBg: 'rgba(7, 11, 20, 1)',
   // Other usage
   textDark: '#061017', // Neutral Dark - primary text
   textHint: '#ADADAD',
@@ -40,9 +42,10 @@ const COLORS = {
   tabIconInactive: '#b6b6b8', // Inactive tab icon color
 
   // DarkBackground colors - Updated with cosmic-teal palette
-  background: 'rgba(7, 11, 20, 1)', // Primary Background
+  background: '#001A29', // Primary Background
+  backgroundHomeScreen: 'rgba(0, 19, 29, 1)',
   lightBackground: '#0D1F2C', // Secondary Background
-  lighterBackground: '#14303E', // Tertiary Background
+  lighterBackground: 'rgba(0, 179, 255, 0.12)', // Tertiary Background
   darkerBackground: '#061017', // Neutral Dark
   slightlyLighterBackground: '#0a1620', // Very slightly lighter than darkerBackground
   accessoryDarkColor: '#B7B7B7', // Neutral Light

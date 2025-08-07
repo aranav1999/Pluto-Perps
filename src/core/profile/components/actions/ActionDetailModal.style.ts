@@ -489,7 +489,7 @@ export const styles = StyleSheet.create({
   },
   // New Perp Transaction Styles
   perpTransactionContainer: {
-    backgroundColor: COLORS.slightlyLighterBackground,
+    backgroundColor: COLORS.bgBlueLight,
     borderRadius: 16,
     padding: 16, // Reduced since BaseDrawer provides padding
     marginBottom: 20,
@@ -583,14 +583,14 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlue,
     borderRadius: 12,
     paddingVertical: 16,
     paddingHorizontal: 20,
-    marginTop: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     gap: 8,
+    top: '30%',
   },
   shareIcon: {
     marginRight: 4,
@@ -609,20 +609,20 @@ export const styles = StyleSheet.create({
   },
   swapTokensContainer: {
     width: 88,
-    height: 78,
+    height: 60,
     position: 'relative',
     alignSelf: 'center',
-    marginBottom: 40,
+    marginBottom: 20,
   },
   swapInputTokenContainer: {
     position: 'absolute',
-    top: 0,
-    left: 0,
+    top: -20,
+    left: -10,
     zIndex: 1, // Sent token stays behind
   },
   swapOutputTokenContainer: {
     position: 'absolute',
-    top: 10,
+    top: 0,
     left: 20,
     zIndex: 2, // Received token in front
   },
@@ -636,7 +636,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
   },
   transferDirectionBadge: {
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlue,
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 20,
@@ -654,7 +654,7 @@ export const styles = StyleSheet.create({
     fontFamily: TYPOGRAPHY.fontFamily,
   },
   swapDetailsContainer: {
-    backgroundColor: COLORS.slightlyLighterBackground,
+    backgroundColor: COLORS.bgBlueLight,
     borderRadius: 16,
     paddingVertical: 16,
     paddingHorizontal: 16, // Reduced since BaseDrawer provides padding
@@ -736,7 +736,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   viewTransactionButton: {
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlue,
     borderRadius: 12,
     paddingVertical: 16,
     paddingHorizontal: 24,

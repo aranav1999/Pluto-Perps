@@ -114,7 +114,7 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = React.memo(({ width, height 
       height,
       justifyContent: 'center',
       alignItems: 'center',
-      backgroundColor: COLORS.background,
+      backgroundColor: COLORS.backgroundHomeScreen,
       opacity: fadeAnim,
     }}>
       <Svg width={width} height={height}>

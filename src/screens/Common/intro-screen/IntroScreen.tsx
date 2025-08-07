@@ -242,12 +242,14 @@ export default function IntroScreen() {
   });
 
   // Gradually fade in the gradient effects as animation progresses
+  // Keep gradients always visible to prevent sharp cuts during animation
   const gradientOpacity = animatedValue.interpolate({
-    inputRange: [0, 0.3, 0.5, 1],
+    inputRange: [0, 0.1, 0.3, 0.5, 1],
     outputRange: [
-      0,
-      0,
-      destinationScreen === 'LoginOptions' || destinationScreen === 'InviteCodeScreen' ? 1 : 0, // Full opacity for LoginScreen/InviteScreen
+      0.3, // Start with some opacity to prevent sharp cuts
+      0.5, // Increase quickly
+      0.8, // High opacity during transition
+      destinationScreen === 'LoginOptions' || destinationScreen === 'InviteCodeScreen' ? 1 : 0.9, // Full opacity for LoginScreen/InviteScreen
       destinationScreen === 'MainTabs' ? 1 : 1 // Full opacity for MainTabs
     ],
     extrapolate: 'clamp',
@@ -255,53 +257,64 @@ export default function IntroScreen() {
 
   return (
     <View style={styles.fullScreenContainer}>
-      <StatusBar style="light" backgroundColor="transparent" translucent={true} />
+      <StatusBar
+        style="light"
+        backgroundColor="transparent"
+        translucent={true}
+      />
 
       {/* Animated viewport that clips the image */}
-      <Animated.View style={[
-        styles.viewportContainer,
-        {
-          height: viewportHeight,
-          opacity: opacityValue,
-        }
-      ]}>
+      <Animated.View
+        style={[
+          styles.viewportContainer,
+          {
+            height: viewportHeight,
+            opacity: opacityValue,
+          },
+        ]}>
         <ImageBackground
           source={PlutoImage2}
           style={styles.backgroundImage}
-          imageStyle={styles.backgroundImageStyle}
-        >
+          imageStyle={styles.backgroundImageStyle}>
           {/* Animated Gradient Overlay - matches LoginScreen's AnimatedBackground */}
-          <Animated.View style={[styles.gradientContainer, { opacity: gradientOpacity }]}>
+          <Animated.View
+            style={[styles.gradientContainer, {opacity: gradientOpacity}]}>
             <LinearGradient
               colors={[
                 'transparent',
                 'transparent',
-                'rgba(12, 16, 26, 0.1)',
-                'rgba(12, 16, 26, 0.25)',
-                'rgba(12, 16, 26, 0.45)',
-                'rgba(12, 16, 26, 0.65)',
-                'rgba(12, 16, 26, 0.8)',
-                'rgba(12, 16, 26, 0.92)',
-                COLORS.background,
-                COLORS.background
+                'rgba(0, 19, 29, 0.02)',
+                'rgba(0, 19, 29, 0.08)',
+                'rgba(0, 19, 29, 0.15)',
+                'rgba(0, 19, 29, 0.3)',
+                'rgba(0, 19, 29, 0.5)',
+                'rgba(0, 19, 29, 0.7)',
+                'rgba(0, 19, 29, 0.85)',
+                'rgba(0, 19, 29, 0.95)',
+                COLORS.backgroundHomeScreen,
+                COLORS.backgroundHomeScreen,
               ]}
-              locations={[0, 0.5, 0.65, 0.78, 0.88, 0.94, 0.97, 0.99, 0.995, 1]}
+              locations={[
+                0, 0.3, 0.45, 0.6, 0.7, 0.8, 0.88, 0.94, 0.97, 0.99, 0.995, 1,
+              ]}
               style={styles.gradientOverlay}
+              pointerEvents="none"
             />
           </Animated.View>
         </ImageBackground>
 
         {/* Animated Additional bottom fade - matches LoginScreen's AnimatedBackground */}
-        <Animated.View style={[styles.bottomFadeContainer, { opacity: gradientOpacity }]}>
+        <Animated.View
+          style={[styles.bottomFadeContainer, {opacity: gradientOpacity}]}>
           <LinearGradient
             colors={[
               'transparent',
-              'rgba(12, 16, 26, 0.1)',
-              'rgba(12, 16, 26, 0.3)',
-              'rgba(12, 16, 26, 0.6)',
-              COLORS.background
+              'rgba(12, 16, 26, 0.2)',
+              'rgba(12, 16, 26, 0.5)',
+              'rgba(12, 16, 26, 0.8)',
+              COLORS.backgroundHomeScreen,
             ]}
-            locations={[0, 0.6, 0.8, 0.95, 1]}
+            locations={[0, 0.4, 0.7, 0.9, 1]}
             style={styles.bottomFade}
           />
         </Animated.View>
@@ -314,7 +327,6 @@ export default function IntroScreen() {
             {/* <View style={styles.biometricIconContainer}>
               <Icons.FaceIdIcon width={32} height={32} color={COLORS.brandPrimary} />
             </View> */}
-          
           </View>
         </View>
       )}
@@ -328,7 +340,7 @@ export default function IntroScreen() {
 const styles = StyleSheet.create({
   fullScreenContainer: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   viewportContainer: {
     // Viewport that animates from full screen to HomeScreen size
@@ -352,7 +364,7 @@ const styles = StyleSheet.create({
   backgroundImageStyle: {
     // Exact same as HomeScreen
     resizeMode: 'cover',
-    transform: [{ translateY: '0%' }],
+    transform: [{translateY: '0%'}],
   },
   gradientContainer: {
     position: 'absolute',
@@ -373,7 +385,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: screenHeight * 0.07,
+    height: screenHeight * 0.15,
     zIndex: 2,
   },
   bottomFade: {
@@ -389,7 +401,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
     zIndex: -2,
   },
   biometricOverlay: {
@@ -412,7 +424,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     // borderColor: 'rgba(255, 255, 255, 0.1)',
     shadowColor: COLORS.brandPrimary,
-    shadowOffset: { width: 0, height: 8 },
+    shadowOffset: {width: 0, height: 8},
     shadowOpacity: 0.3,
     shadowRadius: 16,
     elevation: 20,

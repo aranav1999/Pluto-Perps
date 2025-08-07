@@ -3,6 +3,7 @@ import { View, Animated, Text, TouchableOpacity, ScrollView, RefreshControl, Eas
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
+import BN from 'bn.js';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
@@ -104,7 +105,7 @@ const TabSelector = ({
   slideAnim: Animated.Value;
   onLayout: (event: any) => void;
 }) => {
-  const CONTAINER_PADDING = 6; // 3px padding on each side
+  const CONTAINER_PADDING = 10; // 3px padding on each side
 
   // Memoize the animated style calculation
   const animatedStyle = useMemo(() => ({
@@ -730,7 +731,7 @@ export default function HistoryScreen() {
   }, [walletAddress, driftService, fetchPerpOrders]);
 
   // Deposit handlers
-  const handleDeposit = useCallback(async (amount: string, token: TokenInfo): Promise<boolean> => {
+  const handleDeposit = useCallback(async (amount: string | BN, token: TokenInfo): Promise<boolean> => {
     if (!walletAddress || !driftService) {
       console.error('❌ Cannot deposit: missing wallet or drift service');
       return false;
@@ -740,10 +741,12 @@ export default function HistoryScreen() {
     setDepositStateDescription('Processing deposit...');
 
     try {
-      console.log('🚀 Depositing to perps account:', { amount, token: token.symbol });
+      // Convert amount to string if it's a BN
+      const amountString = typeof amount === 'string' ? amount : amount.toString();
+      console.log('🚀 Depositing to perps account:', { amount: amountString, token: token.symbol });
 
       // Convert amount to proper format based on token decimals
-      const depositAmount = parseFloat(amount);
+      const depositAmount = parseFloat(amountString);
       // Use spotMarketIndex 0 for USDC (most common case)
       const spotMarketIndex = token.symbol === 'USDC' ? 0 : 0; // Default to USDC market
       const result = await driftService.deposit(depositAmount, spotMarketIndex);

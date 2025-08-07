@@ -2410,7 +2410,7 @@ export class DriftService {
         'Maintenance', // marginCategory
         false,         // includeOpenOrders
         new BN(0),     // offsetCollateral  
-        false          // enteringHighLeverage
+        true          // enteringHighLeverage
       );
 
       // Convert BN result back to number

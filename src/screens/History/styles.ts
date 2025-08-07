@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
+import { center } from '@shopify/react-native-skia';
 
 export const styles = StyleSheet.create({
   container: {
@@ -11,7 +12,9 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: 16,
     marginTop: '18%',
-    gap: 3,
+    gap: 6,
+    borderRadius: 16,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   tab: {
     flex: 1,
@@ -25,8 +28,10 @@ export const styles = StyleSheet.create({
   },
   activeTab: {
     position: 'absolute',
-    top: 3,
-    bottom: 3,
+    top: 5,
+    bottom: 5,
+    left: 5,
+    right: 15,
     backgroundColor: COLORS.lighterBackground,
     borderRadius: 16,
     zIndex: 1,

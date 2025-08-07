@@ -358,19 +358,38 @@ export default function StopLossScreen() {
       let successMessage = '';
       
       if (isRemovingOrders) {
-        // User is removing existing orders
-        successMessage = `Removed existing TPSL orders (cancelled ${results.cancelledOrders})`;
+        // User is removing existing orders - generate specific messages for each type
+        const removedMessages = [];
+        if (existingStopLoss && !stopLossPrice) {
+          removedMessages.push(`SL removed from your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+        }
+        if (existingTakeProfit && !takeProfitPrice) {
+          removedMessages.push(`TP removed from your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+        }
+        successMessage = removedMessages.join('\n');
       } else {
         // User is updating/placing orders
-        const orderTypes = [];
-        if (results.stopLossPlaced) orderTypes.push('stop loss');
-        if (results.takeProfitPlaced) orderTypes.push('take profit');
-
-        if (results.cancelledOrders > 0) {
-          successMessage = `⚡ Updated ${orderTypes.join(' and ')} order(s) in ONE transaction (cancelled ${results.cancelledOrders} existing)`;
-        } else {
-          successMessage = `⚡ Successfully placed ${orderTypes.join(' and ')} order(s) in ONE transaction`;
+        const messages = [];
+        
+        // Check if stop loss was updated/placed
+        if (results.stopLossPlaced) {
+          if (existingStopLoss) {
+            messages.push(`SL updated for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          } else if (stopLossPrice) {
+            messages.push(`SL placed for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          }
         }
+        
+        // Check if take profit was updated/placed
+        if (results.takeProfitPlaced) {
+          if (existingTakeProfit) {
+            messages.push(`TP updated for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          } else if (takeProfitPrice) {
+            messages.push(`TP placed for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          }
+        }
+        
+        successMessage = messages.join('\n');
       }
 
       // Show enhanced toast notification with performance info

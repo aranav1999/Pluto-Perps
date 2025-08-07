@@ -406,7 +406,7 @@ export const styles = StyleSheet.create({
 
   // New simplified PERP card styles
   newPerpCard: {
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlue,
     borderRadius: 12,
     marginVertical: 4,
     padding: 16,
@@ -525,7 +525,7 @@ export const styles = StyleSheet.create({
 
   // New Wallet Card Styles (matching the image design)
   newWalletCard: {
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlue,
     borderRadius: 12,
     marginVertical: 4,
     padding: 16,

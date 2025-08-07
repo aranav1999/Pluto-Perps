@@ -39,7 +39,7 @@ function getActionColor(actionLabel: string): string {
   } else if (label.includes('buy')) {
     return '#4caf50'; // Green for buys
   } else if (label.includes('sell')) {
-    return COLORS.errorRed; // Red for sells
+    return COLORS.neonRed; // Red for sells
   } else if (label.includes('stake')) {
     return '#ff9800'; // Orange for staking
   } else if (label.includes('nft')) {
@@ -425,7 +425,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   };
 
   const getProfitColor = (value: number): string => {
-    return value >= 0 ? COLORS.successGreen : COLORS.errorRed;
+    return value >= 0 ? COLORS.neonGreen : COLORS.neonRed;
   };
 
   const getProfitPrefix = (value: number): string => {
@@ -500,34 +500,30 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
         showHandle={true}
         contentStyle={{
           paddingHorizontal: 6, // Reduced from BaseDrawer's default 24px
-        }}
-      >
+        }}>
         {/* Transaction Type Banner - Skip for perp orders, swap transactions, and transfers */}
         {!isPerpOrder && !isSwap && !isTransfer && (
           <View
-            style={[
-              styles.typeBanner,
-              { backgroundColor: `${accentColor}20` },
-            ]}>
+            style={[styles.typeBanner, {backgroundColor: `${accentColor}20`}]}>
             <View
               style={[
                 styles.iconContainer,
-                { backgroundColor: `${accentColor}40` },
+                {backgroundColor: `${accentColor}40`},
               ]}>
               <FontAwesome5
                 name={
                   actionType.toLowerCase().includes('transfer')
                     ? 'exchange-alt'
                     : actionType.toLowerCase().includes('swap')
-                      ? 'sync-alt'
-                      : 'receipt'
+                    ? 'sync-alt'
+                    : 'receipt'
                 }
                 size={16}
                 color={accentColor}
               />
             </View>
             <View style={styles.typeInfo}>
-              <Text style={[styles.typeTitle, { color: accentColor }]}>
+              <Text style={[styles.typeTitle, {color: accentColor}]}>
                 {actionType}
               </Text>
               <Text style={styles.dateText}>{date}</Text>
@@ -536,202 +532,168 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
         )}
 
         {/* Transfer Details */}
-        {transactionDetails?.isTransfer &&
-          transactionDetails.transferInfo && (
-            <View style={styles.newSwapContainer}>
-              {/* Token Icon Section */}
-              <View style={styles.transferTokenContainer}>
-                <TokenImage
-                  tokenAddress={transactionDetails.transferInfo.address}
-                  symbol={transactionDetails.transferInfo.symbol}
-                  size={100}
-                  style={styles.swapTokenImage}
-                />
-                {/* Direction Badge */}
-                <View style={styles.transferDirectionBadge}>
-                  {transactionDetails.direction === 'IN' ? (
-                    <Icons.ReceiveArrow
-                      width={20}
-                      height={20}
-                      color={COLORS.white}
-                    />
-                  ) : (
-                    <Icons.SendArrow
-                      width={20}
-                      height={20}
-                      color={COLORS.white}
-                    />
-                  )}
-                  <Text style={styles.transferDirectionText}>
+        {transactionDetails?.isTransfer && transactionDetails.transferInfo && (
+          <View style={styles.newSwapContainer}>
+            {/* Token Icon Section */}
+            <View style={styles.transferTokenContainer}>
+              <TokenImage
+                tokenAddress={transactionDetails.transferInfo.address}
+                symbol={transactionDetails.transferInfo.symbol}
+                size={100}
+                style={styles.swapTokenImage}
+              />
+              {/* Direction Badge */}
+              <View style={styles.transferDirectionBadge}>
+                {transactionDetails.direction === 'IN' ? (
+                  <Icons.ReceiveArrow
+                    width={20}
+                    height={20}
+                    color={COLORS.white}
+                  />
+                ) : (
+                  <Icons.SendArrow
+                    width={20}
+                    height={20}
+                    color={COLORS.white}
+                  />
+                )}
+                <Text style={styles.transferDirectionText}>
+                  {transactionDetails.direction === 'IN' ? 'Received' : 'Sent'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Transfer Details Container */}
+            <View style={styles.swapDetailsContainer}>
+              {/* Amount Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>
                     {transactionDetails.direction === 'IN'
                       ? 'Received'
                       : 'Sent'}
                   </Text>
+                  <Text style={styles.swapDetailSubLabel}>@</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <Text
+                    style={[
+                      styles.swapDetailAmount,
+                      {
+                        color:
+                          transactionDetails.direction === 'IN'
+                            ? COLORS.neonGreen
+                            : COLORS.neonRed,
+                      },
+                    ]}>
+                    {transactionDetails.direction === 'IN' ? '+' : '-'}
+                    {transactionDetails.transferInfo.amount.toFixed(4)}{' '}
+                    {transactionDetails.transferInfo.symbol}
+                  </Text>
+                  {transactionDetails.transferInfo.usdValue > 0 && (
+                    <Text style={styles.swapDetailUsd}>
+                      ${transactionDetails.transferInfo.usdValue.toFixed(2)}
+                    </Text>
+                  )}
                 </View>
               </View>
 
-              {/* Transfer Details Container */}
-              <View style={styles.swapDetailsContainer}>
-                {/* Amount Section */}
-                <View style={styles.swapDetailRow}>
-                  <View style={styles.swapDetailLeft}>
-                    <Text style={styles.swapDetailLabel}>
-                      {transactionDetails.direction === 'IN'
-                        ? 'Received'
-                        : 'Sent'}
-                    </Text>
-                    <Text style={styles.swapDetailSubLabel}>@</Text>
-                  </View>
-                  <View style={styles.swapDetailRight}>
-                    <Text
-                      style={[
-                        styles.swapDetailAmount,
-                        {
-                          color:
-                            transactionDetails.direction === 'IN'
-                              ? COLORS.successGreen
-                              : COLORS.errorRed,
-                        },
-                      ]}>
-                      {transactionDetails.direction === 'IN' ? '+' : '-'}
-                      {transactionDetails.transferInfo.amount.toFixed(
-                        4,
-                      )}{' '}
-                      {transactionDetails.transferInfo.symbol}
-                    </Text>
-                    {transactionDetails.transferInfo.usdValue > 0 && (
-                      <Text style={styles.swapDetailUsd}>
-                        $
-                        {transactionDetails.transferInfo.usdValue.toFixed(
-                          2,
-                        )}
-                      </Text>
-                    )}
-                  </View>
+              {/* Date Created Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>Date Created</Text>
                 </View>
-
-                {/* Date Created Section */}
-                <View style={styles.swapDetailRow}>
-                  <View style={styles.swapDetailLeft}>
-                    <Text style={styles.swapDetailLabel}>
-                      Date Created
-                    </Text>
-                  </View>
-                  <View style={styles.swapDetailRight}>
-                    <Text style={styles.swapDetailValue}>
-                      {action.timestamp
-                        ? formatSwapDate(action.timestamp)
-                        : '—'}
-                    </Text>
-                  </View>
+                <View style={styles.swapDetailRight}>
+                  <Text style={styles.swapDetailValue}>
+                    {action.timestamp ? formatSwapDate(action.timestamp) : '—'}
+                  </Text>
                 </View>
-
-                {/* Transfer Type Section */}
-                <View style={styles.swapDetailRow}>
-                  <View style={styles.swapDetailLeft}>
-                    <Text style={styles.swapDetailLabel}>
-                      Transfer Type
-                    </Text>
-                  </View>
-                  <View style={styles.swapDetailRight}>
-                    <Text style={styles.swapDetailValue}>
-                      {transactionDetails.transferInfo.transferType ===
-                        'SOL'
-                        ? t('actionDetail.solTransfer')
-                        : t('actionDetail.tokenTransfer')}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* From Address Section */}
-                {transactionDetails.fromAddress && (
-                  <View style={styles.swapDetailRow}>
-                    <View style={styles.swapDetailLeft}>
-                      <Text style={styles.swapDetailLabel}>
-                        From Address
-                      </Text>
-                    </View>
-                    <View style={styles.swapDetailRight}>
-                      <TouchableOpacity
-                        onPress={() =>
-                          copyToClipboard(
-                            transactionDetails.fromAddress,
-                            'from',
-                          )
-                        }
-                        style={styles.poolAddressContainer}>
-                        <Text style={styles.swapDetailValue}>
-                          {transactionDetails.fromAddress ===
-                            walletAddress
-                            ? `${truncateAddress(
-                              transactionDetails.fromAddress,
-                            )} ${t('actionDetail.you')}`
-                            : truncateAddress(
-                              transactionDetails.fromAddress,
-                            )}
-                        </Text>
-                        <FontAwesome5
-                          name={
-                            copiedAddress === 'from' ? 'check' : 'copy'
-                          }
-                          size={14}
-                          color={COLORS.greyMid}
-                          style={styles.copyIconSmall}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-
-                {/* To Address Section */}
-                {transactionDetails.toAddress && (
-                  <View style={styles.swapDetailRow}>
-                    <View style={styles.swapDetailLeft}>
-                      <Text style={styles.swapDetailLabel}>
-                        To Address
-                      </Text>
-                    </View>
-                    <View style={styles.swapDetailRight}>
-                      <TouchableOpacity
-                        onPress={() =>
-                          copyToClipboard(
-                            transactionDetails.toAddress,
-                            'to',
-                          )
-                        }
-                        style={styles.poolAddressContainer}>
-                        <Text style={styles.swapDetailValue}>
-                          {transactionDetails.toAddress === walletAddress
-                            ? `${truncateAddress(
-                              transactionDetails.toAddress,
-                            )} ${t('actionDetail.you')}`
-                            : truncateAddress(
-                              transactionDetails.toAddress,
-                            )}
-                        </Text>
-                        <FontAwesome5
-                          name={copiedAddress === 'to' ? 'check' : 'copy'}
-                          size={14}
-                          color={COLORS.greyMid}
-                          style={styles.copyIconSmall}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
               </View>
 
-              {/* View Transaction Button */}
-              <TouchableOpacity
-                onPress={openSolscan}
-                style={styles.viewTransactionButton}
-                activeOpacity={0.8}>
-                <Text style={styles.viewTransactionText}>
-                  View Transaction
-                </Text>
-              </TouchableOpacity>
+              {/* Transfer Type Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>Transfer Type</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <Text style={styles.swapDetailValue}>
+                    {transactionDetails.transferInfo.transferType === 'SOL'
+                      ? t('actionDetail.solTransfer')
+                      : t('actionDetail.tokenTransfer')}
+                  </Text>
+                </View>
+              </View>
+
+              {/* From Address Section */}
+              {transactionDetails.fromAddress && (
+                <View style={styles.swapDetailRow}>
+                  <View style={styles.swapDetailLeft}>
+                    <Text style={styles.swapDetailLabel}>From Address</Text>
+                  </View>
+                  <View style={styles.swapDetailRight}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        copyToClipboard(transactionDetails.fromAddress, 'from')
+                      }
+                      style={styles.poolAddressContainer}>
+                      <Text style={styles.swapDetailValue}>
+                        {transactionDetails.fromAddress === walletAddress
+                          ? `${truncateAddress(
+                              transactionDetails.fromAddress,
+                            )} ${t('actionDetail.you')}`
+                          : truncateAddress(transactionDetails.fromAddress)}
+                      </Text>
+                      <FontAwesome5
+                        name={copiedAddress === 'from' ? 'check' : 'copy'}
+                        size={14}
+                        color={COLORS.greyMid}
+                        style={styles.copyIconSmall}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* To Address Section */}
+              {transactionDetails.toAddress && (
+                <View style={styles.swapDetailRow}>
+                  <View style={styles.swapDetailLeft}>
+                    <Text style={styles.swapDetailLabel}>To Address</Text>
+                  </View>
+                  <View style={styles.swapDetailRight}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        copyToClipboard(transactionDetails.toAddress, 'to')
+                      }
+                      style={styles.poolAddressContainer}>
+                      <Text style={styles.swapDetailValue}>
+                        {transactionDetails.toAddress === walletAddress
+                          ? `${truncateAddress(
+                              transactionDetails.toAddress,
+                            )} ${t('actionDetail.you')}`
+                          : truncateAddress(transactionDetails.toAddress)}
+                      </Text>
+                      <FontAwesome5
+                        name={copiedAddress === 'to' ? 'check' : 'copy'}
+                        size={14}
+                        color={COLORS.greyMid}
+                        style={styles.copyIconSmall}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
             </View>
-          )}
+
+            {/* View Transaction Button */}
+            <TouchableOpacity
+              onPress={openSolscan}
+              style={styles.viewTransactionButton}
+              activeOpacity={0.8}>
+              <Text style={styles.viewTransactionText}>View Transaction</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* New Swap Details UI - Matching the design */}
         {transactionDetails &&
@@ -773,19 +735,14 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     <Text
                       style={[
                         styles.swapDetailAmount,
-                        { color: COLORS.errorRed },
+                        {color: COLORS.neonRed},
                       ]}>
-                      -
-                      {(
-                        transactionDetails.inputToken.amount || 0
-                      ).toFixed(1)}{' '}
+                      -{(transactionDetails.inputToken.amount || 0).toFixed(1)}{' '}
                       {transactionDetails.inputToken.symbol}
                     </Text>
                     <Text style={styles.swapDetailUsd}>
                       $
-                      {(
-                        transactionDetails.inputToken.usdValue || 0
-                      ).toFixed(2)}
+                      {(transactionDetails.inputToken.usdValue || 0).toFixed(2)}
                     </Text>
                   </View>
                 </View>
@@ -800,19 +757,16 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     <Text
                       style={[
                         styles.swapDetailAmount,
-                        { color: COLORS.successGreen },
+                        {color: COLORS.neonGreen},
                       ]}>
-                      +
-                      {(
-                        transactionDetails.outputToken.amount || 0
-                      ).toFixed(0)}{' '}
+                      +{(transactionDetails.outputToken.amount || 0).toFixed(0)}{' '}
                       {transactionDetails.outputToken.symbol}
                     </Text>
                     <Text style={styles.swapDetailUsd}>
                       $
-                      {(
-                        transactionDetails.outputToken.usdValue || 0
-                      ).toFixed(2)}
+                      {(transactionDetails.outputToken.usdValue || 0).toFixed(
+                        2,
+                      )}
                     </Text>
                   </View>
                 </View>
@@ -837,9 +791,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 {/* Date Created Section */}
                 <View style={styles.swapDetailRow}>
                   <View style={styles.swapDetailLeft}>
-                    <Text style={styles.swapDetailLabel}>
-                      Date Created
-                    </Text>
+                    <Text style={styles.swapDetailLabel}>Date Created</Text>
                   </View>
                   <View style={styles.swapDetailRight}>
                     <Text style={styles.swapDetailValue}>
@@ -853,9 +805,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 {/* Exchange Source Section */}
                 <View style={styles.swapDetailRow}>
                   <View style={styles.swapDetailLeft}>
-                    <Text style={styles.swapDetailLabel}>
-                      Exchange Source
-                    </Text>
+                    <Text style={styles.swapDetailLabel}>Exchange Source</Text>
                   </View>
                   <View style={styles.swapDetailRight}>
                     <Text style={styles.swapDetailValue}>
@@ -869,9 +819,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 {transactionDetails.dexInfo.poolAddress && (
                   <View style={styles.swapDetailRow}>
                     <View style={styles.swapDetailLeft}>
-                      <Text style={styles.swapDetailLabel}>
-                        Pool Address
-                      </Text>
+                      <Text style={styles.swapDetailLabel}>Pool Address</Text>
                     </View>
                     <View style={styles.swapDetailRight}>
                       <TouchableOpacity
@@ -888,9 +836,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                           )}
                         </Text>
                         <FontAwesome5
-                          name={
-                            copiedAddress === 'pool' ? 'check' : 'copy'
-                          }
+                          name={copiedAddress === 'pool' ? 'check' : 'copy'}
                           size={14}
                           color={COLORS.greyMid}
                           style={styles.copyIconSmall}
@@ -906,9 +852,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                 onPress={openSolscan}
                 style={styles.viewTransactionButton}
                 activeOpacity={0.8}>
-                <Text style={styles.viewTransactionText}>
-                  View Transaction
-                </Text>
+                <Text style={styles.viewTransactionText}>View Transaction</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -950,8 +894,9 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                       typeof baseAmount === 'number'
                         ? baseAmount
                         : parseFloat(baseAmount) || 0;
-                    return `${validAmount.toFixed(6)} ${transactionDetails.orderInfo.marketSymbol || 'SOL'
-                      }`;
+                    return `${validAmount.toFixed(6)} ${
+                      transactionDetails.orderInfo.marketSymbol || 'SOL'
+                    }`;
                   })()}
                 </Text>
                 <Text style={styles.perpSecondaryValue}>
@@ -960,8 +905,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     const quoteAmount = driftData.quoteAssetAmountFilled
                       ? parseFloat(driftData.quoteAssetAmountFilled)
                       : 0;
-                    return typeof quoteAmount === 'number' &&
-                      quoteAmount > 0
+                    return typeof quoteAmount === 'number' && quoteAmount > 0
                       ? `$${quoteAmount.toFixed(2)}`
                       : '—';
                   })()}
@@ -974,10 +918,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
               // Use calculated PnL from ActionsPage if available
               const calculatedPnL = (action as any).calculatedPnL;
 
-              if (
-                calculatedPnL &&
-                typeof calculatedPnL.amount === 'number'
-              ) {
+              if (calculatedPnL && typeof calculatedPnL.amount === 'number') {
                 return (
                   <View style={styles.perpDetailSection}>
                     <Text style={styles.perpLabel}>Net PnL</Text>
@@ -985,7 +926,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                       <Text
                         style={[
                           styles.perpPrimaryValue,
-                          { color: calculatedPnL.color },
+                          {color: calculatedPnL.color},
                         ]}>
                         {calculatedPnL.display}
                       </Text>
@@ -1010,9 +951,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                           styles.perpPrimaryValue,
                           {
                             color:
-                              pnl >= 0
-                                ? COLORS.successGreen
-                                : COLORS.errorRed,
+                              pnl >= 0 ? COLORS.neonGreen : COLORS.neonRed,
                           },
                         ]}>
                         {pnl >= 0 ? '+' : ''}
@@ -1024,9 +963,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                             styles.perpSecondaryValue,
                             {
                               color:
-                                pnl >= 0
-                                  ? COLORS.successGreen
-                                  : COLORS.errorRed,
+                                pnl >= 0 ? COLORS.neonGreen : COLORS.neonRed,
                             },
                           ]}>
                           ({pnlPercentage >= 0 ? '+' : ''}
@@ -1055,12 +992,13 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                     {
                       color:
                         transactionDetails.orderInfo.direction === 'long'
-                          ? COLORS.errorRed
-                          : COLORS.successGreen,
+                          ? COLORS.neonRed
+                          : COLORS.neonGreen,
                     },
                   ]}>
-                  {(
-                    transactionDetails.orderInfo.direction === "long" ? "short" : "long"
+                  {(transactionDetails.orderInfo.direction === 'long'
+                    ? 'short'
+                    : 'long'
                   ).toUpperCase()}
                 </Text>
               </View>
@@ -1075,10 +1013,8 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   const driftData = (action as any).drift_data || {};
                   const takerExistingQuoteEntryAmount =
                     driftData.takerExistingQuoteEntryAmount;
-                  const baseAssetAmountFilled =
-                    driftData.baseAssetAmountFilled;
-                  const fallbackPrice =
-                    transactionDetails.orderInfo.price;
+                  const baseAssetAmountFilled = driftData.baseAssetAmountFilled;
+                  const fallbackPrice = transactionDetails.orderInfo.price;
 
                   let entryPrice = 0;
                   const baseAmount =
@@ -1110,10 +1046,8 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   const driftData = (action as any).drift_data || {};
                   const quoteAssetAmountFilled =
                     driftData.quoteAssetAmountFilled;
-                  const baseAssetAmountFilled =
-                    driftData.baseAssetAmountFilled;
-                  const fallbackPrice =
-                    transactionDetails.orderInfo.price;
+                  const baseAssetAmountFilled = driftData.baseAssetAmountFilled;
+                  const fallbackPrice = transactionDetails.orderInfo.price;
 
                   let exitPrice = 0;
                   const baseAmount =
@@ -1140,9 +1074,7 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
             <View style={styles.perpDetailSection}>
               <Text style={styles.perpLabel}>Date Created</Text>
               <Text style={styles.perpPrimaryValue}>
-                {action.timestamp
-                  ? formatPerpDate(action.timestamp)
-                  : '—'}
+                {action.timestamp ? formatPerpDate(action.timestamp) : '—'}
               </Text>
             </View>
           </View>
@@ -1188,8 +1120,9 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
                   {action.instructions.map((instr: any, idx: number) => (
                     <View key={idx} style={styles.instructionItem}>
                       <Text style={styles.instructionProgram}>
-                        {`${t('actionDetail.program')}: ${instr.programId || instr.program || 'Unknown'
-                          }`}
+                        {`${t('actionDetail.program')}: ${
+                          instr.programId || instr.program || 'Unknown'
+                        }`}
                       </Text>
                       <View style={styles.instructionData}>
                         <Text style={styles.instructionDataText}>

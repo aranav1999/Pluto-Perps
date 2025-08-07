@@ -1283,8 +1283,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             injectedJavaScriptBeforeContentLoaded={`
                         window.isReactNativeWebView = true;
                         // Set background color immediately to prevent white flash
-                        document.documentElement.style.backgroundColor = 'rgba(7, 11, 20, 1)';
-                        document.body.style.backgroundColor = 'rgba(7, 11, 20, 1)';
+                        document.documentElement.style.backgroundColor = 'rgba(0, 19, 29, 1)';
+                        document.body.style.backgroundColor = 'rgba(0, 19, 29, 1)';
                         
                         // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
                         document.addEventListener('DOMContentLoaded', function() {
@@ -1300,26 +1300,26 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 });
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    loadingContainer: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 1,
-        backgroundColor: COLORS.background,
-    },
-    webViewContainer: {
-        flex: 1,
-    },
-    webView: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.backgroundHomeScreen,
+  },
+  loadingContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+    backgroundColor: COLORS.backgroundHomeScreen,
+  },
+  webViewContainer: {
+    flex: 1,
+  },
+  webView: {
+    flex: 1,
+    backgroundColor: COLORS.backgroundHomeScreen,
+  },
 });
 
 // Export types for external use

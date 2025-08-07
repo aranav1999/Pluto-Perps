@@ -7,7 +7,7 @@ const { height: screenHeight } = Dimensions.get('window');
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   backgroundContainer: {
     position: 'absolute',
@@ -35,14 +35,6 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-  },
-  bottomFade: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: screenHeight * 0.07,
-    zIndex: 2,
   },
   content: {
     flex: 1,
@@ -84,7 +76,7 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     shadowColor: '#F2F2F2',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 0.5,
     shadowRadius: 8.5,
     elevation: 8,
@@ -535,7 +527,7 @@ export const styles = StyleSheet.create({
     opacity: 0.9,
     // Add subtle shadow for depth
     shadowColor: COLORS.brandPrimary,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: {width: 0, height: 4},
     shadowOpacity: 0.12,
     shadowRadius: 12,
     elevation: 6,
@@ -555,7 +547,7 @@ export const styles = StyleSheet.create({
     letterSpacing: -0.3,
     // Add subtle text shadow for depth
     textShadowColor: 'rgba(0, 0, 0, 0.3)',
-    textShadowOffset: { width: 0, height: 1 },
+    textShadowOffset: {width: 0, height: 1},
     textShadowRadius: 2,
   },
   emptyWalletDescription: {
@@ -575,7 +567,7 @@ export const styles = StyleSheet.create({
     marginTop: 4,
     // Add shadow for the button container
     shadowColor: COLORS.brandPrimary,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOffset: {width: 0, height: 3},
     shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 4,
@@ -699,7 +691,7 @@ export const styles = StyleSheet.create({
     borderRadius: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.9)',
     shadowColor: 'rgba(58, 193, 225, 0.8)',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 1,
     shadowRadius: 20,
     elevation: 5,
@@ -729,7 +721,7 @@ export const styles = StyleSheet.create({
     height: 2,
     backgroundColor: 'rgba(137, 234, 246, 0.95)',
     shadowColor: 'rgba(58, 193, 225, 0.8)',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 1,
     shadowRadius: 12,
     elevation: 4,
@@ -744,7 +736,7 @@ export const styles = StyleSheet.create({
     height: 1.2,
     backgroundColor: 'rgba(137, 234, 246, 0.4)',
     shadowColor: 'rgba(58, 193, 225, 0.2)',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 0.8,
     shadowRadius: 6,
     elevation: 2,
@@ -775,7 +767,7 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     shadowColor: 'rgba(0, 0, 0, 0.2)',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: {width: 0, height: 2},
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 4,
@@ -804,7 +796,7 @@ export const styles = StyleSheet.create({
     height: '100%',
     maxWidth: '50%',
     shadowColor: 'rgba(255, 255, 255, 0.3)',
-    shadowOffset: { width: 0, height: 1 },
+    shadowOffset: {width: 0, height: 1},
     shadowOpacity: 0.3,
     shadowRadius: 4,
     elevation: 2,
@@ -968,7 +960,7 @@ export const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     shadowColor: '#F2F2F2',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 0.5,
     shadowRadius: 8.5,
     elevation: 8,
@@ -1040,7 +1032,7 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.5)',
     borderBottomColor: 'transparent',
     borderRightColor: 'transparent',
-    transform: [{ rotate: '45deg' }],
+    transform: [{rotate: '45deg'}],
   },
   actionButtonSharpShine: {
     position: 'absolute',
@@ -1051,9 +1043,9 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.9)',
     borderBottomColor: 'transparent',
     borderRightColor: 'transparent',
-    transform: [{ rotate: '45deg' }],
+    transform: [{rotate: '45deg'}],
     shadowColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 0 },
+    shadowOffset: {width: 0, height: 0},
     shadowOpacity: 0.8,
     shadowRadius: 4,
     elevation: 5,
@@ -1377,7 +1369,7 @@ export const styles = StyleSheet.create({
     // fontFamily: TYPOGRAPHY.medium,
     fontSize: 17,
     fontWeight: '600',
-    color: COLORS.background,
+    color: COLORS.backgroundHomeScreen,
   },
   // Token image styles for perp position cards
   perpTokenImageContainer: {
@@ -1443,7 +1435,7 @@ export const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  
+
   // Toast Styles
   toastContainer: {
     position: 'absolute',

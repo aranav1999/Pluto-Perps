@@ -246,131 +246,206 @@ export const BackgroundEffects = () => {
         <ImageBackground
           source={PlutoImage2}
           style={styles.backgroundImage}
-          imageStyle={styles.backgroundImageStyle}
-        >
+          imageStyle={styles.backgroundImageStyle}>
           <LinearGradient
             colors={[
               'transparent',
               'transparent',
-              'rgba(12, 16, 26, 0.1)',
-              'rgba(12, 16, 26, 0.25)',
-              'rgba(12, 16, 26, 0.45)',
-              'rgba(12, 16, 26, 0.65)',
-              'rgba(12, 16, 26, 0.8)',
-              'rgba(12, 16, 26, 0.92)',
-              COLORS.background,
-              COLORS.background
+              'rgba(0, 19, 29, 0.05)',
+              'rgba(0, 19, 29, 0.25)',
+              'rgba(0, 19, 29, 0.35)',
+              'rgba(0, 19, 29, 0.7)',
+              'rgba(0, 19, 29, 0.8)',
+              'rgba(0, 19, 29, 0.9)',
+              'rgba(0, 19, 29, 0.95)',
+              COLORS.backgroundHomeScreen,
+              COLORS.backgroundHomeScreen,
             ]}
-            locations={[0, 0.5, 0.65, 0.78, 0.88, 0.94, 0.97, 0.99, 0.995, 1]}
+            locations={[
+              0, 0.4, 0.55, 0.7, 0.8, 0.92, 0.94, 0.97, 0.99, 0.995, 1,
+            ]}
             style={styles.gradientOverlay}
             pointerEvents="none"
           />
         </ImageBackground>
-
-        {/* Additional bottom fade for stronger effect */}
-        <LinearGradient
-          colors={[
-            'transparent',
-            'rgba(12, 16, 26, 0.1)',
-            'rgba(12, 16, 26, 0.3)',
-            'rgba(12, 16, 26, 0.6)',
-            COLORS.background
-          ]}
-          locations={[0, 0.6, 0.8, 0.95, 1]}
-          style={styles.bottomFade}
-          pointerEvents="none"
-        />
       </View>
 
       {/* Twinkling Stars */}
-      <Animated.View style={[styles.star, styles.star2, {
-        opacity: star2Opacity,
-        transform: [{ scale: star2Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star2,
+          {
+            opacity: star2Opacity,
+            transform: [{scale: star2Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star3, {
-        opacity: star3Opacity,
-        transform: [{ scale: star3Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star3,
+          {
+            opacity: star3Opacity,
+            transform: [{scale: star3Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star4, {
-        opacity: star4Opacity,
-        transform: [{ scale: star4Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star4,
+          {
+            opacity: star4Opacity,
+            transform: [{scale: star4Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star5, {
-        opacity: star5Opacity,
-        transform: [{ scale: star5Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star5,
+          {
+            opacity: star5Opacity,
+            transform: [{scale: star5Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star6, {
-        opacity: star6Opacity,
-        transform: [{ scale: star6Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star6,
+          {
+            opacity: star6Opacity,
+            transform: [{scale: star6Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star7, {
-        opacity: star7Opacity,
-        transform: [{ scale: star7Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star7,
+          {
+            opacity: star7Opacity,
+            transform: [{scale: star7Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star8, {
-        opacity: star8Opacity,
-        transform: [{ scale: star8Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star8,
+          {
+            opacity: star8Opacity,
+            transform: [{scale: star8Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star9, {
-        opacity: star9Opacity,
-        transform: [{ scale: star9Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star9,
+          {
+            opacity: star9Opacity,
+            transform: [{scale: star9Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star10, {
-        opacity: star10Opacity,
-        transform: [{ scale: star10Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star10,
+          {
+            opacity: star10Opacity,
+            transform: [{scale: star10Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star11, {
-        opacity: star11Opacity,
-        transform: [{ scale: star11Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star11,
+          {
+            opacity: star11Opacity,
+            transform: [{scale: star11Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star12, {
-        opacity: star12Opacity,
-        transform: [{ scale: star12Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star12,
+          {
+            opacity: star12Opacity,
+            transform: [{scale: star12Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star13, {
-        opacity: star13Opacity,
-        transform: [{ scale: star13Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star13,
+          {
+            opacity: star13Opacity,
+            transform: [{scale: star13Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star14, {
-        opacity: star14Opacity,
-        transform: [{ scale: star14Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star14,
+          {
+            opacity: star14Opacity,
+            transform: [{scale: star14Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star15, {
-        opacity: star15Opacity,
-        transform: [{ scale: star15Glow }]
-      }]} pointerEvents="none">
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star15,
+          {
+            opacity: star15Opacity,
+            transform: [{scale: star15Glow}],
+          },
+        ]}
+        pointerEvents="none">
         <View style={styles.starDot} />
       </Animated.View>
 
       {/* Shooting Stars */}
       {shootingStars.map(star => (
-        <View key={star.id} style={styles.shootingStarContainer} pointerEvents="none">
+        <View
+          key={star.id}
+          style={styles.shootingStarContainer}
+          pointerEvents="none">
           {/* Render trail segments (back to front) */}
           {star.segments.map((segment, index) => (
             <Animated.View
@@ -380,9 +455,9 @@ export const BackgroundEffects = () => {
                 {
                   opacity: segment.opacity,
                   transform: [
-                    { translateX: segment.x },
-                    { translateY: segment.y },
-                    { rotate: `${star.rotation}deg` },
+                    {translateX: segment.x},
+                    {translateY: segment.y},
+                    {rotate: `${star.rotation}deg`},
                   ],
                 },
               ]}
@@ -390,17 +465,20 @@ export const BackgroundEffects = () => {
           ))}
         </View>
       ))}
-      
+
       {/* Touchable area for shooting stars - positioned on top of all content */}
       <Pressable
-        style={[styles.upperHalfTouchArea, {
-          position: 'absolute',
-          top: 80, // Below header
-          left: 0,
-          width: '100%',
-          height: SCREEN_HEIGHT * 0.4,
-          zIndex: 999, // Very high z-index to be on top
-        }]}
+        style={[
+          styles.upperHalfTouchArea,
+          {
+            position: 'absolute',
+            top: 80, // Below header
+            left: 0,
+            width: '100%',
+            height: SCREEN_HEIGHT * 0.4,
+            zIndex: 999, // Very high z-index to be on top
+          },
+        ]}
         onPress={handleUpperHalfTap}
         pointerEvents="box-none"
       />

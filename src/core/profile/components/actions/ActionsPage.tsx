@@ -40,19 +40,29 @@ const FormattedNumber: React.FC<{ value: string; style?: any }> = ({ value, styl
     const afterText = value.substring(value.indexOf(fullMatch) + fullMatch.length);
     
     return (
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-        <Text style={style}>{beforeText}{beforeSubscript}</Text>
-        <Text style={[style, { 
-          fontSize: (style?.fontSize || 18) * 0.6, // Much smaller - 40% of original size
-          lineHeight: (style?.fontSize || 18) * 0.6, // Tight line height
-          color: style?.color || COLORS.successGreen, // Same color
-          fontWeight: style?.fontWeight || '600', // Same weight
-          marginBottom: (style?.fontSize || 18) * 0.1, // Position lower relative to baseline
-          includeFontPadding: false, // Remove extra padding
-        }]}>
+      <View style={{flexDirection: 'row', alignItems: 'flex-end'}}>
+        <Text style={style}>
+          {beforeText}
+          {beforeSubscript}
+        </Text>
+        <Text
+          style={[
+            style,
+            {
+              fontSize: (style?.fontSize || 18) * 0.6, // Much smaller - 40% of original size
+              lineHeight: (style?.fontSize || 18) * 0.6, // Tight line height
+              color: style?.color || COLORS.neonGreen, // Same color
+              fontWeight: style?.fontWeight || '600', // Same weight
+              marginBottom: (style?.fontSize || 18) * 0.1, // Position lower relative to baseline
+              includeFontPadding: false, // Remove extra padding
+            },
+          ]}>
           {subscriptNumber}
         </Text>
-        <Text style={style}>{afterSubscript}{afterText}</Text>
+        <Text style={style}>
+          {afterSubscript}
+          {afterText}
+        </Text>
       </View>
     );
   }
@@ -181,7 +191,7 @@ function getDisplayAmount(action: Action): {
     return {
       amount: formatAmount(baseAmount),
       symbol: driftData.symbol?.replace('-PERP', '') || 'Unknown',
-      color: isLong ? COLORS.successGreen : COLORS.errorRed,
+      color: isLong ? COLORS.neonGreen : COLORS.neonRed,
       usdValue: `$${formatAmount(quoteAmount, 2)}`,
     };
   }
@@ -196,7 +206,7 @@ function getDisplayAmount(action: Action): {
   if (action.enrichedData) {
     const { direction } = action.enrichedData;
     color = direction === 'IN' ? COLORS.brandPrimary :
-      direction === 'OUT' ? COLORS.errorRed : COLORS.white;
+      direction === 'OUT' ? COLORS.neonRed : COLORS.white;
 
     if (action.enrichedType === 'SWAP') {
       const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
@@ -464,7 +474,7 @@ const ActionItem: React.FC<{
     // New simplified PERP order card design using raw Drift data
     const directionText = driftData.takerOrderDirection?.toLowerCase() === 'long' ? 'SHORT' : 'LONG';
     const isLong = driftData.takerOrderDirection?.toLowerCase() === 'short';
-    const directionColor = isLong ? COLORS.successGreen : COLORS.errorRed;
+    const directionColor = isLong ? COLORS.neonGreen : COLORS.neonRed;
     
     // Extract base symbol from market symbol (e.g., 'SOL' from 'SOL-PERP')
     const baseSymbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
@@ -495,7 +505,7 @@ const ActionItem: React.FC<{
       pnlAmount = isLong ? quoteAmountFilled - existingQuoteEntry - userFee : existingQuoteEntry - quoteAmountFilled - userFee;
     }
     
-    const pnlColor = pnlAmount >= 0 ? COLORS.successGreen : COLORS.errorRed;
+    const pnlColor = pnlAmount >= 0 ? COLORS.neonGreen : COLORS.neonRed;
     const pnlPrefix = pnlAmount >= 0 ? '+' : '';
     const pnlDisplay = `${pnlPrefix}$${pnlAmount.toFixed(2)}`;
 
@@ -692,7 +702,7 @@ const ActionItem: React.FC<{
           return {
             gainedAmount: `+${formatAmount(outputAmount, 2)} ${outputSymbol}`,
             spentAmount: inputAmount && inputSymbol ? `-${formatAmount(inputAmount, 2)} ${inputSymbol}` : null,
-            gainedColor: COLORS.successGreen,
+            gainedColor: COLORS.neonGreen,
             spentColor: COLORS.greyMid
           };
         }
@@ -702,7 +712,7 @@ const ActionItem: React.FC<{
         return {
           gainedAmount: `+${formatAmount(outputAmount, 2)} ${outputSymbol}`,
           spentAmount: `-${formatAmount(inputAmount, 2)} ${inputSymbol}`,
-          gainedColor: COLORS.successGreen,
+          gainedColor: COLORS.neonGreen,
           spentColor: COLORS.greyMid
         };
       }
@@ -947,23 +957,35 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
   if (fetchActionsError) {
     return (
       <View style={styles.centered}>
-        <FontAwesome5 name="exclamation-circle" size={32} color={COLORS.errorRed} />
+        <FontAwesome5
+          name="exclamation-circle"
+          size={32}
+          color={COLORS.neonRed}
+        />
         <Text style={styles.errorText}>{fetchActionsError}</Text>
         <TouchableOpacity
-          style={[styles.retryButton, currentRefreshingState && { opacity: 0.7 }]}
+          style={[styles.retryButton, currentRefreshingState && {opacity: 0.7}]}
           onPress={handleRefresh}
-          disabled={currentRefreshingState}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          disabled={currentRefreshingState}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
             {currentRefreshingState ? (
               <>
                 <ActivityIndicator size="small" color={COLORS.white} />
-                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>{t('history.retrying')}</Text>
+                <Text style={[styles.retryButtonText, {marginLeft: 8}]}>
+                  {t('history.retrying')}
+                </Text>
               </>
             ) : (
               <>
                 <FontAwesome5 name="redo" size={14} color={COLORS.white} />
-                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>{t('history.retry')}</Text>
+                <Text style={[styles.retryButtonText, {marginLeft: 8}]}>
+                  {t('history.retry')}
+                </Text>
               </>
             )}
           </View>

@@ -793,6 +793,7 @@ const PerpsScreen = () => {
       const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
       // ✅ ENHANCED: Always create optimistic position regardless of existing positions
+      const baseAssetAmountValue = positionSize / price;
       const optimisticPosition: Position = {
         marketIndex: selectedMarket?.contract_index || 0,
         market: selectedMarket?.base_currency || 'SOL',
@@ -806,7 +807,8 @@ const PerpsScreen = () => {
         takeProfitPrice: null,
         stopLossPrice: null,
         liquidationPrice: estimatedLiquidationPrice,
-        baseAssetAmount: positionSize / price, // Estimate based on position size
+        baseAssetAmount: baseAssetAmountValue, // Estimate based on position size
+        baseAssetAmountPrecise: new BN(Math.floor(baseAssetAmountValue * 1e9)).toString(), // Store as precise string
         notionalValue: positionSize,
         // Optimistic fields
         isOptimistic: true,
@@ -1055,78 +1057,82 @@ const PerpsScreen = () => {
         transparent={true}
         visible={isWelcomePopupVisible}
         animationType="fade"
-        onRequestClose={() => setWelcomePopupVisible(false)}
-      >
-        <View style={{
-          flex: 1,
-          backgroundColor: 'rgba(0, 0, 0, 0.8)',
-          justifyContent: 'center',
-          alignItems: 'center',
-          zIndex: 10, // Ensure modal is on top
-        }}>
-          <View style={{
-            backgroundColor: COLORS.lightBackground,
-            borderRadius: 20,
-            margin: 20,
-            maxWidth: 340,
-            width: '90%',
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 10 },
-            shadowOpacity: 0.3,
-            shadowRadius: 20,
-            elevation: 20,
-            borderWidth: 1,
-            borderColor: COLORS.brandPrimaryBorder,
+        onRequestClose={() => setWelcomePopupVisible(false)}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 10, // Ensure modal is on top
           }}>
+          <View
+            style={{
+              backgroundColor: COLORS.lightBackground,
+              borderRadius: 20,
+              margin: 20,
+              maxWidth: 340,
+              width: '90%',
+              shadowColor: '#000',
+              shadowOffset: {width: 0, height: 10},
+              shadowOpacity: 0.3,
+              shadowRadius: 20,
+              elevation: 20,
+              borderWidth: 1,
+              borderColor: COLORS.brandPrimaryBorder,
+            }}>
             <LinearGradient
               colors={[
                 'transparent',
                 COLORS.brandPrimaryLight,
                 COLORS.brandPrimaryMedium,
                 COLORS.brandPrimaryLight,
-                'transparent'
+                'transparent',
               ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
+              start={{x: 0, y: 0}}
+              end={{x: 1, y: 0}}
               style={{
                 borderRadius: 20,
                 padding: 24,
                 alignItems: 'center',
-              }}
-            >
-              {/* Shield Icon */}
-              <View style={{
-                width: 60,
-                height: 60,
-                borderRadius: 30,
-                backgroundColor: COLORS.brandPrimaryLight,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 12,
               }}>
+              {/* Shield Icon */}
+              <View
+                style={{
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: COLORS.brandPrimaryLight,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}>
                 <Icons.GreenShield width={40} height={40} />
               </View>
 
               {/* Title */}
-              <Text style={{
-                fontSize: 20,
-                fontWeight: 'bold',
-                marginBottom: 8,
-                textAlign: 'center',
-                color: COLORS.white,
-              }}>
+              <Text
+                style={{
+                  fontSize: 20,
+                  fontWeight: 'bold',
+                  marginBottom: 8,
+                  textAlign: 'center',
+                  color: COLORS.white,
+                }}>
                 Protected by Cross Margin
               </Text>
 
               {/* Description */}
-              <Text style={{
-                fontSize: 14,
-                textAlign: 'center',
-                marginBottom: 24,
-                color: 'rgba(255, 255, 255, 0.8)',
-                lineHeight: 20,
-              }}>
-                Available wallet funds may support your positions to reduce liquidation risk.
+              <Text
+                style={{
+                  fontSize: 14,
+                  textAlign: 'center',
+                  marginBottom: 24,
+                  color: 'rgba(255, 255, 255, 0.8)',
+                  lineHeight: 20,
+                }}>
+                Available wallet funds may support your positions to reduce
+                liquidation risk.
               </Text>
 
               {/* Button */}
@@ -1139,13 +1145,13 @@ const PerpsScreen = () => {
                   minWidth: 120,
                   alignItems: 'center',
                 }}
-                onPress={() => setWelcomePopupVisible(false)}
-              >
-                <Text style={{
-                  color: COLORS.background,
-                  fontSize: 16,
-                  fontWeight: '600',
-                }}>
+                onPress={() => setWelcomePopupVisible(false)}>
+                <Text
+                  style={{
+                    color: COLORS.backgroundHomeScreen,
+                    fontSize: 16,
+                    fontWeight: '600',
+                  }}>
                   Continue Trading
                 </Text>
               </TouchableOpacity>
@@ -1166,7 +1172,7 @@ const PerpsScreen = () => {
         markets={filteredMarkets}
         isLoadingMarkets={isLoadingMarkets}
         tokenAddresses={tokenAddresses}
-        onSelectMarket={(market) => handleSelectMarket(market, resetPriceState)}
+        onSelectMarket={market => handleSelectMarket(market, resetPriceState)}
       />
 
       <DepositModal
@@ -1174,21 +1180,21 @@ const PerpsScreen = () => {
         onClose={handleCloseDepositModal}
         hasUserAccount={hasUserAccount}
         onDeposit={async (amount: string | BN, token: TokenInfo) => {
-          console.log('🎯 PerpsScreen onDeposit called with:', { 
-            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount, 
-            token: token.symbol 
+          console.log('🎯 PerpsScreen onDeposit called with:', {
+            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount,
+            token: token.symbol,
           });
 
           // ✅ NEW: Handle both BN and string amounts
           let numericAmount: number;
-          
+
           if (BN.isBN(amount)) {
             // For USDC: Convert BN lamports to decimal amount for handleDriftDeposit
             numericAmount = parseFloat(lamportsToUsdc(amount));
             console.log('✅ BN amount converted to decimal:', {
               lamports: amount.toString(),
               decimal: numericAmount,
-              token: token.symbol
+              token: token.symbol,
             });
           } else {
             // For other tokens: Parse string amount
@@ -1213,7 +1219,8 @@ const PerpsScreen = () => {
             console.log('🔍 Error details in PerpsScreen:', {
               errorType: typeof error,
               errorConstructor: error?.constructor?.name,
-              errorMessage: error instanceof Error ? error.message : String(error)
+              errorMessage:
+                error instanceof Error ? error.message : String(error),
             });
             // Re-throw to let DepositModal handle it
             throw error;
@@ -1226,15 +1233,24 @@ const PerpsScreen = () => {
         onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
         onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
         walletBalances={{
-          SOL: { balance: actualSolBalance.toString(), usdValue: actualSolBalance * 163 },
-          USDC: { balance: actualUsdcBalance, usdValue: parseFloat(actualUsdcBalance) || 0 },
-          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
+          SOL: {
+            balance: actualSolBalance.toString(),
+            usdValue: actualSolBalance * 163,
+          },
+          USDC: {
+            balance: actualUsdcBalance,
+            usdValue: parseFloat(actualUsdcBalance) || 0,
+          },
+          SEND: {
+            balance: actualSendBalance,
+            usdValue: parseFloat(actualSendBalance) * sendPrice,
+          },
         }}
         tokenImages={tokenImages}
         tokenPrices={{
           SOL: solPrice,
           USDC: usdcPrice,
-          SEND: sendPrice
+          SEND: sendPrice,
         }}
       />
 
@@ -1246,9 +1262,18 @@ const PerpsScreen = () => {
           setTokenSelectionModalVisible(false);
         }}
         walletBalances={{
-          SOL: { balance: walletBalances.sol.toString(), usdValue: walletBalances.sol * 163 },
-          USDC: { balance: walletBalances.usdc.toString(), usdValue: walletBalances.usdc },
-          SEND: { balance: actualSendBalance, usdValue: parseFloat(actualSendBalance) * sendPrice }
+          SOL: {
+            balance: walletBalances.sol.toString(),
+            usdValue: walletBalances.sol * 163,
+          },
+          USDC: {
+            balance: walletBalances.usdc.toString(),
+            usdValue: walletBalances.usdc,
+          },
+          SEND: {
+            balance: actualSendBalance,
+            usdValue: parseFloat(actualSendBalance) * sendPrice,
+          },
         }}
         tokenImages={tokenImages}
         title="Choose Preferred Token"
@@ -1260,8 +1285,11 @@ const PerpsScreen = () => {
         visible={isWithdrawModalVisible}
         onClose={handleCloseWithdrawModal}
         onWithdraw={async (amountLamports: BN) => {
-          console.log('🎯 PerpsScreen onWithdraw called with precise lamports amount:', amountLamports.toString());
-          
+          console.log(
+            '🎯 PerpsScreen onWithdraw called with precise lamports amount:',
+            amountLamports.toString(),
+          );
+
           // Convert to decimal for display and logging
           const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
           console.log('📊 Equivalent USDC amount:', decimalAmount);
@@ -1273,7 +1301,7 @@ const PerpsScreen = () => {
 
           console.log('✅ Amount validation passed:', {
             lamports: amountLamports.toString(),
-            usdcDecimal: decimalAmount
+            usdcDecimal: decimalAmount,
           });
           console.log('🔄 Calling handleWithdraw for USDC...');
 
@@ -1284,7 +1312,7 @@ const PerpsScreen = () => {
               symbol: 'USDC',
               name: 'USDC',
               decimals: 6,
-              logoURI: ''
+              logoURI: '',
             };
             // ✅ NEW: Pass precise BN amount to handleWithdraw
             const result = await handleWithdraw(amountLamports, usdcToken);
@@ -1296,7 +1324,8 @@ const PerpsScreen = () => {
             console.log('🔍 Error details in PerpsScreen:', {
               errorType: typeof error,
               errorConstructor: error?.constructor?.name,
-              errorMessage: error instanceof Error ? error.message : String(error)
+              errorMessage:
+                error instanceof Error ? error.message : String(error),
             });
             // Re-throw to let WithdrawModal handle it
             throw error;
@@ -1349,22 +1378,21 @@ const PerpsScreen = () => {
         driftService={driftService}
       />
 
-      <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      <View style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
         <KeyboardAvoidingView
-          style={{ flex: 1, backgroundColor: COLORS.background }}
+          style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined} // Disable on Android, use our custom handler
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-        >
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}>
           <Animated.ScrollView
             contentContainerStyle={[
               styles.scrollContainer,
               {
-                backgroundColor: COLORS.background,
+                backgroundColor: COLORS.backgroundHomeScreen,
                 // Adjust bottom padding when keyboard is visible to prevent layout shift
-                paddingBottom: isKeyboardVisible ? 100 : 180
-              }
+                paddingBottom: isKeyboardVisible ? 100 : 180,
+              },
             ]}
-            style={{ flex: 1, backgroundColor: COLORS.background }}
+            style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
             onScrollBeginDrag={() => {
@@ -1374,7 +1402,7 @@ const PerpsScreen = () => {
               }
             }}
             onScroll={Animated.event(
-              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              [{nativeEvent: {contentOffset: {y: scrollY}}}],
               {
                 useNativeDriver: false, // Required for BlurView animations
                 listener: (event: any) => {
@@ -1383,8 +1411,8 @@ const PerpsScreen = () => {
                   if (__DEV__ && offsetY % 100 === 0) {
                     console.log('📊 PerpsScreen scroll position:', offsetY);
                   }
-                }
-              }
+                },
+              },
             )}
             scrollEventThrottle={16} // 60fps for smooth animations
           >
@@ -1406,8 +1434,8 @@ const PerpsScreen = () => {
                 isLoadingBalance={isLoadingBalance}
                 hasInsufficientBalance={hasInsufficientBalance}
                 hasUserAccount={hasUserAccount} // Pass drift user account status
-                onValueChange={(val) => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
-                onAmountChange={(text) => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
+                onValueChange={val => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
+                onAmountChange={text => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
                 onOpenCrossMarginModal={openCrossMarginModal}
               />
             </View>
@@ -1426,7 +1454,9 @@ const PerpsScreen = () => {
                 hideToast={hideToast}
                 fetchPositions={fetchPositionsWrapper}
                 refreshPerpBalance={refreshPerpBalanceOnly}
-                isWaitingForNewPosition={positions.some(pos => pos.isOptimistic && pos.orderStatus === 'placing')}
+                isWaitingForNewPosition={positions.some(
+                  pos => pos.isOptimistic && pos.orderStatus === 'placing',
+                )}
                 // ✅ REMOVED: pendingOrderInfo prop - now handled via optimistic positions in Redux
                 closingPositionInfo={closingPositionInfo}
                 onDismissClosingStatus={() => setClosingPositionInfo(undefined)}

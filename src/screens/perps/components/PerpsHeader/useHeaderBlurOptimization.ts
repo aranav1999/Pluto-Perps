@@ -38,10 +38,6 @@ export const useHeaderBlurOptimization = (scrollY: Animated.Value) => {
       if (frameRateMonitor.current.length === 10) {
         const totalTime = now - frameRateMonitor.current[0];
         const fps = (10 * 1000) / totalTime;
-        
-        if (fps < 55) { // Warn if dropping below 55fps
-          console.warn('⚠️ Header blur animation FPS dropped to:', fps.toFixed(1));
-        }
       }
     }
   }, []);
