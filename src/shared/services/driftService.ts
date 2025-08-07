@@ -44,6 +44,7 @@ import {TransactionService} from '@/modules/wallet-providers/services/transactio
 import {TransactionRouter} from './transactions/methods/transactionRouter';
 import {StandardWallet} from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
+import { lamportsToUsdc } from '@/shared/utils/precisionMath';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -1186,7 +1187,7 @@ export class DriftService {
   }
 
   public async deposit(
-    amount: number,
+    amount: number | BN,
     spotMarketIndex: number,
     isSol: boolean = false,
     options?: {
@@ -1253,7 +1254,21 @@ export class DriftService {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
     }
 
-    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
+    // ✅ NEW: Handle both BN and number amounts with precise conversion
+    let amountBN: BN;
+    if (BN.isBN(amount)) {
+      // If already a BN, use it directly (assumes it's already in the correct precision)
+      amountBN = amount;
+      console.log('✅ DriftService.deposit: Using precise BN amount directly:', amountBN.toString());
+    } else {
+      // Legacy conversion for backward compatibility
+      amountBN = new BN(amount * 10 ** spotMarket.decimals);
+      console.log('⚠️ DriftService.deposit: Converting decimal amount to BN:', {
+        decimalAmount: amount,
+        bnAmount: amountBN.toString(),
+        decimals: spotMarket.decimals
+      });
+    }
     const marketDataTime = performance.now() - marketDataStart;
     console.log(`⏱️ [STEP 2 COMPLETE] Market data retrieval took ${marketDataTime.toFixed(0)}ms`);
 
@@ -1373,14 +1388,15 @@ export class DriftService {
       console.log(`✅ [DEPOSIT COMPLETE] Token deposit finished in ${totalTime.toFixed(0)}ms, txSig: ${txSig}`);
 
       // Signal that a perp operation completed to trigger balance refresh
-      this.onPerpOperationCompleted?.('deposit', amount, txSig);
+      const decimalAmount = BN.isBN(amount) ? parseFloat(lamportsToUsdc(amount)) : amount;
+      this.onPerpOperationCompleted?.('deposit', decimalAmount, txSig);
 
       return txSig;
     }
   }
 
   public async withdraw(
-    amount: number,
+    amount: number | BN,
     spotMarketIndex: number,
     isSol: boolean = false,
     options?: {
@@ -1398,7 +1414,21 @@ export class DriftService {
 
     console.log('spotMarket', spotMarket);
 
-    const amountBN = new BN(amount * 10 ** spotMarket.decimals);
+    // ✅ NEW: Handle both BN and number amounts with precise conversion
+    let amountBN: BN;
+    if (BN.isBN(amount)) {
+      // If already a BN, use it directly (assumes it's already in the correct precision)
+      amountBN = amount;
+      console.log('✅ DriftService.withdraw: Using precise BN amount directly:', amountBN.toString());
+    } else {
+      // Legacy conversion for backward compatibility
+      amountBN = new BN(amount * 10 ** spotMarket.decimals);
+      console.log('⚠️ DriftService.withdraw: Converting decimal amount to BN:', {
+        decimalAmount: amount,
+        bnAmount: amountBN.toString(),
+        decimals: spotMarket.decimals
+      });
+    }
 
     if (isSol) {
       const instructions: TransactionInstruction[] = [];
@@ -1457,11 +1487,12 @@ export class DriftService {
         operationType: 'withdraw'
       });
 
-      console.log(`✅ Perp withdraw completed: ${amount}, txSig: ${txSig}`);
+      console.log(`✅ Perp withdraw completed: ${BN.isBN(amount) ? lamportsToUsdc(amount) : amount}, txSig: ${txSig}`);
 
       // ✅ Signal that a perp operation completed to trigger balance refresh
       // This will be handled by the application layer to refresh portfolio balances
-      this.onPerpOperationCompleted?.('withdraw', amount, txSig);
+      const decimalAmount = BN.isBN(amount) ? parseFloat(lamportsToUsdc(amount)) : amount;
+      this.onPerpOperationCompleted?.('withdraw', decimalAmount, txSig);
 
       return txSig;
     }

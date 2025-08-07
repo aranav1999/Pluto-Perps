@@ -3,24 +3,29 @@ import { DriftService } from '@/shared/services/driftService';
 import { PublicKey } from '@solana/web3.js';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
+import BN from 'bn.js';
+import { lamportsToUsdc, usdcToLamports, adjustWithdrawalAmount } from '@/shared/utils/precisionMath';
 
 // WithdrawFlowManager Types
 export type WithdrawFlowState = 
   | 'idle'
   | 'validating'
   | 'withdrawing_usdc'      // Withdraw USDC from Perps
-  | 'confirming_withdraw'   // Wait for withdrawal confirmation
+  | 'confirming_withdraw'   // Wait for withdrawal confirmation (legacy)
+  | 'confirming'            // ✅ NEW: Wait for blockchain confirmation (same as deposit)
   | 'completed'
   | 'failed'
   | 'recovering';           // Error recovery state
 
 export interface WithdrawFlowContext {
   // Input parameters
-  amount?: number;
+  amount?: number; // Keep for backward compatibility
+  amountLamports?: BN; // ✅ NEW: Precise BN amount
   walletAddress?: string;
   
   // Computed values
-  usdcWithdrawnAmount?: number;
+  usdcWithdrawnAmount?: number; // Keep for backward compatibility  
+  usdcWithdrawnAmountLamports?: BN; // ✅ NEW: Precise BN amount
   withdrawSignature?: string;
   
   // State tracking
@@ -46,14 +51,16 @@ export interface WithdrawFlowContext {
 }
 
 export interface WithdrawParams {
-  amount: number;           // Amount in USDC units
+  amount?: number;           // Amount in USDC units (backward compatibility)
+  amountLamports?: BN;       // ✅ NEW: Precise amount in lamports
   walletAddress: string;
 }
 
 export interface WithdrawResult {
   success: boolean;
   withdrawSignature?: string;
-  finalAmount?: number;     // Always USDC amount
+  finalAmount?: number;     // Always USDC amount (backward compatibility)
+  finalAmountLamports?: BN; // ✅ NEW: Precise final amount
   error?: string;
   errorType?: WithdrawErrorType;
   canRetry?: boolean;
@@ -185,11 +192,15 @@ export class WithdrawFlowManager extends EventEmitter {
    */
   async executeWithdraw(params: WithdrawParams): Promise<WithdrawResult> {
     const totalStartTime = performance.now();
-    console.log('🚀 WithdrawFlowManager: Starting USDC withdrawal flow with params:', params);
+    console.log('🚀 WithdrawFlowManager: Starting USDC withdrawal flow with params:', {
+      ...params,
+      amountLamports: params.amountLamports?.toString()
+    });
     
     try {
       this.context = {
         amount: params.amount,
+        amountLamports: params.amountLamports, // ✅ NEW: Store BN amount
         walletAddress: params.walletAddress,
         startTime: Date.now(),
         retryCount: 0,
@@ -235,13 +246,21 @@ export class WithdrawFlowManager extends EventEmitter {
       // Log timing summary
       this.logTimingSummary();
       
-      // ✅ ADDED: Trigger balance refresh after successful withdrawal
-      console.log('🔄 WithdrawFlowManager: Triggering balance refresh after successful withdrawal...');
-      this.emit('balanceRefreshRequested', { 
-        walletAddress: this.context.walletAddress,
-        operationType: 'withdraw',
-        transactionSignature: this.context.withdrawSignature
-      });
+      // ✅ NEW: Wait for confirmation and refresh balances directly (same approach as deposit flow)
+      console.log('⏳ WithdrawFlowManager: Waiting for transaction confirmation...');
+      await this.transition('confirming', { progress: 90 });
+      
+      try {
+        await this.waitForConfirmation(this.context.withdrawSignature!);
+        console.log('✅ WithdrawFlowManager: Transaction confirmed, refreshing balances...');
+        
+        // Refresh balances after confirmation
+        await this.refreshBalancesAfterConfirmation();
+        
+      } catch (confirmationError) {
+        console.warn('⚠️ WithdrawFlowManager: Confirmation timeout, but proceeding (transaction may still be valid):', confirmationError);
+        // Still continue - confirmation timeout doesn't mean failure
+      }
       
       await this.transition('completed', { progress: 100 });
       
@@ -315,7 +334,9 @@ export class WithdrawFlowManager extends EventEmitter {
   private async validateInputs(params: WithdrawParams): Promise<void> {
     console.log('✅ WithdrawFlowManager: Validating USDC withdrawal inputs...');
     
-    if (!params.amount || params.amount <= 0) {
+    // ✅ NEW: Support both BN and decimal amount validation
+    const hasValidAmount = params.amountLamports ? !params.amountLamports.isZero() : (params.amount && params.amount > 0);
+    if (!hasValidAmount) {
       throw new WithdrawFlowError('INVALID_AMOUNT', 'Invalid amount: must be greater than 0', 'Amount validation failed');
     }
     
@@ -327,44 +348,47 @@ export class WithdrawFlowManager extends EventEmitter {
       throw new WithdrawFlowError('SERVICE_UNAVAILABLE', 'Trading service not available. Please try again.', 'DriftService not available');
     }
     
-    // ✅ ENHANCED: Check balance with raw value precision and smart adjustment
+    // ✅ ENHANCED: Check balance with precise BN amounts
     try {
       const totalCollateral = await this.services.driftService.getTotalCollateral();
-      const balanceRaw = totalCollateral.toNumber(); // Raw units (6 decimals for USDC)
-      const balanceUsd = balanceRaw / 1e6; // Convert to decimal
       
-      // Amount is in USDC units - convert to raw for precise comparison
-      const requestedAmountRaw = Math.floor(params.amount * 1e6);
+      // ✅ NEW: Work with precise BN amounts throughout
+      let requestedAmountLamports: BN;
+      if (params.amountLamports) {
+        requestedAmountLamports = params.amountLamports;
+      } else if (params.amount) {
+        // Fallback to converting decimal amount to BN
+        requestedAmountLamports = usdcToLamports(params.amount.toString());
+      } else {
+        throw new WithdrawFlowError('INVALID_AMOUNT', 'No amount specified', 'Amount validation failed');
+      }
       
       console.log(`💰 WithdrawFlowManager: Balance check`, {
-        availableRaw: balanceRaw,
-        availableDecimal: balanceUsd.toFixed(6),
-        requestedRaw: requestedAmountRaw,
-        requestedDecimal: params.amount.toFixed(6)
+        availableLamports: totalCollateral.toString(),
+        availableDecimal: lamportsToUsdc(totalCollateral, 6),
+        requestedLamports: requestedAmountLamports.toString(),
+        requestedDecimal: lamportsToUsdc(requestedAmountLamports, 6)
       });
       
-      if (requestedAmountRaw > balanceRaw) {
-        // ✅ SMART: Auto-adjust to available balance if close enough (within 1%)
-        const difference = requestedAmountRaw - balanceRaw;
-        const differencePercentage = (difference / requestedAmountRaw) * 100;
+      if (requestedAmountLamports.gt(totalCollateral)) {
+        // ✅ SMART: Auto-adjust using precise BN math
+        const adjustmentResult = adjustWithdrawalAmount(requestedAmountLamports, totalCollateral);
         
-        if (differencePercentage <= 1 && balanceUsd >= 0.01) {
-          // Adjust to available balance minus small buffer
-          const adjustedRaw = Math.max(10000, balanceRaw - 1000); // Leave 0.001 USDC buffer
-          const adjustedAmount = adjustedRaw / 1e6;
-          
-          console.log(`⚠️ WithdrawFlowManager: Auto-adjusting withdrawal from ${params.amount.toFixed(6)} to ${adjustedAmount.toFixed(6)} USDC (${differencePercentage.toFixed(2)}% difference)`);
-          this.context.usdcWithdrawnAmount = adjustedAmount;
+        if (adjustmentResult.wasAdjusted) {
+          console.log(`⚠️ WithdrawFlowManager: Auto-adjusting withdrawal by ${adjustmentResult.adjustmentPercent.toFixed(2)}%`);
+          this.context.usdcWithdrawnAmountLamports = adjustmentResult.adjustedAmount;
+          this.context.usdcWithdrawnAmount = parseFloat(lamportsToUsdc(adjustmentResult.adjustedAmount));
         } else {
           throw new WithdrawFlowError(
             'INSUFFICIENT_BALANCE', 
-            `Insufficient USDC balance. Available: $${balanceUsd.toFixed(6)}, Required: $${params.amount.toFixed(6)}`,
+            `Insufficient USDC balance. Available: $${lamportsToUsdc(totalCollateral, 6)}, Required: $${lamportsToUsdc(requestedAmountLamports, 6)}`,
             'Balance check failed'
           );
         }
       } else {
-        // Store the original USDC amount for withdrawal
-        this.context.usdcWithdrawnAmount = params.amount;
+        // Store the original amounts for withdrawal
+        this.context.usdcWithdrawnAmountLamports = requestedAmountLamports;
+        this.context.usdcWithdrawnAmount = parseFloat(lamportsToUsdc(requestedAmountLamports));
       }
       
     } catch (error) {
@@ -385,12 +409,19 @@ export class WithdrawFlowManager extends EventEmitter {
     const withdrawalOperationStartTime = performance.now();
     console.log('💸 WithdrawFlowManager: Executing USDC withdrawal from Perps...');
     
-    const withdrawAmount = this.context.usdcWithdrawnAmount!;
+    // ✅ NEW: Use precise BN amount for withdrawal
+    const withdrawAmountLamports = this.context.usdcWithdrawnAmountLamports!;
+    const withdrawAmount = this.context.usdcWithdrawnAmount!; // Keep for return value compatibility
+    
+    console.log('💸 WithdrawFlowManager: Withdrawal amounts:', {
+      lamports: withdrawAmountLamports.toString(),
+      decimal: withdrawAmount
+    });
     
     try {
       const driftWithdrawStartTime = performance.now();
       const signature = await this.withTimeout(
-        () => this.services.driftService.withdraw(withdrawAmount, 0, false, { useJitoBundle: true }),
+        () => this.services.driftService.withdraw(withdrawAmountLamports, 0, false, { useJitoBundle: true }),
         WithdrawFlowManager.TIMEOUTS.WITHDRAWAL,
         'USDC withdrawal'
       );
@@ -588,6 +619,57 @@ export class WithdrawFlowManager extends EventEmitter {
     
     console.log('='.repeat(60));
     console.log('📊 [TIMING SUMMARY] End\n');
+  }
+  
+  /**
+   * Wait for transaction confirmation (synchronous, blocks UI until confirmed)
+   */
+  private async waitForConfirmation(transactionSignature: string): Promise<void> {
+    try {
+      console.log('⏳ WithdrawFlowManager: Waiting for transaction confirmation:', transactionSignature);
+      
+      // Wait for transaction confirmation with timeout
+      const connection = this.services.driftService.getConnection();
+      
+      // Set a reasonable timeout for confirmation (30 seconds)
+      const confirmationPromise = connection.confirmTransaction(transactionSignature, 'confirmed');
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Confirmation timeout')), 30000)
+      );
+      
+      await Promise.race([confirmationPromise, timeoutPromise]);
+      
+      console.log('✅ WithdrawFlowManager: Transaction confirmed successfully');
+      
+    } catch (error) {
+      console.warn('⚠️ WithdrawFlowManager: Transaction confirmation failed or timed out:', error);
+      throw error; // Re-throw to be handled by caller
+    }
+  }
+
+  /**
+   * Refresh balances after transaction confirmation
+   */
+  private async refreshBalancesAfterConfirmation(): Promise<void> {
+    try {
+      console.log('🔄 WithdrawFlowManager: Starting balance refresh after confirmation...');
+      
+      // Add a small delay to ensure blockchain state is fully updated
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      
+      // Import the Redux store and dispatch directly
+      const { store } = await import('@/shared/state/store');
+      const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
+      
+      // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
+      await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
+      
+      console.log('✅ WithdrawFlowManager: Balance refresh completed after confirmation');
+      
+    } catch (error) {
+      console.warn('⚠️ WithdrawFlowManager: Balance refresh failed:', error);
+      // Don't throw - balance refresh failure shouldn't fail the withdrawal
+    }
   }
   
   cleanup(): void {

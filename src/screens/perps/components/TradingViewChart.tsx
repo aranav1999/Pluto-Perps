@@ -1169,52 +1169,53 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     }), [changeSymbol, changeTimeframe, addOrderLine, removeOrderLine, updateOrderLine, addPositionLines, removePositionLines, clearAllOrderLines, testChartAPI]);
 
     return (
-        <View style={[styles.container, {height}]}>
-            {isLoading && (
-                <Animated.View style={[styles.loadingContainer, {opacity: loadingOpacity}]}>
-                    <ChartSkeleton width={screenWidth} height={height} />
-                </Animated.View>
-            )}
-            <View style={styles.webViewContainer}>
-                <WebView
-                    ref={webViewRef}
-                    source={{uri: webViewUrlRef.current}}
-                    style={styles.webView}
-                    onMessage={handleWebViewMessage}
-                    javaScriptEnabled={true}
-                    domStorageEnabled={true}
-                    startInLoadingState={false} // Prevent native loading indicator
-                    mixedContentMode="compatibility"
-                    allowsInlineMediaPlayback={true}
-                    mediaPlaybackRequiresUserAction={false}
-                    nestedScrollEnabled={true} // ✅ ENABLE: Allow nested scrolling for chart interaction
-                    bounces={false}
-                    scrollEnabled={false} // Disable webpage scrolling but allow chart interaction
-                    showsVerticalScrollIndicator={false}
-                    showsHorizontalScrollIndicator={false}
-                    cacheEnabled={false} // Disable caching
-                    onLoadStart={handleWebViewLoadStart}
-                    onLoadEnd={handleWebViewLoadEnd}
-                    onError={error => {
-                        console.error('TradingViewChart: WebView error:', error);
-                        setIsLoading(false);
-                        isWebViewLoadedRef.current = false;
-                        setIsChartReady(false);
-                        isDataLoadedRef.current = false;
-                    }}
-                    // iOS specific optimizations
-                    allowsBackForwardNavigationGestures={false}
-                    allowsLinkPreview={false}
-                    pagingEnabled={false}
-                    // Android specific optimizations
-                    androidLayerType="hardware"
-                    setSupportMultipleWindows={false}
-                    // Disable caching and preloading
-                    injectedJavaScriptBeforeContentLoaded={`
+      <View style={[styles.container, {height}]}>
+        {isLoading && (
+          <Animated.View
+            style={[styles.loadingContainer, {opacity: loadingOpacity}]}>
+            <ChartSkeleton width={screenWidth} height={height} />
+          </Animated.View>
+        )}
+        <View style={styles.webViewContainer}>
+          <WebView
+            ref={webViewRef}
+            source={{uri: webViewUrlRef.current}}
+            style={styles.webView}
+            onMessage={handleWebViewMessage}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+            startInLoadingState={false} // Prevent native loading indicator
+            mixedContentMode="compatibility"
+            allowsInlineMediaPlayback={true}
+            mediaPlaybackRequiresUserAction={false}
+            nestedScrollEnabled={true} // ✅ ENABLE: Allow nested scrolling for chart interaction
+            bounces={false}
+            scrollEnabled={false} // Disable webpage scrolling but allow chart interaction
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            cacheEnabled={false} // Disable caching
+            onLoadStart={handleWebViewLoadStart}
+            onLoadEnd={handleWebViewLoadEnd}
+            onError={error => {
+              console.error('TradingViewChart: WebView error:', error);
+              setIsLoading(false);
+              isWebViewLoadedRef.current = false;
+              setIsChartReady(false);
+              isDataLoadedRef.current = false;
+            }}
+            // iOS specific optimizations
+            allowsBackForwardNavigationGestures={false}
+            allowsLinkPreview={false}
+            pagingEnabled={false}
+            // Android specific optimizations
+            androidLayerType="hardware"
+            setSupportMultipleWindows={false}
+            // Disable caching and preloading
+            injectedJavaScriptBeforeContentLoaded={`
                         window.isReactNativeWebView = true;
                         // Set background color immediately to prevent white flash
-                        document.documentElement.style.backgroundColor = '#0c101a';
-                        document.body.style.backgroundColor = '#0c101a';
+                        document.documentElement.style.backgroundColor = 'rgba(7, 11, 20, 1)';
+                        document.body.style.backgroundColor = 'rgba(7, 11, 20, 1)';
                         
                         // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
                         document.addEventListener('DOMContentLoaded', function() {
@@ -1223,9 +1224,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                             document.documentElement.style.touchAction = 'auto';
                         });
                     `}
-                />
-            </View>
+          />
         </View>
+      </View>
     );
 });
 

@@ -10,11 +10,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `pnpm ios` - Run on iOS simulator
 - `pnpm android` - Run on Android emulator
 - `pnpm lint` - Run ESLint for code quality checks
+- `pnpm docs:generate` - Generate TypeDoc documentation
+- `pnpm docs:convert` - Convert docs to Mintlify format
+- `pnpm check-env` - Check environment variables
 
 ### Server Commands (from `/server` directory)
 - `pnpm dev` - Start server in development mode with auto-reload
-- `pnpm build` - Build server for production
-- `pnpm start` - Start production server
+- `pnpm dev:tsx` - Start server with tsx loader
+- `pnpm dev:node` - Start server with ts-node/register
+- `pnpm build` - Build TypeScript to JavaScript
+- `pnpm start` - Start production server (from dist/)
+- `pnpm deploy` - Deploy to Google Cloud Platform
 
 ## Project Architecture
 
@@ -29,9 +35,9 @@ This is **Pluto Mobile Wallet** - a comprehensive Solana-based mobile wallet bui
 #### State Management
 - **Redux Toolkit** with persistence via `redux-persist`
 - Store located at `src/shared/state/store.ts`
-- Key state slices: auth, portfolio, transactions, tokenDetails, perpsPositions, walletCustomization
-- Persisted slices: auth, transaction, walletCustomization
-- Non-persisted (ephemeral): portfolio, notifications, tokenDetails, profile data
+- Key state slices: auth, portfolio, transaction, tokenDetails, perpsPositions, walletCustomization, notification, profile, transactionHistory, launchedTokens, searchTokens, driftService, atomicTransactions
+- Persisted slices: auth, transaction, portfolioHiddenTokens, walletCustomization
+- Non-persisted (ephemeral): portfolio, notification, tokenDetails, profile, transactionHistory, launchedTokens, searchTokens, perpsPositions, driftService, atomicTransactions
 
 #### Navigation Structure
 - **React Navigation v6** with stack-based navigation
@@ -43,13 +49,10 @@ This is **Pluto Mobile Wallet** - a comprehensive Solana-based mobile wallet bui
 Key feature modules in `src/modules/`:
 - `wallet-providers/` - Multi-wallet support (Privy, Dynamic, Turnkey, Mobile Wallet Adapter)
 - `swap/` - Token swapping via Jupiter and PumpSwap
-- `pump-fun/` - Pump.fun ecosystem integration
-- `raydium/` - Raydium DEX integration
-- `meteora/` - Meteora protocol integration
-- `token-mill/` - Custom token creation with bonding curves
-- `moonpay/` - Fiat on/off-ramps
-- `nft/` - NFT display and management
 - `data-module/` - On-chain data fetching and management
+- `moonpay/` - Fiat on/off-ramps
+- `referral/` - Referral system functionality
+- `sendshot/` - Sendshot integration
 
 #### Core Services (`src/shared/services/`)
 - `driftService.ts` - Perpetuals trading via Drift Protocol
@@ -66,10 +69,13 @@ Key feature modules in `src/modules/`:
 - **Social Features** - User profiles, referral system
 - **Storage** - IPFS via Pinata, Google Cloud Storage
 - **Wallet Management** - Turnkey API integration
+- **Notification System** - Push notifications via Expo
+- **Position Tracking** - Drift perpetuals position management
 
 #### Database
 - **PostgreSQL** with migrations in `server/src/db/`
-- Key entities: users, tokens, referrals, notifications
+- **Supabase** integration for additional storage
+- Key entities: users, tokens, referrals, notifications, position history
 
 ## Key Dependencies & Integrations
 
@@ -108,7 +114,7 @@ Critical env vars for mobile app (`.env.local`):
 - `OPENAI_API_KEY` - AI chat features
 
 ## Testing
-No comprehensive test suite currently exists. The project includes a basic test file (`test-usd-conversion.js`) but no formal testing framework is configured.
+No comprehensive test suite currently exists. Jest is configured as a dependency but no formal testing framework is actively used.
 
 ## Common Development Patterns
 
@@ -127,3 +133,20 @@ Services are initialized in `App.tsx` with proper cleanup handling. Background s
 - Use `CustomToast` component for user-facing messages
 - Transaction errors are handled via `TransactionNotification`
 - Development mode provides enhanced error visibility
+
+## Key Configuration Files
+
+### App Configuration
+- `app.json` - Expo app configuration with deep linking, notifications, and platform-specific settings
+- `eas.json` - Expo Application Services build configuration
+- `metro.config.js` - Metro bundler configuration for React Native
+- `babel.config.js` - Babel transpilation configuration
+
+### TypeScript Configuration
+- Root `tsconfig.json` - Main TypeScript configuration
+- `server/tsconfig.json` - Server-specific TypeScript settings
+
+### Package Management
+- Root `package.json` - Mobile app dependencies and scripts
+- `server/package.json` - Backend server dependencies and scripts
+- `pnpm-lock.yaml` - Lock file for consistent dependency versions across environments

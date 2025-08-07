@@ -113,12 +113,13 @@ export const useWithdrawFlow = () => {
       dispatch(clearWithdrawFlowState());
     });
     
-    // ✅ ADDED: Handle balance refresh requests
+    // ✅ ENHANCED: Handle balance refresh requests with comprehensive refresh (same as deposit flow)
     manager.on('balanceRefreshRequested', async (data) => {
-      console.log('🔄 WithdrawFlow: Balance refresh requested', data);
+      console.log('🔄 WithdrawFlow: Comprehensive balance refresh requested', data);
       try {
-        await dispatch(refreshPerpBalance(data.walletAddress));
-        console.log('✅ WithdrawFlow: Balance refresh completed');
+        // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances (same as deposit)
+        await dispatch(refreshAllBalancesAfterPerpOperation(data.walletAddress));
+        console.log('✅ WithdrawFlow: Comprehensive balance refresh completed (spot + perp)');
       } catch (error) {
         console.warn('⚠️ WithdrawFlow: Balance refresh failed:', error);
       }

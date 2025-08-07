@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useNavigation, CommonActions } from '@react-navigation/native';
 import { useDispatch } from 'react-redux';
+import BN from 'bn.js';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
@@ -20,6 +21,15 @@ import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
+import { 
+  usdcToLamports, 
+  lamportsToUsdc, 
+  formatBNForDisplay, 
+  parseUserInputToLamports,
+  canWithdraw,
+  adjustWithdrawalAmount,
+  getMaxWithdrawable
+} from '@/shared/utils/precisionMath';
 
 // ✅ NEW: Dynamic buffer calculation helpers
 const getTokenVolatility = (tokenSymbol: string): number => {
@@ -67,9 +77,10 @@ const calculateDynamicBufferPercent = (
 interface WithdrawModalProps {
   visible: boolean;
   onClose: () => void;
-  onWithdraw: (amount: string) => Promise<boolean>;
+  onWithdraw: (amountLamports: BN) => Promise<boolean>; // ✅ UPDATED: Now expects BN lamports
   isProcessingWithdraw: boolean;
-  balance: number;
+  balance: number; // Still keep for display compatibility
+  balanceRaw?: string; // ✅ NEW: Raw BN as string for precise calculations
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription?: string | null;
   clearWithdrawState?: () => void;
@@ -143,12 +154,17 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   onWithdraw,
   isProcessingWithdraw,
   balance,
+  balanceRaw = '0', // ✅ NEW: Default to '0' if not provided
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription,
   clearWithdrawState,
 }) => {
   const dispatch = useDispatch();
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  
+  // ✅ NEW: Track precise BN amount internally
+  const [withdrawAmountBN, setWithdrawAmountBN] = useState<BN>(new BN(0));
+  const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -197,6 +213,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       operationInProgressRef.current = false;
       hideToast();
       setWithdrawAmount('');
+      setWithdrawAmountBN(new BN(0)); // ✅ NEW: Reset BN amount
+      setAmountValidationError(null); // ✅ NEW: Clear validation errors
       // Reset original balance reference and withdrawal tracking when modal closes
       originalBalanceRef.current = balance;
       hasStartedWithdrawalRef.current = false;
@@ -381,42 +399,61 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     (key: string) => {
       if (operationInProgressRef.current) return; // Prevent input during operation
 
+      let newAmount = '';
       if (key === 'backspace') {
-        setWithdrawAmount(prev => prev.slice(0, -1));
+        newAmount = withdrawAmount.slice(0, -1);
       } else if (key === '.') {
-        setWithdrawAmount(prev => prev.includes('.') ? prev : prev + key);
+        newAmount = withdrawAmount.includes('.') ? withdrawAmount : withdrawAmount + key;
       } else {
-        setWithdrawAmount(prev => {
-          // If current value is '0' and user types a non-decimal digit, replace it
-          if (prev === '0' && key !== '.') {
-            return key;
-          }
+        // If current value is '0' and user types a non-decimal digit, replace it
+        if (withdrawAmount === '0' && key !== '.') {
+          newAmount = key;
+        } else {
           // For all other cases, just append
-          return prev + key;
-        });
+          newAmount = withdrawAmount + key;
+        }
       }
+      
+      // ✅ NEW: Update both string and BN amounts with validation
+      const { lamports, isValid, error } = parseUserInputToLamports(newAmount);
+      setWithdrawAmount(newAmount);
+      setWithdrawAmountBN(lamports);
+      setAmountValidationError(isValid ? null : error || null);
     },
-    [],
+    [withdrawAmount],
   );
 
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
     
-    // For USDC withdrawals, max is simply the available balance
-    setWithdrawAmount(balance.toString());
+    // ✅ NEW: Use precise BN balance for max calculation
+    const balanceBN = new BN(balanceRaw);
+    const maxWithdrawableBN = getMaxWithdrawable(balanceBN, 1000); // Leave 0.001 USDC buffer
+    const maxAmountStr = lamportsToUsdc(maxWithdrawableBN);
+    
+    setWithdrawAmount(maxAmountStr);
+    setWithdrawAmountBN(maxWithdrawableBN);
+    setAmountValidationError(null);
   };
 
   const handlePercentageAmount = (percentage: number) => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
     
-    // For USDC withdrawals, percentage amount is simply the percentage of USDC balance
-    const percentageOfBalance = balance * percentage;
-    setWithdrawAmount(percentageOfBalance.toString());
+    // ✅ NEW: Use precise BN balance for percentage calculation
+    const balanceBN = new BN(balanceRaw);
+    const percentageBN = balanceBN.mul(new BN(Math.floor(percentage * 10000))).div(new BN(10000)); // Precise percentage
+    const percentageAmountStr = lamportsToUsdc(percentageBN);
+    
+    setWithdrawAmount(percentageAmountStr);
+    setWithdrawAmountBN(percentageBN);
+    setAmountValidationError(null);
   };
 
   const handleClearAmount = () => {
     if (operationInProgressRef.current) return;
     setWithdrawAmount('');
+    setWithdrawAmountBN(new BN(0)); // ✅ NEW: Clear BN amount
+    setAmountValidationError(null); // ✅ NEW: Clear validation errors
   };
 
   const navigation = useNavigation();
@@ -431,20 +468,27 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       return; // Prevent multiple simultaneous withdrawals
     }
 
-    // Validate amount before starting
-    const amount = parseFloat(withdrawAmount);
-    if (isNaN(amount) || amount <= 0) {
-      console.log('❌ Validation failed: Invalid amount');
+    // ✅ NEW: Validate BN amount and check for validation errors
+    if (amountValidationError) {
+      console.log('❌ Validation failed: Invalid amount format:', amountValidationError);
+      showToast(amountValidationError, true, false, false);
+      return;
+    }
+
+    if (withdrawAmountBN.isZero()) {
+      console.log('❌ Validation failed: Amount is zero');
       showToast('Please enter a valid amount', true, false, false);
       return;
     }
 
-    // Check if amount exceeds balance
-    const usdEquivalent = getUsdValue(withdrawAmount);
-    if (usdEquivalent > balance) {
+    // ✅ NEW: Check if amount exceeds balance using precise BN comparison
+    const balanceBN = new BN(balanceRaw);
+    if (!canWithdraw(withdrawAmountBN, balanceBN, 1000)) {
       console.log('❌ Validation failed: Amount exceeds balance', {
-        usdEquivalent,
-        balance,
+        requestedLamports: withdrawAmountBN.toString(),
+        availableLamports: balanceBN.toString(),
+        requestedUSD: lamportsToUsdc(withdrawAmountBN),
+        availableUSD: lamportsToUsdc(balanceBN),
       });
       showToast('Amount exceeds available balance', true, false, false);
       return;
@@ -503,10 +547,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       // ✅ ENHANCED: Wrap the withdraw call with additional error handling
       let success: boolean = false;
       try {
-        // Pass USDC amount for withdrawal flow
-        success = await onWithdraw(
-          usdEquivalent.toString()
-        );
+        // ✅ NEW: Pass precise BN lamports amount for withdrawal flow
+        success = await onWithdraw(withdrawAmountBN);
         console.log('📤 onWithdraw completed with success value:', success);
       } catch (withdrawError) {
         console.error('❌ onWithdraw threw an error:', withdrawError);
@@ -632,9 +674,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     onClose();
   };
 
-  // Updated validation logic to check USDC equivalent
-  const withdrawAmountNum = parseFloat(withdrawAmount) || 0;
-  const usdEquivalent = getUsdValue(withdrawAmount);
+  // ✅ NEW: Updated validation logic using precise BN amounts
+  const balanceBN = new BN(balanceRaw);
+  const originalBalanceBN = new BN(balanceRaw); // Could be enhanced to track original balance in BN format
 
   // Don't show insufficient balance errors when withdrawal is processing OR has ever started
   const isWithdrawInProgress =
@@ -643,20 +685,19 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     operationInProgressRef.current ||
     hasStartedWithdrawalRef.current;
 
-  // Use original balance during processing to prevent validation issues when balance updates mid-withdrawal
-  const balanceForValidation = isWithdrawInProgress
-    ? originalBalanceRef.current
-    : balance;
+  // Use precise BN comparison for validation
+  const balanceForValidationBN = isWithdrawInProgress ? originalBalanceBN : balanceBN;
 
   // Consider valid during processing to show the processing button instead of error button
   const isValidAmount =
-    (withdrawAmountNum > 0 &&
-      usdEquivalent <= balanceForValidation &&
-      usdEquivalent > 0) ||
+    (!withdrawAmountBN.isZero() &&
+      !amountValidationError &&
+      canWithdraw(withdrawAmountBN, balanceForValidationBN, 1000)) ||
     isWithdrawInProgress;
+    
   const exceedsBalance =
-    withdrawAmountNum > 0 &&
-    usdEquivalent > balanceForValidation &&
+    !withdrawAmountBN.isZero() &&
+    !canWithdraw(withdrawAmountBN, balanceForValidationBN, 1000) &&
     !isWithdrawInProgress;
 
   // For USDC withdrawals, no price loading needed
@@ -699,12 +740,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <Text
                 style={[
                   styles.usdConversionText,
-                  // Use the enhanced isWithdrawInProgress logic for consistent styling
-                  withdrawAmountNum > 0 &&
-                  usdEquivalent > balanceForValidation &&
-                  !isWithdrawInProgress && { color: COLORS.errorRed },
+                  // ✅ NEW: Use BN-based validation for consistent styling
+                  exceedsBalance && { color: COLORS.errorRed },
                 ]}>
-                {calculateUsdValue(withdrawAmount)}
+                ${!withdrawAmountBN.isZero() ? lamportsToUsdc(withdrawAmountBN, 2) : '0.00'}
               </Text>
             </View>
 
@@ -849,11 +888,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   <Text style={styles.minimumButtonText}>
                     {isWithdrawInProgress || withdrawStateDescription
                       ? withdrawStateDescription || 'Processing Withdrawal...'
-                      : withdrawAmountNum === 0
+                      : withdrawAmountBN.isZero()
                         ? 'Enter Amount'
                         : exceedsBalance
                           ? 'Insufficient Balance'
-                          : 'Enter Amount'}
+                          : amountValidationError || 'Enter Amount'}
                   </Text>
                 </TouchableOpacity>
               )}

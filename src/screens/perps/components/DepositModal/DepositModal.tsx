@@ -8,6 +8,7 @@ import {
   Image,
 } from 'react-native';
 import { useNavigation, CommonActions } from '@react-navigation/native';
+import BN from 'bn.js';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
@@ -19,6 +20,15 @@ import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { 
+  usdcToLamports, 
+  lamportsToUsdc, 
+  formatBNForDisplay, 
+  parseUserInputToLamports,
+  parseUserInputToTokenBaseUnits,
+  toTokenBaseUnits,
+  fromTokenBaseUnits
+} from '@/shared/utils/precisionMath';
 
 import { PublicKey } from '@solana/web3.js';
 
@@ -26,7 +36,7 @@ interface DepositModalProps {
   visible: boolean;
   onClose: () => void;
   hasUserAccount: boolean;
-  onDeposit: (amount: string, token: TokenInfo) => Promise<boolean>;
+  onDeposit: (amount: string | BN, token: TokenInfo) => Promise<boolean>; // ✅ NEW: Support both string and BN
   isProcessingDeposit: boolean;
   depositStateDescription?: string | null;
   clearDepositState?: () => void;
@@ -106,6 +116,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
   tokenPrices,
 }) => {
   const [depositAmount, setDepositAmount] = useState('');
+  
+  // ✅ NEW: Track precise BN amount for USDC and other tokens
+  const [depositAmountBN, setDepositAmountBN] = useState<BN>(new BN(0));
+  const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
 
   // Toast state
   const [toastVisible, setToastVisible] = useState(false);
@@ -139,6 +153,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
     if (!visible) {
       hideToast();
       setDepositAmount('');
+      setDepositAmountBN(new BN(0)); // ✅ NEW: Reset BN amount
+      setAmountValidationError(null); // ✅ NEW: Clear validation errors
     } else {
       // Reset mounted ref when modal opens
       isMountedRef.current = true;
@@ -181,25 +197,37 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const handleKeypadPress = useCallback((key: string) => {
     if (isProcessingDeposit) return; // Prevent input during operation
 
+    let newAmount = '';
     if (key === 'backspace') {
-      setDepositAmount(prev => prev.slice(0, -1));
+      newAmount = depositAmount.slice(0, -1);
     } else if (key === '.') {
-      setDepositAmount(prev => prev.includes('.') ? prev : prev + key);
+      newAmount = depositAmount.includes('.') ? depositAmount : depositAmount + key;
     } else {
-      setDepositAmount(prev => {
-        // If current value is '0' and user types a non-decimal digit, replace it
-        if (prev === '0' && key !== '.') {
-          return key;
-        }
+      // If current value is '0' and user types a non-decimal digit, replace it
+      if (depositAmount === '0' && key !== '.') {
+        newAmount = key;
+      } else {
         // For all other cases, just append
-        return prev + key;
-      });
+        newAmount = depositAmount + key;
+      }
     }
-  }, []);
+    
+    // ✅ NEW: Update both string and BN amounts with validation
+    const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(newAmount, selectedToken.decimals);
+    setDepositAmount(newAmount);
+    setDepositAmountBN(baseUnits);
+    setAmountValidationError(isValid ? null : error || null);
+  }, [depositAmount, selectedToken.decimals]);
 
   const handleMinimumAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
-    setDepositAmount('15');
+    
+    // ✅ NEW: Set both string and BN amounts for $15 minimum
+    const minAmountStr = '15';
+    const { baseUnits } = parseUserInputToTokenBaseUnits(minAmountStr, selectedToken.decimals);
+    setDepositAmount(minAmountStr);
+    setDepositAmountBN(baseUnits);
+    setAmountValidationError(null);
   };
 
   // Function to format the deposit amount for better UI display
@@ -272,23 +300,30 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const handleMaxAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
 
-    // For deposits, we set the maximum available balance minus gas fee buffer
+    // ✅ NEW: For USDC, use full balance; for others, apply smart buffers
     const balance = getCurrentBalance();
     if (balance > 0) {
       let adjustedBalance = balance;
+      const isUSDC = selectedToken.symbol === 'USDC';
 
-      // ✅ FIXED: Smart fee buffer - only reserve when actually needed
       if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
-        // For SOL, leave 0.015 SOL buffer for transaction fees
+        // ✅ Only SOL needs buffer for transaction fees
         adjustedBalance = Math.max(0, balance - 0.015);
+        console.log('✅ SOL MAX: Applied 0.015 SOL buffer for gas fees');
       } else {
-        // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
-        const bufferAmount = Math.max(balance * 0.01, 0.001);
-        adjustedBalance = Math.max(0, balance - bufferAmount);
+        // ✅ NEW: All other tokens (USDC, SEND, etc.) use full balance without buffer
+        adjustedBalance = balance;
+        console.log('✅ Non-SOL token MAX: Using full balance without buffer:', {
+          token: selectedToken.symbol,
+          balance: balance
+        });
       }
 
       // Only proceed if we have a positive adjusted balance
       if (adjustedBalance > 0) {
+        // ✅ NEW: Set both string and BN amounts with precise conversion
+        const { baseUnits } = parseUserInputToTokenBaseUnits(adjustedBalance.toString(), selectedToken.decimals);
+        
         // Format the amount appropriately based on size
         let formattedAmount: string;
         if (adjustedBalance < 0.001) {
@@ -304,6 +339,17 @@ const DepositModal: React.FC<DepositModalProps> = ({
         }
 
         setDepositAmount(formattedAmount);
+        setDepositAmountBN(baseUnits);
+        setAmountValidationError(null);
+        
+        console.log('✅ MAX button set amount:', {
+          token: selectedToken.symbol,
+          isUSDC,
+          originalBalance: balance,
+          adjustedBalance: adjustedBalance,
+          formattedAmount: formattedAmount,
+          bnAmount: baseUnits.toString()
+        });
       }
     }
   };
@@ -313,20 +359,23 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     const balance = getCurrentBalance();
     let adjustedBalance = balance;
+    const isUSDC = selectedToken.symbol === 'USDC';
 
-    // Leave a buffer for gas fees (same logic as MAX button)
+    // ✅ NEW: Only SOL needs buffer; all other tokens use full balance (same logic as MAX button)
     if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
-      // For SOL, leave 0.01 SOL buffer for transaction fees
-      adjustedBalance = Math.max(0, balance - 0.01);
+      // Only SOL needs buffer for transaction fees
+      adjustedBalance = Math.max(0, balance - 0.015);
     } else {
-      // For other tokens, leave a small percentage buffer (1%) or minimum 0.001 of the token
-      const bufferAmount = Math.max(balance * 0.01, 0.001);
-      adjustedBalance = Math.max(0, balance - bufferAmount);
+      // All other tokens (USDC, SEND, etc.) use full balance without buffer
+      adjustedBalance = balance;
     }
 
     const percentageAmount = adjustedBalance * percentage;
 
     if (percentageAmount > 0) {
+      // ✅ NEW: Set both string and BN amounts with precise conversion
+      const { baseUnits } = parseUserInputToTokenBaseUnits(percentageAmount.toString(), selectedToken.decimals);
+      
       // Format the amount appropriately based on size
       let formattedAmount: string;
       if (percentageAmount < 0.001) {
@@ -342,12 +391,16 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }
 
       setDepositAmount(formattedAmount);
+      setDepositAmountBN(baseUnits);
+      setAmountValidationError(null);
     }
   };
 
   const handleClearAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
     setDepositAmount('');
+    setDepositAmountBN(new BN(0)); // ✅ NEW: Also clear BN amount
+    setAmountValidationError(null); // ✅ NEW: Clear validation errors
   };
 
   // Fetch token price if not available in tokenPrices prop
@@ -428,11 +481,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
     return 15;
   };
 
-  // Check if user has sufficient balance for the deposit amount
+  // ✅ NEW: Check if user has sufficient balance using precise BN comparison
   const hasSufficientBalance = () => {
-    const amount = parseFloat(depositAmount) || 0;
-    const balance = parseFloat(walletBalances[selectedToken.symbol]?.balance || '0');
-    return amount <= balance;
+    if (depositAmountBN.isZero()) return true;
+    
+    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
+    const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(balanceStr, selectedToken.decimals);
+    
+    return depositAmountBN.lte(balanceBN);
   };
 
   // Get the current wallet balance for selected token
@@ -456,10 +512,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
       return; // Prevent multiple simultaneous deposits
     }
 
-    // Validate amount before starting
-    const amount = parseFloat(depositAmount);
-    if (isNaN(amount) || amount <= 0) {
-      console.log('❌ Validation failed: Invalid amount');
+    // ✅ NEW: Enhanced validation using BN amounts
+    if (amountValidationError) {
+      console.log('❌ Validation failed: Invalid amount format:', amountValidationError);
+      showToast(amountValidationError, true, false, false);
+      return;
+    }
+
+    if (depositAmountBN.isZero()) {
+      console.log('❌ Validation failed: Amount is zero');
       showToast('Please enter a valid amount', true, false, false);
       return;
     }
@@ -501,7 +562,19 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
       console.log('🔄 Calling onDeposit function...');
 
-      const success = await onDeposit(depositAmount, selectedToken);
+      // ✅ NEW: Pass BN amount for USDC, string amount for other tokens
+      const isUSDC = selectedToken.symbol === 'USDC';
+      const amountToPass = isUSDC ? depositAmountBN : depositAmount;
+      
+      console.log('💰 Deposit details:', {
+        token: selectedToken.symbol,
+        isUSDC,
+        stringAmount: depositAmount,
+        bnAmount: depositAmountBN.toString(),
+        passingBN: isUSDC
+      });
+
+      const success = await onDeposit(amountToPass, selectedToken);
       console.log('📤 onDeposit completed with success value:', success);
 
       if (!isMountedRef.current) {

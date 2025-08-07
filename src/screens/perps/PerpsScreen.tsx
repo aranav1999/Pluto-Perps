@@ -17,8 +17,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
+import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { lamportsToUsdc } from '@/shared/utils/precisionMath';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -169,6 +171,7 @@ const PerpsScreen = () => {
   const { markets, isLoadingMarkets, selectedMarket, tokenAddresses, tokenImages, handleSelectMarket } = usePerpsData();
   const {
     perpBalance: balance,
+    perpBalanceRaw: balanceRaw, // ✅ NEW: Get raw BN balance
     perpBalanceLoading: isLoadingBalance,
     hasPerpUserAccount: hasUserAccount,
     isProcessingDeposit,
@@ -1170,16 +1173,33 @@ const PerpsScreen = () => {
         visible={isDepositModalVisible}
         onClose={handleCloseDepositModal}
         hasUserAccount={hasUserAccount}
-        onDeposit={async (amount: string, token: TokenInfo) => {
-          console.log('🎯 PerpsScreen onDeposit called with:', { amount, token: token.symbol });
+        onDeposit={async (amount: string | BN, token: TokenInfo) => {
+          console.log('🎯 PerpsScreen onDeposit called with:', { 
+            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount, 
+            token: token.symbol 
+          });
 
-          const numericAmount = parseFloat(amount);
-          if (isNaN(numericAmount)) {
-            console.error('❌ Invalid amount entered:', amount);
-            throw new Error('Invalid amount entered.');
+          // ✅ NEW: Handle both BN and string amounts
+          let numericAmount: number;
+          
+          if (BN.isBN(amount)) {
+            // For USDC: Convert BN lamports to decimal amount for handleDriftDeposit
+            numericAmount = parseFloat(lamportsToUsdc(amount));
+            console.log('✅ BN amount converted to decimal:', {
+              lamports: amount.toString(),
+              decimal: numericAmount,
+              token: token.symbol
+            });
+          } else {
+            // For other tokens: Parse string amount
+            numericAmount = parseFloat(amount);
+            if (isNaN(numericAmount)) {
+              console.error('❌ Invalid string amount entered:', amount);
+              throw new Error('Invalid amount entered.');
+            }
+            console.log('✅ String amount validated:', numericAmount);
           }
 
-          console.log('✅ Amount validation passed:', numericAmount);
           console.log('🔄 Calling handleDriftDeposit...');
 
           try {
@@ -1239,16 +1259,22 @@ const PerpsScreen = () => {
       <WithdrawModal
         visible={isWithdrawModalVisible}
         onClose={handleCloseWithdrawModal}
-        onWithdraw={async (amount: string) => {
-          console.log('🎯 PerpsScreen onWithdraw called with USDC amount:', amount);
+        onWithdraw={async (amountLamports: BN) => {
+          console.log('🎯 PerpsScreen onWithdraw called with precise lamports amount:', amountLamports.toString());
+          
+          // Convert to decimal for display and logging
+          const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
+          console.log('📊 Equivalent USDC amount:', decimalAmount);
 
-          const numericAmount = parseFloat(amount);
-          if (isNaN(numericAmount)) {
-            console.error('❌ Invalid amount entered:', amount);
+          if (amountLamports.isZero()) {
+            console.error('❌ Invalid amount: zero lamports');
             throw new Error('Invalid amount entered.');
           }
 
-          console.log('✅ Amount validation passed:', numericAmount);
+          console.log('✅ Amount validation passed:', {
+            lamports: amountLamports.toString(),
+            usdcDecimal: decimalAmount
+          });
           console.log('🔄 Calling handleWithdraw for USDC...');
 
           try {
@@ -1260,7 +1286,8 @@ const PerpsScreen = () => {
               decimals: 6,
               logoURI: ''
             };
-            const result = await handleWithdraw(numericAmount, usdcToken);
+            // ✅ NEW: Pass precise BN amount to handleWithdraw
+            const result = await handleWithdraw(amountLamports, usdcToken);
             console.log('📤 handleWithdraw completed with result:', result);
             console.log('🎉 PerpsScreen USDC withdrawal returning:', result);
             return result;
@@ -1277,6 +1304,7 @@ const PerpsScreen = () => {
         }}
         isProcessingWithdraw={isProcessingWithdraw}
         balance={balance}
+        balanceRaw={balanceRaw} // ✅ NEW: Pass raw BN balance for precise calculations
         // ✅ NEW: Enhanced withdrawal flow state
         withdrawStateDescription={withdrawStateDescription}
         clearWithdrawState={clearWithdrawState}

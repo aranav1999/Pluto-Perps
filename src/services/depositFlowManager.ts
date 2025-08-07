@@ -7,6 +7,8 @@ import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
 import { store } from '@/shared/state/store';
 import { selectHasUserAccountByWallet } from '@/shared/state/perpsPositions';
+import BN from 'bn.js';
+import { lamportsToUsdc, usdcToLamports, toTokenBaseUnits, fromTokenBaseUnits } from '@/shared/utils/precisionMath';
 
 // DepositFlowManager Types
 export type DepositFlowState = 
@@ -16,6 +18,7 @@ export type DepositFlowState =
   | 'creating_account'
   | 'swapping'
   | 'depositing'
+  | 'confirming'  // ✅ NEW: Wait for blockchain confirmation
   | 'completed'
   | 'failed';
 
@@ -220,11 +223,23 @@ export class DepositFlowManager extends EventEmitter {
       // Log comprehensive timing summary
       this.logTimingSummary();
       
-      // ✅ ENHANCED: Handle background confirmation and balance refresh
-      console.log('🔄 DepositFlowManager: Starting background confirmation and balance refresh...');
-      this.handleBackgroundConfirmationAndRefresh(result.signature);
+      // ✅ NEW: Wait for transaction confirmation before showing success
+      console.log('⏳ DepositFlowManager: Waiting for transaction confirmation...');
+      await this.transition('confirming', { progress: 90 });
       
-      // ✅ FIXED: Only transition to completed after ALL operations are done
+      try {
+        await this.waitForConfirmation(result.signature);
+        console.log('✅ DepositFlowManager: Transaction confirmed, refreshing balances...');
+        
+        // Refresh balances after confirmation
+        await this.refreshBalancesAfterConfirmation();
+        
+      } catch (confirmationError) {
+        console.warn('⚠️ DepositFlowManager: Confirmation timeout, but proceeding (transaction may still be valid):', confirmationError);
+        // Still continue - confirmation timeout doesn't mean failure
+      }
+      
+      // ✅ FIXED: Only transition to completed after confirmation and refresh
       await this.transition('completed', { progress: 100 });
       
       return {
@@ -516,7 +531,19 @@ export class DepositFlowManager extends EventEmitter {
     const depositOperationStartTime = performance.now();
     console.log('💰 DepositFlowManager: Executing deposit transaction...');
     
-    let depositAmount = this.context.finalDepositAmount || this.context.amount!;
+    // ✅ NEW: For direct USDC deposits, use exact amount; for swapped tokens, use finalDepositAmount with buffer
+    const isDirectUSDC = this.context.token?.address === DepositFlowManager.USDC_ADDRESS;
+    let depositAmount: number;
+    
+    if (isDirectUSDC) {
+      // For direct USDC deposits: use exact amount (no buffer)
+      depositAmount = this.context.amount!;
+      console.log('✅ Direct USDC deposit: using exact amount without buffer:', depositAmount.toFixed(6));
+    } else {
+      // For swapped tokens: use finalDepositAmount (which includes buffer calculation)
+      depositAmount = this.context.finalDepositAmount || this.context.amount!;
+      console.log('✅ Swapped token deposit: using buffered amount:', depositAmount.toFixed(6));
+    }
     
     // Final validation
     if (depositAmount <= 0) {
@@ -545,16 +572,22 @@ export class DepositFlowManager extends EventEmitter {
         console.log(`💰 DepositFlowManager: Current USDC balance: ${currentBalance.toFixed(6)}, Attempting to deposit: ${depositAmount.toFixed(6)}`);
         
         if (currentBalance < depositAmount) {
-          // Adjust deposit amount to available balance with small buffer for fees
-          const adjustedAmount = Math.max(0.01, currentBalance - 0.001); // Leave 0.001 USDC buffer
-          
-          if (adjustedAmount >= 0.01) {
-            console.log(`⚠️ DepositFlowManager: Adjusting deposit amount from ${depositAmount.toFixed(6)} to ${adjustedAmount.toFixed(6)} USDC based on available balance`);
-            this.context.finalDepositAmount = adjustedAmount;
-            depositAmount = adjustedAmount; // Update local variable
-          } else {
+          if (isDirectUSDC) {
+            // ✅ NEW: For direct USDC, don't auto-adjust - throw error for exact amount precision
             throw new DepositFlowError('INSUFFICIENT_BALANCE', 
-              `Insufficient USDC balance. Available: ${currentBalance.toFixed(6)}, Required: ${depositAmount.toFixed(6)}`);
+              `Insufficient USDC balance for exact deposit. Available: ${currentBalance.toFixed(6)}, Required: ${depositAmount.toFixed(6)}`);
+          } else {
+            // For swapped tokens: still allow adjustment with buffer for fees
+            const adjustedAmount = Math.max(0.01, currentBalance - 0.001); // Leave 0.001 USDC buffer
+            
+            if (adjustedAmount >= 0.01) {
+              console.log(`⚠️ DepositFlowManager: Adjusting deposit amount from ${depositAmount.toFixed(6)} to ${adjustedAmount.toFixed(6)} USDC based on available balance`);
+              this.context.finalDepositAmount = adjustedAmount;
+              depositAmount = adjustedAmount; // Update local variable
+            } else {
+              throw new DepositFlowError('INSUFFICIENT_BALANCE', 
+                `Insufficient USDC balance. Available: ${currentBalance.toFixed(6)}, Required: ${depositAmount.toFixed(6)}`);
+            }
           }
         } else {
           console.log('✅ DepositFlowManager: Balance verification passed');
@@ -731,34 +764,40 @@ export class DepositFlowManager extends EventEmitter {
   }
   
   /**
-   * Handle transaction confirmation and balance refresh in background
-   * This runs completely separate from the UI flow
+   * Wait for transaction confirmation (synchronous, blocks UI until confirmed)
    */
-  private handleBackgroundConfirmationAndRefresh(transactionSignature: string): void {
-    // Run in background - don't await or block the UI
-    this.confirmAndRefreshInBackground(transactionSignature)
-      .catch(error => {
-        console.warn('⚠️ Background confirmation/refresh failed (non-critical):', error);
-      });
+  private async waitForConfirmation(transactionSignature: string): Promise<void> {
+    try {
+      console.log('⏳ DepositFlowManager: Waiting for transaction confirmation:', transactionSignature);
+      
+      // Wait for transaction confirmation with timeout
+      const connection = this.services.driftService.getConnection();
+      
+      // Set a reasonable timeout for confirmation (30 seconds)
+      const confirmationPromise = connection.confirmTransaction(transactionSignature, 'confirmed');
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Confirmation timeout')), 30000)
+      );
+      
+      await Promise.race([confirmationPromise, timeoutPromise]);
+      
+      console.log('✅ DepositFlowManager: Transaction confirmed successfully');
+      
+    } catch (error) {
+      console.warn('⚠️ DepositFlowManager: Transaction confirmation failed or timed out:', error);
+      throw error; // Re-throw to be handled by caller
+    }
   }
 
   /**
-   * Background process: Wait for confirmation then refresh balances
+   * Refresh balances after transaction confirmation
    */
-  private async confirmAndRefreshInBackground(transactionSignature: string): Promise<void> {
+  private async refreshBalancesAfterConfirmation(): Promise<void> {
     try {
-      console.log('🔄 [Background] Starting confirmation wait for deposit transaction:', transactionSignature);
-      
-      // Wait for transaction confirmation (this happens in background)
-      const connection = this.services.driftService.getConnection();
-      await connection.confirmTransaction(transactionSignature, 'confirmed');
-      
-      console.log('✅ [Background] Deposit transaction confirmed, waiting 1.5 seconds before balance refresh...');
+      console.log('🔄 DepositFlowManager: Starting balance refresh after confirmation...');
       
       // Add a small delay to ensure blockchain state is fully updated
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      console.log('🔄 [Background] Starting comprehensive balance refresh after confirmation and delay...');
+      await new Promise(resolve => setTimeout(resolve, 1000));
       
       // Import the Redux store and dispatch directly
       const { store } = await import('@/shared/state/store');
@@ -767,28 +806,11 @@ export class DepositFlowManager extends EventEmitter {
       // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
       await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
       
-      console.log('✅ [Background] Comprehensive balance refresh completed after deposit confirmation (spot + perp)');
+      console.log('✅ DepositFlowManager: Balance refresh completed after confirmation');
       
     } catch (error) {
-      console.warn('⚠️ [Background] Failed to confirm transaction or refresh balance:', error);
-      
-      // Fallback: Try balance refresh anyway after a delay
-      setTimeout(async () => {
-        try {
-          console.log('🔄 [Background] Fallback comprehensive balance refresh after confirmation timeout');
-          
-          // Import and dispatch fallback refresh
-          const { store } = await import('@/shared/state/store');
-          const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
-          
-          // ✅ ENHANCED: Use comprehensive refresh in fallback too
-          await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
-          
-          console.log('✅ [Background] Fallback comprehensive balance refresh completed (spot + perp)');
-        } catch (fallbackError) {
-          console.warn('⚠️ [Background] Fallback balance refresh also failed:', fallbackError);
-        }
-      }, 5000); // 5 second fallback delay
+      console.warn('⚠️ DepositFlowManager: Balance refresh failed:', error);
+      // Don't throw - balance refresh failure shouldn't fail the deposit
     }
   }
 

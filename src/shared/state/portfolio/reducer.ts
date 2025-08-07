@@ -78,9 +78,11 @@ export interface PortfolioState {
   
   // Perp balance data
   perpBalance: number;
+  perpBalanceRaw: string; // BN as string for precise lamports
   perpBalanceLoading: boolean;
   hasPerpUserAccount: boolean;
   freeCollateral: number;
+  freeCollateralRaw: string; // BN as string for precise lamports
   
   // Withdrawal flow state
   withdrawFlowState: WithdrawFlowState;
@@ -127,9 +129,11 @@ const initialState: PortfolioState = {
   birdeyeError: null,
   
   perpBalance: 0,
+  perpBalanceRaw: '0',
   perpBalanceLoading: false,
   hasPerpUserAccount: false,
   freeCollateral: 0,
+  freeCollateralRaw: '0',
   
   // Withdrawal flow initial state
   withdrawFlowState: 'idle',
@@ -572,7 +576,7 @@ const refreshPerpBalance = createAsyncThunk(
           driftService.getUnrealizedFundingPnl()
         ]);
 
-        // Convert from BN to number (assuming USDC with 6 decimals)
+        // Convert from BN to number (assuming USDC with 6 decimals) and preserve raw BN
         const totalCollateralUsd = totalCollateral.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
         const marginRequirementUsd = marginRequirement.toNumber() / 1e6;
@@ -582,11 +586,13 @@ const refreshPerpBalance = createAsyncThunk(
         // ✅ If we got balances successfully, account definitely exists
         console.log('✅ Direct balance fetch succeeded - account exists and has balances');
         
-        // Update Redux state with balance and freeCollateral
+        // Update Redux state with balance and freeCollateral, including raw BN values
         dispatch(setPerpBalance({ 
-          balance: totalCollateralUsd, 
+          balance: totalCollateralUsd,
+          balanceRaw: totalCollateral.toString(),
           hasUserAccount: true, 
-          freeCollateral: freeCollateralUsd 
+          freeCollateral: freeCollateralUsd,
+          freeCollateralRaw: freeCollateral.toString()
         }));
         
         console.log('✅ Perp balance fetched via direct strategy:', {
@@ -823,15 +829,21 @@ const portfolioSlice = createSlice({
       const oldTotalValue = state.totalPortfolioValue;
       state.totalPortfolioValue = spotWalletTotal + state.perpBalance;
     },
-    setPerpBalance: (state, action: PayloadAction<{ balance: number; hasUserAccount: boolean; freeCollateral?: number }>) => {
+    setPerpBalance: (state, action: PayloadAction<{ balance: number; balanceRaw?: string; hasUserAccount: boolean; freeCollateral?: number; freeCollateralRaw?: string }>) => {
       const oldPerpBalance = state.perpBalance;
       const oldTotalValue = state.totalPortfolioValue;
       const oldFreeCollateral = state.freeCollateral;
       
       state.perpBalance = action.payload.balance;
+      if (action.payload.balanceRaw !== undefined) {
+        state.perpBalanceRaw = action.payload.balanceRaw;
+      }
       state.hasPerpUserAccount = action.payload.hasUserAccount;
       if (action.payload.freeCollateral !== undefined) {
         state.freeCollateral = action.payload.freeCollateral;
+      }
+      if (action.payload.freeCollateralRaw !== undefined) {
+        state.freeCollateralRaw = action.payload.freeCollateralRaw;
       }
       
       // Always update computed values when perp balance changes
@@ -851,8 +863,10 @@ const portfolioSlice = createSlice({
     },
     clearPerpBalance: (state) => {
       state.perpBalance = 0;
+      state.perpBalanceRaw = '0';
       state.hasPerpUserAccount = false;
       state.freeCollateral = 0;
+      state.freeCollateralRaw = '0';
       portfolioSlice.caseReducers.updateComputedValues(state);
     },
     

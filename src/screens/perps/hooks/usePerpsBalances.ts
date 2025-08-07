@@ -3,6 +3,8 @@ import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import BN from 'bn.js';
+import { lamportsToUsdc } from '@/shared/utils/precisionMath';
 import { 
   selectIsDriftServiceReady,
   selectHasDriftUserAccount
@@ -186,11 +188,13 @@ export const usePerpsBalances = () => {
         const totalCollateralUsd = totalCollateralBN.toNumber() / 1e6;
         const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
 
-        // Update Redux state with both balance and freeCollateral
+        // Update Redux state with both balance and freeCollateral, including raw BN values
         dispatch(setPerpBalance({ 
-          balance: totalCollateralUsd, 
+          balance: totalCollateralUsd,
+          balanceRaw: totalCollateralBN.toString(),
           hasUserAccount: true,
-          freeCollateral: freeCollateralUsd 
+          freeCollateral: freeCollateralUsd,
+          freeCollateralRaw: freeCollateralBN.toString()
         }));
         
         console.log('✅ Balance refreshed:', { totalCollateralUsd, freeCollateralUsd });
@@ -198,9 +202,11 @@ export const usePerpsBalances = () => {
         // ✅ CONSERVATIVE: Update Redux state for no account ONLY if we're certain
         console.log('⚠️ No user account found - setting account status to false');
         dispatch(setPerpBalance({ 
-          balance: 0, 
+          balance: 0,
+          balanceRaw: '0',
           hasUserAccount: false,
-          freeCollateral: 0 
+          freeCollateral: 0,
+          freeCollateralRaw: '0'
         }));
         console.log('⚠️ No user account found');
       }
@@ -211,16 +217,20 @@ export const usePerpsBalances = () => {
       if (currentState) {
         console.log('⚠️ Error occurred, preserving existing account status:', currentState.hasPerpUserAccount);
         dispatch(setPerpBalance({ 
-          balance: currentState.perpBalance || 0, 
+          balance: currentState.perpBalance || 0,
+          balanceRaw: currentState.perpBalanceRaw || '0',
           hasUserAccount: currentState.hasPerpUserAccount || false,
-          freeCollateral: currentState.freeCollateral || 0
+          freeCollateral: currentState.freeCollateral || 0,
+          freeCollateralRaw: currentState.freeCollateralRaw || '0'
         }));
       } else {
         // Fallback if can't get current state
         dispatch(setPerpBalance({ 
-          balance: 0, 
+          balance: 0,
+          balanceRaw: '0',
           hasUserAccount: false,
-          freeCollateral: 0 
+          freeCollateral: 0,
+          freeCollateralRaw: '0'
         }));
       }
     } finally {
@@ -331,9 +341,14 @@ export const usePerpsBalances = () => {
     }
   }, [isDepositFlowReady, executeDepositFlow, walletAddress, analytics, perpBalance]);
   
-  // ✅ NEW: Enhanced handleWithdraw using WithdrawFlowManager
-  const handleWithdraw = useCallback(async (usdAmount: number, token?: TokenInfo): Promise<boolean> => {
-    console.log('🚀 Enhanced handleWithdraw called with USD amount:', usdAmount, 'target token:', token?.symbol);
+  // ✅ NEW: Enhanced handleWithdraw using precise BN amounts
+  const handleWithdraw = useCallback(async (amountLamports: BN, token?: TokenInfo): Promise<boolean> => {
+    const usdAmount = parseFloat(lamportsToUsdc(amountLamports));
+    console.log('🚀 Enhanced handleWithdraw called with precise amount:', {
+      lamports: amountLamports.toString(),
+      usdDecimal: usdAmount,
+      targetToken: token?.symbol
+    });
     
     // ✅ ANALYTICS: Track withdrawal execution time (re-render safe - only fires on button press)
     const withdrawStartTime = Date.now();
@@ -344,8 +359,8 @@ export const usePerpsBalances = () => {
       throw new Error('Wallet or trading service not available. Please ensure your wallet is connected and try again.');
     }
     
-    if (usdAmount <= 0) {
-      console.error('❌ Invalid amount:', usdAmount);
+    if (amountLamports.isZero()) {
+      console.error('❌ Invalid amount: zero lamports');
       throw new Error('Invalid amount: must be greater than 0');
     }
 
@@ -371,19 +386,18 @@ export const usePerpsBalances = () => {
     try {
       console.log('🚀 Executing withdrawal with WithdrawFlowManager...');
       
-      // Execute withdrawal using the new WithdrawFlowManager
+      // ✅ NEW: Execute withdrawal using precise BN amount
       const result = await executeWithdrawFlow({
-        amount: usdAmount,
-        targetToken,
+        amountLamports,
+        amount: usdAmount, // Keep for backward compatibility
         walletAddress
       });
       
       if (result.success) {
         console.log('✅ Enhanced withdrawal completed successfully!', {
           withdrawSignature: result.withdrawSignature,
-          swapSignature: result.swapSignature,
           finalAmount: result.finalAmount,
-          finalToken: result.finalToken?.symbol
+          finalAmountLamports: result.finalAmountLamports?.toString()
         });
         
         // ✅ ANALYTICS: Track successful withdrawal (re-render safe - only fires once per withdrawal)
@@ -399,25 +413,6 @@ export const usePerpsBalances = () => {
         return true;
       } else {
         console.error('❌ Enhanced withdrawal failed:', result.error);
-        
-        // Handle partial success gracefully
-        if (result.partialSuccess?.withdrawalCompleted) {
-          console.warn('⚠️ Partial success: Withdrawal completed but swap failed');
-          
-          // ✅ ANALYTICS: Track partial success as success (re-render safe - only fires once per withdrawal)
-          analytics.trackPerpsTradeAction({
-            action: 'withdraw',
-            market_symbol: 'FUNDING',
-            amount_usd: usdAmount,
-            success: true,
-            execution_time_ms: Date.now() - withdrawStartTime,
-            user_portfolio_value: perpBalance,
-            error_message: 'Partial success: withdrawal completed but swap failed',
-          });
-          
-          // Still return true since the core withdrawal succeeded
-          return true;
-        }
         
         // ✅ ANALYTICS: Track withdrawal failure (re-render safe - only fires once per error)
         analytics.trackPerpsTradeAction({
@@ -468,12 +463,14 @@ export const usePerpsBalances = () => {
   
   return {
     perpBalance,
+    perpBalanceRaw: portfolioState.perpBalanceRaw || '0', // ✅ NEW: Expose raw BN value
     perpBalanceLoading,
     hasPerpUserAccount,
     totalPortfolioValue: portfolioState.totalPortfolioValue || 0,
     refreshBalance,
     // Additional balance data from Redux state
     freeCollateral: freeCollateral,
+    freeCollateralRaw: portfolioState.freeCollateralRaw || '0', // ✅ NEW: Expose raw BN value
     marginRequirement: 0, // These can be added to Redux state later if needed
     unrealizedPnl: 0,
     unrealizedFundingPnl: 0,

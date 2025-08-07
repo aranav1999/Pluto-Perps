@@ -107,7 +107,11 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
     }
 
     // Custom height styles
-    const heightStyle = height ? { height, maxHeight: height, minHeight: height } : {};
+    const heightStyle = height ? { 
+        height: height as number, 
+        maxHeight: height as number, 
+        minHeight: height as number 
+    } : {};
 
     if (!visible) return null;
 
@@ -217,7 +221,7 @@ export const ErrorDrawer: React.FC<Omit<BaseDrawerProps, 'children'> & {
 }) => (
         <BaseDrawer {...props}>
             <View style={styles.errorContainer}>
-                <Icons.SwapIcon size={48} color={COLORS.errorRed} />
+                <Icons.SwapIcon width={48} height={48} color={COLORS.errorRed} />
                 <Text style={styles.errorText}>{error}</Text>
                 {onRetry && (
                     <TouchableOpacity
