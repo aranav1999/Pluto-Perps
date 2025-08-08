@@ -253,20 +253,19 @@ export default function AnimatedBackground({ disableShootingStars = false }: Ani
         <ImageBackground
           source={PlutoImage2}
           style={styles.backgroundImage}
-          imageStyle={styles.backgroundImageStyle}
-        >
+          imageStyle={styles.backgroundImageStyle}>
           <LinearGradient
             colors={[
               'transparent',
               'transparent',
-              'rgba(12, 16, 26, 0.1)',
-              'rgba(12, 16, 26, 0.25)',
-              'rgba(12, 16, 26, 0.45)',
-              'rgba(12, 16, 26, 0.65)',
-              'rgba(12, 16, 26, 0.8)',
-              'rgba(12, 16, 26, 0.92)',
-              COLORS.background,
-              COLORS.background
+              'rgba(0, 19, 29, 0.1)',
+              'rgba(0, 19, 29, 0.25)',
+              'rgba(0, 19, 29, 0.45)',
+              'rgba(0, 19, 29, 0.65)',
+              'rgba(0, 19, 29, 0.8)',
+              'rgba(0, 19, 29, 0.92)',
+              COLORS.backgroundHomeScreen,
+              COLORS.backgroundHomeScreen,
             ]}
             locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
             style={styles.gradientOverlay}
@@ -277,10 +276,10 @@ export default function AnimatedBackground({ disableShootingStars = false }: Ani
         <LinearGradient
           colors={[
             'transparent',
-            'rgba(12, 16, 26, 0.3)',
-            'rgba(12, 16, 26, 0.7)',
-            'rgba(12, 16, 26, 0.9)',
-            COLORS.background
+            'rgba(0, 19, 29, 0.3)',
+            'rgba(0, 19, 29, 0.7)',
+            'rgba(0, 19, 29, 0.9)',
+            COLORS.backgroundHomeScreen,
           ]}
           locations={[0, 0.3, 0.6, 0.85, 1]}
           style={styles.bottomFade}
@@ -288,88 +287,158 @@ export default function AnimatedBackground({ disableShootingStars = false }: Ani
       </View>
 
       {/* Twinkling Stars */}
-      <Animated.View style={[styles.star, styles.star2, {
-        opacity: star2Opacity,
-        transform: [{ scale: star2Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star2,
+          {
+            opacity: star2Opacity,
+            transform: [{scale: star2Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star3, {
-        opacity: star3Opacity,
-        transform: [{ scale: star3Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star3,
+          {
+            opacity: star3Opacity,
+            transform: [{scale: star3Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star4, {
-        opacity: star4Opacity,
-        transform: [{ scale: star4Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star4,
+          {
+            opacity: star4Opacity,
+            transform: [{scale: star4Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star5, {
-        opacity: star5Opacity,
-        transform: [{ scale: star5Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star5,
+          {
+            opacity: star5Opacity,
+            transform: [{scale: star5Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star6, {
-        opacity: star6Opacity,
-        transform: [{ scale: star6Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star6,
+          {
+            opacity: star6Opacity,
+            transform: [{scale: star6Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star7, {
-        opacity: star7Opacity,
-        transform: [{ scale: star7Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star7,
+          {
+            opacity: star7Opacity,
+            transform: [{scale: star7Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star8, {
-        opacity: star8Opacity,
-        transform: [{ scale: star8Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star8,
+          {
+            opacity: star8Opacity,
+            transform: [{scale: star8Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star9, {
-        opacity: star9Opacity,
-        transform: [{ scale: star9Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star9,
+          {
+            opacity: star9Opacity,
+            transform: [{scale: star9Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star10, {
-        opacity: star10Opacity,
-        transform: [{ scale: star10Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star10,
+          {
+            opacity: star10Opacity,
+            transform: [{scale: star10Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star11, {
-        opacity: star11Opacity,
-        transform: [{ scale: star11Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star11,
+          {
+            opacity: star11Opacity,
+            transform: [{scale: star11Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star12, {
-        opacity: star12Opacity,
-        transform: [{ scale: star12Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star12,
+          {
+            opacity: star12Opacity,
+            transform: [{scale: star12Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star13, {
-        opacity: star13Opacity,
-        transform: [{ scale: star13Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star13,
+          {
+            opacity: star13Opacity,
+            transform: [{scale: star13Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star14, {
-        opacity: star14Opacity,
-        transform: [{ scale: star14Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star14,
+          {
+            opacity: star14Opacity,
+            transform: [{scale: star14Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
-      <Animated.View style={[styles.star, styles.star15, {
-        opacity: star15Opacity,
-        transform: [{ scale: star15Glow }]
-      }]}>
+      <Animated.View
+        style={[
+          styles.star,
+          styles.star15,
+          {
+            opacity: star15Opacity,
+            transform: [{scale: star15Glow}],
+          },
+        ]}>
         <View style={styles.starDot} />
       </Animated.View>
 
@@ -393,9 +462,9 @@ export default function AnimatedBackground({ disableShootingStars = false }: Ani
                 {
                   opacity: segment.opacity,
                   transform: [
-                    { translateX: segment.x },
-                    { translateY: segment.y },
-                    { rotate: `${star.rotation}deg` },
+                    {translateX: segment.x},
+                    {translateY: segment.y},
+                    {rotate: `${star.rotation}deg`},
                   ],
                 },
               ]}

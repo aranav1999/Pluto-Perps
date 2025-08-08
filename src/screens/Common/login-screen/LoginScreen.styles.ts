@@ -7,13 +7,13 @@ const {width: SCREEN_WIDTH, height: SCREEN_HEIGHT} = Dimensions.get('window');
 const styles = StyleSheet.create({
   fullScreenContainer: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   container: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
     position: 'relative',
   },
   // Background styles - Show more of the bottom of background image
@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
     width: '75%',
     height: 56,
     borderRadius: 28,
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.bgBlueLight,
     marginVertical: 8,
     paddingHorizontal: 16,
     borderWidth: 1,

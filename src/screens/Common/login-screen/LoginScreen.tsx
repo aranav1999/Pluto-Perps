@@ -61,7 +61,7 @@ export default function LoginScreen() {
   useEffect(() => {
     const loadAppInfo = async () => {
       try {
-        // Platform-specific bundle ID detection
+        // imageatform-specific bundle ID detection
         let detectedBundleId = 'com.sendai.solanaappkit'; // Default fallback
 
         if (Platform.OS === 'ios') {
