@@ -494,9 +494,8 @@ export default function SwapScreen() {
                   style={styles.swapIcon}
                   onPress={handleSwapTokens}>
                   <Icons.SwapIcon
-                    width={24}
-                    height={24}
-                    style={{transform: [{rotate: '90deg'}]}}
+                    width={28}
+                    height={28}
                   />
                 </TouchableOpacity>
 

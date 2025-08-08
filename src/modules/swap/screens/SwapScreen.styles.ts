@@ -200,17 +200,10 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
-    borderWidth: 2,
-    borderColor: COLORS.brandPrimary,
     elevation: 5,
-    backgroundColor: COLORS.background,
-    width: 36, // Reduced from 48 to 36
-    height: 36, // Reduced from 48 to 36
+    width: 32, // Reduced from 48 to 36
+    height: 32, // Reduced from 48 to 36
     marginVertical: -getResponsiveSpacing(12), // Increased negative margin to overlap more
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
   },
   receiveContainer: {
     flexDirection: 'row',
@@ -726,16 +719,14 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: COLORS.errorRed + '15',
-    borderRadius: 12,
+    paddingVertical: 0,
     gap: 6,
     overflow: 'hidden', // Important for smooth height animation
   },
   subtleInsufficientText: {
     color: COLORS.errorRed,
     fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: String(TYPOGRAPHY.medium) as any,
+    fontWeight: String(TYPOGRAPHY.regular) as any,
   },
   // Rate Line Component Styles
   rateLineContainer: {
