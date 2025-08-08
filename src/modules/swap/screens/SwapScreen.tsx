@@ -411,12 +411,19 @@ export default function SwapScreen() {
                       </View>
                     )}
                     <View style={styles.tokenInfo}>
-                      <Text
-                        style={styles.tokenSymbol}
-                        numberOfLines={1}
-                        ellipsizeMode="tail">
-                        {inputToken?.symbol || t('common.select')}
-                      </Text>
+                      <View style={styles.tokenSymbolRow}>
+                        <Text
+                          style={styles.tokenSymbol}
+                          numberOfLines={1}
+                          ellipsizeMode="tail">
+                          {inputToken?.symbol || t('common.select')}
+                        </Text>
+                        <Ionicons
+                          name="chevron-down"
+                          size={16}
+                          color={COLORS.greyMid}
+                        />
+                      </View>
                       <AnimatedNumber
                         value={
                           currentBalance !== null && inputToken
@@ -431,11 +438,6 @@ export default function SwapScreen() {
                         ellipsizeMode="tail"
                       />
                     </View>
-                    <Ionicons
-                      name="chevron-down"
-                      size={16}
-                      color={COLORS.greyMid}
-                    />
                   </TouchableOpacity>
 
                   {/* Centered Amount Input Section */}

@@ -865,4 +865,10 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: TYPOGRAPHY.lineHeight.sm,
   },
+  // Token symbol row with chevron
+  tokenSymbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
 }); 
