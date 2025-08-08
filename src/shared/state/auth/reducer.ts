@@ -1,6 +1,13 @@
 import {SERVER_URL} from '@env';
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 
+// ✅ ULTRA-FAST: Import cached provider clear function
+let clearPrivyCacheCallback: (() => void) | null = null;
+
+export const setPrivyCacheClearCallback = (callback: () => void) => {
+  clearPrivyCacheCallback = callback;
+};
+
 // ✅ Callback for clearing early drift initializer on logout
 let clearEarlyDriftCallback: (() => void) | null = null;
 
@@ -329,6 +336,18 @@ const authSlice = createSlice({
       state.username = null;
       state.description = null;
       state.attachmentData = {};
+      
+      // ✅ ULTRA-FAST: Clear Privy provider cache on logout
+      if (clearPrivyCacheCallback) {
+        setTimeout(() => {
+          try {
+            clearPrivyCacheCallback!();
+            console.log('[AuthReducer] ⚡ Privy provider cache cleared on logout');
+          } catch (error) {
+            console.error('[AuthReducer] Error clearing Privy provider cache:', error);
+          }
+        }, 50); // Clear immediately for next login
+      }
       
       // ✅ Clear early drift initializer on logout
       if (clearEarlyDriftCallback) {

@@ -251,23 +251,30 @@ export const BackgroundEffects = () => {
             colors={[
               'transparent',
               'transparent',
-              'rgba(0, 19, 29, 0.05)',
+              'rgba(0, 19, 29, 0.1)',
               'rgba(0, 19, 29, 0.25)',
-              'rgba(0, 19, 29, 0.35)',
-              'rgba(0, 19, 29, 0.7)',
+              'rgba(0, 19, 29, 0.45)',
+              'rgba(0, 19, 29, 0.65)',
               'rgba(0, 19, 29, 0.8)',
-              'rgba(0, 19, 29, 0.9)',
-              'rgba(0, 19, 29, 0.95)',
+              'rgba(0, 19, 29, 0.92)',
               COLORS.backgroundHomeScreen,
               COLORS.backgroundHomeScreen,
             ]}
-            locations={[
-              0, 0.4, 0.55, 0.7, 0.8, 0.92, 0.94, 0.97, 0.99, 0.995, 1,
-            ]}
+            locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
             style={styles.gradientOverlay}
-            pointerEvents="none"
           />
         </ImageBackground>
+        <LinearGradient
+          colors={[
+            'transparent',
+            'rgba(0, 19, 29, 0.3)',
+            'rgba(0, 19, 29, 0.7)',
+            'rgba(0, 19, 29, 0.9)',
+            COLORS.backgroundHomeScreen,
+          ]}
+          locations={[0, 0.3, 0.6, 0.85, 1]}
+          style={styles.bottomFade}
+        />
       </View>
 
       {/* Twinkling Stars */}

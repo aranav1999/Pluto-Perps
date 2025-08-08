@@ -14,7 +14,7 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { TokenInfo } from '@/modules/data-module';
 import { usePortfolioTokenSearch } from '@/modules/data-module/hooks/usePortfolioTokenSearch';
-import { Shimmer } from './SwapComponents';
+import { Shimmer, formatDisplayNumber } from './SwapComponents';
 import { BaseDrawer } from '@/shared/components/drawers';
 import { styles } from './SelectTokenModalStyles';
 
@@ -82,7 +82,7 @@ const TokenItem = memo(({
     try {
       const price = Number(item?.price);
       if (isNaN(price) || price <= 0) return null;
-      return price < 0.01 ? price.toFixed(5) : price.toFixed(2);
+      return formatDisplayNumber(price);
     } catch {
       return null;
     }
@@ -93,7 +93,7 @@ const TokenItem = memo(({
       if (!portfolioToken) return null;
       const balance = Number(portfolioToken.balance);
       if (isNaN(balance) || balance <= 0) return null;
-      return balance < 0.01 ? balance.toFixed(5) : balance.toFixed(3);
+      return formatDisplayNumber(balance);
     } catch {
       return null;
     }
@@ -207,7 +207,7 @@ const TokenItem = memo(({
                     isDisabled && { opacity: 0.5 }
                   ]}
                 >
-                  ~{" "}${(Number(tokenPrice) * Number(tokenBalance)).toFixed(4)}
+                  ~{" "}${formatDisplayNumber(Number(tokenPrice) * Number(tokenBalance))}
                 </Text>
               )}
             </View>

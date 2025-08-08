@@ -110,8 +110,8 @@ export const styles = StyleSheet.create({
   },
   tokenRow: {
     marginBottom: getResponsiveSpacing(16), // Increased spacing between rows
-    borderRadius: 12,
-    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 16,
+    backgroundColor: COLORS.backgroundHomeScreen,
     marginHorizontal: getResponsiveSpacing(20), // Add horizontal margin for proper spacing
     overflow: 'hidden', // Ensure content doesn't overflow rounded corners
   },
@@ -256,12 +256,12 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 12,
-    backgroundColor: COLORS.brandPrimary + '20',
-    borderWidth: 1,
+    backgroundColor: COLORS.backgroundHomeScreen,
+    borderWidth: 0,
     borderColor: COLORS.brandPrimary,
   },
   keypadActionButtonText: {
-    color: COLORS.brandPrimary,
+    color: COLORS.white,
     fontSize: TYPOGRAPHY.size.sm,
     fontWeight: String(TYPOGRAPHY.bold) as any,
   },

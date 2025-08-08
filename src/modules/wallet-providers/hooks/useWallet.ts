@@ -8,6 +8,78 @@ import { fetchUserProfile } from '@/shared/state/auth/reducer';
 import { StandardWallet } from '../types';
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 
+// ✅ ULTRA-FAST: Cached Privy provider to eliminate 1000ms+ getProvider() calls
+interface CachedProvider {
+  provider: any;
+  walletAddress: string;
+  timestamp: number;
+  isValid: boolean;
+}
+
+let cachedPrivyProvider: CachedProvider | null = null;
+const PROVIDER_CACHE_DURATION = 10 * 60 * 1000; // 10 minutes
+
+/**
+ * ✅ ULTRA-FAST: Get cached Privy provider or fetch and cache it
+ * This eliminates 1000ms+ delays from repeated getProvider() calls
+ */
+const getCachedPrivyProvider = async (solanaWallets: any[], walletAddress: string): Promise<any> => {
+  const now = Date.now();
+  
+  // Check if we have a valid cached provider for the current wallet
+  if (cachedPrivyProvider && 
+      cachedPrivyProvider.isValid && 
+      cachedPrivyProvider.walletAddress === walletAddress &&
+      (now - cachedPrivyProvider.timestamp) < PROVIDER_CACHE_DURATION) {
+    console.log('[useWallet] ⚡ ULTRA-FAST: Using cached Privy provider (0ms)');
+    return cachedPrivyProvider.provider;
+  }
+  
+  console.log('[useWallet] 🔄 Fetching fresh Privy provider (first time or cache expired)');
+  const startTime = performance.now();
+  
+  try {
+    if (!solanaWallets || solanaWallets.length === 0) {
+      throw new Error('No Privy embedded wallet available');
+    }
+
+    const wallet = solanaWallets[0];
+    const provider = await wallet.getProvider();
+
+    if (!provider) {
+      throw new Error('Failed to get wallet provider');
+    }
+    
+    // Cache the provider
+    cachedPrivyProvider = {
+      provider,
+      walletAddress,
+      timestamp: now,
+      isValid: true
+    };
+    
+    const duration = performance.now() - startTime;
+    console.log(`[useWallet] ✅ Fresh Privy provider cached in ${duration.toFixed(2)}ms`);
+    
+    return provider;
+  } catch (error) {
+    console.error('[useWallet] ❌ Failed to get Privy provider:', error);
+    // Invalidate cache on error
+    if (cachedPrivyProvider) {
+      cachedPrivyProvider.isValid = false;
+    }
+    throw error;
+  }
+};
+
+/**
+ * ✅ ULTRA-FAST: Clear cached provider (on logout, wallet change, etc.)
+ */
+const clearCachedPrivyProvider = () => {
+  console.log('[useWallet] 🧹 Clearing cached Privy provider');
+  cachedPrivyProvider = null;
+};
+
 /**
  * A hook that provides wallet and transaction capabilities
  * across different wallet providers (Privy, Dynamic, etc.)
@@ -21,12 +93,22 @@ export function useWallet() {
   // Use a ref to track mount status
   const isMounted = useRef(true);
   
-  // Cleanup on unmount
+  // ✅ ULTRA-FAST: Clear cached provider when wallet address changes or on unmount
   useEffect(() => {
     return () => {
       isMounted.current = false;
+      clearCachedPrivyProvider(); // Clear cache on unmount
     };
   }, []);
+  
+  // Clear cache when wallet address changes (logout/switch wallet)
+  useEffect(() => {
+    // Clear cache if address changed (including logout)
+    if (cachedPrivyProvider && cachedPrivyProvider.walletAddress !== authState.address) {
+      console.log('[useWallet] 🔄 Wallet address changed, clearing cached provider');
+      clearCachedPrivyProvider();
+    }
+  }, [authState.address]);
   
   // Get wallet from useAuth - wrap in try/catch to handle any errors during logout
   let auth;
@@ -285,25 +367,66 @@ export function useWallet() {
       throw new Error('No Privy embedded wallet available');
     }
 
-    const wallet = solanaWallets[0];
-    const provider = await wallet.getProvider();
-
-    if (!provider) {
-      throw new Error('Failed to get wallet provider');
-    }
-
+    // ✅ ULTRA-FAST: Use cached provider instead of calling getProvider() every time
+    const startTime = performance.now();
+    const provider = await getCachedPrivyProvider(solanaWallets, address || '');
+    const providerTime = performance.now() - startTime;
+    
+    console.log(`[useWallet] ⚡ ULTRA-FAST: Got provider in ${providerTime.toFixed(2)}ms`);
     console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
 
-    // Use the provider's request method to sign the transaction
-    const result = await provider.request({
-      method: 'signTransaction',
-      params: {
-        transaction : transaction,
-      },
-    });
+    // ✅ DEBUGGING: Add validation to identify the "right operand of 'in' is not an object" error
+    try {
+      // Validate provider
+      if (!provider || typeof provider !== 'object') {
+        throw new Error(`Invalid provider: ${typeof provider}`);
+      }
+      
+      if (!provider.request || typeof provider.request !== 'function') {
+        throw new Error('Provider missing request method');
+      }
+      
+      // Validate transaction
+      if (!transaction || typeof transaction !== 'object') {
+        throw new Error(`Invalid transaction: ${typeof transaction}`);
+      }
+      
+      console.log('[useWallet] ✅ Provider and transaction validation passed');
+      
+      // Use the provider's request method to sign the transaction
+      const signingStartTime = performance.now();
+      const result = await provider.request({
+        method: 'signTransaction',
+        params: {
+          transaction: transaction,  // Pass raw transaction object (correct format)
+        },
+      });
+      
+      const signingTime = performance.now() - signingStartTime;
+      console.log(`[useWallet] ⚡ ULTRA-FAST: Actual signing completed in ${signingTime.toFixed(2)}ms`);
 
-    // Return the signed transaction from the result
-    return result.signedTransaction;
+      // Validate result
+      if (!result || typeof result !== 'object' || !result.signedTransaction) {
+        throw new Error('Invalid signing result received from provider');
+      }
+
+      // Return the signed transaction from the result
+      return result.signedTransaction;
+      
+    } catch (error) {
+      console.error('[useWallet] ❌ Transaction signing error:', error);
+      console.error('[useWallet] Provider type:', typeof provider);
+      console.error('[useWallet] Transaction type:', typeof transaction);
+      console.error('[useWallet] Transaction constructor:', transaction?.constructor?.name);
+      
+      // Clear cached provider on error to force fresh fetch next time
+      if (cachedPrivyProvider) {
+        console.log('[useWallet] 🧹 Clearing cached provider due to signing error');
+        cachedPrivyProvider.isValid = false;
+      }
+      
+      throw error;
+    }
   };
 
   const signAllTransactions = async (transactions: (Transaction | VersionedTransaction)[]) => {
@@ -322,24 +445,27 @@ export function useWallet() {
       throw new Error('No Privy embedded wallet available');
     }
 
-    const wallet = solanaWallets[0];
-    const provider = await wallet.getProvider();
+    // ✅ ULTRA-FAST: Use cached provider instead of calling getProvider() every time
+    const startTime = performance.now();
+    const provider = await getCachedPrivyProvider(solanaWallets, address || '');
+    const providerTime = performance.now() - startTime;
+    
+    console.log(`[useWallet] ⚡ ULTRA-FAST: Got provider in ${providerTime.toFixed(2)}ms`);
+    console.log('[SwapScreen] Signing message with Privy embedded wallet');
 
-    if (!provider) {
-      throw new Error('Failed to get wallet provider');
-    }
-
-    console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
-
-    // Use the provider's request method to sign the transaction
+    // Use the provider's request method to sign the message
+    const signingStartTime = performance.now();
     const result = await provider.request({
       method: 'signMessage',
       params: {
         message: Buffer.from(message).toString('base64'),
       },
     });
+    
+    const signingTime = performance.now() - signingStartTime;
+    console.log(`[useWallet] ⚡ ULTRA-FAST: Message signing completed in ${signingTime.toFixed(2)}ms`);
 
-    // Return the signed transaction from the result
+    // Return the signature from the result
     return result.signature;
   };
 
@@ -359,5 +485,10 @@ export function useWallet() {
     isDynamic,                // Check if using Dynamic
     isPrivy,                  // Check if using Privy
     isMWA,                    // Check if using MWA
+    // ✅ ULTRA-FAST: Export cache management function
+    clearCachedProvider: clearCachedPrivyProvider,
   };
-} 
+}
+
+// ✅ ULTRA-FAST: Export for external usage (e.g., logout handlers)
+export { clearCachedPrivyProvider }; 

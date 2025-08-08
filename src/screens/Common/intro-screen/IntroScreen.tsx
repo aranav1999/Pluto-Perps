@@ -237,7 +237,7 @@ export default function IntroScreen() {
     outputRange: [
       screenHeight,
       screenHeight * 0.7, // For LoginScreen, match LoginScreen's backgroundContainer height (70%)
-      screenHeight * 0.6 // For MainTabs, shrink to HomeScreen height
+      screenHeight * 0.7 // For MainTabs/HomeScreen, match backgroundContainer height (70%)
     ],
   });
 
@@ -263,6 +263,16 @@ export default function IntroScreen() {
         translucent={true}
       />
 
+      {/* Persistent background to prevent flicker during navigation */}
+      <View style={styles.persistentBackground}>
+        <ImageBackground
+          source={PlutoImage2}
+          style={styles.persistentBackgroundImage}
+          imageStyle={styles.backgroundImageStyle}>
+          <View style={styles.persistentBackgroundOverlay} />
+        </ImageBackground>
+      </View>
+
       {/* Animated viewport that clips the image */}
       <Animated.View
         style={[
@@ -283,20 +293,16 @@ export default function IntroScreen() {
               colors={[
                 'transparent',
                 'transparent',
-                'rgba(0, 19, 29, 0.02)',
-                'rgba(0, 19, 29, 0.08)',
-                'rgba(0, 19, 29, 0.15)',
-                'rgba(0, 19, 29, 0.3)',
-                'rgba(0, 19, 29, 0.5)',
-                'rgba(0, 19, 29, 0.7)',
-                'rgba(0, 19, 29, 0.85)',
-                'rgba(0, 19, 29, 0.95)',
+                'rgba(0, 19, 29, 0.1)',
+                'rgba(0, 19, 29, 0.25)',
+                'rgba(0, 19, 29, 0.45)',
+                'rgba(0, 19, 29, 0.65)',
+                'rgba(0, 19, 29, 0.8)',
+                'rgba(0, 19, 29, 0.92)',
                 COLORS.backgroundHomeScreen,
                 COLORS.backgroundHomeScreen,
               ]}
-              locations={[
-                0, 0.3, 0.45, 0.6, 0.7, 0.8, 0.88, 0.94, 0.97, 0.99, 0.995, 1,
-              ]}
+              locations={[0, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 1]}
               style={styles.gradientOverlay}
               pointerEvents="none"
             />
@@ -309,12 +315,12 @@ export default function IntroScreen() {
           <LinearGradient
             colors={[
               'transparent',
-              'rgba(12, 16, 26, 0.2)',
-              'rgba(12, 16, 26, 0.5)',
-              'rgba(12, 16, 26, 0.8)',
+              'rgba(0, 19, 29, 0.3)',
+              'rgba(0, 19, 29, 0.7)',
+              'rgba(0, 19, 29, 0.9)',
               COLORS.backgroundHomeScreen,
             ]}
-            locations={[0, 0.4, 0.7, 0.9, 1]}
+            locations={[0, 0.3, 0.6, 0.85, 1]}
             style={styles.bottomFade}
           />
         </Animated.View>
@@ -342,6 +348,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.backgroundHomeScreen,
   },
+  persistentBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: -2,
+  },
+  persistentBackgroundImage: {
+    flex: 1,
+  },
+  persistentBackgroundOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: COLORS.backgroundHomeScreen,
+    opacity: 0.95,
+  },
   viewportContainer: {
     // Viewport that animates from full screen to HomeScreen size
     position: 'absolute',
@@ -349,7 +371,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     // height is animated
-    zIndex: -1,
+    zIndex: 0,
     overflow: 'hidden', // This clips the image
   },
   backgroundImage: {
@@ -359,7 +381,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: '100%',
-    zIndex: 0,
+    zIndex: 1,
   },
   backgroundImageStyle: {
     // Exact same as HomeScreen
@@ -385,7 +407,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: screenHeight * 0.15,
+    height: screenHeight * 0.25,
     zIndex: 2,
   },
   bottomFade: {
@@ -402,7 +424,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: COLORS.backgroundHomeScreen,
-    zIndex: -2,
+    zIndex: -1,
   },
   biometricOverlay: {
     position: 'absolute',

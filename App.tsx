@@ -48,6 +48,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
 import { ToastProvider, useToast } from './src/shared/contexts/ToastContext';
 import { biometricAuthService } from './src/shared/services/biometricAuthService';
+// ✅ ULTRA-FAST: Import Privy cache management
+import { setPrivyCacheClearCallback } from './src/shared/state/auth/reducer';
+import { clearCachedPrivyProvider } from './src/modules/wallet-providers/hooks/useWallet';
 import AppStateHandler from './src/shared/components/AppStateHandler';
 
 // Loading component for PersistGate
@@ -81,6 +84,10 @@ const ServiceInitializer = () => {
     const initServices = async () => {
       try {
         console.log('🔐 Privy initialized, starting other services...');
+        
+        // ✅ ULTRA-FAST: Register Privy provider cache clear callback
+        setPrivyCacheClearCallback(clearCachedPrivyProvider);
+        console.log('⚡ ULTRA-FAST: Privy cache clear callback registered');
         
         // Start drift background initialization after Privy is ready
         driftBackgroundInitializer.startBackgroundInit();

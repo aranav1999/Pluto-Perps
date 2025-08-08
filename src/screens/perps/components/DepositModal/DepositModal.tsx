@@ -158,8 +158,18 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } else {
       // Reset mounted ref when modal opens
       isMountedRef.current = true;
+      
+      // ✅ NEW: Debug wallet balances when modal opens
+      const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
+      const parsedBalance = parseFloat(balanceStr);
+      console.log('🔍 DepositModal opened - Debug walletBalances:', {
+        allBalances: walletBalances,
+        selectedToken: selectedToken.symbol,
+        selectedTokenBalance: walletBalances[selectedToken.symbol],
+        currentBalance: parsedBalance
+      });
     }
-  }, [visible]);
+  }, [visible, walletBalances, selectedToken]);
 
   // Safe setTimeout that checks if component is mounted
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -195,7 +205,11 @@ const DepositModal: React.FC<DepositModalProps> = ({
   }, []);
 
   const handleKeypadPress = useCallback((key: string) => {
-    if (isProcessingDeposit) return; // Prevent input during operation
+    console.log('🔢 Keypad button clicked!', { key, isProcessingDeposit });
+    if (isProcessingDeposit) {
+      console.log('⚠️ Keypad blocked - deposit in progress');
+      return; // Prevent input during operation
+    }
 
     let newAmount = '';
     if (key === 'backspace') {
@@ -298,10 +312,22 @@ const DepositModal: React.FC<DepositModalProps> = ({
   );
 
   const handleMaxAmount = () => {
-    if (isProcessingDeposit) return; // Prevent changes during operation
+    console.log('🚀 MAX button clicked!', { isProcessingDeposit });
+    if (isProcessingDeposit) {
+      console.log('⚠️ MAX button blocked - deposit in progress');
+      return; // Prevent changes during operation
+    }
 
     // ✅ NEW: For USDC, use full balance; for others, apply smart buffers
     const balance = getCurrentBalance();
+    
+    console.log('🔍 MAX button debug:', {
+      token: selectedToken.symbol,
+      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      parsedBalance: balance,
+      hasPositiveBalance: balance > 0
+    });
+
     if (balance > 0) {
       let adjustedBalance = balance;
       const isUSDC = selectedToken.symbol === 'USDC';
@@ -322,7 +348,27 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // Only proceed if we have a positive adjusted balance
       if (adjustedBalance > 0) {
         // ✅ NEW: Set both string and BN amounts with precise conversion
-        const { baseUnits } = parseUserInputToTokenBaseUnits(adjustedBalance.toString(), selectedToken.decimals);
+        const rawInput = adjustedBalance.toString();
+        
+        // ✅ FIX: Truncate to correct decimal places to avoid validation failure
+        const inputForConversion = parseFloat(rawInput).toFixed(selectedToken.decimals);
+        
+        console.log('🔍 MAX BN conversion debug:', {
+          adjustedBalance,
+          rawInput,
+          inputForConversion,
+          selectedTokenDecimals: selectedToken.decimals,
+          token: selectedToken.symbol
+        });
+        
+        const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(inputForConversion, selectedToken.decimals);
+        
+        console.log('🔍 MAX BN conversion result:', {
+          baseUnits: baseUnits.toString(),
+          isValid,
+          error,
+          isZero: baseUnits.isZero()
+        });
         
         // Format the amount appropriately based on size
         let formattedAmount: string;
@@ -350,16 +396,34 @@ const DepositModal: React.FC<DepositModalProps> = ({
           formattedAmount: formattedAmount,
           bnAmount: baseUnits.toString()
         });
+      } else {
+        console.log('❌ Adjusted balance is zero or negative after buffer');
+        showToast(`Insufficient ${selectedToken.symbol} balance for fees`, true, false, false);
       }
+    } else {
+      console.log('❌ No balance available for MAX button');
+      showToast(`No ${selectedToken.symbol} balance available`, true, false, false);
     }
   };
 
   const handlePercentageAmount = (percentage: number) => {
-    if (isProcessingDeposit) return; // Prevent changes during operation
+    console.log('🚀 Percentage button clicked!', { percentage, isProcessingDeposit });
+    if (isProcessingDeposit) {
+      console.log('⚠️ Percentage button blocked - deposit in progress');
+      return; // Prevent changes during operation
+    }
 
     const balance = getCurrentBalance();
     let adjustedBalance = balance;
     const isUSDC = selectedToken.symbol === 'USDC';
+
+    console.log('🔍 Percentage button debug:', {
+      percentage,
+      token: selectedToken.symbol,
+      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      parsedBalance: balance,
+      isUSDC
+    });
 
     // ✅ NEW: Only SOL needs buffer; all other tokens use full balance (same logic as MAX button)
     if (selectedToken.symbol === 'SOL' || selectedToken.symbol === 'Solana') {
@@ -372,9 +436,39 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     const percentageAmount = adjustedBalance * percentage;
 
+    console.log('🔍 Percentage calculation:', {
+      adjustedBalance,
+      percentage,
+      percentageAmount,
+      willUpdateState: percentageAmount > 0
+    });
+
     if (percentageAmount > 0) {
       // ✅ NEW: Set both string and BN amounts with precise conversion
-      const { baseUnits } = parseUserInputToTokenBaseUnits(percentageAmount.toString(), selectedToken.decimals);
+      const rawInput = percentageAmount.toString();
+      
+      // ✅ FIX: Truncate to correct decimal places to avoid validation failure
+      const inputForConversion = parseFloat(rawInput).toFixed(selectedToken.decimals);
+      
+      console.log('🔍 BN conversion debug:', {
+        percentageAmount,
+        rawInput,
+        inputForConversion,
+        inputType: typeof inputForConversion,
+        inputLength: inputForConversion.length,
+        hasExponent: inputForConversion.includes('e'),
+        selectedTokenDecimals: selectedToken.decimals,
+        token: selectedToken.symbol
+      });
+      
+      const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(inputForConversion, selectedToken.decimals);
+      
+      console.log('🔍 BN conversion result:', {
+        baseUnits: baseUnits.toString(),
+        isValid,
+        error,
+        isZero: baseUnits.isZero()
+      });
       
       // Format the amount appropriately based on size
       let formattedAmount: string;
@@ -390,9 +484,18 @@ const DepositModal: React.FC<DepositModalProps> = ({
         formattedAmount = Math.floor(percentageAmount).toString(); // Very large amounts, no decimals
       }
 
+      console.log('✅ Percentage button setting amount:', {
+        formattedAmount,
+        bnAmount: baseUnits.toString()
+      });
+
       setDepositAmount(formattedAmount);
       setDepositAmountBN(baseUnits);
       setAmountValidationError(null);
+    } else {
+      console.log('❌ Percentage amount is zero or negative, not updating state');
+      // ✅ NEW: Show helpful toast when no balance available
+      showToast(`No ${selectedToken.symbol} balance available`, true, false, false);
     }
   };
 
@@ -493,7 +596,17 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   // Get the current wallet balance for selected token
   const getCurrentBalance = () => {
-    return parseFloat(walletBalances[selectedToken.symbol]?.balance || '0');
+    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
+    const parsedBalance = parseFloat(balanceStr);
+    
+    console.log('🔍 getCurrentBalance debug:', {
+      token: selectedToken.symbol,
+      rawBalanceStr: balanceStr,
+      parsedBalance: parsedBalance,
+      isNaN: isNaN(parsedBalance)
+    });
+    
+    return parsedBalance;
   };
 
   // Format USD value for display
@@ -507,6 +620,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const navigation = useNavigation();
 
   const handleDeposit = async () => {
+    console.log('💰 DEPOSIT button clicked!', { isProcessingDeposit, toastShowLoading });
     if (isProcessingDeposit || toastShowLoading) {
       console.log('⚠️ Deposit already in progress, ignoring request');
       return; // Prevent multiple simultaneous deposits

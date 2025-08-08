@@ -642,7 +642,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 const styles = StyleSheet.create({
     container: {
         paddingHorizontal: 0,
-        paddingVertical: 0,
+        paddingVertical: 20,
     },
     track: {
         width: SLIDER_WIDTH,

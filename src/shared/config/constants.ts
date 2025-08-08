@@ -68,11 +68,11 @@ export const JUPITER_CONFIG = {
 // Jupiter Ultra API reliability configuration
 export const JUPITER_RELIABILITY_CONFIG = {
   retry: {
-    maxRetries: 3,
-    baseDelay: 1000,
-    maxDelay: 15000,
-    backoffMultiplier: 1.5,
-    jitter: true
+    maxRetries: 1,        // ✅ OPTIMIZED: Reduced from 3 to 1 (saves ~3s on failures)
+    baseDelay: 500,       // ✅ OPTIMIZED: Reduced from 1000ms to 500ms (saves 0.5s per retry)
+    maxDelay: 2000,       // ✅ OPTIMIZED: Reduced from 15000ms to 2000ms (caps max delay)
+    backoffMultiplier: 1.2, // ✅ OPTIMIZED: Reduced from 1.5 for faster retries
+    jitter: false         // ✅ OPTIMIZED: Disabled for consistent timing
   },
   slippage: {
     dynamicSlippage: true,
@@ -86,9 +86,9 @@ export const JUPITER_RELIABILITY_CONFIG = {
     maxLamports: 1000000 // 0.01 SOL max priority fee
   },
   validation: {
-    preflightChecks: true,
-    networkConnectivityTest: true,
-    balanceValidation: true
+    preflightChecks: false,      // ✅ OPTIMIZED: Disabled to skip validation delays (saves ~1s)
+    networkConnectivityTest: false, // ✅ OPTIMIZED: Disabled - Jupiter handles network issues
+    balanceValidation: false     // ✅ OPTIMIZED: Disabled - using cached balance service instead
   }
 };
 

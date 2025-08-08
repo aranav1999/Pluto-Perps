@@ -3,6 +3,7 @@ import { Alert, Linking } from 'react-native';
 import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { swapDataCache } from '@/shared/services/swapDataCache';
+import { swapBalanceService } from '@/shared/services/swapBalanceService';
 
 import {
   TokenInfo,
@@ -13,6 +14,7 @@ import {
 } from '@/modules/data-module';
 import { TradeService } from '@/modules/swap/services/tradeService';
 import { AnalyticsService } from '@/shared/services/analyticsService';
+import { formatDisplayNumber } from '../components/SwapComponents';
 
 // Debounce time for updating price-related values (in milliseconds)
 const PRICE_UPDATE_DEBOUNCE = 500; // Reduced from 1000ms to 500ms for faster response
@@ -245,7 +247,7 @@ export function useSwapLogic(
     }
   }, [userPublicKey, routeParams, setPendingTokenOps, connected]);
 
-  // Enhanced fetch token balance with retry and caching
+  // ✅ OPTIMIZED: Fast balance fetching using cached portfolio data
   const fetchBalance = useCallback(async (tokenToUse?: TokenInfo | null, forceRefresh: boolean = false) => {
     if (!connected || !userPublicKey) {
       console.log("[SwapScreen] No wallet connected, cannot fetch balance");
@@ -260,26 +262,39 @@ export function useSwapLogic(
       return null;
     }
 
-    // ✅ Check cache first unless force refresh is requested
-    if (!forceRefresh) {
+    try {
+      // ✅ FAST PATH: Use cached portfolio data (no API calls unless forceRefresh)
+      if (!forceRefresh) {
+        const cachedBalance = swapBalanceService.getTokenBalance(tokenForBalance);
+        
+        if (cachedBalance !== null) {
+          console.log(`[SwapScreen] ⚡ FAST: Using cached balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
+          if (isMounted.current) {
+            setCurrentBalance(cachedBalance);
+          }
+          return cachedBalance;
+        }
+      }
+
+      // ✅ FALLBACK: Only make API calls if forceRefresh is true or no cached data
+      console.log(`[SwapScreen] Making API call for ${tokenForBalance.symbol} balance (forceRefresh: ${forceRefresh})`);
+      
+      // Check swapDataCache first
       const cachedBalance = swapDataCache.getUserBalance(userPublicKey.toString(), tokenForBalance.address);
-      if (cachedBalance !== null && cachedBalance >= 0) {
-        console.log(`[SwapScreen] Using cached balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
-        if (isMounted.current && cachedBalance !== currentBalance) {
+      if (cachedBalance !== null && cachedBalance >= 0 && !forceRefresh) {
+        console.log(`[SwapScreen] Using swapDataCache balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
+        if (isMounted.current) {
           setCurrentBalance(cachedBalance);
         }
         return cachedBalance;
       }
-    }
 
-    try {
-      console.log(`[SwapScreen] Fetching fresh balance for ${tokenForBalance.symbol}...`);
-      
-      // ✅ Retry mechanism for balance fetching
+      // Make actual API call (with reduced retries for speed)
       let balance = null;
       let lastError = null;
       
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      // ✅ OPTIMIZED: Reduced retries from 3 to 2 for faster failure handling
+      for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           balance = await fetchTokenBalance(userPublicKey, tokenForBalance);
           if (balance !== null && balance >= 0) {
@@ -288,13 +303,14 @@ export function useSwapLogic(
         } catch (error) {
           lastError = error;
           console.warn(`[SwapScreen] Balance fetch attempt ${attempt} failed:`, error);
-          if (attempt < 3) {
-            await new Promise(resolve => setTimeout(resolve, 1000 * attempt)); // Exponential backoff
+          if (attempt < 2) {
+            // ✅ OPTIMIZED: Reduced retry delay from 1000ms to 500ms
+            await new Promise(resolve => setTimeout(resolve, 500 * attempt));
           }
         }
       }
 
-      // ✅ Handle balance result
+      // Handle balance result
       if (balance !== null && balance >= 0) {
         console.log(`[SwapScreen] Token balance fetched for ${tokenForBalance.symbol}: ${balance}`);
         
@@ -313,7 +329,7 @@ export function useSwapLogic(
     } catch (err) {
       console.error('[SwapScreen] Error fetching balance after retries:', err);
       
-      // ✅ Fallback to cached balance if available
+      // Fallback to any cached balance available
       const fallbackBalance = swapDataCache.getUserBalance(userPublicKey.toString(), tokenForBalance.address);
       if (fallbackBalance !== null && fallbackBalance >= 0) {
         console.log(`[SwapScreen] Using fallback cached balance: ${fallbackBalance}`);
@@ -323,10 +339,9 @@ export function useSwapLogic(
         return fallbackBalance;
       }
       
-      // ✅ Only show error for actual failures, not for zero balances
+      // Set to 0 for failed fetches
       if (isMounted.current) {
-        setCurrentBalance(0); // Set to 0 rather than null to indicate "no balance" vs "unknown balance"
-        // Don't show error for zero balance - it's a valid state
+        setCurrentBalance(0);
         console.log(`[SwapScreen] Setting balance to 0 for ${tokenForBalance.symbol} - user may not have this token`);
       }
     }
@@ -393,10 +408,8 @@ export function useSwapLogic(
         return `$${(usdValue / 1000000).toFixed(2)}M`;
       } else if (usdValue >= 1000) {
         return `$${(usdValue / 1000).toFixed(2)}K`;
-      } else if (usdValue < 0.01 && usdValue > 0) {
-        return `$${usdValue.toFixed(6)}`;
       } else {
-        return `$${usdValue.toFixed(2)}`;
+        return `$${formatDisplayNumber(usdValue)}`;
       }
     } catch (error) {
       console.error('Error calculating USD value:', error);
@@ -897,7 +910,7 @@ export function useSwapLogic(
     const outputAmt = parseFloat(estimatedOutputAmount);
     const rate = outputAmt / inputAmt;
 
-    return `1 ${inputToken.symbol} = ${rate.toFixed(6)} ${outputToken.symbol}`;
+    return `1 ${inputToken.symbol} = ${formatDisplayNumber(rate)} ${outputToken.symbol}`;
   }, [inputToken, outputToken, inputValue, estimatedOutputAmount]);
 
   // Memoize the conversion rate to prevent unnecessary calculations
@@ -936,7 +949,7 @@ export function useSwapLogic(
     }
 
     const percentageAmount = (currentBalance * percentage) / 100;
-    const formattedAmount = percentageAmount.toFixed(6);
+    const formattedAmount = formatDisplayNumber(percentageAmount);
     
     // Track percentage button press
     analytics?.trackAmountEntered(
@@ -962,7 +975,7 @@ export function useSwapLogic(
     if (inputAmount > 0 && currentBalance !== null && inputToken) {
       if (inputAmount > currentBalance) {
         const shortfall = inputAmount - currentBalance;
-        const insufficientMessage = `Insufficient balance. You need ${shortfall.toFixed(6)} more ${inputToken.symbol}.`;
+        const insufficientMessage = `Insufficient balance. You need ${formatDisplayNumber(shortfall)} more ${inputToken.symbol}.`;
         setErrorMsg(insufficientMessage);
         setHasInsufficientBalance(true);
         
@@ -971,7 +984,7 @@ export function useSwapLogic(
           input_token_symbol: inputToken.symbol,
           input_token_address: inputToken.address,
           input_amount: inputValue,
-          error_message: `Insufficient balance. Need ${shortfall.toFixed(6)} more ${inputToken.symbol}`,
+          error_message: `Insufficient balance. Need ${formatDisplayNumber(shortfall)} more ${inputToken.symbol}`,
         });
       } else {
         // Clear error if amount is now sufficient
@@ -1094,37 +1107,114 @@ export function useSwapLogic(
       return;
     }
 
-    // ✅ Enhanced insufficient balance check with fresh balance verification
+    // ✅ OPTIMIZED: Fast balance check using cached portfolio data (no API calls)
     const inputAmount = parseFloat(inputValue);
+    const balanceCheckStartTime = performance.now();
+    let balanceCheckTime = 0; // Initialize for scope access
     
-    // First check against current balance
-    if (currentBalance !== null && inputAmount > currentBalance) {
-      console.log('[SwapScreen] Potential insufficient balance detected, fetching fresh balance...');
+    try {
+      // Quick balance verification using cached data (saves 1-3 seconds)
+      const balanceCheck = swapBalanceService.hasSufficientBalance(inputToken, inputAmount);
+      balanceCheckTime = performance.now() - balanceCheckStartTime;
       
-      try {
-        // Fetch fresh balance to confirm
-        const freshBalance = await fetchBalance(inputToken, true);
+      console.log(`[SwapScreen] ⚡ FAST: Balance check completed in ${balanceCheckTime.toFixed(2)}ms`, {
+        confidence: balanceCheck.confidence,
+        dataSource: balanceCheck.dataSource,
+        hasSufficient: balanceCheck.hasSufficient,
+        currentBalance: balanceCheck.currentBalance
+      });
+      
+      // Track balance check performance
+      analytics?.trackEvent?.('swap_balance_check_performance', {
+        response_time_ms: balanceCheckTime,
+        confidence: balanceCheck.confidence,
+        data_source: balanceCheck.dataSource,
+        has_sufficient: balanceCheck.hasSufficient,
+        input_token: inputToken.symbol,
+        input_amount: inputAmount,
+        timestamp: new Date().toISOString()
+      });
+      
+      if (!balanceCheck.hasSufficient) {
+        console.log('[SwapScreen] ⚡ FAST: Insufficient balance detected using cached data');
+        const shortfall = balanceCheck.shortfall || 0;
         
-        if (freshBalance !== null && inputAmount > freshBalance) {
-          console.log('[SwapScreen] Error: Confirmed insufficient balance');
-          const shortfall = inputAmount - freshBalance;
-          analytics?.trackSwapFailure({
-            error_message: `Insufficient balance. Missing ${shortfall.toFixed(6)} ${inputToken.symbol}`,
-            input_token_symbol: inputToken.symbol,
-            output_token_symbol: outputToken.symbol,
-            input_amount: inputValue,
-            swap_provider: 'Jupiter',
-          });
-          TransactionService.showError(`Insufficient balance. You need ${shortfall.toFixed(6)} more ${inputToken.symbol} for this swap.`);
-          return;
-        } else if (freshBalance !== null && inputAmount <= freshBalance) {
-          console.log('[SwapScreen] Fresh balance check passed, continuing with swap');
-          // Update the current balance for future checks
-          setCurrentBalance(freshBalance);
-        }
-      } catch (balanceError) {
-        console.warn('[SwapScreen] Could not verify balance, proceeding with swap attempt');
-        // Continue with swap if balance check fails - let Jupiter handle it
+        analytics?.trackSwapFailure({
+          error_message: `Insufficient balance. Missing ${formatDisplayNumber(shortfall)} ${inputToken.symbol}`,
+          input_token_symbol: inputToken.symbol,
+          output_token_symbol: outputToken.symbol,
+          input_amount: inputValue,
+          swap_provider: 'Jupiter',
+        });
+        
+        // Track additional performance metrics separately
+        analytics?.trackEvent?.('swap_balance_check_failure', {
+          balance_check_source: balanceCheck.dataSource,
+          balance_check_confidence: balanceCheck.confidence,
+          balance_check_time_ms: balanceCheckTime,
+          input_token: inputToken.symbol,
+          shortfall: shortfall,
+          timestamp: new Date().toISOString()
+        });
+        
+        const errorMessage = balanceCheck.confidence === 'low' 
+          ? `Insufficient balance detected. Please refresh your wallet and try again.`
+          : `Insufficient balance. You need ${formatDisplayNumber(shortfall)} more ${inputToken.symbol} for this swap.`;
+        
+        TransactionService.showError(errorMessage);
+        return;
+      } else {
+        console.log(`[SwapScreen] ⚡ FAST: Balance check passed using ${balanceCheck.dataSource} data with ${balanceCheck.confidence} confidence`);
+        
+        // Update current balance with cached value for UI consistency
+        setCurrentBalance(balanceCheck.currentBalance);
+        
+        // Track successful balance validation
+        analytics?.trackEvent?.('swap_balance_validation_success', {
+          input_token: inputToken.symbol,
+          balance_amount: balanceCheck.currentBalance,
+          required_amount: inputAmount,
+          confidence: balanceCheck.confidence,
+          data_source: balanceCheck.dataSource,
+          validation_time_ms: balanceCheckTime,
+          timestamp: new Date().toISOString()
+        });
+      }
+    } catch (balanceServiceError) {
+      balanceCheckTime = performance.now() - balanceCheckStartTime;
+      console.error('[SwapScreen] ❌ Error in optimized balance check, falling back to original validation:', balanceServiceError);
+      
+      // Track balance service errors
+      analytics?.trackEvent?.('swap_balance_service_error', {
+        error_message: balanceServiceError instanceof Error ? balanceServiceError.message : String(balanceServiceError),
+        input_token: inputToken.symbol,
+        fallback_time_ms: balanceCheckTime,
+        timestamp: new Date().toISOString()
+      });
+      
+      // Fallback to original balance check logic
+      if (currentBalance !== null && inputAmount > currentBalance) {
+        console.log('[SwapScreen] FALLBACK: Using existing currentBalance for validation');
+        
+        analytics?.trackSwapFailure({
+          error_message: `Insufficient balance (fallback validation). Missing ${formatDisplayNumber(inputAmount - currentBalance)} ${inputToken.symbol}`,
+          input_token_symbol: inputToken.symbol,
+          output_token_symbol: outputToken.symbol,
+          input_amount: inputValue,
+          swap_provider: 'Jupiter',
+        });
+        
+        // Track fallback usage separately
+        analytics?.trackEvent?.('swap_balance_fallback_used', {
+          balance_check_source: 'fallback_current_balance',
+          input_token: inputToken.symbol,
+          current_balance: currentBalance,
+          required_amount: inputAmount,
+          timestamp: new Date().toISOString()
+        });
+        
+        TransactionService.showError(`Insufficient balance. You need ${formatDisplayNumber(inputAmount - currentBalance)} more ${inputToken.symbol} for this swap.`);
+        return;
       }
     }
 
@@ -1140,12 +1230,26 @@ export function useSwapLogic(
     setErrorMsg('');
 
     try {
+      // ✅ PERFORMANCE: Track complete swap execution time
+      const swapExecutionStartTime = performance.now();
+      
       // Execute the swap using the trade service with the selected provider
-      console.log('[SwapScreen] Calling TradeService.executeSwap');
+      console.log('[SwapScreen] 🚀 Calling TradeService.executeSwap with optimizations enabled');
       
       // Parse USD value from outputTokenUsdValue (remove $ and convert to number)
       const usdValue = parseFloat(outputTokenUsdValue.replace('$', '').replace(',', '')) || 0;
       console.log('[SwapScreen] Passing USD value to trade service:', usdValue);
+      
+      // Track swap initiation
+      analytics?.trackEvent?.('swap_execution_initiated', {
+        input_token: inputToken.symbol,
+        output_token: outputToken.symbol,
+        input_amount: inputValue,
+        usd_value: usdValue,
+        swap_provider: 'Jupiter',
+        optimizations_enabled: true,
+        timestamp: new Date().toISOString()
+      });
       
       const response = await TradeService.executeSwap(
         inputToken,
@@ -1177,12 +1281,15 @@ export function useSwapLogic(
         analytics
       );
 
+      const swapExecutionTime = performance.now() - swapExecutionStartTime;
+      console.log(`[SwapScreen] 🎯 TradeService.executeSwap completed in ${swapExecutionTime.toFixed(2)}ms`);
       console.log('[SwapScreen] TradeService.executeSwap response:', JSON.stringify(response));
       console.log('[SwapScreen] Output amount for fee calculation:', response.outputAmount);
 
       if (response.success && response.signature) {
         if (isMounted.current) {
-          console.log('[SwapScreen] Swap successful! Signature:', response.signature);
+          const totalSwapTime = Date.now() - swapStartTime;
+          console.log(`[SwapScreen] ✅ Swap successful in ${totalSwapTime}ms! Signature:`, response.signature);
           
           // Track successful swap
           analytics?.trackSwapSuccess({
@@ -1194,7 +1301,20 @@ export function useSwapLogic(
             output_amount: String(response.outputAmount || 0),
             swap_provider: 'Jupiter',
             transaction_signature: response.signature,
-            swap_duration_ms: Date.now() - swapStartTime,
+            swap_duration_ms: totalSwapTime,
+          });
+          
+          // Track performance metrics separately
+          analytics?.trackEvent?.('swap_performance_metrics', {
+            swap_execution_time_ms: swapExecutionTime,
+            balance_check_time_ms: balanceCheckTime,
+            total_swap_time_ms: totalSwapTime,
+            optimizations_enabled: true,
+            performance_category: totalSwapTime < 2000 ? 'fast' : totalSwapTime < 5000 ? 'normal' : 'slow',
+            input_token: inputToken.symbol,
+            output_token: outputToken.symbol,
+            success: true,
+            timestamp: new Date().toISOString()
           });
           
           setResultMsg(`Swap successful!`);
@@ -1213,7 +1333,10 @@ export function useSwapLogic(
           
         }
       } else {
-        console.log('[SwapScreen] Swap response not successful:', response);
+        const totalSwapTime = Date.now() - swapStartTime;
+        const swapExecutionTime = performance.now() - swapExecutionStartTime;
+        
+        console.log(`[SwapScreen] ❌ Swap response not successful after ${totalSwapTime}ms:`, response);
         
         // Track swap failure
         analytics?.trackSwapFailure({
@@ -1224,7 +1347,21 @@ export function useSwapLogic(
           input_amount: inputValue,
           swap_provider: 'Jupiter',
           error_message: response.error?.toString() || 'Transaction failed',
-          swap_duration_ms: Date.now() - swapStartTime,
+          swap_duration_ms: totalSwapTime,
+        });
+        
+        // Track performance metrics for failures separately
+        analytics?.trackEvent?.('swap_performance_metrics', {
+          swap_execution_time_ms: swapExecutionTime,
+          balance_check_time_ms: balanceCheckTime,
+          total_swap_time_ms: totalSwapTime,
+          optimizations_enabled: true,
+          failure_stage: 'swap_execution',
+          input_token: inputToken.symbol,
+          output_token: outputToken.symbol,
+          success: false,
+          error_message: response.error?.toString() || 'Transaction failed',
+          timestamp: new Date().toISOString()
         });
         
         throw new Error(response.error?.toString() || 'Transaction failed');

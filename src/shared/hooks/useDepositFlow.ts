@@ -192,7 +192,7 @@ export const useDepositFlow = () => {
         dispatch(showSuccessNotification({
           message: isDirectUSDC 
             ? `Successfully deposited ${params.amount} USDC` 
-            : `Successfully deposited and swapped ${params.amount} ${params.token.symbol} to USDC`
+            : `Successfully deposited ${params.amount} ${params.token.symbol}`
         }));
         
         // ✅ ENHANCED: Trigger comprehensive balance refresh immediately for optimal UX

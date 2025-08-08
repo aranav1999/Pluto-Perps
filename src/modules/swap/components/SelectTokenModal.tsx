@@ -13,7 +13,7 @@ import { BaseDrawer } from '@/shared/components/drawers';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { TokenInfo, useTokenSearch } from '@/modules/data-module';
-import { Shimmer } from './SwapComponents';
+import { Shimmer, formatDisplayNumber } from './SwapComponents';
 import { styles } from './SelectTokenModalStyles';
 
 // Memoized Token item skeleton for loading states
@@ -62,7 +62,7 @@ const TokenItem = memo(({
     try {
       const price = Number(item?.price);
       if (isNaN(price) || price <= 0) return null;
-      return price < 0.01 ? price.toFixed(6) : price.toFixed(2);
+      return formatDisplayNumber(price);
     } catch {
       return null;
     }

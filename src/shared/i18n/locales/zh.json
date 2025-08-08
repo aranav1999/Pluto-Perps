@@ -204,6 +204,7 @@
     "balance": "余额",
     "insufficient": "余额不足",
     "loading": "加载中...",
+    "selectToken": "选择代币",
     "insufficientBalance": {
       "title": "余额不足",
       "description": "您需要额外的 {{amount}} {{symbol}} 来完成此次兑换"

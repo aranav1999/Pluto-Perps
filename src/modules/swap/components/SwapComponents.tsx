@@ -25,8 +25,25 @@ import { TokenInfo } from '@/modules/data-module';
 import { SwapProvider } from '../services/tradeService';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import TYPOGRAPHY from '@/assets/typography';
 
 const { width } = Dimensions.get('window');
+
+// Utility function to format numbers to 4 decimal places for UI display
+export const formatDisplayNumber = (value: string | number): string => {
+  if (!value || value === '0' || value === 0) return '0';
+  
+  const numValue = typeof value === 'string' ? parseFloat(value) : value;
+  if (isNaN(numValue)) return '0';
+  
+  // For very small numbers, show up to 4 significant digits
+  if (numValue < 0.0001 && numValue > 0) {
+    return numValue.toExponential(3);
+  }
+  
+  // For normal numbers, show up to 4 decimal places
+  return numValue.toFixed(4).replace(/\.?0+$/, '');
+};
 
 // Animated Number Component for smooth value transitions
 export const AnimatedNumber = memo(({
@@ -350,7 +367,6 @@ const TokenRowSkeleton = ({ isInput = true }: { isInput?: boolean }) => (
 
       <View style={styles.valueContainer}>
         {/* Value label placeholder */}
-        <Text style={styles.valueLabel}>{isInput ? 'You Pay' : 'You Receive'}</Text>
 
         {/* Token value placeholder */}
         <Shimmer
@@ -496,8 +512,15 @@ export const TokenRow = memo(({
             {hasInsufficientBalance && isInput && (
               <Ionicons name="warning" size={16} color={COLORS.errorRed} />
             )}
+            {!isInput && (
+              <Ionicons
+                name="chevron-down"
+                size={16}
+                color={COLORS.greyMid}
+              />
+            )}
           </View>
-          {isInput && (
+          {isInput ? (
             <Text
               style={[
                 styles.tokenBalance,
@@ -507,15 +530,22 @@ export const TokenRow = memo(({
               ellipsizeMode="tail"
             >
               {balance !== null
-                ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
+                ? `${t('swap.balance')}: ${formatDisplayNumber(balance)} ${token?.symbol || ''}`
                 : t('swap.loading')}
               {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
+            </Text>
+          ) : (
+            <Text
+              style={styles.tokenBalance}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {token?.name || t('swap.selectToken')}
             </Text>
           )}
         </View>
         <View style={styles.valueContainer}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={styles.valueLabel}>{isInput ? t('swap.youPay') : t('swap.youReceive')}</Text>
             {/* Show countdown timer for output when in cooldown */}
             {!isInput && showCooldown && (
               <CircularCountdown
@@ -541,6 +571,7 @@ export const TokenRow = memo(({
               animationDuration={500}
               numberOfLines={1}
               ellipsizeMode="tail"
+              formatFn={(val) => formatDisplayNumber(val)}
             />
           )}
           {/* Show loading skeleton for fiat value when calculating output */}
@@ -575,17 +606,26 @@ export const TokenRow = memo(({
             onPress={onRatePress}
             activeOpacity={0.7}
           >
-            <Text style={styles.tokenRowRateLabel}>{t('swap.rate')}</Text>
-            <View style={styles.tokenRowRateRight}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <Ionicons name="flash" size={14} color={COLORS.greyMid} />
               <AnimatedNumber
                 value={conversionRate || t('swap.calculating')}
-                style={styles.tokenRowRateValue}
+                style={[
+                  styles.tokenRowRateValue,
+                  {
+                    fontSize: TYPOGRAPHY.size.sm,
+                    color: COLORS.greyMid,
+                    marginLeft: 4,
+                    textAlign: 'left',
+                    flex: 1,
+                  }
+                ]}
                 animationDuration={500}
                 numberOfLines={1}
                 ellipsizeMode="tail"
               />
-              <Ionicons name="chevron-forward" size={16} color={COLORS.greyMid} />
             </View>
+            <Ionicons name="chevron-forward" size={16} color={COLORS.greyMid} />
           </TouchableOpacity>
         </>
       )}
@@ -1367,7 +1407,7 @@ export const InsufficientBalanceWarning = ({
           <Text style={styles.insufficientBalanceText}>
             {availableBalance === 0 
               ? `You don't have any ${inputToken?.symbol} in your wallet.`
-              : `You need ${shortfall.toFixed(6)} more ${inputToken?.symbol}. Available: ${availableBalance.toFixed(6)}`
+              : `You need ${formatDisplayNumber(shortfall)} more ${inputToken?.symbol}. Available: ${formatDisplayNumber(availableBalance)}`
             }
           </Text>
         </View>
@@ -1454,7 +1494,7 @@ export const TokenSelector = memo(({
             ellipsizeMode="tail"
           >
             {balance !== null
-              ? `${t('swap.balance')}: ${balance.toFixed(6)} ${token?.symbol || ''}`
+              ? `${t('swap.balance')}: ${formatDisplayNumber(balance)} ${token?.symbol || ''}`
               : t('swap.loading')}
             {hasInsufficientBalance && ` • ${t('swap.insufficient')}`}
           </Text>
@@ -1530,6 +1570,16 @@ export const AmountInput = memo(({
           style={isOutput ? styles.outputAmountValue : styles.inputAmountValue}
           prefix={isOutput && value !== '0' ? '+' : ''}
           animationDuration={500}
+          formatFn={(val) => {
+            const valStr = String(val);
+            const parts = valStr.split(' ');
+            if (parts.length > 1) {
+              // Format number part, keep symbol
+              const numberPart = formatDisplayNumber(parts[0]);
+              return `${numberPart} ${parts.slice(1).join(' ')}`;
+            }
+            return formatDisplayNumber(val);
+          }}
         />
       )}
 

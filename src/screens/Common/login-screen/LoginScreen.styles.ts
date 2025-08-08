@@ -23,7 +23,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: SCREEN_HEIGHT * 0.7, // Increased to show more of the bottom of the bg image
-    zIndex: -1,
+    zIndex: 0,
   },
   backgroundImage: {
     position: 'absolute',

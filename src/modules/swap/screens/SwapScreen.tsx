@@ -35,6 +35,7 @@ import { ENDPOINTS } from '@/shared/config/constants';
 import { useBirdeyePortfolio } from '@/modules/data-module/hooks/useBirdeyePortfolio';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { TokenInfo } from '@/modules/data-module';
+import { swapBalanceService } from '@/shared/services/swapBalanceService';
 
 // Import our new components and hook
 import {
@@ -42,7 +43,8 @@ import {
   Keypad,
   androidStyles,
   SwapDetailsDrawer,
-  AnimatedNumber
+  AnimatedNumber,
+  formatDisplayNumber
 } from '@/modules/swap/components/SwapComponents';
 import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 import { useSwapLogic, SwapRouteParams } from '@/modules/swap/hooks/useSwapLogic';
@@ -176,6 +178,32 @@ export default function SwapScreen() {
         inputAmount,
         outputAmount
       });
+
+      // ✅ IMMEDIATE CACHE UPDATE: Update balance cache with estimated new balances
+      try {
+        const inputAmountNum = parseFloat(inputAmount);
+        const outputAmountNum = parseFloat(outputAmount) / Math.pow(10, outputToken.decimals);
+        
+        // Get current balances and update them
+        const currentInputBalance = swapBalanceService.getTokenBalance(inputToken) || 0;
+        const currentOutputBalance = swapBalanceService.getTokenBalance(outputToken) || 0;
+        
+        const newInputBalance = Math.max(0, currentInputBalance - inputAmountNum);
+        const newOutputBalance = currentOutputBalance + outputAmountNum;
+        
+        // Update cache immediately
+        swapBalanceService.updateTokenBalance(inputToken, newInputBalance);
+        swapBalanceService.updateTokenBalance(outputToken, newOutputBalance);
+        
+        console.log('[SwapScreen] ⚡ Updated balance cache immediately:', {
+          inputToken: inputToken.symbol,
+          inputBalance: `${currentInputBalance} → ${newInputBalance}`,
+          outputToken: outputToken.symbol,  
+          outputBalance: `${currentOutputBalance} → ${newOutputBalance}`
+        });
+      } catch (cacheError) {
+        console.error('[SwapScreen] Error updating balance cache:', cacheError);
+      }
 
       // Wait a moment for the transaction to be processed on-chain
       setTimeout(async () => {
@@ -321,18 +349,6 @@ export default function SwapScreen() {
     setScrollViewHeight(height);
   };
 
-  // Handle paste from clipboard for transaction signatures
-  const handlePasteFromClipboard = async () => {
-    try {
-      const text = await Clipboard.getString();
-      if (text) {
-        // You can handle this if needed
-      }
-    } catch (error) {
-      console.error('Failed to paste from clipboard:', error);
-    }
-  };
-
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -427,9 +443,7 @@ export default function SwapScreen() {
                       <AnimatedNumber
                         value={
                           currentBalance !== null && inputToken
-                            ? `${t('swap.balance')}: ${currentBalance.toFixed(
-                                6,
-                              )} ${inputToken.symbol}`
+                            ? `${t('swap.balance')}: ${formatDisplayNumber(currentBalance)} ${inputToken.symbol}`
                             : t('swap.loading')
                         }
                         style={styles.tokenBalance}

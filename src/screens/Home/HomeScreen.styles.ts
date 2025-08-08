@@ -14,8 +14,8 @@ export const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: screenHeight * 0.6,
-    zIndex: -1,
+    height: screenHeight * 0.7,
+    zIndex: 0,
   },
   backgroundImage: {
     position: 'absolute',
@@ -35,6 +35,14 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+  },
+  bottomFade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: screenHeight * 0.25, // Same as HomeScreen (25% of screen)
+    zIndex: 2,
   },
   content: {
     flex: 1,
