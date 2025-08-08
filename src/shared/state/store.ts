@@ -28,6 +28,7 @@ import atomicTransactionsReducer from './atomicTransactions/reducer';
 
 // Middleware
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
+import { driftOptimizationMiddleware } from './middleware/driftOptimizationMiddleware';
 
 const persistConfig = {
   key: 'root',
@@ -63,6 +64,7 @@ export const store = configureStore({
         // ✅ PRECISION FIX: Now storing BN as string, so no special handling needed
       },
     }).concat(
+      driftOptimizationMiddleware,
       transactionHistoryMiddleware,
     ),
 });

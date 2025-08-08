@@ -485,12 +485,6 @@ export const {
   handleAccountDeletion
 } = driftServiceSlice.actions;
 
-// Export async thunks
-export {
-  initializeDriftService,
-  cleanupDriftService,
-  fetchDriftAccountFromServer,
-  deletePerpsAccount
-};
+// Async thunks are already exported with 'export const' declarations above
 
 export default driftServiceSlice.reducer; 

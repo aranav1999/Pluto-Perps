@@ -54,8 +54,8 @@ export class PositionPollingManager {
   // Configuration
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
-    verificationInterval: 1000, // ✅ FIX: Increased to 1s to reduce excessive polling and prevent performance issues
-    monitoringInterval: 5000, // ✅ FIXED: 8 seconds for position monitoring (as requested)
+    verificationInterval: 1000, // ✅ POSITION CLOSE FIX: Fast 1s polling for close verification  
+    monitoringInterval: 3000, // ✅ POSITION CLOSE FIX: 3s polling for position monitoring - faster close detection
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
@@ -125,6 +125,19 @@ export class PositionPollingManager {
       
       // Start close verification polling
       this.startCloseVerification(walletAddress, marketIndex, positionData);
+      
+      // ✅ POSITION CLOSE FIX: Trigger rapid polling sequence to detect close faster
+      const rapidPollSequence = [1000, 2000, 3000, 5000]; // Poll at 1s, 2s, 3s, 5s intervals
+      rapidPollSequence.forEach((delay, index) => {
+        setTimeout(async () => {
+          console.log(`🚀 Rapid poll ${index + 1}/${rapidPollSequence.length} for position close detection (${delay}ms)`);
+          try {
+            await this.forcePoll(walletAddress);
+          } catch (error) {
+            console.error(`❌ Error in rapid poll ${index + 1}:`, error);
+          }
+        }, delay);
+      });
       
       // Notify callbacks
       this.notifyPositionClosingCallbacks({
@@ -364,19 +377,10 @@ export class PositionPollingManager {
       }
     };
     
-    // ✅ CRITICAL FIX: Only transition to CLOSE_VERIFICATION if we have multiple positions
-    // For single positions, stay in current state to avoid conflicts
-    if (currentPositionCount > 1) {
-      console.log(`🔄 Multiple positions (${currentPositionCount}) - transitioning to CLOSE_VERIFICATION`);
-      this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, context);
-    } else {
-      console.log(`🔄 Single position - staying in ${currentState} for close verification`);
-      // Update context but don't transition state
-      if (this.pollingStates.has(walletAddress)) {
-        const existingState = this.pollingStates.get(walletAddress)!;
-        existingState.context = { ...existingState.context, ...context };
-      }
-    }
+    // ✅ POSITION CLOSE FIX: Always transition to CLOSE_VERIFICATION for faster polling
+    // This ensures both single and multiple positions get rapid close verification
+    console.log(`🔄 Transitioning to CLOSE_VERIFICATION for faster position close detection (${currentPositionCount} positions)`);
+    this.transitionToState(walletAddress, PollingState.CLOSE_VERIFICATION, context);
   }
 
   /**

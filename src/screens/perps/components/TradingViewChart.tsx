@@ -619,6 +619,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     'border_around_the_chart',
                     'header_saveload',
                     'header_fullscreen_button',
+                    'header_indicators',
                     'go_to_date',
                     'study_templates',
                     'tick_labels',
@@ -922,7 +923,11 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // ✅ ENHANCED: Single effect for structural position sending (without PnL interference)
     React.useEffect(() => {
-
+        // Do not send structural updates during timeframe change to avoid racing clears
+        if (isTimeframeChanging) {
+            debouncedSendPositions.cancel();
+            return;
+        }
 
         // ✅ NEW: Special logging for position removal scenarios
         if (allPositions.length === 0) {
@@ -934,7 +939,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         // ✅ CRITICAL FIX: Send empty positions IMMEDIATELY without debouncing
         // This ensures position lines are cleared instantly when positions are closed
         if (validPositions.length === 0 && isChartReady && webViewRef.current) {
-            
             // Cancel any pending debounced calls
             debouncedSendPositions.cancel();
             
@@ -944,14 +948,13 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 payload: { positions: [] },
                 timestamp: Date.now(),
                 reason: 'immediate_clear_for_empty_positions',
-                sequenceId: Date.now() // ✅ NEW: Add sequence ID to prevent race conditions
+                sequenceId: Date.now()
             };
             
             webViewRef.current.postMessage(JSON.stringify(clearMessage));
-            
         } else {
             // For non-empty positions, use debouncing to prevent rapid updates
-        debouncedSendPositions(validPositions, orders);
+            debouncedSendPositions(validPositions, orders);
         }
 
         return () => {

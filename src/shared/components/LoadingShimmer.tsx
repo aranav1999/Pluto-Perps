@@ -516,15 +516,6 @@ export const BalanceLoadingIndicator: React.FC<BalanceLoadingIndicatorProps> = (
       <View style={styles.loadingColumn}>
         {/* Icon Container - Dots and Checkmark */}
         <View style={styles.iconContainer}>
-          {/* Background glow effect */}
-          <Animated.View
-            style={[
-              styles.completionBackground,
-              {
-                opacity: backgroundOpacity,
-              },
-            ]}
-          />
           
           {/* Loading dots */}
           <Animated.View
@@ -749,7 +740,7 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: 'transparent',
+    backgroundColor: COLORS.bgBlue,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: COLORS.brandPrimary,

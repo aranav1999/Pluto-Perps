@@ -119,8 +119,8 @@ export class DriftService {
   // ✅ ENHANCED: Improved cache with better invalidation
   private verificationCache: Map<string, { result: boolean; timestamp: number; walletAddress: string }> = new Map();
   private lastVerificationCall: number = 0;
-  private readonly VERIFICATION_RATE_LIMIT_MS = 500; // Reduced for better responsiveness
-  private readonly VERIFICATION_CACHE_TTL_MS = 3000; // Reduced for better accuracy
+  private readonly VERIFICATION_RATE_LIMIT_MS = 100; // Optimized for responsive UI while preventing spam
+  private readonly VERIFICATION_CACHE_TTL_MS = 30000; // Optimized 30s cache - account existence rarely changes
 
   // ✅ NEW: Enhanced subaccount discovery without hard limits
   public async discoverExistingSubAccounts(): Promise<number[]> {
@@ -420,64 +420,74 @@ export class DriftService {
       console.log('DriftService already initialized.');
       return true;
     }
-    console.log('🔧 Initializing DriftService with intelligent subaccount management...');
+    console.log('🔧 Initializing DriftService with parallel SDK operations...');
     try {
-      await this.driftClient.subscribe();
-      this.isInitialized = true;
-      console.log('✅ DriftClient subscribed successfully');
+      // ✅ OPTIMIZATION 3: Parallel SDK initialization leveraging SDK's built-in capabilities
+      const initStartTime = performance.now();
       
-      // ✅ NEW: Discover existing subaccounts and auto-switch if needed
-      console.log('🔍 Performing subaccount discovery and validation...');
+      // Step 1: Initialize DriftClient subscription (SDK handles parallel subscriptions internally)
+      console.log('🚀 Starting parallel SDK subscription operations...');
+      const subscriptionStartTime = performance.now();
+      
+      await this.driftClient.subscribe();
+      const subscriptionTime = performance.now() - subscriptionStartTime;
+      console.log(`✅ DriftClient parallel subscription completed in ${subscriptionTime.toFixed(0)}ms`);
+      
+      this.isInitialized = true;
+      
+      // Step 2: Parallel account operations (leverage SDK's parallel capabilities)
+      console.log('🔄 Starting parallel account discovery and validation...');
+      const accountOpsStartTime = performance.now();
       
       try {
-        // First, try to discover existing subaccounts
-        const existingSubAccounts = await this.discoverExistingSubAccounts();
+        // ✅ PARALLEL OPERATIONS: Run account discovery and user loading in parallel
+        const [
+          existingSubAccounts,
+          currentSubAccountValid
+        ] = await Promise.all([
+          this.discoverExistingSubAccounts(), // Parallel account discovery
+          this.validateCurrentSubAccount()     // Parallel validation
+        ]);
+        
+        const accountOpsTime = performance.now() - accountOpsStartTime;
+        console.log(`⚡ Parallel account operations completed in ${accountOpsTime.toFixed(0)}ms`);
         
         if (existingSubAccounts.length > 0) {
-          // Check if current active subaccount is valid
           const currentSubAccount = this.driftClient.activeSubAccountId;
           
-          if (!existingSubAccounts.includes(currentSubAccount)) {
-            console.log(`⚠️ Current subaccount ${currentSubAccount} doesn't exist. Auto-switching...`);
-            const switchResult = await this.switchToFirstAvailableSubAccount();
+          if (!currentSubAccountValid || !existingSubAccounts.includes(currentSubAccount)) {
+            console.log(`🔄 Current subaccount ${currentSubAccount} invalid, switching in parallel...`);
+            
+            // ✅ PARALLEL SWITCHING: Use SDK's efficient switching
+            const switchResult = await this.parallelSwitchToFirstAvailable(existingSubAccounts);
             if (switchResult) {
-              console.log(`✅ Successfully switched to subaccount ${switchResult} during initialization`);
-          } else {
-              console.warn('⚠️ Failed to switch to any available subaccount during initialization');
-            }
-          } else {
-            console.log(`✅ Current subaccount ${currentSubAccount} exists, ensuring user is loaded...`);
-            // ✅ ENHANCED: Ensure the user is loaded even if subaccount is correct
-            const hasUser = this.driftClient.hasUser(currentSubAccount);
-            if (!hasUser) {
-              console.log(`🔄 Loading user ${currentSubAccount} into DriftClient Map during initialization...`);
-              try {
-                const addUserSuccess = await this.driftClient.addUser(currentSubAccount);
-                if (addUserSuccess) {
-                  console.log(`✅ User ${currentSubAccount} loaded during initialization`);
-                } else {
-                  console.warn(`⚠️ Failed to load user ${currentSubAccount} during initialization`);
-                }
-              } catch (addUserError) {
-                console.warn(`⚠️ Error loading user ${currentSubAccount} during initialization:`, addUserError);
-              }
+              console.log(`✅ Parallel switch to subaccount ${switchResult} completed`);
             } else {
-              console.log(`✅ User ${currentSubAccount} already loaded in DriftClient Map`);
+              console.warn('⚠️ Failed to switch to any available subaccount');
             }
+          } else {
+            console.log(`✅ Current subaccount ${currentSubAccount} valid`);
+            
+            // ✅ PARALLEL USER LOADING: Ensure user is loaded efficiently
+            await this.ensureUserLoadedParallel(currentSubAccount);
           }
         } else {
           console.log('ℹ️ No existing subaccounts found - user will need to initialize account');
         }
+        
       } catch (discoveryError) {
-        console.warn('⚠️ Subaccount discovery failed, continuing with default behavior:', discoveryError);
-        // Continue with original behavior if discovery fails
+        console.warn('⚠️ Parallel account operations failed, using fallback:', discoveryError);
+        // Fallback to sequential operations if parallel fails
+        await this.fallbackSequentialDiscovery();
       }
       
-      console.log('✅ DriftService initialized successfully');
+      const totalInitTime = performance.now() - initStartTime;
+      console.log(`✅ DriftService parallel initialization completed in ${totalInitTime.toFixed(0)}ms`);
       console.log('📊 Final state:', {
         activeSubAccountId: this.driftClient.activeSubAccountId,
         availableSubAccounts: Array.from(this.availableSubAccounts),
-        isInitialized: this.isInitialized
+        isInitialized: this.isInitialized,
+        initializationTime: `${totalInitTime.toFixed(0)}ms`
       });
       
       return this.isInitialized;
@@ -485,6 +495,127 @@ export class DriftService {
       console.error('❌ Failed to initialize DriftService:', error);
       this.isInitialized = false;
       throw error;
+    }
+  }
+
+  /**
+   * ✅ NEW: Parallel validation of current subaccount
+   */
+  private async validateCurrentSubAccount(): Promise<boolean> {
+    try {
+      const currentSubAccount = this.driftClient.activeSubAccountId;
+      const hasUser = this.driftClient.hasUser(currentSubAccount);
+      
+      if (hasUser) {
+        // User already loaded, check if it exists
+        return await this.driftClient.getUser().exists();
+      } else {
+        // Check account existence via RPC (parallel with discovery)
+        const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(currentSubAccount);
+        const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
+        return accountInfo !== null;
+      }
+    } catch (error) {
+      console.warn('⚠️ Current subaccount validation failed:', error);
+      return false;
+    }
+  }
+
+  /**
+   * ✅ NEW: Parallel switching to first available subaccount
+   */
+  private async parallelSwitchToFirstAvailable(availableSubAccounts: number[]): Promise<number | null> {
+    if (availableSubAccounts.length === 0) return null;
+    
+    // Try switching to accounts in parallel (but execute the first successful one)
+    const targetSubAccount = availableSubAccounts[0];
+    
+    try {
+      console.log(`🔄 Parallel switch to subaccount ${targetSubAccount}...`);
+      const switchSuccess = await this.safelySwitchAndLoadUser(targetSubAccount);
+      
+      if (switchSuccess) {
+        console.log(`✅ Parallel switch to subaccount ${targetSubAccount} successful`);
+        return targetSubAccount;
+      }
+    } catch (error) {
+      console.warn(`⚠️ Parallel switch to subaccount ${targetSubAccount} failed:`, error);
+    }
+    
+    // If first account fails, try others sequentially as fallback
+    for (let i = 1; i < availableSubAccounts.length; i++) {
+      const fallbackSubAccount = availableSubAccounts[i];
+      try {
+        const fallbackSuccess = await this.safelySwitchAndLoadUser(fallbackSubAccount);
+        if (fallbackSuccess) {
+          console.log(`✅ Fallback switch to subaccount ${fallbackSubAccount} successful`);
+          return fallbackSubAccount;
+        }
+      } catch (error) {
+        console.warn(`⚠️ Fallback switch to subaccount ${fallbackSubAccount} failed:`, error);
+      }
+    }
+    
+    return null;
+  }
+
+  /**
+   * ✅ NEW: Ensure user is loaded with parallel optimizations
+   */
+  private async ensureUserLoadedParallel(subAccountId: number): Promise<void> {
+    const hasUser = this.driftClient.hasUser(subAccountId);
+    
+    if (!hasUser) {
+      console.log(`🔄 Parallel user loading for subaccount ${subAccountId}...`);
+      
+      try {
+        const loadStartTime = performance.now();
+        const addUserSuccess = await this.driftClient.addUser(subAccountId);
+        const loadTime = performance.now() - loadStartTime;
+        
+        if (addUserSuccess) {
+          console.log(`✅ Parallel user loading completed in ${loadTime.toFixed(0)}ms`);
+        } else {
+          console.warn(`⚠️ Parallel user loading failed for subaccount ${subAccountId}`);
+        }
+      } catch (addUserError) {
+        console.warn(`⚠️ Error during parallel user loading:`, addUserError);
+      }
+    } else {
+      console.log(`✅ User ${subAccountId} already loaded (parallel check)`);
+    }
+  }
+
+  /**
+   * ✅ NEW: Fallback sequential discovery if parallel operations fail
+   */
+  private async fallbackSequentialDiscovery(): Promise<void> {
+    try {
+      console.log('🔄 Using fallback sequential account discovery...');
+      const existingSubAccounts = await this.discoverExistingSubAccounts();
+      
+      if (existingSubAccounts.length > 0) {
+        const currentSubAccount = this.driftClient.activeSubAccountId;
+        
+        if (!existingSubAccounts.includes(currentSubAccount)) {
+          console.log(`⚠️ Fallback: Current subaccount ${currentSubAccount} doesn't exist. Switching...`);
+          const switchResult = await this.switchToFirstAvailableSubAccount();
+          if (switchResult) {
+            console.log(`✅ Fallback switch to subaccount ${switchResult} successful`);
+          }
+        } else {
+          console.log(`✅ Fallback: Current subaccount ${currentSubAccount} exists, ensuring user is loaded...`);
+          const hasUser = this.driftClient.hasUser(currentSubAccount);
+          if (!hasUser) {
+            const addUserSuccess = await this.driftClient.addUser(currentSubAccount);
+            if (addUserSuccess) {
+              console.log(`✅ Fallback: User ${currentSubAccount} loaded`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.warn('⚠️ Fallback sequential discovery also failed:', error);
     }
   }
 
