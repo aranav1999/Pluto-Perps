@@ -692,26 +692,19 @@ export const styles = StyleSheet.create({
   },
   // Combined Input Block Styles
   combinedInputBlock: {
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
+    backgroundColor: COLORS.backgroundHomeScreen,
+    borderRadius: 20,
     marginHorizontal: getResponsiveSpacing(20),
     marginBottom: getResponsiveSpacing(0), // Reduced margin to bring cards closer
     overflow: 'hidden',
+    padding: getResponsiveSpacing(8),
+    gap: getResponsiveSpacing(4),
+    minHeight: getResponsivePadding(152),
   },
   tokenSelectorSection: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: getResponsiveSpacing(16),
-    paddingHorizontal: getResponsiveSpacing(20),
-  },
-  separatorLine: {
-    height: 1,
-    backgroundColor: COLORS.borderDarkColor,
-    marginHorizontal: getResponsiveSpacing(20),
-  },
-  amountSection: {
-    alignItems: 'center',
-    paddingVertical: getResponsiveSpacing(20),
     paddingHorizontal: getResponsiveSpacing(20),
   },
   centeredAmountValue: {
@@ -836,5 +829,40 @@ export const styles = StyleSheet.create({
   swipeSliderContainer: {
     bottom: height > 900 ? 330 : 300, // Moved down slightly for both screen types
     marginBottom: getResponsiveSpacing(20),
+  },
+  // Inside Amount Showing Section
+  insideAmountShowingSection: {
+    width: getResponsiveSpacing(345),
+    height: 80,
+    backgroundColor: COLORS.bgBlueLight,
+    borderRadius: 12,
+    borderWidth: 0.86,
+    borderColor: 'rgba(255, 255, 255, 0.04)',
+    paddingTop: 12,
+    paddingRight: 16,
+    paddingBottom: 12,
+    paddingLeft: 16,
+    gap: 0,
+    opacity: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center', // Center the section horizontally
+    marginVertical: getResponsiveSpacing(4),
+  },
+  // Amount text styles for inside amount section
+  insideAmountValue: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.xxl, // Reduced from xxxl to lg
+    fontWeight: String(TYPOGRAPHY.bold) as any,
+    textAlign: 'center',
+    lineHeight: TYPOGRAPHY.lineHeight.xl,
+  },
+  insideAmountFiat: {
+    color: COLORS.greyMid,
+    fontSize: TYPOGRAPHY.size.sm, // Reduced from md to sm
+    fontWeight: String(TYPOGRAPHY.regular) as any,
+    textAlign: 'center',
+    lineHeight: TYPOGRAPHY.lineHeight.sm,
   },
 }); 

@@ -39,19 +39,13 @@ import { TokenInfo } from '@/modules/data-module';
 // Import our new components and hook
 import {
   TokenRow,
-  TokenSelector,
-  AmountInput,
-  SwapInfo,
-  StatusDisplay,
   Keypad,
   androidStyles,
   SwapDetailsDrawer,
-  InsufficientBalanceWarning,
   AnimatedNumber
 } from '@/modules/swap/components/SwapComponents';
 import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 import { useSwapLogic, SwapRouteParams } from '@/modules/swap/hooks/useSwapLogic';
-import { SwapProvider } from '@/modules/swap/services/tradeService';
 
 // Define types for navigation and route
 type SwapScreenRouteProp = RouteProp<RootStackParamList, 'SwapScreen'>;
@@ -342,10 +336,11 @@ export default function SwapScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
-    >
+      style={{flex: 1}}>
       <>
-        {Platform.OS === 'android' && <View style={androidStyles.statusBarPlaceholder} />}
+        {Platform.OS === 'android' && (
+          <View style={androidStyles.statusBarPlaceholder} />
+        )}
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
           <StatusBar barStyle="light-content" />
 
@@ -355,7 +350,11 @@ export default function SwapScreen() {
             showWalletCircle={!route.params?.showBackButton}
             onBackPress={handleBack}
             showDefaultRightIcons={false}
-            style={Platform.OS === 'android' ? androidStyles.headerContainer : undefined}
+            style={
+              Platform.OS === 'android'
+                ? androidStyles.headerContainer
+                : undefined
+            }
           />
 
           <View style={styles.mainContainer}>
@@ -373,7 +372,7 @@ export default function SwapScreen() {
               overScrollMode="never" // Android: prevent over-scroll glow
             >
               {/* Restructured Swap Container */}
-              <View style={[styles.swapContainer, { marginHorizontal: -20 }]}>
+              <View style={[styles.swapContainer, {marginHorizontal: -20}]}>
                 {/* Combined Input Token and Amount Block */}
                 <View style={styles.combinedInputBlock}>
                   {/* Token Selector Section */}
@@ -381,55 +380,81 @@ export default function SwapScreen() {
                     style={styles.tokenSelectorSection}
                     onPress={() => {
                       // Only allow token selection if not already loading
-                      if (pendingTokenOps.input || pendingTokenOps.output) return;
+                      if (pendingTokenOps.input || pendingTokenOps.output)
+                        return;
                       setSelectingWhichSide('input');
                       setShowPortfolioTokenModal(true);
-                    }}
-                  >
+                    }}>
                     {inputToken?.logoURI ? (
-                      <Image source={{ uri: inputToken.logoURI }} style={styles.tokenIcon} />
+                      <Image
+                        source={{uri: inputToken.logoURI}}
+                        style={styles.tokenIcon}
+                      />
                     ) : (
-                      <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
-                        <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
+                      <View
+                        style={[
+                          styles.tokenIcon,
+                          {
+                            backgroundColor: COLORS.lighterBackground,
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                          },
+                        ]}>
+                        <Text
+                          style={{
+                            color: COLORS.white,
+                            fontWeight: 'bold',
+                            fontSize: 10,
+                          }}>
                           {inputToken?.symbol?.charAt(0) || '?'}
                         </Text>
                       </View>
                     )}
                     <View style={styles.tokenInfo}>
-                      <Text style={styles.tokenSymbol} numberOfLines={1} ellipsizeMode="tail">
+                      <Text
+                        style={styles.tokenSymbol}
+                        numberOfLines={1}
+                        ellipsizeMode="tail">
                         {inputToken?.symbol || t('common.select')}
                       </Text>
                       <AnimatedNumber
-                        value={currentBalance !== null && inputToken
-                          ? `${t('swap.balance')}: ${currentBalance.toFixed(6)} ${inputToken.symbol}`
-                          : t('swap.loading')}
+                        value={
+                          currentBalance !== null && inputToken
+                            ? `${t('swap.balance')}: ${currentBalance.toFixed(
+                                6,
+                              )} ${inputToken.symbol}`
+                            : t('swap.loading')
+                        }
                         style={styles.tokenBalance}
                         animationDuration={500}
                         numberOfLines={1}
                         ellipsizeMode="tail"
                       />
                     </View>
-                    <Ionicons name="chevron-down" size={16} color={COLORS.greyMid} />
+                    <Ionicons
+                      name="chevron-down"
+                      size={16}
+                      color={COLORS.greyMid}
+                    />
                   </TouchableOpacity>
 
-                  {/* Separator Line */}
-                  <View style={styles.separatorLine} />
-
                   {/* Centered Amount Input Section */}
-                  <View style={styles.amountSection}>
+                  <View style={styles.insideAmountShowingSection}>
                     <AnimatedNumber
-                      value={`${inputValue || '0'} ${inputToken?.symbol || ''}`}
+                      value={`${inputValue || '0'}`}
                       style={[
-                        styles.centeredAmountValue,
-                        hasInsufficientBalance && { color: COLORS.errorRed }
+                        styles.insideAmountValue,
+                        hasInsufficientBalance && {color: COLORS.errorRed},
                       ]}
                       animationDuration={500}
                     />
                     <AnimatedNumber
                       value={calculateUsdValue(inputValue, currentTokenPrice)}
                       style={[
-                        styles.centeredAmountFiat,
-                        hasInsufficientBalance && { color: COLORS.errorRed + '80' }
+                        styles.insideAmountFiat,
+                        hasInsufficientBalance && {
+                          color: COLORS.errorRed + '80',
+                        },
                       ]}
                       animationDuration={500}
                     />
@@ -442,16 +467,19 @@ export default function SwapScreen() {
                           opacity: insufficientBalanceAnimation,
                           maxHeight: insufficientBalanceAnimation.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [0, 50], // Adjust based on your warning height
+                            outputRange: [0, 30], // Reduced height
                           }),
                           marginTop: insufficientBalanceAnimation.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [0, 8],
+                            outputRange: [0, 4], // Reduced margin
                           }),
-                        }
-                      ]}
-                    >
-                      <Ionicons name="warning-outline" size={14} color={COLORS.errorRed} />
+                        },
+                      ]}>
+                      <Ionicons
+                        name="warning-outline"
+                        size={12}
+                        color={COLORS.errorRed}
+                      />
                       <Text style={styles.subtleInsufficientText}>
                         Insufficient Funds
                       </Text>
@@ -462,9 +490,12 @@ export default function SwapScreen() {
                 {/* Swap Button - Positioned between blocks */}
                 <TouchableOpacity
                   style={styles.swapIcon}
-                  onPress={handleSwapTokens}
-                >
-                  <Icons.SwapIcon width={24} height={24} style={{ transform: [{ rotate: '90deg' }] }} />
+                  onPress={handleSwapTokens}>
+                  <Icons.SwapIcon
+                    width={24}
+                    height={24}
+                    style={{transform: [{rotate: '90deg'}]}}
+                  />
                 </TouchableOpacity>
 
                 {/* Output Token Block - Enhanced TokenRow with rate section */}
@@ -477,11 +508,16 @@ export default function SwapScreen() {
                     fiatValue={outputTokenUsdValue}
                     onPress={() => {
                       // Only allow token selection if not already loading
-                      if (pendingTokenOps.input || pendingTokenOps.output) return;
+                      if (pendingTokenOps.input || pendingTokenOps.output)
+                        return;
                       setSelectingWhichSide('output');
                       setShowSelectTokenModal(true);
                     }}
-                    isLoading={pendingTokenOps.output || !outputToken || (parseFloat(inputValue) > 0 && !estimatedOutputAmount)}
+                    isLoading={
+                      pendingTokenOps.output ||
+                      !outputToken ||
+                      (parseFloat(inputValue) > 0 && !estimatedOutputAmount)
+                    }
                     isCalculatingOutput={isCalculatingOutput}
                     showCooldown={isInCooldown}
                     onCooldownComplete={handleCooldownComplete}
@@ -492,8 +528,6 @@ export default function SwapScreen() {
                   />
                 </View>
               </View>
-
-
             </ScrollView>
 
             {/* Fixed Swipe to Confirm Slider */}
@@ -501,7 +535,9 @@ export default function SwapScreen() {
               onSwipeComplete={handleSwap}
               disabled={!isSwapButtonEnabled()}
               loading={loading}
-              text={!connected ? t('swap.connectWalletToSwap') : 'Swipe to Swap'}
+              text={
+                !connected ? t('swap.connectWalletToSwap') : 'Swipe to Swap'
+              }
               completedText={t('swap.swapping')}
               resetTrigger={resetTrigger}
               resultMsg={resultMsg}
@@ -512,7 +548,7 @@ export default function SwapScreen() {
                   position: 'absolute',
                   left: 20,
                   right: 20,
-                }
+                },
               ]}
             />
 
@@ -530,7 +566,9 @@ export default function SwapScreen() {
             visible={showSelectTokenModal}
             onClose={() => setShowSelectTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
-            disabledToken={selectingWhichSide === 'output' ? inputToken : outputToken}
+            disabledToken={
+              selectingWhichSide === 'output' ? inputToken : outputToken
+            }
           />
 
           {/* Portfolio Token Selection Modal */}
@@ -539,7 +577,9 @@ export default function SwapScreen() {
             onClose={() => setShowPortfolioTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
             portfolioTokens={portfolio.tokens}
-            disabledToken={selectingWhichSide === 'output' ? inputToken : outputToken}
+            disabledToken={
+              selectingWhichSide === 'output' ? inputToken : outputToken
+            }
           />
 
           {/* Swap Details Drawer */}
