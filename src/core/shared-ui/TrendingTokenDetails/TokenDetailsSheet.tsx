@@ -94,21 +94,24 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
     }, []);
 
     return (
-        <View style={{
-            width,
-            height,
-            backgroundColor: COLORS.background,
-            justifyContent: 'center',
-            alignItems: 'center',
+      <View
+        style={{
+          width,
+          height,
+          backgroundColor: COLORS.backgroundHomeScreen,
+          justifyContent: 'center',
+          alignItems: 'center',
         }}>
-            <View style={{
-                width: '90%',
-                height: 2,
-                backgroundColor: COLORS.greyMid,
-                opacity: 0.3,
-                borderRadius: 1,
-            }} />
-        </View>
+        <View
+          style={{
+            width: '90%',
+            height: 2,
+            backgroundColor: COLORS.greyMid,
+            opacity: 0.3,
+            borderRadius: 1,
+          }}
+        />
+      </View>
     );
 });
 

@@ -73,8 +73,8 @@ const LineGraphSkeleton: React.FC<{ width: number; height: number }> = React.mem
     outputRange: [-gradientWidth, width + gradientWidth],
   });
 
-  const baseColor = COLORS.background;
-  const highlightColor = COLORS.background;
+  const baseColor = COLORS.backgroundHomeScreen;
+  const highlightColor = COLORS.backgroundHomeScreen;
 
   return (
     <View
@@ -477,7 +477,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
         <LineGraphSkeleton width={containerWidth} height={chartHeight} />
       ) : (
         <>
-          <Canvas style={{ width: containerWidth, height: chartHeight }}>
+          <Canvas style={{width: containerWidth, height: chartHeight}}>
             <Group>
               {/* Main line path - filled initially with brand color */}
               {!isHovering ? (
@@ -502,11 +502,16 @@ const LineGraph: React.FC<LineGraphProps> = ({
                       strokeJoin="round"
                     />
                   )}
-                  
+
                   {/* Right portion - unfilled with metallic gray */}
                   {tooltipPos && (
                     <Path
-                      path={`M ${chartPoints[tooltipPos.index].x} ${chartPoints[tooltipPos.index].y} ${chartPoints.slice(tooltipPos.index + 1).map(point => `L ${point.x} ${point.y}`).join(' ')}`}
+                      path={`M ${chartPoints[tooltipPos.index].x} ${
+                        chartPoints[tooltipPos.index].y
+                      } ${chartPoints
+                        .slice(tooltipPos.index + 1)
+                        .map(point => `L ${point.x} ${point.y}`)
+                        .join(' ')}`}
                       style="stroke"
                       strokeWidth={3}
                       color="rgba(142, 142, 147, 0.3)" // Right portion unfilled (metallic gray)
@@ -517,8 +522,6 @@ const LineGraph: React.FC<LineGraphProps> = ({
                 </Group>
               )}
 
-
-              
               {/* Hover vertical line */}
               {tooltipPos && isHovering && (
                 <Line
@@ -529,7 +532,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
                   opacity={0.6}
                 />
               )}
-              
+
               {/* Data points */}
               {chartPoints.map((point, index) => {
                 // Last point indicator with live animation
@@ -537,7 +540,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
                   const baseRadius = isLive ? 4 : 6; // Smaller when live
                   // Use direct scale value for smooth rendering
                   const animatedRadius = baseRadius * lastPointScale;
-                  
+
                   return (
                     <Group key={`last-${index}`}>
                       {/* Single filled circle - brand blue color */}
@@ -562,7 +565,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
                     </Group>
                   );
                 }
-                
+
                 // Execution marker
                 if (executionPrice && index === executionIndex) {
                   return (
@@ -571,7 +574,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
                         cx={point.x}
                         cy={point.y}
                         r={8}
-                        color={COLORS.background}
+                        color={COLORS.backgroundHomeScreen}
                       />
                       <Circle
                         cx={point.x}
@@ -590,10 +593,10 @@ const LineGraph: React.FC<LineGraphProps> = ({
                     </Group>
                   );
                 }
-                
+
                 return null;
               })}
-              
+
               {/* Hover indicator */}
               {tooltipPos && isHovering && (
                 <Group>
@@ -608,7 +611,7 @@ const LineGraph: React.FC<LineGraphProps> = ({
                     cx={tooltipPos.x}
                     cy={tooltipPos.y}
                     r={5}
-                    color={COLORS.background}
+                    color={COLORS.backgroundHomeScreen}
                   />
                   <Circle
                     cx={tooltipPos.x}
@@ -622,13 +625,13 @@ const LineGraph: React.FC<LineGraphProps> = ({
                     cx={tooltipPos.x}
                     cy={tooltipPos.y}
                     r={2}
-                    color={COLORS.background}
+                    color={COLORS.backgroundHomeScreen}
                   />
                 </Group>
               )}
             </Group>
           </Canvas>
-          
+
           {/* Touch overlay */}
           <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
         </>
@@ -644,7 +647,7 @@ const styles = StyleSheet.create({
     height: 220,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.background, // Changed from lightBackground to background for dark theme
+    backgroundColor: COLORS.backgroundHomeScreen, // Changed from lightBackground to background for dark theme
     overflow: 'hidden',
     marginTop: 0, // Removed margin to blend seamlessly
   },

@@ -32,13 +32,13 @@ export const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: COLORS.drawerBg,
+    backgroundColor: COLORS.backgroundHomeScreen,
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
     maxHeight: DRAWER_CONFIG.HEIGHT,
     minHeight: DRAWER_CONFIG.HEIGHT,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -6 },
+    shadowOffset: {width: 0, height: -6},
     shadowOpacity: 0.4,
     shadowRadius: 12,
     elevation: 25,
@@ -52,7 +52,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 24,
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
-    backgroundColor: COLORS.drawerBg,
+    backgroundColor: COLORS.backgroundHomeScreen,
     zIndex: DRAWER_CONFIG.Z_INDEX.HANDLE,
   },
 
@@ -89,8 +89,6 @@ export const styles = StyleSheet.create({
     letterSpacing: -0.3,
     textAlign: 'center',
   },
-
-
 
   // Content area
   content: {
