@@ -4,6 +4,14 @@ import COLORS from '../../../../assets/colors';
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 const styles = StyleSheet.create({
+  // BaseDrawer custom styles
+  leverageDrawerContainer: {
+    // Custom container styles if needed
+  },
+  leverageDrawerContent: {
+    paddingTop: 8,
+    paddingBottom: 0, // Remove default padding since we handle button spacing
+  },
   backdrop: {
     position: 'absolute',
     top: 0,
@@ -17,13 +25,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: SCREEN_HEIGHT * 0.9,
+    height: SCREEN_HEIGHT * 0.8,
     backgroundColor: '#0D1117',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingTop: 20,
-    paddingBottom: 30,
+    paddingBottom: 25,
   },
   dragHandle: {
     width: 40,
@@ -33,17 +41,18 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 20,
   },
-  mainContent: {
+  contentContainer: {
     flex: 1,
   },
-  spacer: {
-    flex: 1,
+  mainContent: {
+    flex: 0,
+    minHeight: 0,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -90,7 +99,7 @@ const styles = StyleSheet.create({
   
   // Leverage Slider Styles
   leverageSliderContainer: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   leverageTitle: {
     color: COLORS.white,
@@ -110,7 +119,7 @@ const styles = StyleSheet.create({
     height: 80,
     justifyContent: 'flex-end',
     position: 'relative',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   centerMarker: {
     position: 'absolute',
@@ -133,11 +142,10 @@ const styles = StyleSheet.create({
   
   // Order Summary Styles
   orderSummary: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: COLORS.bgBlueLight,
     borderRadius: 12,
     padding: 16,
-    paddingBottom: 20,
-    marginBottom: 48,
+    marginBottom: 10,
   },
   orderSummaryTitle: {
     color: COLORS.white,
@@ -214,9 +222,11 @@ const styles = StyleSheet.create({
   },
   
   // Place Order Button
+  buttonContainer: {
+    marginTop: 24,
+  },
   placeOrderButton: {
     borderRadius: 12,
-    marginTop: 40,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,

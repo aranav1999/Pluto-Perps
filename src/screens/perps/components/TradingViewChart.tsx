@@ -13,6 +13,12 @@ import { usePerpsPositions } from '../hooks/usePerpsPositions';
 import { Position } from '@/shared/state/perpsPositions/types';
 // ✅ NEW: Import store for direct Redux listening
 import { store } from '@/shared/state/store';
+import { useSelector } from 'react-redux';
+import { RootState } from '@/shared/state/store';
+import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
+import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { BN } from '@drift-labs/sdk';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -61,6 +67,9 @@ interface PositionData {
     pnlPercentage?: number;
     // ✅ NEW: Include color information for real-time updates
     pnlColor?: string;
+    // ✅ NEW: TP/SL data for permanent lines
+    stopLossPrice?: number | null;
+    takeProfitPrice?: number | null;
 }
 
 interface TradingViewChartProps {
@@ -161,10 +170,16 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const dataProcessor = new DriftChartDataProcessor();
     
     // WebView URL
-    const webViewUrlRef = useRef('https://tv-chart-perps.vercel.app/');
+    const webViewUrlRef = useRef('http://localhost:3000/');
 
     // Get position data from Redux
     const { positions: reduxPositions } = usePerpsPositions();
+    
+    // Get current wallet address
+    const walletAddress = useSelector((state: RootState) => state.auth.address);
+    
+    // Redux dispatch for immediate updates
+    const dispatch = useAppDispatch();
 
     // ✅ NEW: Track previous PnL values for real-time updates
     const previousPnLRef = useRef<Record<string, { pnl: number; pnlPercentage: number }>>({});
@@ -221,7 +236,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             // ✅ FIXED: Include pnlPercentage from Redux for consistent display with PerpPositionCard
             pnlPercentage: reduxPosition.pnlPercentage,
             // ✅ NEW: Include color information for real-time updates
-            pnlColor: getProfitColor(reduxPosition.pnlValue)
+            pnlColor: getProfitColor(reduxPosition.pnlValue),
+            // ✅ NEW: Include TP/SL data for permanent lines
+            stopLossPrice: reduxPosition.stopLossPrice,
+            takeProfitPrice: reduxPosition.takeProfitPrice
         };
     }, [getProfitColor]);
 
@@ -245,15 +263,16 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         // ✅ MATCH THE FILTERING: Only include positions that pass the same filters as the actual sending logic
         const validPositions = reduxPositions.filter(p => !p.isOptimistic && !(p as any).isClosing);
         
+        // ✅ FIXED: Include TP/SL prices in structural reference for real-time chart updates
         const structuralKey = validPositions.map(pos => 
-            `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}`
+            `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}-${pos.stopLossPrice || 'null'}-${pos.takeProfitPrice || 'null'}`
         ).join('|');
         
         return structuralKey;
     }, [
         reduxPositions.length,
-        // ✅ CRITICAL: Dependency must match the filtering logic
-        reduxPositions.filter(p => !p.isOptimistic && !(p as any).isClosing).map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}`).join('|')
+        // ✅ CRITICAL: Dependency must match the filtering logic + include TP/SL prices
+        reduxPositions.filter(p => !p.isOptimistic && !(p as any).isClosing).map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}-${p.stopLossPrice || 'null'}-${p.takeProfitPrice || 'null'}`).join('|')
     ]);
 
     // ✅ ENHANCED: Separate PnL reference for PnL-only changes
@@ -401,6 +420,92 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         };
     }, [symbol, marketType, dataProcessor, marketKey, onPriceChange]);
 
+    // ✅ IMMEDIATE CHART UPDATE: Handle TP/SL cancellation from chart
+    const handleTPSLCancellation = useCallback(async (
+        marketIndex: number, 
+        orderType: 'stopLoss' | 'takeProfit',
+        cancelledPrice: number
+    ) => {
+        try {
+            console.log(`🔄 Cancelling ${orderType} order from chart:`, {
+                marketIndex,
+                orderType,
+                cancelledPrice
+            });
+
+            // Get drift service
+            const driftService = unifiedDriftManager.isReady() 
+                ? await unifiedDriftManager.waitForDriftService() 
+                : null;
+
+            if (!driftService) {
+                throw new Error('Drift service not available');
+            }
+
+            // Find the current position to get the position size
+            const currentPosition = reduxPositions.find(p => p?.marketIndex === marketIndex);
+            if (!currentPosition) {
+                throw new Error(`Position not found for market ${marketIndex}`);
+            }
+
+            // Use precise position size if available
+            const positionSize = currentPosition.baseAssetAmountPrecise 
+                ? new BN(currentPosition.baseAssetAmountPrecise)
+                : currentPosition.baseAssetAmount;
+
+            // Cancel the specific order by setting it to undefined (convert null to undefined)
+            const stopLossPrice = orderType === 'stopLoss' ? undefined : (currentPosition.stopLossPrice || undefined);
+            const takeProfitPrice = orderType === 'takeProfit' ? undefined : (currentPosition.takeProfitPrice || undefined);
+
+            console.log(`📤 Cancelling ${orderType} atomically:`, {
+                marketIndex,
+                positionSize: typeof positionSize === 'object' ? positionSize.toString() : positionSize,
+                stopLossPrice,
+                takeProfitPrice
+            });
+
+            // Use atomic update to cancel the order
+            const results = await driftService.updateStopLossAndTakeProfitAtomic(
+                marketIndex,
+                positionSize,
+                stopLossPrice,
+                takeProfitPrice,
+                'market'
+            );
+
+            if (!results.success) {
+                throw new Error(results.error || 'Failed to cancel order');
+            }
+
+            console.log(`✅ ${orderType} cancellation completed:`, results);
+
+            // ✅ IMMEDIATE CHART UPDATE: Force position refresh
+            if (walletAddress) {
+                dispatch(fetchUserPositions({ 
+                    walletAddress, 
+                    forceRefresh: true, 
+                    source: 'manual' 
+                }));
+            }
+
+            // Show success notification
+            const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
+            dispatch(showSuccessNotification({
+                message: `${orderTypeText} cancelled successfully`
+            }));
+
+        } catch (error) {
+            console.error(`❌ Failed to cancel ${orderType}:`, error);
+            
+            const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
+            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+            
+            dispatch(showErrorNotification({
+                message: `Failed to cancel ${orderTypeText}: ${errorMessage}`
+            }));
+        }
+    }, [reduxPositions, dispatch]);
+
     // Handle messages from WebView
     const handleWebViewMessage = useCallback((event: any) => {
         try {
@@ -530,6 +635,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         onOrderLineDrag(message.payload.orderId, message.payload.newPrice);
                     }
                     break;
+                    
+
 
                 case 'TEST_CHART_API_RESULT':
                     break;
@@ -537,6 +644,42 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 case 'POSITION_LINE_REVERSE':
                     // Handle position line reverse event if needed
                     // This could trigger a position reversal flow in the future
+                    break;
+
+                case 'STOP_LOSS_CANCEL':
+                    // Handle stop loss order cancellation from chart
+                    if (message.payload?.positionId && message.payload?.stopLossPrice) {
+                        console.log('🔴 Stop Loss cancellation requested from chart:', {
+                            positionId: message.payload.positionId,
+                            stopLossPrice: message.payload.stopLossPrice,
+                            marketIndex: message.payload.marketIndex
+                        });
+                        
+                        // ✅ IMPLEMENT: Cancel stop loss order and update chart immediately
+                        handleTPSLCancellation(
+                            parseInt(message.payload.marketIndex, 10),
+                            'stopLoss',
+                            message.payload.stopLossPrice
+                        );
+                    }
+                    break;
+
+                case 'TAKE_PROFIT_CANCEL':
+                    // Handle take profit order cancellation from chart
+                    if (message.payload?.positionId && message.payload?.takeProfitPrice) {
+                        console.log('🟢 Take Profit cancellation requested from chart:', {
+                            positionId: message.payload.positionId,
+                            takeProfitPrice: message.payload.takeProfitPrice,
+                            marketIndex: message.payload.marketIndex
+                        });
+                        
+                        // ✅ IMPLEMENT: Cancel take profit order and update chart immediately
+                        handleTPSLCancellation(
+                            parseInt(message.payload.marketIndex, 10),
+                            'takeProfit',
+                            message.payload.takeProfitPrice
+                        );
+                    }
                     break;
 
                 case 'POSITION_LINE_CLOSE':
@@ -885,6 +1028,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             });
         }
     }, [isChartReady]);
+    
+
 
     // ✅ SIMPLIFIED: Consolidated position sending without custom styling
     // The createPositionLine API handles all styling natively

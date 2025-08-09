@@ -45,6 +45,17 @@ import {TransactionRouter} from './transactions/methods/transactionRouter';
 import {StandardWallet} from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
+import { store } from '@/shared/state/store';
+import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
+import {
+  selectVerificationResult,
+  selectDiscoveryResult,
+  selectOrdersForMarket,
+  selectOrdersForWallet,
+  selectShouldFetchVerification,
+  selectShouldFetchDiscovery,
+  selectShouldFetchOrders,
+} from '@/shared/state/accountCache/selectors';
 
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
@@ -60,6 +71,7 @@ export class DriftService {
   private wallet: DriftWallet;
   private standardWallet: StandardWallet;
   private isInitialized = false;
+  private cacheService: ReturnType<typeof createAccountCacheService>;
 
   // ✅ Add callback for perp operation completion (including order placement)
   public onPerpOperationCompleted?: (
@@ -90,7 +102,8 @@ export class DriftService {
   ) {
     this.connection = connection;
     this.wallet = wallet;
-    this.standardWallet = standardWallet!; // We'll pass this from the hook
+    this.standardWallet = standardWallet!;
+    this.cacheService = createAccountCacheService(store.dispatch); // We'll pass this from the hook
     
     console.log('🔧 Initializing DriftClient with SDK-managed subaccounts...');
     
@@ -116,16 +129,25 @@ export class DriftService {
   // ✅ ENHANCED: Add operation lock for atomic operations
   private operationLock = new Map<string, Promise<any>>();
 
-  // ✅ ENHANCED: Improved cache with better invalidation
-  private verificationCache: Map<string, { result: boolean; timestamp: number; walletAddress: string }> = new Map();
-  private lastVerificationCall: number = 0;
-  private readonly VERIFICATION_RATE_LIMIT_MS = 100; // Optimized for responsive UI while preventing spam
-  private readonly VERIFICATION_CACHE_TTL_MS = 30000; // Optimized 30s cache - account existence rarely changes
+  // ✅ MIGRATION: Local caching replaced with Redux cache
+  // Rate limiting is now handled by Redux cache middleware
 
   // ✅ NEW: Enhanced subaccount discovery without hard limits
   public async discoverExistingSubAccounts(): Promise<number[]> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
+    }
+
+    const walletAddress = this.wallet.publicKey.toBase58();
+    
+    // ✅ REDUX CACHE: Check if we have recent discovery results
+    const state = store.getState();
+    const cachedDiscovery = selectDiscoveryResult(state, walletAddress);
+    const shouldFetch = selectShouldFetchDiscovery(state, walletAddress);
+    
+    if (cachedDiscovery && !shouldFetch) {
+      console.log(`📦 Using cached discovery result: ${cachedDiscovery.discoveredSubAccounts.length} subaccounts`);
+      return cachedDiscovery.discoveredSubAccounts;
     }
 
     console.log('🔍 Enhanced subaccount discovery...');
@@ -157,6 +179,16 @@ export class DriftService {
     }
     
       console.log(`🔍 Discovery complete: Found ${existingSubAccounts.length} subaccounts: [${existingSubAccounts.join(', ')}]`);
+      
+      // ✅ REDUX CACHE: Cache the discovery results
+      const totalReported = await this.getNextSubAccountId().catch(() => existingSubAccounts.length);
+      this.cacheService.cacheDiscovery({
+        walletAddress,
+        discoveredSubAccounts: existingSubAccounts,
+        totalAccountsReported: totalReported,
+        source: 'enhanced'
+      });
+      
       return existingSubAccounts;
       
     } catch (error) {
@@ -173,6 +205,14 @@ export class DriftService {
       } catch (fallbackError) {
         console.warn('⚠️ Fallback discovery also failed:', fallbackError);
       }
+      
+      // ✅ REDUX CACHE: Cache the fallback discovery results
+      this.cacheService.cacheDiscovery({
+        walletAddress,
+        discoveredSubAccounts: existingSubAccounts,
+        totalAccountsReported: existingSubAccounts.length,
+        source: 'fallback'
+      });
       
     return existingSubAccounts;
     }
@@ -346,11 +386,12 @@ export class DriftService {
   }
 
   public clearOrderCache(marketIndex?: number): void {
+    const walletAddress = this.wallet.publicKey.toBase58();
     if (marketIndex !== undefined) {
-      this.orderCache.delete(marketIndex);
+      this.cacheService.invalidateOrders(walletAddress, marketIndex);
       console.log(`🧹 Cleared order cache for market ${marketIndex}`);
     } else {
-      this.orderCache.clear();
+      this.cacheService.invalidateWallet(walletAddress);
       console.log('🧹 Cleared all order cache');
     }
   }
@@ -774,31 +815,18 @@ export class DriftService {
       throw new Error('DriftService not initialized. Call init() first.');
     }
     
-    const now = Date.now();
     const walletAddress = this.wallet.publicKey.toBase58();
     const currentSubAccount = this.driftClient.activeSubAccountId;
-    const cacheKey = `hasUserAccount_${walletAddress}_${currentSubAccount}`;
     
-    // ✅ ENHANCED CACHING: Include wallet address to prevent cross-wallet contamination
-    const cached = this.verificationCache.get(cacheKey);
-    if (cached && 
-        cached.walletAddress === walletAddress &&
-        (now - cached.timestamp) < this.VERIFICATION_CACHE_TTL_MS) {
-      console.log(`📦 Using cached result for ${walletAddress.slice(0,8)}... subaccount ${currentSubAccount}: ${cached.result}`);
-      return cached.result;
+    // ✅ REDUX CACHE: Check cache first
+    const state = store.getState();
+    const cachedResult = selectVerificationResult(state, walletAddress, currentSubAccount);
+    const shouldFetch = selectShouldFetchVerification(state, walletAddress, currentSubAccount);
+    
+    if (cachedResult && !shouldFetch) {
+      console.log(`📦 Redux cache hit for ${walletAddress.slice(0,8)}... subaccount ${currentSubAccount}: ${cachedResult.hasAccount}`);
+      return cachedResult.hasAccount;
     }
-    
-    // ✅ RATE LIMITING: Prevent excessive calls but don't return stale data
-    if ((now - this.lastVerificationCall) < this.VERIFICATION_RATE_LIMIT_MS) {
-      if (cached && cached.walletAddress === walletAddress) {
-        console.log('⏳ Rate limited - using cached result');
-        return cached.result;
-      }
-      // If no valid cache, wait briefly then proceed
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    
-    this.lastVerificationCall = now;
     
     // ✅ ATOMIC OPERATION: Use operation lock to prevent concurrent detection
     const lockKey = `detection_${walletAddress}_${currentSubAccount}`;
@@ -807,8 +835,8 @@ export class DriftService {
       return await this.operationLock.get(lockKey)!;
     }
     
-    // ✅ SIMPLIFIED STRATEGY: Single reliable method
-    const detectionPromise = this.performAccountDetection(walletAddress, currentSubAccount, cacheKey);
+    // ✅ SIMPLIFIED STRATEGY: Single reliable method with Redux caching
+    const detectionPromise = this.performAccountDetection(walletAddress, currentSubAccount);
     this.operationLock.set(lockKey, detectionPromise);
     
     try {
@@ -819,8 +847,8 @@ export class DriftService {
     }
   }
 
-  // ✅ NEW: Simplified, reliable account detection method
-  private async performAccountDetection(walletAddress: string, subAccountId: number, cacheKey: string): Promise<boolean> {
+  // ✅ NEW: Simplified, reliable account detection method with Redux caching
+  private async performAccountDetection(walletAddress: string, subAccountId: number): Promise<boolean> {
     console.log(`🔍 Performing account detection for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
     
     try {
@@ -831,7 +859,13 @@ export class DriftService {
       const exists = await this.driftClient.getUser().exists();
       if (exists) {
             console.log(`✅ Account verified via loaded user for subaccount ${subAccountId}`);
-            this.cacheResult(cacheKey, true, walletAddress);
+            // ✅ REDUX CACHE: Cache positive result from SDK user
+            this.cacheService.cacheVerification({
+              walletAddress,
+              subAccountId,
+              hasAccount: true,
+              source: 'sdk'
+            });
         return true;
       }
     } catch (error) {
@@ -860,7 +894,13 @@ export class DriftService {
             }
           }
           
-          this.cacheResult(cacheKey, true, walletAddress);
+          // ✅ REDUX CACHE: Cache positive result
+          this.cacheService.cacheVerification({
+            walletAddress,
+            subAccountId,
+            hasAccount: true,
+            source: 'rpc'
+          });
         return true;
         }
       } catch (rpcError) {
@@ -874,7 +914,13 @@ export class DriftService {
         
         if (accountExists) {
           console.log(`✅ Account verified via discovery for subaccount ${subAccountId}`);
-          this.cacheResult(cacheKey, true, walletAddress);
+          // ✅ REDUX CACHE: Cache positive result from discovery
+          this.cacheService.cacheVerification({
+            walletAddress,
+            subAccountId,
+            hasAccount: true,
+            source: 'discovery'
+          });
           return true;
         }
       } catch (discoveryError) {
@@ -883,7 +929,13 @@ export class DriftService {
       
       // ✅ NO ACCOUNT FOUND: Cache negative result
       console.log(`❌ No account found for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
-      this.cacheResult(cacheKey, false, walletAddress);
+      // ✅ REDUX CACHE: Cache negative result
+      this.cacheService.cacheVerification({
+        walletAddress,
+        subAccountId,
+        hasAccount: false,
+        source: 'rpc'
+      });
     return false;
       
       } catch (error) {
@@ -903,41 +955,19 @@ export class DriftService {
       }
       
       console.warn(`⚠️ Account detection failed for subaccount ${subAccountId}:`, errorMessage);
-      this.cacheResult(cacheKey, false, walletAddress);
+      // ✅ REDUX CACHE: Cache negative result on error
+      this.cacheService.cacheVerification({
+        walletAddress,
+        subAccountId,
+        hasAccount: false,
+        source: 'rpc'
+      });
       return false;
     }
   }
 
-  // ✅ NEW: Proper cache management with wallet address tracking
-  private cacheResult(cacheKey: string, result: boolean, walletAddress: string): void {
-    this.verificationCache.set(cacheKey, {
-      result,
-      timestamp: Date.now(),
-      walletAddress
-    });
-  }
-
-  // ✅ NEW: Cache invalidation method
-  public invalidateAccountCache(walletAddress?: string, subAccountId?: number): void {
-    if (walletAddress && subAccountId !== undefined) {
-      // Invalidate specific cache entry
-      const cacheKey = `hasUserAccount_${walletAddress}_${subAccountId}`;
-      this.verificationCache.delete(cacheKey);
-      console.log(`🗑️ Invalidated cache for ${walletAddress.slice(0,8)}... subaccount ${subAccountId}`);
-    } else if (walletAddress) {
-      // Invalidate all entries for wallet
-      for (const [key] of this.verificationCache) {
-        if (key.includes(walletAddress)) {
-          this.verificationCache.delete(key);
-        }
-      }
-      console.log(`🗑️ Invalidated all cache entries for ${walletAddress.slice(0,8)}...`);
-        } else {
-      // Clear all cache
-      this.verificationCache.clear();
-      console.log(`🗑️ Cleared all account verification cache`);
-    }
-  }
+  // ✅ MIGRATION: Cache management moved to Redux state
+  // Use this.cacheService.invalidateVerification(), invalidateWallet(), etc.
 
   /**
    * Robust user account check with retry logic for network failures
@@ -1266,7 +1296,7 @@ export class DriftService {
 
     // ✅ ENHANCED: Clear cache immediately after account creation
     console.log('✅ Account creation transaction confirmed, invalidating cache...');
-    this.invalidateAccountCache(walletAddress, nextSubAccountId);
+    this.cacheService.invalidateVerification(walletAddress, nextSubAccountId);
     
     // ✅ CRITICAL: Load the newly created user into DriftClient's users Map
     console.log(`🔄 Loading newly created user ${nextSubAccountId} into DriftClient Map...`);
@@ -2569,9 +2599,7 @@ export class DriftService {
    * @param marketIndex - The market index to cancel TP/SL orders for
    * @returns Promise with the number of orders cancelled
    */
-  // ✅ ORDER CACHE: Reduce API calls by caching recent order data
-  private orderCache: Map<number, { orders: any[]; timestamp: number }> = new Map();
-  private readonly ORDER_CACHE_TTL_MS = 3000; // Cache for 3 seconds
+  // ✅ MIGRATION: Order cache moved to Redux state
 
   /**
    * ✅ NEW: Detect TPSL execution by comparing position sizes
@@ -2650,16 +2678,17 @@ export class DriftService {
     try {
       console.log(`🚀 OPTIMIZED: Fetching TP/SL orders for market ${marketIndex}...`);
       
-      // ✅ CHECK CACHE FIRST: Avoid redundant API calls
-      const cacheKey = marketIndex;
-      const cached = this.orderCache.get(cacheKey);
-      const now = Date.now();
+      // ✅ REDUX CACHE: Check cache first
+      const walletAddress = this.wallet.publicKey.toBase58();
+      const state = store.getState();
+      const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
+      const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
       
       let allOrders: any[] = [];
       
-      if (cached && (now - cached.timestamp) < this.ORDER_CACHE_TTL_MS) {
-        console.log(`📦 Using cached orders for market ${marketIndex}`);
-        allOrders = cached.orders;
+      if (cachedOrders && !shouldFetch) {
+        console.log(`📦 Using cached orders for market ${marketIndex} (${cachedOrders.orders.length} orders)`);
+        allOrders = cachedOrders.orders;
       } else {
         // Fetch with optimized timeout
         const ordersResponse = await Promise.race([
@@ -2678,8 +2707,13 @@ export class DriftService {
           allOrders = ordersResponse;
         }
         
-        // ✅ CACHE THE RESULTS: Avoid repeated API calls
-        this.orderCache.set(cacheKey, { orders: allOrders, timestamp: now });
+        // ✅ REDUX CACHE: Cache the results
+        this.cacheService.cacheOrders({
+          walletAddress,
+          marketIndex,
+          orders: allOrders,
+          source: 'api'
+        });
       }
       
       if (!allOrders || allOrders.length === 0) {
@@ -2713,8 +2747,8 @@ export class DriftService {
         await this.driftClient.cancelOrdersByIds(orderIds);
         console.log(`✅ BULK CANCEL SUCCESS: Cancelled ${orderIds.length} orders in one transaction`);
         
-        // ✅ INVALIDATE CACHE: Orders have changed
-        this.orderCache.delete(cacheKey);
+        // ✅ REDUX CACHE: Invalidate orders cache
+        this.cacheService.invalidateOrders(walletAddress, marketIndex);
         
         return orderIds.length;
       } catch (error) {
@@ -2732,8 +2766,8 @@ export class DriftService {
           }
         }
         
-        // ✅ INVALIDATE CACHE: Some orders may have changed
-        this.orderCache.delete(cacheKey);
+        // ✅ REDUX CACHE: Invalidate orders cache
+        this.cacheService.invalidateOrders(walletAddress, marketIndex);
         
         return cancelledCount;
       }
@@ -2768,7 +2802,7 @@ export class DriftService {
         if (cancelledCount > 0) {
           console.log(`✅ OPTIMIZED: Bulk cancelled ${cancelledCount} TP/SL orders for market ${marketIndex} (${reason})`);
           
-          // ✅ Clear cache for this market since orders changed
+          // ✅ REDUX CACHE: Clear cache for this market since orders changed
           this.clearOrderCache(marketIndex);
           
           return {
@@ -3543,7 +3577,7 @@ export class DriftService {
           
           // ✅ ENHANCED: Invalidate cache for deleted account
           const walletAddress = this.wallet.publicKey.toBase58();
-          this.invalidateAccountCache(walletAddress, subAccountToDelete);
+          this.cacheService.invalidateVerification(walletAddress, subAccountToDelete);
           
           // Remove the deleted subaccount from our tracking
           this.availableSubAccounts.delete(subAccountToDelete);
@@ -3575,7 +3609,7 @@ export class DriftService {
       } else {
         // ✅ ENHANCED: Still invalidate cache for deleted account even if not active
         const walletAddress = this.wallet.publicKey.toBase58();
-        this.invalidateAccountCache(walletAddress, subAccountToDelete);
+        this.cacheService.invalidateVerification(walletAddress, subAccountToDelete);
         
         // Remove from tracking
         this.availableSubAccounts.delete(subAccountToDelete);
@@ -4178,7 +4212,7 @@ export class DriftService {
       }
       
       // ✅ SUCCESS: Invalidate cache for the new active subaccount
-      this.invalidateAccountCache(walletAddress, subAccountId);
+      this.cacheService.invalidateVerification(walletAddress, subAccountId);
       
       return true;
       
@@ -4201,7 +4235,7 @@ export class DriftService {
       } catch (rollbackError) {
         console.error(`❌ CRITICAL: Rollback failed! System may be in inconsistent state:`, rollbackError);
         // Clear cache to force fresh verification on next operation
-        this.invalidateAccountCache();
+        this.cacheService.invalidateAll();
       }
       
       return false;
@@ -4342,15 +4376,16 @@ export class DriftService {
       // ✅ STEP 2: Get current TPSL orders to determine cancellation strategy
       let orderIds: number[] = [];
       try {
-        // Use cached order data for speed
-        const cacheKey = marketIndex;
-        const cached = this.orderCache.get(cacheKey);
-        const now = Date.now();
+        // ✅ REDUX CACHE: Use cached order data for speed
+        const walletAddress = this.wallet.publicKey.toBase58();
+        const state = store.getState();
+        const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
+        const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
         
         let allOrders: any[] = [];
         
-        if (cached && (now - cached.timestamp) < this.ORDER_CACHE_TTL_MS) {
-          allOrders = cached.orders;
+        if (cachedOrders && !shouldFetch) {
+          allOrders = cachedOrders.orders;
         } else {
           const ordersResponse = await this.getUserOrdersFromApi('perp');
           if (ordersResponse && ordersResponse.success && Array.isArray(ordersResponse.records)) {
@@ -4358,7 +4393,13 @@ export class DriftService {
           } else if (ordersResponse && Array.isArray(ordersResponse)) {
             allOrders = ordersResponse;
           }
-          this.orderCache.set(cacheKey, { orders: allOrders, timestamp: now });
+          // Cache the fetched orders
+          this.cacheService.cacheOrders({
+            walletAddress,
+            marketIndex,
+            orders: allOrders,
+            source: 'api'
+          });
         }
 
         // Filter for TPSL orders
@@ -4414,8 +4455,9 @@ export class DriftService {
         console.log(`   📊 Placed: ${result.placedOrders} orders (SL: ${result.stopLossPlaced}, TP: ${result.takeProfitPlaced})`);
       }
 
-      // ✅ INVALIDATE CACHE: Orders have changed
-      this.orderCache.delete(marketIndex);
+      // ✅ REDUX CACHE: Invalidate orders cache
+      const walletAddress = this.wallet.publicKey.toBase58();
+      this.cacheService.invalidateOrders(walletAddress, marketIndex);
 
       return result;
     } catch (error) {
@@ -4435,18 +4477,22 @@ export class DriftService {
     cacheEntries: Array<{marketIndex: number; age: number; orderCount: number}>;
   } {
     const now = Date.now();
+    const walletAddress = this.wallet.publicKey.toBase58();
+    const state = store.getState();
+    const ordersForWallet = selectOrdersForWallet(state, walletAddress);
+    
     const stats = {
-      totalCachedMarkets: this.orderCache.size,
+      totalCachedMarkets: Object.keys(ordersForWallet).length,
       cacheEntries: [] as Array<{marketIndex: number; age: number; orderCount: number}>
     };
 
-    for (const [marketIndex, data] of this.orderCache.entries()) {
+    Object.values(ordersForWallet).forEach(entry => {
       stats.cacheEntries.push({
-        marketIndex,
-        age: now - data.timestamp,
-        orderCount: data.orders.length
+        marketIndex: entry.marketIndex,
+        age: now - entry.timestamp,
+        orderCount: entry.orders.length
       });
-    }
+    });
 
     return stats;
   }

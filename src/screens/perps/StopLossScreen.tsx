@@ -38,7 +38,10 @@ import CustomToast from '@/shared/components/CustomToast';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useSelector } from 'react-redux';
+import { RootState } from '@/shared/state/store';
 import { showErrorNotification } from '@/shared/state/notification/reducer';
+import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
 import { BN } from '@drift-labs/sdk';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -84,6 +87,7 @@ export default function StopLossScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const dispatch = useAppDispatch();
+  const walletAddress = useSelector((state: RootState) => state.auth.address);
   const {
     marketIndex,
     currentPrice,
@@ -354,55 +358,82 @@ export default function StopLossScreen() {
         throw new Error(results.error || 'Unknown error in TPSL update');
       }
 
+      // ✅ IMMEDIATE CHART UPDATE: Force position refresh to update chart TP/SL lines
+      console.log('🔄 StopLossScreen: Triggering immediate position refresh for chart update');
+      if (walletAddress) {
+        dispatch(fetchUserPositions({ 
+          walletAddress, 
+          forceRefresh: true, 
+          source: 'manual' 
+        }));
+      }
+      
+      // ✅ IMMEDIATE FEEDBACK: Call callback immediately with new prices for instant UI update
+      if (onPricesSet) {
+        console.log('📤 StopLossScreen: Calling onPricesSet immediately for instant chart update');
+        onPricesSet(stopLossPrice, takeProfitPrice);
+      }
+
       // Generate appropriate success message based on the action
       let successMessage = '';
       
       if (isRemovingOrders) {
-        // User is removing existing orders - generate specific messages for each type
-        const removedMessages = [];
+        // User is removing existing orders - generate single consolidated message
+        const removedItems = [];
         if (existingStopLoss && !stopLossPrice) {
-          removedMessages.push(`SL removed from your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          removedItems.push('SL');
         }
         if (existingTakeProfit && !takeProfitPrice) {
-          removedMessages.push(`TP removed from your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
+          removedItems.push('TP');
         }
-        successMessage = removedMessages.join('\n');
+        successMessage = `${removedItems.join(' & ')} removed from your ${isLong ? 'LONG' : 'SHORT'} ${symbol} position`;
       } else {
-        // User is updating/placing orders
-        const messages = [];
+        // User is updating/placing orders - check for ACTUAL price changes, not just placed orders
+        const orderTypes = [];
+        let action = '';
         
-        // Check if stop loss was updated/placed
-        if (results.stopLossPlaced) {
-          if (existingStopLoss) {
-            messages.push(`SL updated for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
-          } else if (stopLossPrice) {
-            messages.push(`SL placed for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
-          }
+        // Check if stop loss ACTUALLY changed (not just placed)
+        const stopLossChanged = results.stopLossPlaced && (
+          !existingStopLoss || // New SL being placed
+          Math.abs((existingStopLoss || 0) - (stopLossPrice || 0)) > 0.0001 // Price changed significantly
+        );
+        
+        // Check if take profit ACTUALLY changed (not just placed)  
+        const takeProfitChanged = results.takeProfitPlaced && (
+          !existingTakeProfit || // New TP being placed
+          Math.abs((existingTakeProfit || 0) - (takeProfitPrice || 0)) > 0.0001 // Price changed significantly
+        );
+        
+        // Only add to notification if there was an actual change
+        if (stopLossChanged) {
+          orderTypes.push('SL');
+        }
+        if (takeProfitChanged) {
+          orderTypes.push('TP');
         }
         
-        // Check if take profit was updated/placed
-        if (results.takeProfitPlaced) {
-          if (existingTakeProfit) {
-            messages.push(`TP updated for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
-          } else if (takeProfitPrice) {
-            messages.push(`TP placed for your <${isLong ? 'LONG' : 'SHORT'} ${symbol}> position`);
-          }
+        // Determine action based on what happened
+        const hasExistingOrders = existingStopLoss || existingTakeProfit;
+        if (hasExistingOrders && orderTypes.length > 0) {
+          action = 'updated';
+        } else if (orderTypes.length > 0) {
+          action = 'placed';
         }
         
-        successMessage = messages.join('\n');
+        // Only show notification if something actually changed
+        if (orderTypes.length > 0) {
+          successMessage = `${orderTypes.join(' & ')} ${action} for your ${isLong ? 'LONG' : 'SHORT'} ${symbol} position`;
+        } else {
+          // No actual changes - show a generic success message
+          successMessage = `Orders processed for your ${isLong ? 'LONG' : 'SHORT'} ${symbol} position`;
+        }
       }
 
       // Show enhanced toast notification with performance info
       setToastMessage(successMessage);
       setToastVisible(true);
 
-      // Call the callback to refresh positions before navigating back
-      if (onPricesSet) {
-        console.log('Calling onPricesSet after successful order placement');
-        onPricesSet(stopLossPrice, takeProfitPrice);
-      }
-
-      // Navigate back after toast is shown
+      // Navigate back after toast is shown (callback already called above for immediate chart update)
       setTimeout(() => {
         navigation.goBack();
       }, 2000);

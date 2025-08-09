@@ -55,12 +55,12 @@ export class PositionPollingManager {
   private config: PollingConfig = {
     idleInterval: 0, // No polling when idle
     verificationInterval: 1000, // ✅ POSITION CLOSE FIX: Fast 1s polling for close verification  
-    monitoringInterval: 3000, // ✅ POSITION CLOSE FIX: 3s polling for position monitoring - faster close detection
+    monitoringInterval: 8000, // ✅ POSITION CLOSE FIX: 8s polling for position monitoring - faster close detection
     maxVerificationAttempts: 30, // ✅ FIX: Reduced attempts since we now have slower polling
     verificationTimeoutMs: 60000, // ✅ FIX: Increased timeout to 60s since polling is slower
     // ✅ NEW: Position closing specific config
     closeConfirmationRequired: 3, // Number of consecutive confirmations needed
-    closeConfirmationIntervalMs: 1000, // Interval between confirmation checks
+    closeConfirmationIntervalMs: 500, // Interval between confirmation checks
     closeTimeoutMs: 30000 // Max time to wait for close confirmation
   };
   
@@ -127,7 +127,7 @@ export class PositionPollingManager {
       this.startCloseVerification(walletAddress, marketIndex, positionData);
       
       // ✅ POSITION CLOSE FIX: Trigger rapid polling sequence to detect close faster
-      const rapidPollSequence = [1000, 2000, 3000, 5000]; // Poll at 1s, 2s, 3s, 5s intervals
+      const rapidPollSequence = [100, 200, 300, 500]; // Poll at 1s, 2s, 3s, 5s intervals
       rapidPollSequence.forEach((delay, index) => {
         setTimeout(async () => {
           console.log(`🚀 Rapid poll ${index + 1}/${rapidPollSequence.length} for position close detection (${delay}ms)`);

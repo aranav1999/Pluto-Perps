@@ -14,6 +14,13 @@ import { positionPollingManager } from '@/shared/services/positionPollingManager
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { batchDriftActions } from '@/shared/state/middleware/driftOptimizationMiddleware';
 import { batch } from 'react-redux';
+import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
+import {
+  selectVerificationResult,
+  selectDiscoveryResult,
+  selectShouldFetchVerification,
+  selectShouldFetchDiscovery,
+} from '@/shared/state/accountCache/selectors';
 
 interface DriftWalletAdapter {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
@@ -53,6 +60,7 @@ class UnifiedDriftManager {
   private retryCount = 0;
   private maxRetries = 3;
   private hasRealWallet = false;
+  private cacheService: ReturnType<typeof createAccountCacheService> | null = null;
   
   // State coordination
   private stateUpdateTimeout: NodeJS.Timeout | null = null;
@@ -76,6 +84,16 @@ class UnifiedDriftManager {
       // });
     }
     return UnifiedDriftManager.instance;
+  }
+
+  /**
+   * Lazy initialization of cache service to avoid circular dependency issues
+   */
+  private getCacheService(): ReturnType<typeof createAccountCacheService> {
+    if (!this.cacheService) {
+      this.cacheService = createAccountCacheService(store.dispatch);
+    }
+    return this.cacheService;
   }
 
   /**
@@ -269,7 +287,7 @@ class UnifiedDriftManager {
           console.log(`🔄 Testing RPC connection (attempt ${connectionAttempts}/${maxConnectionAttempts})...`);
           const slot = await Promise.race([
             this.connection.getSlot(),
-            new Promise<number>((_, reject) => setTimeout(() => reject(new Error('RPC timeout')), 3000)) // Reduced to 3s
+            new Promise<number>((_, reject) => setTimeout(() => reject(new Error('RPC timeout')), 1000)) // Reduced to 3s
           ]);
           console.log('✅ RPC connection successful, slot:', slot);
           break; // Connection successful, exit retry loop
@@ -405,6 +423,25 @@ class UnifiedDriftManager {
         const totalInitTime = performance.now() - initStartTime;
         console.log(`✅ Complete UnifiedDriftManager initialization finished in ${totalInitTime.toFixed(0)}ms`);
         
+        // ✅ NEW: Trigger startup cleanup to catch orphaned TP/SL orders from previous sessions
+        setTimeout(async () => {
+          try {
+            console.log('🧹 Triggering startup TP/SL cleanup after successful initialization...');
+            const startupCleanupResult = await this.cleanupOrphanedTPSLOrders('startup');
+            
+            if (startupCleanupResult.success && startupCleanupResult.cancelledCount > 0) {
+              console.log(`✅ Startup cleanup: Cancelled ${startupCleanupResult.cancelledCount} orphaned TP/SL orders`);
+            } else if (startupCleanupResult.success) {
+              console.log('✅ Startup cleanup: No orphaned TP/SL orders found');
+            } else {
+              console.warn('⚠️ Startup cleanup failed:', startupCleanupResult.error);
+            }
+          } catch (error) {
+            console.warn('⚠️ Startup cleanup error:', error);
+            // Don't throw - this is a background cleanup that shouldn't break initialization
+          }
+        }, 1000); // Wait 1 second after initialization to ensure everything is stable
+        
         return this.driftService;
       } else {
         throw new Error('DriftService parallel initialization returned false');
@@ -464,23 +501,47 @@ class UnifiedDriftManager {
         walletAddress: this.walletAddress
       });
       
-      // ✅ ENHANCED: Use the improved account detection with automatic recovery
+      // ✅ ENHANCED: Use Redux cache for account detection with automatic recovery
       let hasUserAccount = false;
       try {
         // Clear any stale cache first to ensure fresh verification
-        this.driftService.invalidateAccountCache(this.walletAddress);
+        this.getCacheService().invalidateWallet(this.walletAddress);
         
-        hasUserAccount = await this.driftService.hasUserAccount();
-        console.log(`📊 Enhanced user account check result: ${hasUserAccount}`);
+        // Check Redux cache first, then fallback to direct service call
+        const state = store.getState();
+        const currentSubAccount = this.driftService.getActiveSubAccountId();
+        const cachedResult = selectVerificationResult(state, this.walletAddress, currentSubAccount);
+        const shouldFetch = selectShouldFetchVerification(state, this.walletAddress, currentSubAccount);
+        
+        if (cachedResult && !shouldFetch) {
+          hasUserAccount = cachedResult.hasAccount;
+          console.log(`📦 Using cached verification result: ${hasUserAccount}`);
+        } else {
+          hasUserAccount = await this.driftService.hasUserAccount();
+          console.log(`📊 Enhanced user account check result: ${hasUserAccount}`);
+        }
         
         // ✅ AUTOMATIC RECOVERY: If no account on current subaccount, try to find one
         if (!hasUserAccount) {
           console.log('🔍 No account on current subaccount, attempting automatic discovery...');
           
           try {
-            const { hasAccount, availableSubAccounts } = await this.driftService.hasAnyUserAccount();
+            // Check Redux cache for discovery results first
+            const discoveryResult = selectDiscoveryResult(state, this.walletAddress);
+            const shouldFetchDiscovery = selectShouldFetchDiscovery(state, this.walletAddress);
             
-            if (hasAccount && availableSubAccounts.length > 0) {
+            let availableSubAccounts: number[] = [];
+            
+            if (discoveryResult && !shouldFetchDiscovery) {
+              availableSubAccounts = discoveryResult.discoveredSubAccounts;
+              console.log(`📦 Using cached discovery result: [${availableSubAccounts.join(', ')}]`);
+            } else {
+              const { hasAccount, availableSubAccounts: discovered } = await this.driftService.hasAnyUserAccount();
+              availableSubAccounts = discovered;
+              console.log(`🔍 Fresh discovery result: hasAccount=${hasAccount}, subAccounts=[${availableSubAccounts.join(', ')}]`);
+            }
+            
+            if (availableSubAccounts.length > 0) {
               console.log(`✅ Found accounts on subaccounts: [${availableSubAccounts.join(', ')}]`);
               
               // Try to switch to first available account
@@ -903,8 +964,24 @@ class UnifiedDriftManager {
       try {
         console.log('🔄 Checking for remaining accounts after deletion...');
         
-        // Check if any user accounts still exist
-        const { hasAccount, availableSubAccounts } = await this.driftService.hasAnyUserAccount();
+        // Check if any user accounts still exist using Redux cache
+        const state = store.getState();
+        const discoveryResult = selectDiscoveryResult(state, walletAddress);
+        const shouldFetchDiscovery = selectShouldFetchDiscovery(state, walletAddress);
+        
+        let hasAccount = false;
+        let availableSubAccounts: number[] = [];
+        
+        if (discoveryResult && !shouldFetchDiscovery) {
+          availableSubAccounts = discoveryResult.discoveredSubAccounts;
+          hasAccount = availableSubAccounts.length > 0;
+          console.log(`📦 Using cached discovery for deletion check: [${availableSubAccounts.join(', ')}]`);
+        } else {
+          const result = await this.driftService.hasAnyUserAccount();
+          hasAccount = result.hasAccount;
+          availableSubAccounts = result.availableSubAccounts;
+          console.log(`🔍 Fresh discovery for deletion check: hasAccount=${hasAccount}, subAccounts=[${availableSubAccounts.join(', ')}]`);
+        }
         
         if (hasAccount && availableSubAccounts.length > 0) {
           console.log(`✅ Found ${availableSubAccounts.length} remaining subaccounts, refreshing data...`);
@@ -1424,8 +1501,8 @@ class UnifiedDriftManager {
         }
       },
       {
-        verificationInterval: 1000,    // ✅ POSITION CLOSE FIX: 1s polling for close verification - fast response needed
-        monitoringInterval: 3000,     // ✅ POSITION CLOSE FIX: 3s polling for position monitoring - faster detection of changes
+        verificationInterval: 500,    // ✅ POSITION CLOSE FIX: 500ms polling for close verification - fast response needed
+        monitoringInterval: 8000,     // ✅ POSITION CLOSE FIX: 3s polling for position monitoring - faster detection of changes
         verificationTimeoutMs: 30000  // 30 second timeout
       }
     );
@@ -1468,12 +1545,232 @@ class UnifiedDriftManager {
             await positionPollingManager.updatePositionData(this.walletAddress!, realPositionCount, positionData);
           } else {
             console.log('ℹ️ No positions found, polling will remain idle');
+            
+            // ✅ BACKUP CLEANUP: If no positions found during initial check, 
+            // trigger additional cleanup after a short delay to catch any orphaned TP/SL orders
+            setTimeout(async () => {
+              try {
+                console.log('🧹 Backup cleanup: No positions found, checking for orphaned TP/SL orders...');
+                const backupCleanupResult = await this.cleanupOrphanedTPSLOrders('startup');
+                
+                if (backupCleanupResult.success && backupCleanupResult.cancelledCount > 0) {
+                  console.log(`✅ Backup cleanup: Found and cancelled ${backupCleanupResult.cancelledCount} orphaned TP/SL orders`);
+                }
+              } catch (error) {
+                console.warn('⚠️ Backup cleanup error (non-critical):', error);
+              }
+            }, 2000); // Wait 2 seconds after position check
           }
         }
       } catch (error) {
         console.warn('⚠️ Failed to perform initial position check:', error);
       }
     }, 100); // Small delay to ensure everything is initialized
+  }
+
+  /**
+   * ✅ NEW: Cleanup orphaned TP/SL orders (App Resume Cleanup)
+   * 
+   * This method detects and cancels TP/SL orders that exist for markets where
+   * the user no longer has positions. This commonly happens when:
+   * 1. TP/SL orders execute while the app is backgrounded/closed
+   * 2. Positions are closed externally but TP/SL orders remain
+   * 3. Manual position closes fail to cleanup all related orders
+   */
+  public async cleanupOrphanedTPSLOrders(
+    trigger: 'app_resume' | 'startup' | 'periodic_health_check',
+    backgroundTimeMs?: number
+  ): Promise<{
+    success: boolean;
+    cancelledCount: number;
+    affectedMarkets: number[];
+    error?: string;
+    duration?: number;
+  }> {
+    const startTime = Date.now();
+    
+    try {
+      console.log(`🧹 Starting orphaned TP/SL cleanup (${trigger})...`, {
+        walletAddress: this.walletAddress?.substring(0, 8) + '...',
+        backgroundTimeMs,
+        hasRealWallet: this.hasRealWallet,
+        isDriftServiceReady: this.isReady()
+      });
+      
+      // ✅ SAFETY CHECKS: Ensure all required services are ready
+      if (!this.driftService || !this.walletAddress || !this.hasRealWallet) {
+        const error = 'Cannot cleanup orphaned TP/SL: drift service not ready';
+        console.warn('⚠️', error, {
+          hasDriftService: !!this.driftService,
+          hasWalletAddress: !!this.walletAddress,
+          hasRealWallet: this.hasRealWallet
+        });
+        return { success: false, cancelledCount: 0, affectedMarkets: [], error };
+      }
+      
+      // ✅ SERVICE READINESS: Wait for service to be ready with timeout
+      const driftService = await Promise.race([
+        this.waitForDriftService(),
+        new Promise<null>((_, reject) => 
+          setTimeout(() => reject(new Error('Service readiness timeout')), 5000)
+        )
+      ]);
+      
+      if (!driftService) {
+        const error = 'Drift service not ready within timeout';
+        console.warn('⚠️', error);
+        return { success: false, cancelledCount: 0, affectedMarkets: [], error };
+      }
+      
+      // Step 1: Get current positions (with retry for reliability)
+      let positions: any[] = [];
+      try {
+        const state = store.getState();
+        positions = state.perpsPositions.positions[this.walletAddress] || [];
+        
+        // ✅ FALLBACK: If no cached positions, fetch fresh data
+        if (positions.length === 0) {
+          console.log('📊 No cached positions, fetching fresh data...');
+          const resultAction = await store.dispatch(fetchUserPositions({ 
+            walletAddress: this.walletAddress, 
+            forceRefresh: true,
+            source: 'background'
+          }));
+          
+          if (fetchUserPositions.fulfilled.match(resultAction)) {
+            positions = resultAction.payload.positions || [];
+          }
+        }
+      } catch (positionError) {
+        console.warn('⚠️ Error fetching positions:', positionError);
+        // Continue with empty positions array - this will cleanup all TP/SL orders
+      }
+      
+      const activeMarkets = new Set(
+        positions
+          .filter(pos => !pos.isOptimistic) // Only real positions
+          .map(pos => pos.marketIndex)
+      );
+      
+      console.log(`📊 Found ${activeMarkets.size} active markets:`, Array.from(activeMarkets));
+      
+      // Step 2: Get all TP/SL orders with timeout
+      let allOrders: any[] = [];
+      try {
+        const ordersResponse = await Promise.race([
+          driftService.getUserOrdersFromApi('perp'),
+          new Promise<never>((_, reject) => 
+            setTimeout(() => reject(new Error('Orders fetch timeout')), 8000)
+          )
+        ]);
+        
+        allOrders = ordersResponse?.records || ordersResponse?.orders || [];
+      } catch (ordersError: any) {
+        console.warn('⚠️ Error fetching orders:', ordersError);
+        const errorMsg = `Orders fetch failed: ${ordersError?.message || 'Unknown error'}`;
+        return { 
+          success: false, 
+          cancelledCount: 0, 
+          affectedMarkets: [], 
+          error: errorMsg,
+          duration: Date.now() - startTime
+        };
+      }
+      
+      // Step 3: Identify orphaned TP/SL orders
+      const orphanedMarkets = new Set<number>();
+      const orphanedOrdersDetails: any[] = [];
+      
+      allOrders.forEach((order: any) => {
+        const isTPSLOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
+        const isActive = ['open', 'init', 'pending'].includes(order.status);
+        const isReduceOnly = order.reduceOnly === true;
+        const isNotCancelled = !['cancelled', 'filled'].includes(order.lastActionStatus);
+        const hasNoPosition = !activeMarkets.has(order.marketIndex);
+        
+        if (isTPSLOrder && isActive && isReduceOnly && isNotCancelled && hasNoPosition) {
+          orphanedMarkets.add(order.marketIndex);
+          orphanedOrdersDetails.push({
+            orderId: order.orderId,
+            marketIndex: order.marketIndex,
+            orderType: order.orderType,
+            triggerPrice: order.triggerPrice
+          });
+        }
+      });
+      
+      console.log(`🎯 Found ${orphanedMarkets.size} markets with orphaned TP/SL orders:`, {
+        markets: Array.from(orphanedMarkets),
+        orderDetails: orphanedOrdersDetails
+      });
+      
+      // Step 4: Cancel orphaned orders in parallel
+      let totalCancelled = 0;
+      const affectedMarkets: number[] = [];
+      
+      if (orphanedMarkets.size > 0) {
+        const cleanupPromises = Array.from(orphanedMarkets).map(async (marketIndex) => {
+          try {
+            const result = await driftService.cancelTPSLOrdersOptimized(
+              marketIndex, 
+              false, // non-blocking
+              'cleanup'
+            );
+            
+            if (result.success && result.cancelledCount > 0) {
+              console.log(`✅ Cleaned up ${result.cancelledCount} orders on market ${marketIndex}`);
+              affectedMarkets.push(marketIndex);
+              return result.cancelledCount;
+            }
+            return 0;
+          } catch (error) {
+            console.error(`❌ Failed to cleanup market ${marketIndex}:`, error);
+            return 0;
+          }
+        });
+        
+        const results = await Promise.allSettled(cleanupPromises);
+        totalCancelled = results
+          .filter((r): r is PromiseFulfilledResult<number> => r.status === 'fulfilled')
+          .reduce((sum, r) => sum + r.value, 0);
+      }
+      
+      const duration = Date.now() - startTime;
+      console.log(`✅ TP/SL cleanup complete (${trigger}):`, {
+        totalCancelled,
+        affectedMarkets: affectedMarkets.length,
+        duration: `${duration}ms`,
+        backgroundTime: backgroundTimeMs ? `${backgroundTimeMs}ms` : 'N/A'
+      });
+      
+      // ✅ BALANCE REFRESH: Trigger balance refresh if orders were cancelled
+      if (totalCancelled > 0) {
+        try {
+          store.dispatch(refreshPerpBalance(this.walletAddress));
+          console.log('💰 Balance refresh triggered after cleanup');
+        } catch (refreshError) {
+          console.warn('⚠️ Failed to trigger balance refresh (non-critical):', refreshError);
+        }
+      }
+      
+      return { 
+        success: true, 
+        cancelledCount: totalCancelled, 
+        affectedMarkets,
+        duration 
+      };
+      
+    } catch (error: any) {
+      const duration = Date.now() - startTime;
+      console.error(`❌ Error during TP/SL cleanup (${trigger}):`, error);
+      return { 
+        success: false, 
+        cancelledCount: 0, 
+        affectedMarkets: [], 
+        error: error.message,
+        duration 
+      };
+    }
   }
 
   /**

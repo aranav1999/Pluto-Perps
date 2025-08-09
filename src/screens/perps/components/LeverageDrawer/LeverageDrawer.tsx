@@ -3,36 +3,28 @@ import {
     View,
     Text,
     TouchableOpacity,
-    Modal,
     Animated,
     Dimensions,
-    ActivityIndicator,
-    TouchableWithoutFeedback,
     FlatList,
     Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
-import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import ReanimatedAnimated, {
     useSharedValue,
     useAnimatedStyle,
     withSpring,
-    withTiming,
-    interpolate,
-    Extrapolate,
-    runOnJS,
 } from 'react-native-reanimated';
 import COLORS from '../../../../assets/colors';
 import Icons from '../../../../assets/svgs';
 import styles from './styles';
-import { Ionicons } from '@expo/vector-icons';
 import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
-import { PRICE_PRECISION, AMM_RESERVE_PRECISION } from '@drift-labs/sdk';
-// Removed SmartLiquidationService - using direct SDK calls instead
+import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
+import { calculateLiquidationPrice } from '../../../../shared/config/markets';
+// Removed SmartLiquidationService - using custom liquidation calculation
 
 // Token image mapping - same as PerpPositionCard
 const getTokenImageUrl = (tokenSymbol: string): string => {
@@ -51,6 +43,33 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
 
     return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
+
+// Custom Header Component
+const LeverageDrawerHeader: React.FC<{
+    isLong: boolean;
+    selectedMarketSymbol: string;
+    freeCollateral: number;
+}> = ({ isLong, selectedMarketSymbol, freeCollateral }) => (
+    <View style={styles.header}>
+        <View style={styles.headerLeft}>
+            <View style={[
+                styles.directionBadge,
+                { backgroundColor: isLong ? '#34C759' : '#FF3B30' }
+            ]}>
+                <Text style={styles.directionBadgeText}>
+                    {isLong ? 'L' : 'S'}
+                </Text>
+            </View>
+            <Text style={styles.headerTitle}>
+                {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
+            </Text>
+        </View>
+        <View style={styles.headerRight}>
+            <Text style={styles.availableLabel}>Available</Text>
+            <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
+        </View>
+    </View>
+);
 
 // Enhanced Button State Machine Types
 interface ButtonState {
@@ -79,13 +98,13 @@ interface LeverageDrawerProps {
     currentPrice?: number;
     marketIndex: number; // Make required instead of optional
     freeCollateral?: number;
+    totalAccountBalance?: number; // Net USD balance for liquidation calculation
     getMaxLeverage: (marketIndex: number) => Promise<number>; // Make required instead of optional
     selectedMarket?: any; // Add selectedMarket to access minOrderSize
     driftService?: any; // Add driftService to access perpMarketAccount
 }
 
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.88;
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const ITEM_WIDTH = 28;
 const RULER_WIDTH = SCREEN_WIDTH;
 
@@ -462,6 +481,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     currentPrice,
     marketIndex,
     freeCollateral = 0,
+    totalAccountBalance,
     getMaxLeverage,
     selectedMarket,
     driftService,
@@ -472,11 +492,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
-    const [realLiquidationPrice, setRealLiquidationPrice] = useState<number | null>(null);
-    const [hasExistingPosition, setHasExistingPosition] = useState(false);
-    const [isLoadingLiquidationPrice, setIsLoadingLiquidationPrice] = useState(false);
-
-    // Simplified liquidation price state
+    
+    // Liquidation price state
     const [liquidationPrice, setLiquidationPrice] = useState<number | null>(null);
     const [liquidationDisplayText, setLiquidationDisplayText] = useState<string>('$0.00');
 
@@ -488,18 +505,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Enhanced button state management
     const buttonStateMachine = useButtonStateMachine(isLong, isProcessingOrder);
-
-    const translateY = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
-    const backdropOpacity = useRef(new Animated.Value(0)).current;
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
 
     // Enhanced button animation with state machine
     const buttonScale = useRef(new Animated.Value(1)).current;
-
-    // Swipe-down gesture handler
-    const dragY = useRef(new Animated.Value(0)).current;
-    const DRAG_THRESHOLD = 100; // Distance to drag before closing
     const previousLeverage = useRef(1.1);
 
     const leverageValues = React.useMemo(() => {
@@ -617,207 +627,85 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         fetchMinOrderSize();
     }, [visible, walletAddress, marketIndex, selectedMarket, currentPrice, selectedMarketSymbol]);
 
-    // Proper liquidation price calculation using Drift SDK
+    // Custom liquidation price calculation using hardcoded formula
     useEffect(() => {
-        const calculateLiquidationPrice = async () => {
+        const calculateCustomLiquidationPrice = () => {
             if (!visible || marketIndex === undefined) {
+                setLiquidationPrice(null);
+                setLiquidationDisplayText('$0.00');
                 return;
             }
 
-            console.log('🎯 LeverageDrawer: Calculating liquidation price with Drift SDK', {
+            console.log('🎯 LeverageDrawer: Calculating liquidation price with custom formula', {
                 leverage,
                 marketIndex,
                 isLong,
-                orderAmount
+                orderAmount,
+                totalAccountBalance,
+                freeCollateral
             });
 
-            try {
-                // Get fresh current price from drift service
-                let price = currentPrice;
-                if (driftService && driftService.getDriftClient()) {
-                    try {
-                        const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-                        if (oracleData?.price) {
-                            price = oracleData.price.toNumber() / 1e6; // Convert from price precision
-                            console.log('📊 Using fresh oracle price:', price);
-                        }
-                    } catch (error) {
-                        console.warn('⚠️ Could not get fresh oracle price, using currentPrice');
-                    }
-                }
-                
-                // Fallback to prop or default
-                if (!price || price <= 0) {
-                    price = currentPrice || 154.54;
-                    console.log('📊 Using fallback price:', price);
-                }
-
-                let calculatedLiquidationPrice: number | null = null;
-
-                // Check if user has existing position first
-                let hasPosition = false;
-                if (driftService && await driftService.getUser().exists()) {
-                    const position = await driftService.getPerpPosition(marketIndex);
-                    hasPosition = position && !position.baseAssetAmount.isZero();
-                    setHasExistingPosition(hasPosition);
-
-                    if (hasPosition) {
-                        // For existing positions, use actual liquidation price from position
-                        try {
-                            calculatedLiquidationPrice = await driftService.getLiquidationPrice(marketIndex);
-                            console.log('📊 Existing position liquidation price from SDK:', calculatedLiquidationPrice);
-                        } catch (error) {
-                            console.warn('⚠️ SDK error for existing position:', error);
-                            calculatedLiquidationPrice = null;
-                        }
-                    } else {
-                        // For new positions, estimate liquidation price
-                        try {
-                            // orderAmount is in USDC (quote asset), so it's the collateral amount
-                            // notionalValue = collateral * leverage
-                            const notionalValue = orderAmount * leverage;
-                            // baseAssetAmount = notional value in USD / price per unit
-                            const baseAssetAmount = notionalValue / price;
-                            const baseAssetAmountChange = isLong ? baseAssetAmount : -baseAssetAmount;
-
-                            console.log('🔍 Liquidation calculation params (CORRECTED):', {
-                                orderAmount: `${orderAmount} USDC (collateral)`,
-                                leverage: `${leverage}x`,
-                                price: `$${price}`,
-                                notionalValue: `$${notionalValue} (collateral * leverage)`,
-                                baseAssetAmount: `${baseAssetAmount} units`,
-                                baseAssetAmountChange: `${baseAssetAmountChange} (${isLong ? 'positive for long' : 'negative for short'})`,
-                                isLong
-                            });
-
-                            calculatedLiquidationPrice = await driftService.getEstimatedLiquidationPriceForNewPosition(
-                                marketIndex,
-                                baseAssetAmountChange,
-                                price
-                            );
-                            console.log('📊 New position estimated liquidation price from SDK:', calculatedLiquidationPrice);
-                        } catch (error) {
-                            console.warn('⚠️ SDK error for new position estimation:', error);
-                            calculatedLiquidationPrice = null;
-                        }
-                    }
-                }
-
-                // If we got a valid liquidation price from SDK, validate and use it
-                if (calculatedLiquidationPrice && calculatedLiquidationPrice > 0 && isFinite(calculatedLiquidationPrice)) {
-                    // Validate that the liquidation price makes sense for the position direction
-                    const isValidForLong = isLong && calculatedLiquidationPrice < price;
-                    const isValidForShort = !isLong && calculatedLiquidationPrice > price;
-                    
-                    // Additional validation: liquidation price should be reasonable distance from current price
-                    const priceDistance = Math.abs(calculatedLiquidationPrice - price) / price;
-                    const isReasonableDistance = priceDistance >= 0.005; // At least 0.5% away from current price
-                    
-                    if ((isValidForLong || isValidForShort) && isReasonableDistance) {
-                        setLiquidationPrice(calculatedLiquidationPrice);
-                        setLiquidationDisplayText(`$${calculatedLiquidationPrice.toFixed(2)}`);
-                        setRealLiquidationPrice(calculatedLiquidationPrice);
-                        console.log('✅ Using validated SDK liquidation price:', {
-                            sdkPrice: calculatedLiquidationPrice,
-                            currentPrice: price,
-                            isLong,
-                            priceDistance: `${(priceDistance * 100).toFixed(2)}%`
-                        });
-                    } else {
-                        // SDK price doesn't make sense, use mathematical fallback based on leverage
-                        let fallbackPrice;
-                        if (leverage <= 5) {
-                            // Low leverage: 5% buffer
-                            fallbackPrice = isLong ? price * 0.95 : price * 1.05;
-                        } else if (leverage <= 20) {
-                            // Medium leverage: 2% buffer  
-                            fallbackPrice = isLong ? price * 0.98 : price * 1.02;
-                        } else {
-                            // High leverage: 1% buffer (very close to current price)
-                            fallbackPrice = isLong ? price * 0.99 : price * 1.01;
-                        }
-                        
-                        setLiquidationPrice(fallbackPrice);
-                        setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
-                        setRealLiquidationPrice(fallbackPrice);
-                        console.warn('⚠️ SDK price invalid, using leverage-based fallback:', {
-                            sdkPrice: calculatedLiquidationPrice,
-                            fallbackPrice,
-                            isLong,
-                            currentPrice: price,
-                            leverage,
-                            reason: !isReasonableDistance ? 'too close to current price' : 'wrong direction'
-                        });
-                    }
-                } else {
-                    // Use leverage-based fallback when SDK fails
-                    let fallbackPrice;
-                    if (leverage <= 5) {
-                        fallbackPrice = isLong ? price * 0.95 : price * 1.05;
-                    } else if (leverage <= 20) {
-                        fallbackPrice = isLong ? price * 0.98 : price * 1.02;
-                    } else {
-                        fallbackPrice = isLong ? price * 0.99 : price * 1.01;
-                    }
-                    
-                    setLiquidationPrice(fallbackPrice);
-                    setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
-                    setRealLiquidationPrice(fallbackPrice);
-                    console.log('📊 Using leverage-based fallback liquidation price:', {
-                        fallbackPrice,
-                        leverage,
-                        isLong,
-                        currentPrice: price
-                    });
-                }
-
-                setIsLoadingLiquidationPrice(false);
-
-            } catch (error) {
-                console.error('❌ LeverageDrawer: Error calculating liquidation price:', error);
-
-                // Ultimate fallback: use fresh price with leverage-based buffer
-                let fallbackPrice;
+            // Get oracle price (current price)
+            let oraclePrice = currentPrice;
+            if (driftService && driftService.getDriftClient()) {
                 try {
-                    // Try to get fresh price even in error case
-                    let errorPrice = currentPrice;
-                    if (driftService && driftService.getDriftClient()) {
-                        const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
-                        if (oracleData?.price) {
-                            errorPrice = oracleData.price.toNumber() / 1e6;
-                        }
+                    const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+                    if (oracleData?.price) {
+                        oraclePrice = oracleData.price.toNumber() / 1e6; // Convert from price precision
+                        console.log('📊 Using fresh oracle price:', oraclePrice);
                     }
-                    errorPrice = errorPrice || currentPrice || 154.54;
-                    
-                    // Use leverage-based buffer
-                    if (leverage <= 5) {
-                        fallbackPrice = isLong ? errorPrice * 0.95 : errorPrice * 1.05;
-                    } else if (leverage <= 20) {
-                        fallbackPrice = isLong ? errorPrice * 0.98 : errorPrice * 1.02;
-                    } else {
-                        fallbackPrice = isLong ? errorPrice * 0.99 : errorPrice * 1.01;
-                    }
-                } catch (priceError) {
-                    const defaultPrice = currentPrice || 154.54;
-                    if (leverage <= 5) {
-                        fallbackPrice = isLong ? defaultPrice * 0.95 : defaultPrice * 1.05;
-                    } else if (leverage <= 20) {
-                        fallbackPrice = isLong ? defaultPrice * 0.98 : defaultPrice * 1.02;
-                    } else {
-                        fallbackPrice = isLong ? defaultPrice * 0.99 : defaultPrice * 1.01;
-                    }
+                } catch (error) {
+                    console.warn('⚠️ Could not get fresh oracle price, using currentPrice');
                 }
+            }
+            
+            // Fallback to prop or default
+            if (!oraclePrice || oraclePrice <= 0) {
+                oraclePrice = currentPrice || 154.54;
+                console.log('📊 Using fallback oracle price:', oraclePrice);
+            }
+
+            // Determine net USD balance
+            // If totalAccountBalance is provided, use it; otherwise fall back to freeCollateral or a reasonable default
+            const netUsdBalance = totalAccountBalance || freeCollateral || 1000; // Default to $1000 if no balance provided
+            
+            if (!totalAccountBalance) {
+                console.warn('⚠️ totalAccountBalance not provided, using fallback:', {
+                    fallback: netUsdBalance,
+                    freeCollateral
+                });
+            }
+
+            // Calculate order value (position size)
+            const orderValue = orderAmount * leverage;
+
+            // Use the custom liquidation price calculation from markets.ts
+            const calculatedLiquidationPrice = calculateLiquidationPrice(
+                oraclePrice,
+                netUsdBalance,
+                orderValue,
+                isLong,
+                marketIndex
+            );
+
+            if (calculatedLiquidationPrice && calculatedLiquidationPrice > 0 && isFinite(calculatedLiquidationPrice)) {
+                setLiquidationPrice(calculatedLiquidationPrice);
+                setLiquidationDisplayText(`$${calculatedLiquidationPrice.toFixed(2)}`);
+                console.log('✅ Custom liquidation price calculated successfully:', calculatedLiquidationPrice);
+            } else {
+                // Fallback calculation if custom formula fails
+                const fallbackPrice = isLong 
+                    ? oraclePrice * 0.98 // 2% below current price for long
+                    : oraclePrice * 1.02; // 2% above current price for short
                 
                 setLiquidationPrice(fallbackPrice);
                 setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
-                setRealLiquidationPrice(fallbackPrice);
-                setIsLoadingLiquidationPrice(false);
-                console.log('❌ Error fallback liquidation price (current price +/- 2%):', fallbackPrice);
+                console.warn('⚠️ Custom formula failed, using fallback liquidation price:', fallbackPrice);
             }
         };
 
-        calculateLiquidationPrice();
-    }, [driftService, marketIndex, leverage, orderAmount, isLong, currentPrice, visible]);
+        calculateCustomLiquidationPrice();
+    }, [visible, marketIndex, leverage, orderAmount, isLong, currentPrice, totalAccountBalance, freeCollateral, driftService]);
 
     useEffect(() => {
         const initialIndex = leverageValues.findIndex(v => v === 1.1);
@@ -926,39 +814,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     };
 
-    // Swipe-down gesture handlers
-    const onGestureEvent = (event: any) => {
-        const { translationY } = event.nativeEvent;
-        // Only allow downward dragging (positive values)
-        if (translationY > 0) {
-            dragY.setValue(translationY);
-        }
-    };
 
-    const onHandlerStateChange = (event: any) => {
-        if (event.nativeEvent.oldState === State.ACTIVE) {
-            const { translationY, velocityY } = event.nativeEvent;
-
-            // If dragged down enough or has sufficient velocity, close the drawer
-            if (translationY > DRAG_THRESHOLD || velocityY > 1000) {
-                handleCloseDrawer();
-            } else {
-                // Snap back to original position
-                Animated.spring(dragY, {
-                    toValue: 0,
-                    tension: 100,
-                    friction: 8,
-                    useNativeDriver: true,
-                }).start();
-            }
-        }
-    };
-
-    const handleCloseDrawer = () => {
-        // Reset drag position and close drawer
-        dragY.setValue(0);
-        onClose();
-    };
 
     // Calculate leverage color based on value
     const getLeverageColor = (leverageValue: number) => {
@@ -1031,36 +887,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         ? `Order size must be at least ${formatMinOrderSize(minOrderSize)} ${selectedMarketSymbol}`
         : null;
 
-    // Animate drawer
-    useEffect(() => {
-        if (visible) {
-            Animated.parallel([
-                Animated.timing(translateY, {
-                    toValue: 0,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(backdropOpacity, {
-                    toValue: 1,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-            ]).start();
-        } else {
-            Animated.parallel([
-                Animated.timing(translateY, {
-                    toValue: DRAWER_HEIGHT,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(backdropOpacity, {
-                    toValue: 0,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-            ]).start();
-        }
-    }, [visible, translateY, backdropOpacity]);
+
 
     // Navigation handlers
     const handlePricesSet = (newStopLoss: number | null, newTakeProfit: number | null) => {
@@ -1308,224 +1135,108 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     };
 
-    if (!visible) return null;
-
     return (
-        <Modal
-            transparent
+        <BaseDrawer
             visible={visible}
-            onRequestClose={onClose}
-            animationType="none"
-        >
-            {/* Remove CustomToast component - no longer needed */}
-
-            {/* Backdrop */}
-            <TouchableWithoutFeedback onPress={onClose}>
-                <Animated.View
-                    style={[
-                        styles.backdrop,
-                        { opacity: backdropOpacity },
-                    ]}
+            onClose={onClose}
+            header={
+                <LeverageDrawerHeader
+                    isLong={isLong}
+                    selectedMarketSymbol={selectedMarketSymbol}
+                    freeCollateral={freeCollateral}
                 />
-            </TouchableWithoutFeedback>
+            }
+        >
+            {/* Leverage Slider */}
+            {renderLeverageSlider()}
 
-            {/* Drawer */}
-            <PanGestureHandler
-                onGestureEvent={onGestureEvent}
-                onHandlerStateChange={onHandlerStateChange}
-                activeOffsetY={10}
-                failOffsetX={[-10, 10]}
-            >
-                <Animated.View
-                    style={[
-                        styles.drawer,
-                        {
-                            transform: [
-                                { translateY },
-                                { translateY: dragY },
-                            ],
-                        },
-                    ]}
-                >
-                    {/* Drag handle */}
-                    <View style={styles.dragHandle} />
+            {/* Order Summary */}
+            <View style={styles.orderSummary}>
+                <View style={styles.orderSummaryHeader}>
+                    <Text style={styles.orderSummaryTitle}>Order summary</Text>
+                </View>
 
-                    {/* Main Content */}
-                    <View style={styles.mainContent}>
-                        {/* Header */}
-                        <View style={styles.header}>
-                            <View style={styles.headerLeft}>
-                                <View style={[
-                                    styles.directionBadge,
-                                    { backgroundColor: isLong ? '#34C759' : '#FF3B30' }
-                                ]}>
-                                    <Text style={styles.directionBadgeText}>
-                                        {isLong ? 'L' : 'S'}
-                                    </Text>
-                                </View>
-                                <Text style={styles.headerTitle}>
-                                    {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
-                                </Text>
-                            </View>
-                            <View style={styles.headerRight}>
-                                <Text style={styles.availableLabel}>Available</Text>
-                                <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
-                                {/* Remove temporary debug button - issue is fixed */}
-                            </View>
-                        </View>
+                <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Order Amount</Text>
+                    <Text style={styles.summaryValue}>${orderAmount.toFixed(2)}</Text>
+                </View>
 
-                        {/* Leverage Slider */}
-                        {renderLeverageSlider()}
+                <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Position Size</Text>
+                    <Text style={styles.summaryValue}>${positionSize.toFixed(2)}</Text>
+                </View>
 
-                        {/* Order Summary */}
-                        <View style={styles.orderSummary}>
-                            <View style={styles.orderSummaryHeader}>
-                                <Text style={styles.orderSummaryTitle}>Order summary</Text>
-                            </View>
+                <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Est. Liquidation Price</Text>
+                    <Text style={styles.summaryValue}>
+                        {liquidationDisplayText}
+                    </Text>
+                </View>
 
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Market</Text>
-                                <Text style={styles.summaryValue}>{selectedMarketSymbol}-PERP</Text>
-                            </View>
+                <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Est. Fees</Text>
+                    <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
+                </View>
 
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Direction</Text>
-                                <Text style={[
-                                    styles.summaryValue,
-                                    { color: isLong ? '#34C759' : '#FF3B30' }
-                                ]}>
-                                    {isLong ? 'Long' : 'Short'}
-                                </Text>
-                            </View>
-
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Leverage</Text>
-                                <Text style={styles.summaryValue}>{leverage === 1.1 ? '1.1x' : `${leverage}x`}</Text>
-                            </View>
-
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Order Amount</Text>
-                                <Text style={styles.summaryValue}>${orderAmount.toFixed(2)}</Text>
-                            </View>
-
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Position Size</Text>
-                                <Text style={styles.summaryValue}>${positionSize.toFixed(2)}</Text>
-                            </View>
-
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>
-                                    {hasExistingPosition ? 'Liquidation Price' : 'Est. Liquidation Price'}
-                                </Text>
-                                <Text style={styles.summaryValue}>
-                                    {liquidationDisplayText}
-                                </Text>
-                            </View>
-
-                            <View style={styles.summaryRow}>
-                                <Text style={styles.summaryLabel}>Est. Fees</Text>
-                                <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
-                            </View>
-
-                            {/* Minimum order size validation info */}
-                            {minOrderSize !== null && (
-                                <View style={styles.summaryRow}>
-                                    <Text style={styles.summaryLabel}>Min Order Size</Text>
-                                    <Text style={[
-                                        styles.summaryValue,
-                                        { color: isOrderSizeTooSmall ? '#FF3B30' : '#34C759' }
-                                    ]}>
-                                        {formatMinOrderSize(minOrderSize)} {selectedMarketSymbol} (${minOrderSizeUsd?.toFixed(2)})
-                                    </Text>
-                                </View>
-                            )}
-
-                            {/* <View style={styles.summaryRowWithIcon}>
-                                <Text style={styles.summaryLabel}>Stop Loss</Text>
-                                <View style={styles.summaryValueWithIcon}>
-                                    <Text style={styles.summaryValue}>
-                                        {stopLossPrice ? `$${stopLossPrice.toFixed(2)}` : '-'}
-                                    </Text>
-                                    <TouchableOpacity
-                                        style={styles.editIcon}
-                                        onPress={() => {
-                                            console.log('Stop Loss pencil icon pressed');
-                                            handleEditStopLoss();
-                                        }}
-                                    >
-                                        <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
-
-                            <View style={styles.summaryRowWithIconLast}>
-                                <Text style={styles.summaryLabel}>Take Profit</Text>
-                                <View style={styles.summaryValueWithIcon}>
-                                    <Text style={styles.summaryValue}>
-                                        {takeProfitPrice ? `$${takeProfitPrice.toFixed(2)}` : '-'}
-                                    </Text>
-                                    <TouchableOpacity
-                                        style={styles.editIcon}
-                                        onPress={() => {
-                                            console.log('Take Profit pencil icon pressed');
-                                            handleEditTakeProfit();
-                                        }}
-                                    >
-                                        <Icons.EditIcon width={16} height={16} color="rgba(255, 255, 255, 0.6)" />
-                                    </TouchableOpacity>
-                                </View>
-                            </View> */}
-                        </View>
+                {/* Minimum order size validation info */}
+                {minOrderSize !== null && (
+                    <View style={styles.summaryRow}>
+                        <Text style={styles.summaryLabel}>Min Order Size</Text>
+                        <Text style={[
+                            styles.summaryValue,
+                            { color: isOrderSizeTooSmall ? '#FF3B30' : '#34C759' }
+                        ]}>
+                            {formatMinOrderSize(minOrderSize)} {selectedMarketSymbol} (${minOrderSizeUsd?.toFixed(2)})
+                        </Text>
                     </View>
+                )}
+            </View>
 
-                    {/* Spacer to push button down */}
-                    <View style={styles.spacer} />
-
-                    {/* Place Order Button - Fixed at bottom */}
-                    <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
-                        <TouchableOpacity
-                            style={[
-                                styles.placeOrderButton,
-                                (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
-                            ]}
-                            onPress={() => {
-                                console.log(`🔴 Button Press Debug:`, {
-                                    isProcessingOrder,
-                                    isOrderSizeTooSmall,
-                                    disabled: isProcessingOrder || isOrderSizeTooSmall,
-                                    positionSize,
-                                    minOrderSizeUsd,
-                                    canProceed: !isProcessingOrder && !isOrderSizeTooSmall
-                                });
-                                handlePlaceOrder();
-                            }}
-                            disabled={isProcessingOrder || isOrderSizeTooSmall}
+            {/* Place Order Button */}
+            <View style={styles.buttonContainer}>
+                <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
+                    <TouchableOpacity
+                        style={[
+                            styles.placeOrderButton,
+                            (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
+                        ]}
+                        onPress={() => {
+                            console.log(`🔴 Button Press Debug:`, {
+                                isProcessingOrder,
+                                isOrderSizeTooSmall,
+                                disabled: isProcessingOrder || isOrderSizeTooSmall,
+                                positionSize,
+                                minOrderSizeUsd,
+                                canProceed: !isProcessingOrder && !isOrderSizeTooSmall
+                            });
+                            handlePlaceOrder();
+                        }}
+                        disabled={isProcessingOrder || isOrderSizeTooSmall}
+                    >
+                        <LinearGradient
+                            colors={
+                                isLong
+                                    ? ['#22c55e', '#16a34a', '#15803d'] // Sophisticated green gradient
+                                    : ['#ef4444', '#dc2626', '#b91c1c'] // Sophisticated red gradient
+                            }
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.placeOrderButtonGradient}
                         >
-                            <LinearGradient
-                                colors={
-                                    isLong
-                                        ? ['#22c55e', '#16a34a', '#15803d'] // Sophisticated green gradient
-                                        : ['#ef4444', '#dc2626', '#b91c1c'] // Sophisticated red gradient
-                                }
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 1 }}
-                                style={styles.placeOrderButtonGradient}
-                            >
-                                <View style={styles.buttonTextContainer}>
-                                    <AnimatedButtonText
-                                        currentStateData={buttonStateMachine.getCurrentStateData()}
-                                        nextStateData={buttonStateMachine.getNextStateData()}
-                                        isTransitioning={buttonStateMachine.isTransitioning}
-                                        isOrderSizeTooSmall={isOrderSizeTooSmall}
-                                        minOrderSizeText={minOrderSizeText}
-                                    />
-                                </View>
-                            </LinearGradient>
-                        </TouchableOpacity>
-                    </Animated.View>
+                            <View style={styles.buttonTextContainer}>
+                                <AnimatedButtonText
+                                    currentStateData={buttonStateMachine.getCurrentStateData()}
+                                    nextStateData={buttonStateMachine.getNextStateData()}
+                                    isTransitioning={buttonStateMachine.isTransitioning}
+                                    isOrderSizeTooSmall={isOrderSizeTooSmall}
+                                    minOrderSizeText={minOrderSizeText}
+                                />
+                            </View>
+                        </LinearGradient>
+                    </TouchableOpacity>
                 </Animated.View>
-            </PanGestureHandler>
-        </Modal>
+            </View>
+        </BaseDrawer>
     );
 };
 

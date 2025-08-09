@@ -237,7 +237,7 @@ export default function IntroScreen() {
     outputRange: [
       screenHeight,
       screenHeight * 0.7, // For LoginScreen, match LoginScreen's backgroundContainer height (70%)
-      screenHeight * 0.7 // For MainTabs/HomeScreen, match backgroundContainer height (70%)
+      screenHeight * 0.6 // For MainTabs/HomeScreen, match backgroundContainer height (70%)
     ],
   });
 

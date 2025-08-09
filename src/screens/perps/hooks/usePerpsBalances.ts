@@ -18,6 +18,11 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { store } from '@/shared/state/store';
 import { JupiterService } from '@/modules/swap/services/jupiterService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { useAccountCache } from '@/shared/hooks/useAccountCache';
+import {
+  selectVerificationResult,
+  selectShouldFetchVerification,
+} from '@/shared/state/accountCache/selectors';
 import { PublicKey } from '@solana/web3.js';
 import { DepositFlowManager } from '@/services/depositFlowManager';
 import { useWithdrawFlow } from '@/shared/hooks/useWithdrawFlow';
@@ -38,6 +43,7 @@ export const usePerpsBalances = () => {
   const { signTransaction } = useWallet();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const analytics = useAnalytics();
+  const { getVerificationResult, shouldFetchVerification } = useAccountCache();
   
   // ✅ NEW: Use the enhanced withdrawal flow
   const {
@@ -149,11 +155,15 @@ export const usePerpsBalances = () => {
     try {
       dispatch(setPerpBalanceLoading(true));
 
-      // ✅ NEW: Quick validation to prevent fetching from invalid subaccounts
+      // ✅ REDUX CACHE: Quick validation using cached results
       try {
-        const hasValidAccount = await activeDriftService.hasValidActiveUserAccount();
-        if (!hasValidAccount) {
-          console.log('⏭️ Skipping balance refresh - no valid active subaccount');
+        const state = store.getState();
+        const currentSubAccount = activeDriftService.getActiveSubAccountId();
+        const cachedResult = selectVerificationResult(state, walletAddress!, currentSubAccount);
+        const shouldFetch = selectShouldFetchVerification(state, walletAddress!, currentSubAccount);
+        
+        if (cachedResult && !shouldFetch && !cachedResult.hasAccount) {
+          console.log('⏭️ Skipping balance refresh - cached result shows no valid account');
           dispatch(setPerpBalance({ 
             balance: 0, 
             hasUserAccount: false,
@@ -161,14 +171,32 @@ export const usePerpsBalances = () => {
           }));
           return;
         }
+        
+        // If no cached result or cache indicates we should fetch, proceed with verification
+        if (!cachedResult || shouldFetch) {
+          console.log('🔍 No cached verification result, proceeding with fresh check');
+        }
       } catch (validationError) {
-        console.warn('⚠️ Balance validation failed, proceeding with fallback checks:', validationError);
+        console.warn('⚠️ Cache validation failed, proceeding with fallback checks:', validationError);
       }
 
-      // Check if user account exists with retry logic for network failures
+      // Check if user account exists with Redux cache + retry logic for network failures  
       let userExists = false;
       try {
-        userExists = await activeDriftService.hasUserAccountWithRetry();
+        // First check Redux cache
+        const state = store.getState();
+        const currentSubAccount = activeDriftService.getActiveSubAccountId();
+        const cachedResult = selectVerificationResult(state, walletAddress!, currentSubAccount);
+        const shouldFetch = selectShouldFetchVerification(state, walletAddress!, currentSubAccount);
+        
+        if (cachedResult && !shouldFetch) {
+          userExists = cachedResult.hasAccount;
+          console.log(`📦 Using cached user account verification: ${userExists}`);
+        } else {
+          // Fall back to service call with retry logic
+          userExists = await activeDriftService.hasUserAccountWithRetry();
+          console.log(`🔍 Fresh user account verification: ${userExists}`);
+        }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         if (errorMessage.includes('Network error')) {

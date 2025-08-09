@@ -23,6 +23,10 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { DriftMarket } from '@/shared/types/drift';
 import { RootState } from '../store';
 import { getBaseSymbolByMarketIndex } from '@/shared/config/markets';
+import {
+  selectVerificationResult,
+  selectShouldFetchVerification,
+} from '../accountCache/selectors';
 import { 
   calculateEntryPrice,
   convertToNumber,
@@ -134,11 +138,15 @@ export const fetchUserPositions = createAsyncThunk(
         };
       }
 
-      // ✅ NEW: Enhanced account validation to prevent fetching from invalid subaccounts
+      // ✅ REDUX CACHE: Enhanced account validation using cached results
       try {
-        const hasValidActiveAccount = await driftService.hasValidActiveUserAccount();
-        if (!hasValidActiveAccount) {
-          console.log('No valid active subaccount for positions fetch');
+        const state = getState() as RootState;
+        const currentSubAccount = driftService.getActiveSubAccountId();
+        const cachedResult = selectVerificationResult(state, walletAddress, currentSubAccount);
+        const shouldFetch = selectShouldFetchVerification(state, walletAddress, currentSubAccount);
+        
+        if (cachedResult && !shouldFetch && !cachedResult.hasAccount) {
+          console.log('No valid active subaccount for positions fetch (cached result)');
           return {
             walletAddress,
             positions: [],
@@ -146,8 +154,13 @@ export const fetchUserPositions = createAsyncThunk(
             fromCache: false,
           };
         }
+        
+        // If no cached result or cache indicates we should fetch, proceed with validation
+        if (!cachedResult || shouldFetch) {
+          console.log('🔍 No cached verification result for positions fetch, proceeding');
+        }
       } catch (validationError) {
-        console.warn('⚠️ Active account validation failed, falling back to general account check:', validationError);
+        console.warn('⚠️ Cache validation failed, falling back to general account check:', validationError);
       }
 
       // Check if user has account (fallback validation)

@@ -15,6 +15,7 @@ export const styles = StyleSheet.create({
     gap: 6,
     borderRadius: 16,
     backgroundColor: COLORS.backgroundHomeScreen,
+    marginBottom: '2%',
   },
   tab: {
     flex: 1,

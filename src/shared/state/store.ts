@@ -25,15 +25,17 @@ import perpsPositionsReducer from './perpsPositions/reducer';
 import walletCustomizationReducer from './walletCustomization/reducer';
 import driftServiceReducer from './driftService/reducer';
 import atomicTransactionsReducer from './atomicTransactions/reducer';
+import accountCacheReducer from './accountCache/reducer';
 
 // Middleware
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
 import { driftOptimizationMiddleware } from './middleware/driftOptimizationMiddleware';
+import { accountCacheMiddleware } from './middleware/accountCacheMiddleware';
 
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization'], // Only persist specific reducers
+  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache'], // Only persist specific reducers
   blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
 };
 
@@ -51,6 +53,7 @@ const rootReducer = combineReducers({
   walletCustomization: walletCustomizationReducer,
   driftService: driftServiceReducer,
   atomicTransactions: atomicTransactionsReducer,
+  accountCache: accountCacheReducer,
 });
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
@@ -64,6 +67,7 @@ export const store = configureStore({
         // ✅ PRECISION FIX: Now storing BN as string, so no special handling needed
       },
     }).concat(
+      accountCacheMiddleware,
       driftOptimizationMiddleware,
       transactionHistoryMiddleware,
     ),

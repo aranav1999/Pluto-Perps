@@ -31,6 +31,7 @@ import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
+import { suppressTransactionNotifications, enableTransactionNotifications } from '@/shared/state/notification/reducer';
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -927,6 +928,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         return false;
       }
 
+      // ✅ NEW: Suppress transaction notifications during account creation
+      dispatch(suppressTransactionNotifications());
+      console.log('🔕 Suppressed transaction notifications for account creation');
+
       // Start loading animation with cycling status messages
       setIsShowingLoadingAnimation(true);
       setAccountCreationState({ isCreating: true, step: 'creating', error: null });
@@ -1004,6 +1009,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           animateButtonTextTransition('Account Created! ✅');
           setAccountCreationState({ isCreating: false, step: 'completed', error: null });
           
+          // ✅ NEW: Re-enable transaction notifications after successful account creation
+          dispatch(enableTransactionNotifications());
+          console.log('🔔 Re-enabled transaction notifications after successful account creation');
+          
           // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
           if (walletAddress) {
             console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
@@ -1015,7 +1024,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             dispatch(fetchDriftAccountFromServer(walletAddress));
           }
 
-          // Show success toast
+          // Show success toast (only CustomToast will be shown, no TransactionNotification)
           showToast('Trading account created successfully! You can now deposit and trade.', false, true);
 
           // Reset to normal state after success message
@@ -1031,6 +1040,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           throw new Error('Account creation failed - no transaction signature returned');
         }
       } catch (serviceError) {
+        // ✅ NEW: Re-enable transaction notifications after service error
+        dispatch(enableTransactionNotifications());
+        console.log('🔔 Re-enabled transaction notifications after service error');
+        
         // Make sure timer is stopped before throwing
         console.log('❌ Service error: Stopping text cycling animation');
         if (loadingAnimationTimer.current) {
@@ -1041,6 +1054,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      
+      // ✅ NEW: Re-enable transaction notifications after error
+      dispatch(enableTransactionNotifications());
+      console.log('🔔 Re-enabled transaction notifications after account creation error');
       
       // Stop loading animation
       console.log('❌ Error occurred: Stopping text cycling animation');

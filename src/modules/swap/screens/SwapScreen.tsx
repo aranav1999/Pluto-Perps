@@ -443,7 +443,7 @@ export default function SwapScreen() {
                       <AnimatedNumber
                         value={
                           currentBalance !== null && inputToken
-                            ? `${t('swap.balance')}: ${formatDisplayNumber(currentBalance)} ${inputToken.symbol}`
+                            ? `${formatDisplayNumber(currentBalance)} ${inputToken.symbol}`
                             : t('swap.loading')
                         }
                         style={styles.tokenBalance}

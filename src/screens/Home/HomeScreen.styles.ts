@@ -14,7 +14,7 @@ export const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: screenHeight * 0.7,
+    height: screenHeight * 0.6,
     zIndex: 0,
   },
   backgroundImage: {

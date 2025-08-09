@@ -363,41 +363,7 @@ export default function HomeScreen() {
   // Add safeguard to ensure we have meaningful total value before hiding shimmer
   const showNetWorthShimmer = loading && (displayTotalValue === 0 || displayTotalValue === null || displayTotalValue === undefined) && isInitialized;
 
-  // Animation value for 3D transform effect
-  const screenAnimation = useRef(new Animated.Value(0)).current;
 
-  // Animate screen when drawer opens/closes
-  useEffect(() => {
-    const shouldAnimate = isManageTokensVisible || isTokenDetailsVisible || isSendModalVisible || isReceiveModalVisible || isTokenSelectionVisible;
-    Animated.spring(screenAnimation, {
-      toValue: shouldAnimate ? 1 : 0,
-      useNativeDriver: true,
-      tension: 50,
-      friction: 8,
-    }).start();
-  }, [isManageTokensVisible, isTokenDetailsVisible, isSendModalVisible, isReceiveModalVisible, isTokenSelectionVisible, screenAnimation]);
-
-  // Transform styles for 3D effect
-  const screenTransformStyle = {
-    transform: [
-      {
-        scale: screenAnimation.interpolate({
-          inputRange: [0, 1],
-          outputRange: [1, 0.95],
-        }),
-      },
-      {
-        translateY: screenAnimation.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0, -20],
-        }),
-      },
-    ],
-    borderRadius: screenAnimation.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0, 16],
-    }),
-  };
 
   // Auto-fetch all data on component mount and wallet change
   useEffect(() => {
@@ -924,29 +890,27 @@ export default function HomeScreen() {
 
   return (
     <View style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
-      <Animated.View
-        style={[{flex: 1, overflow: 'hidden'}, screenTransformStyle]}>
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-          <BackgroundEffects />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        <BackgroundEffects />
 
-          <AppHeader
-            showBackButton={false}
-            showWalletCircle={true}
-            showDefaultRightIcons={false}
-          />
+        <AppHeader
+          showBackButton={false}
+          showWalletCircle={true}
+          showDefaultRightIcons={false}
+        />
 
-          <ScrollView
-            style={styles.content}
-            contentContainerStyle={styles.scrollContainer}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={loading}
-                onRefresh={onRefresh}
-                tintColor={COLORS.white}
-                colors={[COLORS.brandPrimary]}
-              />
-            }>
+        <ScrollView
+          style={styles.content}
+          contentContainerStyle={styles.scrollContainer}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={loading}
+              onRefresh={onRefresh}
+              tintColor={COLORS.white}
+              colors={[COLORS.brandPrimary]}
+            />
+          }>
             {/* Net Worth Section */}
             <View style={styles.netWorthSection}>
               <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
@@ -1079,9 +1043,8 @@ export default function HomeScreen() {
                 solBalance={solBalance}
               />
             </Animated.View>
-          </ScrollView>
-        </SafeAreaView>
-      </Animated.View>
+        </ScrollView>
+      </SafeAreaView>
 
       {/* Manage Tokens Drawer */}
       <ManageTokensDrawer

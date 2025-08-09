@@ -24,6 +24,8 @@ import TransactionNotification from './src/core/shared-ui/TransactionNotificatio
 import CustomToast from './src/shared/components/CustomToast';
 import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
 import { GlobalPnLModalManager } from './src/shared/components';
+import { DrawerProvider } from './src/shared/contexts/DrawerContext';
+import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -257,7 +259,8 @@ export default function App() {
           <ReduxProvider store={store}>
             <PersistGate loading={<PersistLoading />} persistor={persistor}>
               <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-              <ToastProvider>
+                              <ToastProvider>
+                <DrawerProvider>
                 <PrivyProvider
                 appId={config.auth.privy.appId}
                 clientId={config.auth.privy.clientId}
@@ -274,20 +277,22 @@ export default function App() {
                 <NotificationTokenManager />
                 <DataPrefetchProvider>
                   <DriftServiceProvider showLoadingState={false}>
-                    <NavigationContainer ref={navigationRef}>
-                      <PostHogProvider
-                        apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                        options={{
-                          host: 'https://us.i.posthog.com',
-                        }}
-                        autocapture={{
-                          captureTouches: true,
-                          captureScreens: true,
-                        }}>
-                        <AppStateHandler />
-                        <RootNavigator />
-                      </PostHogProvider>
-                    </NavigationContainer>
+                    <DrawerTransformContainer>
+                      <NavigationContainer ref={navigationRef}>
+                        <PostHogProvider
+                          apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                          options={{
+                            host: 'https://us.i.posthog.com',
+                          }}
+                          autocapture={{
+                            captureTouches: true,
+                            captureScreens: true,
+                          }}>
+                          <AppStateHandler />
+                          <RootNavigator />
+                        </PostHogProvider>
+                      </NavigationContainer>
+                    </DrawerTransformContainer>
                   </DriftServiceProvider>
                 </DataPrefetchProvider>
                 <GlobalUIElements />
@@ -300,6 +305,7 @@ export default function App() {
                   }}
                 />
                 </PrivyProvider>
+                </DrawerProvider>
               </ToastProvider>
               </View>
             </PersistGate>

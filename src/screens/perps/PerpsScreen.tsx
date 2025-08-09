@@ -1373,6 +1373,7 @@ const PerpsScreen = () => {
         currentPrice={currentPrice || undefined}
         marketIndex={selectedMarket?.contract_index ?? 0}
         freeCollateral={freeCollateral}
+        totalAccountBalance={balance} // Total collateral balance for liquidation calculation
         getMaxLeverage={getMaxLeverage}
         selectedMarket={selectedMarket}
         driftService={driftService}

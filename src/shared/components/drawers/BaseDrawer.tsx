@@ -8,7 +8,7 @@
  * - Configurable content slots
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
     Modal,
     View,
@@ -27,6 +27,7 @@ import { BaseDrawerProps, DrawerHeaderProps } from './types/DrawerTypes';
 import { useDrawerAnimations } from './hooks/useDrawerAnimations';
 import { useDrawerGestures } from './hooks/useDrawerGestures';
 import { useDrawerKeyboard } from './hooks/useDrawerKeyboard';
+import { useDrawerContext } from '../../contexts/DrawerContext';
 import styles from './BaseDrawer.styles';
 
 // Default header component
@@ -66,6 +67,10 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
     avoidKeyboard = false,
     springConfig,
 }) => {
+    // Generate unique ID for this drawer instance
+    const drawerIdRef = useRef(`drawer-${Date.now()}-${Math.random()}`);
+    const { registerDrawer, unregisterDrawer } = useDrawerContext();
+
     // Initialize hooks
     const { animationState, animateIn, animateOut, resetAnimations } = useDrawerAnimations({
         visible,
@@ -86,6 +91,20 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
         visible,
         enabled: avoidKeyboard,
     });
+
+    // Register/unregister drawer for 3D push back effect
+    useEffect(() => {
+        if (visible) {
+            registerDrawer(drawerIdRef.current);
+        } else {
+            unregisterDrawer(drawerIdRef.current);
+        }
+
+        // Cleanup on unmount
+        return () => {
+            unregisterDrawer(drawerIdRef.current);
+        };
+    }, [visible, registerDrawer, unregisterDrawer]);
 
     // Reset animations when component unmounts
     useEffect(() => {

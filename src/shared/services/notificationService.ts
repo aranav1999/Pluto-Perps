@@ -56,6 +56,8 @@ class NotificationService {
   private notificationListener: any = null;
   private responseListener: any = null;
   private serverBaseUrl: string = SERVER_URL || 'http://localhost:8080';
+  private hasShownPermissionAlert: boolean = false; // Track if alert was shown this session
+  private isInitializing: boolean = false; // Prevent concurrent initialization
 
   /**
    * Initialize the notification service
@@ -63,6 +65,19 @@ class NotificationService {
   async initialize(): Promise<void> {
     try {
       console.log('🔔 Initializing notification service...');
+      
+      // Prevent concurrent or duplicate initialization
+      if (this.isInitializing) {
+        console.log('⏭️ Notification service already initializing, skipping...');
+        return;
+      }
+      
+      if (this.expoPushToken) {
+        console.log('✅ Notification service already initialized, skipping...');
+        return;
+      }
+      
+      this.isInitializing = true;
       
       // Set up notification listeners first
       this.setupNotificationListeners();
@@ -73,6 +88,8 @@ class NotificationService {
       console.log('✅ Notification service initialized successfully');
     } catch (error) {
       console.error('❌ Failed to initialize notification service:', error);
+    } finally {
+      this.isInitializing = false;
     }
   }
 
@@ -242,12 +259,17 @@ class NotificationService {
         console.warn('⚠️ Notification permissions not granted');
         console.log('📋 Final status:', finalStatus);
         
-        // Show alert to user about permissions
-        Alert.alert(
-          'Notifications Disabled',
-          'Please enable notifications in your device settings to receive push notifications.',
-          [{ text: 'OK' }]
-        );
+        // Only show alert once per app session to avoid annoying users
+        if (!this.hasShownPermissionAlert) {
+          this.hasShownPermissionAlert = true;
+          Alert.alert(
+            'Notifications Disabled',
+            'Please enable notifications in your device settings to receive push notifications.',
+            [{ text: 'OK' }]
+          );
+        } else {
+          console.log('⏭️ Permission alert already shown this session, skipping...');
+        }
         return null;
       }
 
@@ -698,7 +720,15 @@ class NotificationService {
   }
 
   /**
-   * Clean up listeners
+   * Reset permission alert flag (useful for testing or when user changes settings)
+   */
+  resetPermissionAlertFlag(): void {
+    console.log('🔄 Resetting permission alert flag');
+    this.hasShownPermissionAlert = false;
+  }
+
+  /**
+   * Clean up listeners and reset state
    */
   cleanup(): void {
     console.log('🧹 Cleaning up notification service...');
@@ -708,6 +738,10 @@ class NotificationService {
     if (this.responseListener) {
       Notifications.removeNotificationSubscription(this.responseListener);
     }
+    
+    // Reset state flags
+    this.hasShownPermissionAlert = false;
+    this.isInitializing = false;
   }
 
   /**
