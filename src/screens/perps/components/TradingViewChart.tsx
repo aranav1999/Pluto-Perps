@@ -170,7 +170,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const dataProcessor = new DriftChartDataProcessor();
     
     // WebView URL
-    const webViewUrlRef = useRef('http://localhost:3000/');
+    const webViewUrlRef = useRef('https://tv-chart-perps.vercel.app/');
 
     // Get position data from Redux
     const { positions: reduxPositions } = usePerpsPositions();
