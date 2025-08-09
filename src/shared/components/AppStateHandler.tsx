@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
@@ -63,59 +63,90 @@ const performTPSLCleanup = async (
 const AppStateHandler: React.FC = () => {
   const appState = useRef(AppState.currentState);
   const backgroundTime = useRef<number | null>(null);
+  const cleanupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // ✅ FIX: Add state to prevent infinite loops
+  const [isBiometricAuthInProgress, setIsBiometricAuthInProgress] = useState(false);
+  const [hasNavigatedToIntro, setHasNavigatedToIntro] = useState(false);
+  
   const navigation = useAppNavigation();
   const dispatch = useAppDispatch();
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
 
-  const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+  // ✅ FIX: Memoize the cleanup function to prevent re-creation
+  const scheduleCleanup = useCallback(async (timeSinceBackground: number) => {
+    if (!walletAddress) return;
+    
+    // Clear any existing timeout
+    if (cleanupTimeoutRef.current) {
+      clearTimeout(cleanupTimeoutRef.current);
+    }
+    
+    cleanupTimeoutRef.current = setTimeout(async () => {
+      console.log('[AppStateHandler] Executing scheduled TP/SL cleanup');
+      await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+      cleanupTimeoutRef.current = null;
+    }, 1000);
+  }, [walletAddress, dispatch]);
+
+  // ✅ FIX: Memoize auth navigation to prevent re-creation
+  const navigateToAuth = useCallback(() => {
+    if (hasNavigatedToIntro || isBiometricAuthInProgress) {
+      console.log('[AppStateHandler] Already navigated to intro or auth in progress, skipping');
+      return;
+    }
+    
+    console.log('[AppStateHandler] Navigating to biometric authentication');
+    setHasNavigatedToIntro(true);
+    setIsBiometricAuthInProgress(true);
+    
+    // ✅ FIX: Use navigate instead of reset to avoid app re-initialization
+    navigation.navigate('IntroScreen' as never);
+    
+    // Reset flags after navigation settles
+    setTimeout(() => {
+      setIsBiometricAuthInProgress(false);
+    }, 2000);
+  }, [navigation, hasNavigatedToIntro, isBiometricAuthInProgress]);
+
+  const handleAppStateChange = useCallback(async (nextAppState: AppStateStatus) => {
     console.log('[AppStateHandler] App state changing:', appState.current, '->', nextAppState);
 
     if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
       // App has come to the foreground
       console.log('[AppStateHandler] App coming to foreground');
       
-      if (isLoggedIn && walletAddress) {
-        const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
-        const now = Date.now();
-        const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
-        
-        // ✅ NEW: Trigger TP/SL cleanup for any background period > 30 seconds
-        if (timeSinceBackground > 30000) {
-          console.log('[AppStateHandler] App was in background for', timeSinceBackground, 'ms');
+      // ✅ FIX: Reset navigation flags when app becomes active
+      setHasNavigatedToIntro(false);
+      
+      if (isLoggedIn && walletAddress && !isBiometricAuthInProgress) {
+        try {
+          const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+          const now = Date.now();
+          const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
           
-          // Handle biometric auth first (if required)
-          if (shouldRequireBiometric) {
-            console.log('[AppStateHandler] Requiring biometric auth before cleanup');
-            
-            // Navigate to IntroScreen which will handle biometric authentication
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'IntroScreen' }],
-            });
-            
-            // ✅ DELAYED CLEANUP: Schedule cleanup after auth flow completes
-            setTimeout(async () => {
-              console.log('[AppStateHandler] Triggering delayed TP/SL cleanup after biometric auth');
-              await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
-            }, 3000); // Wait 3s for auth flow to complete
-          } else {
-            // ✅ IMMEDIATE CLEANUP: No auth required, cleanup immediately
-            console.log('[AppStateHandler] Triggering immediate TP/SL cleanup');
-            setTimeout(async () => {
-              await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
-            }, 1000); // Small delay to let app settle
-          }
-        } else {
-          console.log('[AppStateHandler] Short background period (' + timeSinceBackground + 'ms), skipping cleanup');
+          console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms, Biometric required:', shouldRequireBiometric);
           
-          // Handle biometric auth for short periods if required
+          // ✅ FIX: Handle biometric auth first if required
           if (shouldRequireBiometric) {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'IntroScreen' }],
-            });
+            navigateToAuth();
+            
+            // ✅ FIX: Only schedule cleanup for longer background periods
+            if (timeSinceBackground > 30000) {
+              // Schedule cleanup after auth flow completes
+              setTimeout(async () => {
+                if (walletAddress) {
+                  await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+                }
+              }, 4000); // Wait longer for auth to complete
+            }
+          } else if (timeSinceBackground > 30000) {
+            // ✅ FIX: No auth required, schedule immediate cleanup
+            await scheduleCleanup(timeSinceBackground);
           }
+        } catch (error) {
+          console.error('[AppStateHandler] Error in handleAppStateChange:', error);
         }
       }
       
@@ -124,18 +155,25 @@ const AppStateHandler: React.FC = () => {
       // App is going to background
       console.log('[AppStateHandler] App going to background');
       backgroundTime.current = Date.now();
+      
+      // ✅ FIX: Reset auth state when going to background
+      setIsBiometricAuthInProgress(false);
     }
 
     appState.current = nextAppState;
-  };
+  }, [isLoggedIn, walletAddress, isBiometricAuthInProgress, navigateToAuth, scheduleCleanup, dispatch]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', handleAppStateChange);
 
     return () => {
       subscription?.remove();
+      // ✅ FIX: Cleanup pending timeouts on unmount
+      if (cleanupTimeoutRef.current) {
+        clearTimeout(cleanupTimeoutRef.current);
+      }
     };
-  }, [isLoggedIn, walletAddress, navigation, dispatch]);
+  }, [handleAppStateChange]); // ✅ FIX: Only depend on the memoized handler
 
   return null; // This component doesn't render anything
 };

@@ -183,6 +183,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // ✅ NEW: Track previous PnL values for real-time updates
     const previousPnLRef = useRef<Record<string, { pnl: number; pnlPercentage: number }>>({});
+    
+    // ✅ NEW: Track previous TP/SL signature for change detection
+    const previousTPSLRef = useRef<string>('');
 
     // ✅ NEW: Color logic matching PerpPositionCard exactly
     const getProfitColor = useCallback((value: number): string => {
@@ -224,11 +227,11 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             return null;
         }
         
-        return {
+        const convertedPosition: PositionData = {
             id: `position-${reduxPosition.marketIndex}`,
             entryPrice: reduxPosition.entryPrice,
             currentPrice: reduxPosition.currentPrice,
-            side: reduxPosition.direction === 'LONG' ? 'long' : 'short',
+            side: reduxPosition.direction === 'LONG' ? 'long' as const : 'short' as const,
             size: reduxPosition.baseAssetAmount,
             pnl: reduxPosition.pnlValue,
             unrealizedPnl: reduxPosition.pnlValue,
@@ -241,6 +244,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             stopLossPrice: reduxPosition.stopLossPrice,
             takeProfitPrice: reduxPosition.takeProfitPrice
         };
+
+        // ✅ DEBUG: Log TP/SL data conversion
+        console.log('🎯 Mobile Chart: Converting Redux position with TP/SL:', {
+            marketIndex: reduxPosition.marketIndex,
+            stopLossPrice: reduxPosition.stopLossPrice,
+            takeProfitPrice: reduxPosition.takeProfitPrice,
+            hasStopLoss: reduxPosition.stopLossPrice !== null && reduxPosition.stopLossPrice !== undefined,
+            hasTakeProfit: reduxPosition.takeProfitPrice !== null && reduxPosition.takeProfitPrice !== undefined,
+            convertedStopLoss: convertedPosition.stopLossPrice,
+            convertedTakeProfit: convertedPosition.takeProfitPrice
+        });
+
+        return convertedPosition;
     }, [getProfitColor]);
 
     // ✅ ENHANCED: Include PnL in position reference and detect PnL-only changes
@@ -1058,6 +1074,20 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     sequenceId: Date.now() // ✅ NEW: Add sequence ID for proper ordering
                 };
 
+                // ✅ DEBUG: Log exactly what's being sent to web chart
+                console.log('📤 Mobile Chart: Sending positions to web chart:', {
+                    positionsCount: positions.length,
+                    tpslSummary: positions.map(p => ({
+                        id: p.id,
+                        stopLossPrice: p.stopLossPrice,
+                        takeProfitPrice: p.takeProfitPrice,
+                        hasStopLoss: p.stopLossPrice !== null && p.stopLossPrice !== undefined,
+                        hasTakeProfit: p.takeProfitPrice !== null && p.takeProfitPrice !== undefined
+                    })),
+                    messageType: positionMessage.type,
+                    timestamp: positionMessage.timestamp
+                });
+
                 webViewRef.current.postMessage(JSON.stringify(positionMessage));
             } catch (error) {
                 console.error('❌ TradingViewChart: Error sending consolidated data:', error);
@@ -1098,8 +1128,58 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             
             webViewRef.current.postMessage(JSON.stringify(clearMessage));
         } else {
-            // For non-empty positions, use debouncing to prevent rapid updates
-            debouncedSendPositions(validPositions, orders);
+            // ✅ ENHANCED: Check for actual TP/SL CHANGES (not just existence)
+            const currentTPSLSignature = validPositions.map(p => 
+                `${p.id}:${p.stopLossPrice || 'null'}:${p.takeProfitPrice || 'null'}`
+            ).join('|');
+            
+            const previousTPSLSignature = previousTPSLRef.current || '';
+            const hasTPSLChanges = currentTPSLSignature !== previousTPSLSignature;
+            
+            // ✅ CRITICAL: Update TP/SL reference for next comparison
+            previousTPSLRef.current = currentTPSLSignature;
+            
+            if (hasTPSLChanges && isChartReady && webViewRef.current) {
+                // Send TP/SL updates immediately without debouncing
+                console.log('🎯 TradingViewChart: Detected TP/SL CHANGES, sending immediate update to chart', {
+                    previousSignature: previousTPSLSignature,
+                    currentSignature: currentTPSLSignature,
+                    changedPositions: validPositions.map(p => ({
+                        id: p.id,
+                        symbol: p.symbol,
+                        stopLossPrice: p.stopLossPrice,
+                        takeProfitPrice: p.takeProfitPrice
+                    }))
+                });
+                
+                const tpslMessage = {
+                    type: 'SET_POSITION_LINES',
+                    payload: { positions: validPositions },
+                    timestamp: Date.now(),
+                    reason: 'immediate_tpsl_change_detected',
+                    sequenceId: Date.now() + 1000, // Higher priority sequence
+                    forceUpdate: true // ✅ Force web chart to recreate all lines
+                };
+
+                // ✅ DEBUG: Log immediate TP/SL update details
+                console.log('🚀 Mobile Chart: Sending IMMEDIATE TP/SL update:', {
+                    positionsCount: validPositions.length,
+                    tpslDetails: validPositions.map(p => ({
+                        id: p.id,
+                        stopLossPrice: p.stopLossPrice,
+                        takeProfitPrice: p.takeProfitPrice,
+                        hasStopLoss: p.stopLossPrice !== null && p.stopLossPrice !== undefined,
+                        hasTakeProfit: p.takeProfitPrice !== null && p.takeProfitPrice !== undefined
+                    })),
+                    reason: tpslMessage.reason,
+                    sequenceId: tpslMessage.sequenceId
+                });
+
+                webViewRef.current.postMessage(JSON.stringify(tpslMessage));
+            } else {
+                // For other changes, use debouncing to prevent rapid updates
+                debouncedSendPositions(validPositions, orders);
+            }
         }
 
         return () => {

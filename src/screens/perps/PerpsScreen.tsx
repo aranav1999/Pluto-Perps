@@ -602,17 +602,26 @@ const PerpsScreen = () => {
 
   // ✅ FIXED: Throttled price updates to prevent excessive position refreshes
   const lastPriceUpdateRef = useRef<number>(0);
-  const handlePricesUpdated = useCallback((marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
+  const handlePricesUpdated = useCallback((marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate = false) => {
     const now = Date.now();
     const timeSinceLastUpdate = now - lastPriceUpdateRef.current;
 
-    // Throttle to once every 5 seconds max to prevent excessive position refreshes
-    if (timeSinceLastUpdate >= 5000) {
-      console.log('Position prices updated in PerpsScreen (throttled):', { marketIndex, stopLoss, takeProfit, timeSinceLastUpdate });
+    // ✅ IMMEDIATE TP/SL UPDATES: Skip throttling for immediate updates (from StopLossScreen)
+    const shouldUpdate = immediate || timeSinceLastUpdate >= 5000;
+    
+    if (shouldUpdate) {
+      console.log('Position prices updated in PerpsScreen:', { 
+        marketIndex, 
+        stopLoss, 
+        takeProfit, 
+        timeSinceLastUpdate,
+        immediate,
+        source: immediate ? 'IMMEDIATE_TPSL_UPDATE' : 'THROTTLED_UPDATE'
+      });
       lastPriceUpdateRef.current = now;
       // Only refresh when stop loss/take profit prices are actually updated (not every price tick)
       // This prevents excessive position refreshes from real-time price feeds
-      fetchUserPositions(true, 'background'); // ✅ BACKGROUND: Price update refresh
+      fetchUserPositions(true, immediate ? 'manual' : 'background'); // ✅ IMMEDIATE: Use manual source for immediate updates
     } else {
       console.log(`⏭️ Price update skipped (throttled): ${timeSinceLastUpdate}ms since last update, waiting for 5000ms`);
     }

@@ -673,17 +673,26 @@ export default function HomeScreen() {
 
   // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
-  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => {
-    console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit });
-    // Refresh positions to show updated prices with a small delay to allow API to update
-    console.log('Refreshing positions in HomeScreen after price update with delay...');
-    // Add 2 second delay to allow API to reflect new trigger orders
-    setTimeout(() => {
-      console.log('Executing delayed position refresh in HomeScreen');
+  const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate = false) => {
+    console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit, immediate });
+    
+    if (immediate) {
+      // ✅ IMMEDIATE TP/SL UPDATES: No delay for immediate updates from StopLossScreen
+      console.log('🎯 Executing immediate position refresh in HomeScreen (TP/SL update)');
       if (walletAddress) {
-        dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
+        dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'manual' }));
       }
-    }, 2000);
+    } else {
+      // Regular delayed refresh for other price updates
+      console.log('Refreshing positions in HomeScreen after price update with delay...');
+      // Add 2 second delay to allow API to reflect new trigger orders
+      setTimeout(() => {
+        console.log('Executing delayed position refresh in HomeScreen');
+        if (walletAddress) {
+          dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
+        }
+      }, 2000);
+    }
   };
 
   // Comprehensive position closing handler with state management and polling

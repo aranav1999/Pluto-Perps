@@ -14,6 +14,8 @@ class BiometricAuthService {
   private isInitialized = false;
   private isSupported = false;
   private availableTypes: LocalAuthentication.AuthenticationType[] = [];
+  private isAuthenticating = false; // ✅ FIX: Prevent multiple simultaneous auth requests
+  private lastAuthAttempt = 0; // ✅ FIX: Track last auth attempt to prevent rapid repeated calls
 
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
@@ -77,6 +79,25 @@ class BiometricAuthService {
   async authenticate(reason?: string): Promise<BiometricAuthResult> {
     await this.initialize();
 
+    // ✅ FIX: Prevent multiple simultaneous authentication requests
+    if (this.isAuthenticating) {
+      console.log('🔐 Authentication already in progress, skipping...');
+      return {
+        success: false,
+        error: 'Authentication already in progress'
+      };
+    }
+
+    // ✅ FIX: Prevent rapid repeated authentication attempts (within 2 seconds)
+    const now = Date.now();
+    if (now - this.lastAuthAttempt < 2000) {
+      console.log('🔐 Too soon for another authentication attempt, skipping...');
+      return {
+        success: false,
+        error: 'Please wait before trying again'
+      };
+    }
+
     if (!this.isSupported) {
       return {
         success: false,
@@ -93,6 +114,12 @@ class BiometricAuthService {
     }
 
     try {
+      // ✅ FIX: Set authentication in progress flag
+      this.isAuthenticating = true;
+      this.lastAuthAttempt = now;
+      
+      console.log('🔐 Starting biometric authentication...');
+      
       const biometricType = await this.getBiometricType();
       const defaultReason = `Use ${biometricType} to unlock the app`;
       
@@ -104,22 +131,28 @@ class BiometricAuthService {
       });
 
       if (result.success) {
+        console.log('✅ Biometric authentication successful');
         return {
           success: true,
           biometricType
         };
       } else {
+        console.log('❌ Biometric authentication failed:', result.error);
         return {
           success: false,
           error: result.error || 'Authentication failed'
         };
       }
     } catch (error) {
-      console.error('Biometric authentication error:', error);
+      console.error('❌ Biometric authentication error:', error);
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Authentication failed'
       };
+    } finally {
+      // ✅ FIX: Always clear the authentication flag
+      this.isAuthenticating = false;
+      console.log('🔐 Biometric authentication process completed');
     }
   }
 
@@ -163,6 +196,22 @@ class BiometricAuthService {
 
   async disableBiometricAuth(): Promise<void> {
     await this.setBiometricEnabled(false);
+  }
+
+  /**
+   * ✅ FIX: Check if authentication is currently in progress
+   */
+  isAuthenticationInProgress(): boolean {
+    return this.isAuthenticating;
+  }
+
+  /**
+   * ✅ FIX: Reset authentication state (useful for cleanup)
+   */
+  resetAuthenticationState(): void {
+    console.log('🔄 Resetting biometric authentication state');
+    this.isAuthenticating = false;
+    this.lastAuthAttempt = 0;
   }
 }
 

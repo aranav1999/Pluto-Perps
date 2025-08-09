@@ -58,29 +58,50 @@ class NotificationService {
   private serverBaseUrl: string = SERVER_URL || 'http://localhost:8080';
   private hasShownPermissionAlert: boolean = false; // Track if alert was shown this session
   private isInitializing: boolean = false; // Prevent concurrent initialization
+  private initializationPromise: Promise<void> | null = null; // ✅ FIX: Track initialization promise to prevent race conditions
 
   /**
    * Initialize the notification service
    */
   async initialize(): Promise<void> {
+    // ✅ FIX: Return existing initialization promise if already in progress
+    if (this.initializationPromise) {
+      console.log('⏭️ Notification service initialization already in progress, waiting...');
+      return this.initializationPromise;
+    }
+    
+    // ✅ FIX: Check if already initialized
+    if (this.expoPushToken && !this.isInitializing) {
+      console.log('✅ Notification service already initialized, skipping...');
+      return;
+    }
+
+    // ✅ FIX: Create initialization promise to prevent race conditions
+    this.initializationPromise = this._doInitialize();
+    
+    try {
+      await this.initializationPromise;
+    } finally {
+      this.initializationPromise = null;
+    }
+  }
+
+  private async _doInitialize(): Promise<void> {
     try {
       console.log('🔔 Initializing notification service...');
       
-      // Prevent concurrent or duplicate initialization
+      // Double-check initialization state
       if (this.isInitializing) {
-        console.log('⏭️ Notification service already initializing, skipping...');
-        return;
-      }
-      
-      if (this.expoPushToken) {
-        console.log('✅ Notification service already initialized, skipping...');
+        console.log('⏭️ Notification service already initializing, aborting...');
         return;
       }
       
       this.isInitializing = true;
       
-      // Set up notification listeners first
-      this.setupNotificationListeners();
+      // Set up notification listeners first (only if not already set up)
+      if (!this.notificationListener || !this.responseListener) {
+        this.setupNotificationListeners();
+      }
       
       // Register for push notifications
       await this.registerForPushNotifications();
@@ -88,6 +109,7 @@ class NotificationService {
       console.log('✅ Notification service initialized successfully');
     } catch (error) {
       console.error('❌ Failed to initialize notification service:', error);
+      throw error; // Re-throw to allow callers to handle
     } finally {
       this.isInitializing = false;
     }
@@ -734,14 +756,18 @@ class NotificationService {
     console.log('🧹 Cleaning up notification service...');
     if (this.notificationListener) {
       Notifications.removeNotificationSubscription(this.notificationListener);
+      this.notificationListener = null;
     }
     if (this.responseListener) {
       Notifications.removeNotificationSubscription(this.responseListener);
+      this.responseListener = null;
     }
     
-    // Reset state flags
+    // ✅ FIX: Reset all state flags and promises
     this.hasShownPermissionAlert = false;
     this.isInitializing = false;
+    this.initializationPromise = null;
+    // Note: We keep expoPushToken to avoid re-registration unless explicitly needed
   }
 
   /**

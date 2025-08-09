@@ -227,9 +227,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       existingTakeProfit: position.takeProfitPrice,
       liquidationPrice: position.liquidationPrice,
       onPricesSet: (stopLoss: number | null, takeProfit: number | null) => {
-        console.log('Prices set in StopLossScreen:', { stopLoss, takeProfit });
+        console.log('🎯 Prices set in StopLossScreen with immediate flag:', { stopLoss, takeProfit });
         if (onPricesUpdated) {
-          onPricesUpdated(position.marketIndex, stopLoss, takeProfit);
+          // ✅ IMMEDIATE TP/SL UPDATES: Pass immediate=true to bypass throttling
+          onPricesUpdated(position.marketIndex, stopLoss, takeProfit, true);
         }
       },
     });

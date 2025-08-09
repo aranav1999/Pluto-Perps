@@ -358,19 +358,30 @@ export default function StopLossScreen() {
         throw new Error(results.error || 'Unknown error in TPSL update');
       }
 
-      // ✅ IMMEDIATE CHART UPDATE: Force position refresh to update chart TP/SL lines
+      // ✅ IMMEDIATE CHART UPDATE: Force position refresh and wait for completion
       console.log('🔄 StopLossScreen: Triggering immediate position refresh for chart update');
       if (walletAddress) {
-        dispatch(fetchUserPositions({ 
+        const refreshPromise = dispatch(fetchUserPositions({ 
           walletAddress, 
           forceRefresh: true, 
           source: 'manual' 
         }));
-      }
-      
-      // ✅ IMMEDIATE FEEDBACK: Call callback immediately with new prices for instant UI update
-      if (onPricesSet) {
-        console.log('📤 StopLossScreen: Calling onPricesSet immediately for instant chart update');
+        
+        // ✅ CRITICAL FIX: Wait for Redux update before calling callback
+        // This ensures chart gets updated position data WITH TP/SL prices
+        refreshPromise.then(() => {
+          console.log('📤 StopLossScreen: Redux updated, now calling onPricesSet for chart update');
+          if (onPricesSet) {
+            onPricesSet(stopLossPrice, takeProfitPrice);
+          }
+        }).catch((error) => {
+          console.error('❌ Position refresh failed, calling callback anyway:', error);
+          if (onPricesSet) {
+            onPricesSet(stopLossPrice, takeProfitPrice);
+          }
+        });
+      } else if (onPricesSet) {
+        // No wallet address, call callback immediately
         onPricesSet(stopLossPrice, takeProfitPrice);
       }
 

@@ -55,7 +55,7 @@ interface HoldingsProps {
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
-  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null) => void;
+  onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate?: boolean) => void;
   showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
   hideToast: () => void;
   // BalanceSection props
