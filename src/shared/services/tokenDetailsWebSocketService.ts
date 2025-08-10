@@ -119,9 +119,26 @@ export class TokenDetailsWebSocketService {
       this.isConnecting = true;
       console.log(`🔌 Attempting to connect to ${this.WS_URL}...`);
       
-      this.ws = new WebSocket(this.WS_URL);
-      
-      this.ws.onopen = () => {
+      // Prefer setting a custom User-Agent when supported (React Native)
+      try {
+        this.ws = new (WebSocket as any)(this.WS_URL, [], {
+          headers: { 'User-Agent': 'PlutoMobile' },
+        });
+      } catch (e) {
+        console.warn('⚠️ WebSocket headers unsupported, falling back without headers');
+        this.ws = new WebSocket(this.WS_URL);
+      }
+      // Guard against null and set handlers on a local reference for type safety
+      if (!this.ws) {
+        console.error('❌ Failed to initialize WebSocket instance');
+        this.isConnecting = false;
+        this.attemptReconnect();
+        return;
+      }
+
+      const wsRef = this.ws;
+
+      wsRef.onopen = () => {
         console.log('✅ Connected to Token Details WebSocket');
         this.isConnected = true;
         this.isConnecting = false;
@@ -138,7 +155,7 @@ export class TokenDetailsWebSocketService {
         this.notifyListeners('connection', { status: 'connected' });
       };
 
-      this.ws.onmessage = (event) => {
+      wsRef.onmessage = (event) => {
         try {
           this.lastMessageTime = Date.now();
           const message = JSON.parse(event.data);
@@ -148,7 +165,7 @@ export class TokenDetailsWebSocketService {
         }
       };
 
-      this.ws.onclose = (event) => {
+      wsRef.onclose = (event) => {
         console.log(`🔌 Token Details WebSocket connection closed. Code: ${event.code}, Reason: ${event.reason}`);
         this.isConnected = false;
         this.isConnecting = false;
@@ -157,7 +174,7 @@ export class TokenDetailsWebSocketService {
         this.attemptReconnect();
       };
 
-      this.ws.onerror = (error) => {
+      wsRef.onerror = (error) => {
         console.error('❌ Token Details WebSocket error:', error);
         this.isConnected = false;
         this.isConnecting = false;

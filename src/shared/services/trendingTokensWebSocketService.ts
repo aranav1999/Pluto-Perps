@@ -77,9 +77,28 @@ export class TrendingTokensWebSocketService {
       this.isConnecting = true;
       console.log(`🔌 Attempting to connect to ${this.WS_URL}...`);
       
-      this.ws = new WebSocket(this.WS_URL);
-      
-      this.ws.onopen = () => {
+      // Prefer setting a custom User-Agent when supported (React Native)
+      try {
+        // Some environments (like React Native) support headers via the 3rd constructor arg
+        // Use any-cast to avoid DOM typings limitation
+        this.ws = new (WebSocket as any)(this.WS_URL, [], {
+          headers: { 'User-Agent': 'PlutoMobile' },
+        });
+      } catch (e) {
+        console.warn('⚠️ WebSocket headers unsupported, falling back without headers');
+        this.ws = new WebSocket(this.WS_URL);
+      }
+      // Guard against null and set handlers on a local reference for type safety
+      if (!this.ws) {
+        console.error('❌ Failed to initialize WebSocket instance');
+        this.isConnecting = false;
+        this.attemptReconnect();
+        return;
+      }
+
+      const wsRef = this.ws;
+
+      wsRef.onopen = () => {
         console.log('✅ Connected to Trending Tokens WebSocket');
         this.isConnected = true;
         this.isConnecting = false;
@@ -96,7 +115,7 @@ export class TrendingTokensWebSocketService {
         this.notifyListeners('connection', { status: 'connected' });
       };
 
-      this.ws.onmessage = (event) => {
+      wsRef.onmessage = (event) => {
         try {
           this.lastMessageTime = Date.now();
           const message: TrendingTokensWebSocketMessage = JSON.parse(event.data);
@@ -106,7 +125,7 @@ export class TrendingTokensWebSocketService {
         }
       };
 
-      this.ws.onclose = (event) => {
+      wsRef.onclose = (event) => {
         console.log(`🔌 Trending Tokens WebSocket connection closed. Code: ${event.code}, Reason: ${event.reason}`);
         this.isConnected = false;
         this.isConnecting = false;
@@ -115,7 +134,7 @@ export class TrendingTokensWebSocketService {
         this.attemptReconnect();
       };
 
-      this.ws.onerror = (error) => {
+      wsRef.onerror = (error) => {
         console.error('❌ Trending Tokens WebSocket error:', error);
         this.isConnected = false;
         this.isConnecting = false;
