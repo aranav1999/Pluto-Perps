@@ -13,7 +13,7 @@ import { navigationRef } from './src/shared/hooks/useAppNavigation';
 import { store, persistor } from './src/shared/state/store';
 import './src/shared/utils/polyfills';
 import COLORS from './src/assets/colors';
-import { View, ActivityIndicator, StatusBar, Alert, AppState, Platform } from 'react-native';
+import { View, ActivityIndicator, StatusBar, Alert, AppState } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
 import { PrivyProvider } from '@privy-io/expo';
@@ -140,39 +140,6 @@ export default function App() {
     };
 
     setupApp();
-  }, []);
-
-  // Send a dummy POST request to webhook.site to inspect incoming headers
-  useEffect(() => {
-    const sendWebhookTest = async () => {
-      try {
-        const url = 'https://webhook.site/26af1f23-8aa7-4d87-8c86-e24787d0f80f';
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Pluto-Test': 'true',
-            'X-Platform': Platform.OS,
-            'X-Build-Env': __DEV__ ? 'development' : 'production',
-          },
-          body: JSON.stringify({
-            message: 'Hello from React Native',
-            timestamp: new Date().toISOString(),
-          }),
-        });
-        console.log('Webhook test status:', response.status);
-        if (response.ok) {
-          Alert.alert('Webhook POST', `Success (${response.status})`);
-        } else {
-          Alert.alert('Webhook POST', `Failed (${response.status})`);
-        }
-      } catch (err: any) {
-        console.error('Webhook test failed:', err);
-        Alert.alert('Webhook POST', `Error: ${err?.message ?? String(err)}`);
-      }
-    };
-
-    sendWebhookTest();
   }, []);
 
   // Add deep link handling for referral links
