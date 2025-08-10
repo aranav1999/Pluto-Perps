@@ -432,6 +432,7 @@ const InviteCodeScreen = () => {
                         autoCorrect={false}
                         autoComplete="off"
                         returnKeyType="done"
+                        keyboardAppearance="dark"
                         onSubmitEditing={() => handleSubmit()}
                         onFocus={() => {
                           setIsInputFocused(true);
@@ -657,6 +658,7 @@ const InviteCodeScreen = () => {
                         placeholder="your@email.com"
                         placeholderTextColor="rgba(255, 255, 255, 0.4)"
                         keyboardType="email-address"
+                        keyboardAppearance="dark"
                         autoCapitalize="none"
                         autoCorrect={false}
                       />
@@ -671,6 +673,7 @@ const InviteCodeScreen = () => {
                         onChangeText={setTelegram}
                         placeholder="@username"
                         placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                        keyboardAppearance="dark"
                         autoCapitalize="none"
                         autoCorrect={false}
                       />
