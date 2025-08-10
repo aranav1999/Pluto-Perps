@@ -8,13 +8,14 @@ import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
 import PerpsScreen from '@/screens/perps/PerpsScreen';
 import CustomTabBar from './MainTabBar/CustomTabBar';
+import COLORS from '@/assets/colors';
 
 const Tab = createBottomTabNavigator();
 
 export default function MainTabs() {
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: COLORS.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : -200}
     >

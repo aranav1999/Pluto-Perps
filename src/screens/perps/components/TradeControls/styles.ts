@@ -7,6 +7,7 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingTop: 12,
     paddingBottom: 16,
+    backgroundColor: COLORS.background,
   },
   // Compact Header Styles
   compactHeader: {
