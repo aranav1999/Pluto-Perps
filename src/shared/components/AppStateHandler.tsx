@@ -3,10 +3,11 @@ import { AppState, AppStateStatus } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
-import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
+import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
+import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 
 /**
  * ✅ NEW: Helper function for performing TP/SL cleanup on app resume
@@ -65,11 +66,13 @@ const AppStateHandler: React.FC = () => {
   const backgroundTime = useRef<number | null>(null);
   const cleanupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
-  // ✅ FIX: Add state to prevent infinite loops
+  // ✅ TRACK: App lifecycle to prevent auth on cold start
+  const isFirstRun = useRef(true);
+  
+  // ✅ LEGACY: Keep these for backward compatibility with existing code
   const [isBiometricAuthInProgress, setIsBiometricAuthInProgress] = useState(false);
   const [hasNavigatedToIntro, setHasNavigatedToIntro] = useState(false);
   
-  const navigation = useAppNavigation();
   const dispatch = useAppDispatch();
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
@@ -90,25 +93,6 @@ const AppStateHandler: React.FC = () => {
     }, 1000);
   }, [walletAddress, dispatch]);
 
-  // ✅ FIX: Memoize auth navigation to prevent re-creation
-  const navigateToAuth = useCallback(() => {
-    if (hasNavigatedToIntro || isBiometricAuthInProgress) {
-      console.log('[AppStateHandler] Already navigated to intro or auth in progress, skipping');
-      return;
-    }
-    
-    console.log('[AppStateHandler] Navigating to biometric authentication');
-    setHasNavigatedToIntro(true);
-    setIsBiometricAuthInProgress(true);
-    
-    // ✅ FIX: Use navigate instead of reset to avoid app re-initialization
-    navigation.navigate('IntroScreen' as never);
-    
-    // Reset flags after navigation settles
-    setTimeout(() => {
-      setIsBiometricAuthInProgress(false);
-    }, 2000);
-  }, [navigation, hasNavigatedToIntro, isBiometricAuthInProgress]);
 
   const handleAppStateChange = useCallback(async (nextAppState: AppStateStatus) => {
     console.log('[AppStateHandler] App state changing:', appState.current, '->', nextAppState);
@@ -117,37 +101,53 @@ const AppStateHandler: React.FC = () => {
       // App has come to the foreground
       console.log('[AppStateHandler] App coming to foreground');
       
-      // ✅ FIX: Reset navigation flags when app becomes active
-      setHasNavigatedToIntro(false);
+      // ✅ SKIP: Don't authenticate on first app launch (cold start)
+      if (isFirstRun.current) {
+        console.log('[AppStateHandler] First app launch - skipping Face ID authentication');
+        isFirstRun.current = false;
+        privacyBlurOverlayController.hide(); // Hide any overlay from preparation
+        return;
+      }
       
-      if (isLoggedIn && walletAddress && !isBiometricAuthInProgress) {
+      // ✅ RESET: Clear navigation flags when app becomes active
+      setHasNavigatedToIntro(false);
+      setIsBiometricAuthInProgress(false);
+      
+      if (isLoggedIn && walletAddress) {
         try {
-          const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
           const now = Date.now();
           const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
           
-          console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms, Biometric required:', shouldRequireBiometric);
+          console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
           
-          // ✅ FIX: Handle biometric auth first if required
-          if (shouldRequireBiometric) {
-            navigateToAuth();
+          // ✅ NEW: Use AuthenticationOrchestrator for coordinated auth
+          const authResult = await authenticationOrchestrator.authenticate('app_resume');
+          
+          if (authResult.success) {
+            console.log('[AppStateHandler] Authentication successful:', {
+              navigationRestored: authResult.navigationRestored,
+              biometricType: authResult.biometricType,
+            });
             
-            // ✅ FIX: Only schedule cleanup for longer background periods
+            // ✅ SCHEDULE CLEANUP: Only for longer background periods (30+ seconds)
             if (timeSinceBackground > 30000) {
-              // Schedule cleanup after auth flow completes
+              // Schedule cleanup after authentication completes
               setTimeout(async () => {
                 if (walletAddress) {
                   await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
                 }
-              }, 4000); // Wait longer for auth to complete
+              }, 2000); // Reduced delay since auth is already complete
             }
-          } else if (timeSinceBackground > 30000) {
-            // ✅ FIX: No auth required, schedule immediate cleanup
-            await scheduleCleanup(timeSinceBackground);
+          } else {
+            console.log('[AppStateHandler] Authentication failed:', authResult.error);
+            // Privacy blur remains visible on auth failure
           }
         } catch (error) {
-          console.error('[AppStateHandler] Error in handleAppStateChange:', error);
+          console.error('[AppStateHandler] Error during app resume authentication:', error);
         }
+      } else {
+        // User not logged in, just hide any privacy overlay
+        privacyBlurOverlayController.hide();
       }
       
       backgroundTime.current = null;
@@ -156,12 +156,17 @@ const AppStateHandler: React.FC = () => {
       console.log('[AppStateHandler] App going to background');
       backgroundTime.current = Date.now();
       
-      // ✅ FIX: Reset auth state when going to background
+      // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
+      
+      // ✅ NEW: Prepare for authentication (capture state and show privacy blur)
+      if (isLoggedIn && walletAddress) {
+        await authenticationOrchestrator.prepareForAuthentication();
+      }
     }
 
     appState.current = nextAppState;
-  }, [isLoggedIn, walletAddress, isBiometricAuthInProgress, navigateToAuth, scheduleCleanup, dispatch]);
+  }, [isLoggedIn, walletAddress, dispatch]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', handleAppStateChange);

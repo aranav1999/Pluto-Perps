@@ -10,6 +10,8 @@ import { getDynamicClient } from '@/modules/wallet-providers/services/walletProv
 import { SERVER_URL } from '@env';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import Icons from '@/assets/svgs';
+import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
+import { navigationStateManager } from '@/shared/services/NavigationStateManager';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -82,6 +84,20 @@ export default function IntroScreen() {
 
   const handleBiometricAuth = async (): Promise<boolean> => {
     try {
+      // ✅ CHECK: If orchestrator is handling authentication, wait and return
+      if (authenticationOrchestrator.isAuthenticationInProgress()) {
+        console.log('[IntroScreen] Authentication orchestrator is already handling auth, waiting...');
+        // Just wait for authentication to complete, don't trigger another
+        return true;
+      }
+
+      // ✅ CHECK: If biometric service is already coordinating, wait
+      if (biometricAuthService.isCoordinatedAuthenticationInProgress()) {
+        console.log('[IntroScreen] Coordinated biometric auth in progress, waiting...');
+        return true;
+      }
+
+      // ✅ LEGACY: Handle traditional IntroScreen authentication
       const shouldRequire = await biometricAuthService.shouldRequireBiometric();
       
       if (!shouldRequire) {
@@ -93,7 +109,10 @@ export default function IntroScreen() {
       setShowBiometricPrompt(true);
       
       const biometricType = await biometricAuthService.getBiometricType();
-      const result = await biometricAuthService.authenticate(`Use ${biometricType} to unlock Pluto Wallet`);
+      const result = await biometricAuthService.authenticate(
+        `Use ${biometricType} to unlock Pluto Wallet`,
+        'legacy' // Mark as legacy to coordinate with orchestrator
+      );
       
       setShowBiometricPrompt(false);
       
@@ -203,6 +222,17 @@ export default function IntroScreen() {
       // Allow intro fade animation to complete
       await new Promise(resolve => setTimeout(resolve, 800));
 
+      // ✅ CHECK: If orchestrator is already handling authentication, skip duplicate auth
+      if (authenticationOrchestrator.isAuthenticationInProgress()) {
+        console.log('[IntroScreen] Authentication orchestrator is handling auth, waiting...');
+        // Wait for orchestrator to complete
+        const authResult = await authenticationOrchestrator.authenticate('app_start');
+        if (authResult.success && authResult.navigationRestored) {
+          console.log('[IntroScreen] Navigation restored by orchestrator, skipping standard navigation');
+          return;
+        }
+      }
+
       // Now, start the smooth screen transition
       if (finalDestination === 'MainTabs') {
         console.log('[IntroScreen] Transitioning to MainTabs');
@@ -216,10 +246,13 @@ export default function IntroScreen() {
           useNativeDriver: false,
         }).start(() => {
           setTimeout(() => {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'InviteCodeScreen' }],
-            });
+            // ✅ CONDITIONAL: Only reset navigation if no Face ID auth in progress
+            if (!navigationStateManager.isFaceIDAuthInProgress()) {
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'InviteCodeScreen' }],
+              });
+            }
           }, 100);
         });
       } else {

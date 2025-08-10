@@ -37,6 +37,12 @@ export interface AuthState {
       name?: string;
     };
   };
+  // Face ID authentication state
+  faceIDAuth?: {
+    isAuthenticating: boolean;
+    trigger: 'app_resume' | 'manual' | 'app_start' | 'navigation_guard' | null;
+    timestamp: number;
+  };
 }
 
 const initialState: AuthState = {
@@ -47,6 +53,11 @@ const initialState: AuthState = {
   username: null,
   description: null,
   attachmentData: {},
+  faceIDAuth: {
+    isAuthenticating: false,
+    trigger: null,
+    timestamp: 0,
+  },
 };
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
@@ -378,6 +389,24 @@ const authSlice = createSlice({
     updateProfilePic(state, action: PayloadAction<string>) {
       state.profilePicUrl = action.payload;
     },
+    setFaceIDAuthenticationState(
+      state,
+      action: PayloadAction<{
+        isAuthenticating: boolean;
+        trigger: 'app_resume' | 'manual' | 'app_start' | 'navigation_guard' | null;
+        timestamp: number;
+      }>
+    ) {
+      state.faceIDAuth = {
+        isAuthenticating: action.payload.isAuthenticating,
+        trigger: action.payload.trigger,
+        timestamp: action.payload.timestamp,
+      };
+      console.log('[AuthReducer] Face ID auth state updated:', {
+        isAuthenticating: action.payload.isAuthenticating,
+        trigger: action.payload.trigger,
+      });
+    },
   },
   extraReducers: builder => {
     builder.addCase(fetchUserProfile.fulfilled, (state, action) => {
@@ -447,6 +476,6 @@ const authSlice = createSlice({
   },
 });
 
-export const {loginSuccess, logoutSuccess, updateProfilePic} =
+export const {loginSuccess, logoutSuccess, updateProfilePic, setFaceIDAuthenticationState} =
   authSlice.actions;
 export default authSlice.reducer;

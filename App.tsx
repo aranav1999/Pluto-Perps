@@ -26,6 +26,7 @@ import NotificationTokenManager from './src/shared/components/NotificationTokenM
 import { GlobalPnLModalManager } from './src/shared/components';
 import { DrawerProvider } from './src/shared/contexts/DrawerContext';
 import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
+import { PrivacyBlurOverlayManager } from './src/shared/components/PrivacyBlurOverlay';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -242,6 +243,8 @@ export default function App() {
           getProfitColor={getProfitColor}
           getProfitPrefix={getProfitPrefix}
         />
+        {/* ✅ NEW: Privacy Blur Overlay Manager - handles Face ID authentication overlays */}
+        <PrivacyBlurOverlayManager />
       </>
     );
   };

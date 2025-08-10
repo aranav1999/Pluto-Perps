@@ -12,6 +12,8 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { referralService } from '@/modules/referral';
 import { createOrGetUser } from '@/shared/services/userService';
+import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
+import { navigationStateManager } from '@/shared/services/NavigationStateManager';
 
 /**
  * Summarized usage:
@@ -26,6 +28,33 @@ export function useAuth() {
   const navigation = useAppNavigation();
   const authState = useAppSelector(state => state.auth);
   const analytics = useAnalytics();
+
+  // ✅ NEW: Helper function for conditional navigation that respects Face ID authentication
+  const navigateAfterLogout = useCallback(async () => {
+    try {
+      // Check if Face ID authentication is in progress
+      if (authenticationOrchestrator.isAuthenticationInProgress() || 
+          navigationStateManager.isFaceIDAuthInProgress()) {
+        console.log('[useAuth] Face ID auth in progress, skipping navigation reset');
+        return;
+      }
+
+      // Check if there's a saved navigation state that should be preserved
+      if (navigationStateManager.hasSavedState()) {
+        console.log('[useAuth] Saved navigation state exists, skipping navigation reset');
+        return;
+      }
+
+      // Safe to perform navigation reset
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'IntroScreen' }],
+      });
+      console.log('[useAuth] Navigation reset to IntroScreen completed');
+    } catch (navError) {
+      console.error('[useAuth] Error during conditional navigation:', navError);
+    }
+  }, [navigation]);
 
   // Helper function to process pending referral codes
   const processPendingReferral = useCallback(async (userAddress: string) => {
@@ -539,16 +568,8 @@ export function useAuth() {
         console.log('[useAuth] Redux logout dispatched. Resetting navigation.');
         
         // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(() => {
-          try {
-            // Reset navigation to the initial route of the logged-out stack
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'IntroScreen' }],
-            });
-          } catch (navError) {
-            console.error('[useAuth] Error during navigation reset:', navError);
-          }
+        setTimeout(async () => {
+          await navigateAfterLogout();
         }, 50);
       } catch (error) {
         console.error('[useAuth] Error during Privy logout:', error);
@@ -617,16 +638,8 @@ export function useAuth() {
         console.log('[useAuth] Redux logout dispatched for MWA. Resetting navigation.');
         
         // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(() => {
-          try {
-            // Reset navigation to the initial route of the logged-out stack
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'IntroScreen' }],
-            });
-          } catch (navError) {
-            console.error('[useAuth] Error during navigation reset:', navError);
-          }
+        setTimeout(async () => {
+          await navigateAfterLogout();
         }, 50);
       } catch (error) {
         console.error('[useAuth] Error during MWA logout dispatch:', error);
@@ -657,15 +670,8 @@ export function useAuth() {
     // Still dispatch logout action to ensure clean state
     dispatch(logoutSuccess());
     // Navigate to intro screen for safety
-    setTimeout(() => {
-      try {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'IntroScreen' }],
-        });
-      } catch (navError) {
-        console.error('[useAuth] Error during navigation reset:', navError);
-      }
+    setTimeout(async () => {
+      await navigateAfterLogout();
     }, 50);
   };
   

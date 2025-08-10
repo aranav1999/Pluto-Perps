@@ -16,6 +16,10 @@ class BiometricAuthService {
   private availableTypes: LocalAuthentication.AuthenticationType[] = [];
   private isAuthenticating = false; // ✅ FIX: Prevent multiple simultaneous auth requests
   private lastAuthAttempt = 0; // ✅ FIX: Track last auth attempt to prevent rapid repeated calls
+  
+  // ✅ NEW: Coordination flags for Face ID implementation
+  private isCoordinatedAuthInProgress = false;
+  private authenticationSource: 'legacy' | 'orchestrator' | null = null;
 
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
@@ -76,8 +80,17 @@ class BiometricAuthService {
     return 'Biometric';
   }
 
-  async authenticate(reason?: string): Promise<BiometricAuthResult> {
+  async authenticate(reason?: string, source: 'legacy' | 'orchestrator' = 'legacy'): Promise<BiometricAuthResult> {
     await this.initialize();
+
+    // ✅ NEW: Check for coordinated authentication conflicts
+    if (this.isCoordinatedAuthInProgress && source === 'legacy') {
+      console.log('🔐 Coordinated authentication in progress, skipping legacy auth...');
+      return {
+        success: false,
+        error: 'Coordinated authentication in progress'
+      };
+    }
 
     // ✅ FIX: Prevent multiple simultaneous authentication requests
     if (this.isAuthenticating) {
@@ -116,9 +129,15 @@ class BiometricAuthService {
     try {
       // ✅ FIX: Set authentication in progress flag
       this.isAuthenticating = true;
+      this.authenticationSource = source;
       this.lastAuthAttempt = now;
       
-      console.log('🔐 Starting biometric authentication...');
+      // ✅ NEW: Set coordinated auth flag if using orchestrator
+      if (source === 'orchestrator') {
+        this.isCoordinatedAuthInProgress = true;
+      }
+      
+      console.log(`🔐 Starting biometric authentication (${source})...`);
       
       const biometricType = await this.getBiometricType();
       const defaultReason = `Use ${biometricType} to unlock the app`;
@@ -150,9 +169,11 @@ class BiometricAuthService {
         error: error instanceof Error ? error.message : 'Authentication failed'
       };
     } finally {
-      // ✅ FIX: Always clear the authentication flag
+      // ✅ FIX: Always clear the authentication flags
       this.isAuthenticating = false;
-      console.log('🔐 Biometric authentication process completed');
+      this.isCoordinatedAuthInProgress = false;
+      this.authenticationSource = null;
+      console.log(`🔐 Biometric authentication process completed (${source})`);
     }
   }
 
@@ -211,7 +232,32 @@ class BiometricAuthService {
   resetAuthenticationState(): void {
     console.log('🔄 Resetting biometric authentication state');
     this.isAuthenticating = false;
+    this.isCoordinatedAuthInProgress = false;
+    this.authenticationSource = null;
     this.lastAuthAttempt = 0;
+  }
+
+  /**
+   * ✅ NEW: Checks if coordinated authentication is in progress
+   */
+  isCoordinatedAuthenticationInProgress(): boolean {
+    return this.isCoordinatedAuthInProgress;
+  }
+
+  /**
+   * ✅ NEW: Gets the current authentication source
+   */
+  getAuthenticationSource(): 'legacy' | 'orchestrator' | null {
+    return this.authenticationSource;
+  }
+
+  /**
+   * ✅ NEW: Sets coordinated authentication state (for external coordination)
+   */
+  setCoordinatedAuthenticationState(inProgress: boolean, source: 'legacy' | 'orchestrator' | null = null): void {
+    this.isCoordinatedAuthInProgress = inProgress;
+    this.authenticationSource = source;
+    console.log(`🔄 Coordinated auth state updated: ${inProgress}, source: ${source}`);
   }
 }
 
