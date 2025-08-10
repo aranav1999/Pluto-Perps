@@ -43,7 +43,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const [isReduceMotionEnabled, setReduceMotionEnabled] = useState(false);
-  
+
   // Animation values
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const blurIntensity = useRef(new Animated.Value(0)).current;
@@ -76,7 +76,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
         clearTimeout(autoHideTimeout.current);
         autoHideTimeout.current = null;
       }
-      
+
       // ✅ FIX: Remove animation listeners to prevent memory leaks
       try {
         overlayOpacity.removeAllListeners();
@@ -91,7 +91,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   useEffect(() => {
     if (visible) {
       showOverlay();
-      
+
       // ✅ SAFETY: Set auto-hide timeout (60 seconds to allow Face ID authentication)
       const timeout = 60000;
       autoHideTimeout.current = setTimeout(() => {
@@ -100,7 +100,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       }, timeout);
     } else {
       hideOverlay();
-      
+
       // Clear auto-hide timeout
       if (autoHideTimeout.current) {
         clearTimeout(autoHideTimeout.current);
@@ -112,7 +112,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 
   const showOverlay = () => {
     const duration = isReduceMotionEnabled ? 0 : 300;
-    
+
     Animated.parallel([
       Animated.timing(overlayOpacity, {
         toValue: 1,
@@ -131,7 +131,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 
   const hideOverlay = () => {
     const duration = isReduceMotionEnabled ? 0 : 400;
-    
+
     Animated.parallel([
       Animated.timing(overlayOpacity, {
         toValue: 0,
@@ -149,7 +149,8 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   };
 
   // Don't render if user is not logged in (no need for privacy protection)
-  if (!isLoggedIn || (!visible && overlayOpacity._value === 0)) {
+  // Use internal visible prop only; avoid relying on Animated private fields
+  if (!isLoggedIn || !visible) {
     return null;
   }
 
@@ -172,7 +173,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
         translucent={true}
         hidden={false}
       />
-      
+
       <Animated.View
         style={[
           styles.container,
@@ -184,27 +185,32 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       >
         {/* Main Blur Background */}
         {Platform.OS === 'ios' ? (
-          <Animated.View style={styles.blurContainer}>
-            <BlurView
-              intensity={20} // Static intensity, animated via container opacity
-              tint="dark"
-              style={styles.blurView}
-            />
-          </Animated.View>
+          showFaceIDPrompt ? (
+            // While Face ID sheet is visible, render a fully transparent view to avoid any dark borders
+            <View style={styles.transparentFill} />
+          ) : (
+            <Animated.View style={styles.blurContainer}>
+              <BlurView
+                intensity={20}
+                tint="dark"
+                style={styles.blurView}
+              />
+            </Animated.View>
+          )
         ) : (
           // Android fallback - solid overlay
           <View style={styles.androidFallback} />
         )}
 
-        {/* Additional Privacy Overlay */}
-        <View style={styles.privacyOverlay} />
+        {/* Additional Privacy Overlay - hidden while Face ID sheet is visible to avoid black border */}
+        {!showFaceIDPrompt && <View style={styles.privacyOverlay} />}
 
 
         {/* App Logo/Branding for Privacy Screen */}
-        <View style={[styles.brandingContainer, { paddingTop: insets.top + 100 }]}>
+        {/* <View style={[styles.brandingContainer, { paddingTop: insets.top + 100 }]}>
           <Text style={styles.appName}>Pluto</Text>
           <Text style={styles.privacyText}>Wallet Secured</Text>
-        </View>
+        </View> */}
       </Animated.View>
     </Modal>
   );
@@ -229,6 +235,10 @@ const styles = StyleSheet.create({
   privacyOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0, 19, 29, 0.7)', // Match app theme
+  },
+  transparentFill: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'transparent',
   },
   brandingContainer: {
     position: 'absolute',
@@ -257,7 +267,7 @@ const styles = StyleSheet.create({
 class PrivacyBlurOverlayController {
   private setVisibleCallback: ((visible: boolean) => void) | null = null;
   private setFaceIDPromptCallback: ((show: boolean, biometricType?: string) => void) | null = null;
-  
+
   registerCallbacks(
     setVisible: (visible: boolean) => void,
     setFaceIDPrompt: (show: boolean, biometricType?: string) => void
@@ -280,10 +290,12 @@ class PrivacyBlurOverlayController {
   showWithFaceID(biometricType: string = 'Face ID') {
     console.log(`[PrivacyBlurOverlayController] Showing overlay for ${biometricType} authentication`);
     this.setVisibleCallback?.(true);
+    this.setFaceIDPromptCallback?.(true, biometricType);
   }
 
   hideFaceIDPrompt() {
     console.log('[PrivacyBlurOverlayController] Hiding overlay');
+    this.setFaceIDPromptCallback?.(false);
     this.setVisibleCallback?.(false);
   }
 }

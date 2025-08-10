@@ -42,6 +42,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const [showDeleteWarningDrawer, setShowDeleteWarningDrawer] = useState(false);
   const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
   const [isBiometricSupported, setIsBiometricSupported] = useState(false);
+  const [isBiometricTogglePending, setIsBiometricTogglePending] = useState(false);
 
   // ✅ Toast state for elegant UX feedback
   const [toastVisible, setToastVisible] = useState(false);
@@ -88,25 +89,26 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   }, []);
 
   const handleBiometricToggle = async (enabled: boolean) => {
+    // Disable flicker by locking the switch and using optimistic UI
+    setIsBiometricTogglePending(true);
+    const prev = isBiometricEnabled;
+    setIsBiometricEnabled(enabled);
     try {
       if (enabled) {
-        // Enabling biometric auth requires authentication
         const result = await biometricAuthService.enableBiometricAuth();
-        if (result.success) {
-          setIsBiometricEnabled(true);
-          showToast('Biometric authentication enabled', false, false, true);
-        } else {
-          showToast(result.error || 'Failed to enable biometric authentication', true);
+        if (!result.success) {
+          // Revert on failure
+          setIsBiometricEnabled(prev);
         }
       } else {
-        // Disabling is immediate
         await biometricAuthService.disableBiometricAuth();
         setIsBiometricEnabled(false);
-        showToast('Biometric authentication disabled', false, false, true);
       }
     } catch (error) {
       console.error('Error toggling biometric auth:', error);
-      showToast('Failed to update biometric settings', true);
+      setIsBiometricEnabled(prev);
+    } finally {
+      setIsBiometricTogglePending(false);
     }
   };
 
@@ -329,109 +331,110 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
           visible={isVisible}
           onRequestClose={handleSmoothClose}
           animationType="none">
-        <TouchableWithoutFeedback onPress={handleSmoothClose}>
+          <TouchableWithoutFeedback onPress={handleSmoothClose}>
+            <Animated.View
+              style={[
+                styles.backdrop,
+                {
+                  opacity: backdropAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, 1],
+                  }),
+                },
+              ]}
+            />
+          </TouchableWithoutFeedback>
+
           <Animated.View
             style={[
-              styles.backdrop,
+              styles.drawerContainer,
               {
-                opacity: backdropAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 1],
-                }),
+                transform: [
+                  { translateX: slideAnim },
+                  { scale: scaleAnim }, // Remove mainContentScale to prevent interference
+                ],
               },
-            ]}
-          />
-        </TouchableWithoutFeedback>
+            ]}>
 
-        <Animated.View
-          style={[
-            styles.drawerContainer,
-            {
-              transform: [
-                { translateX: slideAnim },
-                { scale: scaleAnim }, // Remove mainContentScale to prevent interference
-              ],
-            },
-          ]}>
+            {/* Header Section */}
+            <WalletHeader
+              walletAddress={walletAddress}
+              displayTotalValue={displayTotalValue}
+              onCopyAddress={handleCopyAddress}
+              isCopied={isCopied}
+              copyIconOpacity={copyIconOpacity}
+              checkIconOpacity={checkIconOpacity}
+              checkIconScale={checkIconScale}
+              copyIconScale={copyIconScale}
+              buttonBackgroundOpacity={buttonBackgroundOpacity}
+              copyIconRotation={copyIconRotation}
+              checkIconRotation={checkIconRotation}
+              onClose={onClose}
+            />
 
-          {/* Header Section */}
-          <WalletHeader
-            walletAddress={walletAddress}
-            displayTotalValue={displayTotalValue}
-            onCopyAddress={handleCopyAddress}
-            isCopied={isCopied}
-            copyIconOpacity={copyIconOpacity}
-            checkIconOpacity={checkIconOpacity}
-            checkIconScale={checkIconScale}
-            copyIconScale={copyIconScale}
-            buttonBackgroundOpacity={buttonBackgroundOpacity}
-            copyIconRotation={copyIconRotation}
-            checkIconRotation={checkIconRotation}
-            onClose={onClose}
-          />
+            {/* Menu Items */}
+            <MenuItems
+              onOpenManageWalletDrawer={handleOpenManageWalletDrawer}
+              onNavigateToExplorer={handleNavigateToExplorer}
+              onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
+              onLanguageToggle={handleLanguageToggle}
+              currentLanguage={i18n.language}
+              onBiometricToggle={handleBiometricToggle}
+              isBiometricEnabled={isBiometricEnabled}
+              isBiometricSupported={isBiometricSupported}
+              isBiometricTogglePending={isBiometricTogglePending}
+            />
 
-          {/* Menu Items */}
-          <MenuItems
-            onOpenManageWalletDrawer={handleOpenManageWalletDrawer}
-            onNavigateToExplorer={handleNavigateToExplorer}
-            onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
-            onLanguageToggle={handleLanguageToggle}
-            currentLanguage={i18n.language}
-            onBiometricToggle={handleBiometricToggle}
-            isBiometricEnabled={isBiometricEnabled}
-            isBiometricSupported={isBiometricSupported}
-          />
+            {/* Privacy Policy and Terms of Use - Right above Logout */}
+            <View style={styles.horizontalMenuContainer}>
+              <TouchableOpacity
+                style={styles.horizontalMenuItem}
+                onPress={handlePrivacyPolicy}>
+                <View style={styles.horizontalMenuLeft}>
+                  <Icons.PrivacyIcon
+                    width={16}
+                    height={16}
+                    color={COLORS.white}
+                  />
+                  <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
+                </View>
+              </TouchableOpacity>
 
-          {/* Privacy Policy and Terms of Use - Right above Logout */}
-          <View style={styles.horizontalMenuContainer}>
-            <TouchableOpacity
-              style={styles.horizontalMenuItem}
-              onPress={handlePrivacyPolicy}>
-              <View style={styles.horizontalMenuLeft}>
-                <Icons.PrivacyIcon
-                  width={16}
-                  height={16}
-                  color={COLORS.white}
-                />
-                <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
-              </View>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.horizontalMenuItem}
+                onPress={handleTermsOfUse}>
+                <View style={styles.horizontalMenuLeft}>
+                  <Icons.TermsIcon width={16} height={16} color={COLORS.white} />
+                  <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
 
-            <TouchableOpacity
-              style={styles.horizontalMenuItem}
-              onPress={handleTermsOfUse}>
-              <View style={styles.horizontalMenuLeft}>
-                <Icons.TermsIcon width={16} height={16} color={COLORS.white} />
-                <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
+            {/* Logout Section */}
+            <View style={styles.logoutSection}>
+              <TouchableOpacity
+                style={styles.logoutMenuItem}
+                onPress={() => {
+                  onClose();
+                  onLogout();
+                }}
+                activeOpacity={0.7}>
+                <View style={styles.menuLeft}>
+                  <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
+                  <Text style={styles.logoutMenuText}>{t('sideDrawer.logout')}</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
 
-          {/* Logout Section */}
-          <View style={styles.logoutSection}>
-            <TouchableOpacity
-              style={styles.logoutMenuItem}
-              onPress={() => {
-                onClose();
-                onLogout();
-              }}
-              activeOpacity={0.7}>
-              <View style={styles.menuLeft}>
-                <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
-                <Text style={styles.logoutMenuText}>{t('sideDrawer.logout')}</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* Bottom Section */}
-          <SocialLinks
-            onReview={handleReview}
-            onFAQ={handleFAQ}
-            onSupport={handleSupport}
-            onSocialLink={handleSocialLink}
-          />
-        </Animated.View>
-      </Modal>
+            {/* Bottom Section */}
+            <SocialLinks
+              onReview={handleReview}
+              onFAQ={handleFAQ}
+              onSupport={handleSupport}
+              onSocialLink={handleSocialLink}
+            />
+          </Animated.View>
+        </Modal>
       )}
 
       {/* Export Wallet Bottom Sheet Drawer */}

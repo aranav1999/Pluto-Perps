@@ -13,7 +13,7 @@ import { navigationRef } from './src/shared/hooks/useAppNavigation';
 import { store, persistor } from './src/shared/state/store';
 import './src/shared/utils/polyfills';
 import COLORS from './src/assets/colors';
-import { View, ActivityIndicator, StatusBar, Alert, AppState } from 'react-native';
+import { View, ActivityIndicator, StatusBar, Alert, AppState, Platform } from 'react-native';
 import { PersistGate } from 'redux-persist/integration/react';
 
 import { PrivyProvider } from '@privy-io/expo';
@@ -87,11 +87,11 @@ const ServiceInitializer = () => {
     const initServices = async () => {
       try {
         console.log('🔐 Privy initialized, starting other services...');
-        
+
         // ✅ ULTRA-FAST: Register Privy provider cache clear callback
         setPrivyCacheClearCallback(clearCachedPrivyProvider);
         console.log('⚡ ULTRA-FAST: Privy cache clear callback registered');
-        
+
         // Start drift background initialization after Privy is ready
         driftBackgroundInitializer.startBackgroundInit();
         console.log('🚀 Drift background initialization started');
@@ -140,6 +140,39 @@ export default function App() {
     };
 
     setupApp();
+  }, []);
+
+  // Send a dummy POST request to webhook.site to inspect incoming headers
+  useEffect(() => {
+    const sendWebhookTest = async () => {
+      try {
+        const url = 'https://webhook.site/26af1f23-8aa7-4d87-8c86-e24787d0f80f';
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Pluto-Test': 'true',
+            'X-Platform': Platform.OS,
+            'X-Build-Env': __DEV__ ? 'development' : 'production',
+          },
+          body: JSON.stringify({
+            message: 'Hello from React Native',
+            timestamp: new Date().toISOString(),
+          }),
+        });
+        console.log('Webhook test status:', response.status);
+        if (response.ok) {
+          Alert.alert('Webhook POST', `Success (${response.status})`);
+        } else {
+          Alert.alert('Webhook POST', `Failed (${response.status})`);
+        }
+      } catch (err: any) {
+        console.error('Webhook test failed:', err);
+        Alert.alert('Webhook POST', `Error: ${err?.message ?? String(err)}`);
+      }
+    };
+
+    sendWebhookTest();
   }, []);
 
   // Add deep link handling for referral links
@@ -262,54 +295,54 @@ export default function App() {
           <ReduxProvider store={store}>
             <PersistGate loading={<PersistLoading />} persistor={persistor}>
               <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-                              <ToastProvider>
-                <DrawerProvider>
-                <PrivyProvider
-                appId={config.auth.privy.appId}
-                clientId={config.auth.privy.clientId}
-                config={{
-                  embedded: {
-                    solana: {
-                      createOnLogin: 'users-without-wallets',
-                    },
-                  },
-                }}>
-                <ServiceInitializer />
-                <PortfolioInitializer />
-                <SwapCacheManager />
-                <NotificationTokenManager />
-                <DataPrefetchProvider>
-                  <DriftServiceProvider showLoadingState={false}>
-                    <DrawerTransformContainer>
-                      <NavigationContainer ref={navigationRef}>
-                        <PostHogProvider
-                          apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                          options={{
-                            host: 'https://us.i.posthog.com',
-                          }}
-                          autocapture={{
-                            captureTouches: true,
-                            captureScreens: true,
-                          }}>
-                          <AppStateHandler />
-                          <RootNavigator />
-                        </PostHogProvider>
-                      </NavigationContainer>
-                    </DrawerTransformContainer>
-                  </DriftServiceProvider>
-                </DataPrefetchProvider>
-                <GlobalUIElements />
-                <PrivyElements
-                  config={{
-                    appearance: {
-                      colorScheme: 'dark',
-                      accentColor: COLORS.brandPrimary as `#${string}`,
-                    },
-                  }}
-                />
-                </PrivyProvider>
-                </DrawerProvider>
-              </ToastProvider>
+                <ToastProvider>
+                  <DrawerProvider>
+                    <PrivyProvider
+                      appId={config.auth.privy.appId}
+                      clientId={config.auth.privy.clientId}
+                      config={{
+                        embedded: {
+                          solana: {
+                            createOnLogin: 'users-without-wallets',
+                          },
+                        },
+                      }}>
+                      <ServiceInitializer />
+                      <PortfolioInitializer />
+                      <SwapCacheManager />
+                      <NotificationTokenManager />
+                      <DataPrefetchProvider>
+                        <DriftServiceProvider showLoadingState={false}>
+                          <DrawerTransformContainer>
+                            <NavigationContainer ref={navigationRef}>
+                              <PostHogProvider
+                                apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                                options={{
+                                  host: 'https://us.i.posthog.com',
+                                }}
+                                autocapture={{
+                                  captureTouches: true,
+                                  captureScreens: true,
+                                }}>
+                                <AppStateHandler />
+                                <RootNavigator />
+                              </PostHogProvider>
+                            </NavigationContainer>
+                          </DrawerTransformContainer>
+                        </DriftServiceProvider>
+                      </DataPrefetchProvider>
+                      <GlobalUIElements />
+                      <PrivyElements
+                        config={{
+                          appearance: {
+                            colorScheme: 'dark',
+                            accentColor: COLORS.brandPrimary as `#${string}`,
+                          },
+                        }}
+                      />
+                    </PrivyProvider>
+                  </DrawerProvider>
+                </ToastProvider>
               </View>
             </PersistGate>
           </ReduxProvider>

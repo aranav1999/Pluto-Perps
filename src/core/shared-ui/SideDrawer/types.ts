@@ -63,6 +63,7 @@ export interface MenuItemsProps {
   onBiometricToggle: (enabled: boolean) => void;
   isBiometricEnabled: boolean;
   isBiometricSupported: boolean;
+  isBiometricTogglePending?: boolean;
 }
 
 export interface SocialLinksProps {

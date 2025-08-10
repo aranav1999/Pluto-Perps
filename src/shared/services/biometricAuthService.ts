@@ -21,6 +21,25 @@ class BiometricAuthService {
   private isCoordinatedAuthInProgress = false;
   private authenticationSource: 'legacy' | 'orchestrator' | null = null;
 
+  // ✅ NEW: Suppress one app-resume authentication after explicit enable prompt
+  private resumeAuthSuppressionUntil = 0;
+
+  startResumeAuthSuppression(durationMs: number = 5000): void {
+    this.resumeAuthSuppressionUntil = Date.now() + durationMs;
+    console.log(`🔄 Resume auth suppression set for ${durationMs}ms`);
+  }
+
+  shouldSuppressNextResumeAuth(): boolean {
+    return Date.now() < this.resumeAuthSuppressionUntil;
+  }
+
+  consumeResumeAuthSuppression(): void {
+    if (this.resumeAuthSuppressionUntil > 0) {
+      this.resumeAuthSuppressionUntil = 0;
+      console.log('🔄 Resume auth suppression consumed');
+    }
+  }
+
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
 
@@ -83,14 +102,9 @@ class BiometricAuthService {
   async authenticate(reason?: string, source: 'legacy' | 'orchestrator' = 'legacy'): Promise<BiometricAuthResult> {
     await this.initialize();
 
-    // ✅ NEW: Check for coordinated authentication conflicts
-    if (this.isCoordinatedAuthInProgress && source === 'legacy') {
-      console.log('🔐 Coordinated authentication in progress, skipping legacy auth...');
-      return {
-        success: false,
-        error: 'Coordinated authentication in progress'
-      };
-    }
+    // Note: allow legacy flows to run even if coordinated flag is set.
+    // AppState guards will avoid orchestrator collisions. We still block
+    // true concurrency via the isAuthenticating check below.
 
     // ✅ FIX: Prevent multiple simultaneous authentication requests
     if (this.isAuthenticating) {
@@ -205,14 +219,20 @@ class BiometricAuthService {
   }
 
   async enableBiometricAuth(): Promise<BiometricAuthResult> {
-    // First authenticate to enable biometric auth
-    const authResult = await this.authenticate('Enable biometric authentication for app security');
-    
-    if (authResult.success) {
-      await this.setBiometricEnabled(true);
+    // Coordinate with AppState to prevent orchestrator from waking up
+    this.setCoordinatedAuthenticationState(true, 'legacy');
+    // Suppress the very next resume-triggered auth that typically follows the iOS sheet
+    this.startResumeAuthSuppression(4000);
+    try {
+      // First authenticate to enable biometric auth
+      const authResult = await this.authenticate('Enable biometric authentication for app security', 'legacy');
+      if (authResult.success) {
+        await this.setBiometricEnabled(true);
+      }
+      return authResult;
+    } finally {
+      this.setCoordinatedAuthenticationState(false, null);
     }
-    
-    return authResult;
   }
 
   async disableBiometricAuth(): Promise<void> {

@@ -9,7 +9,6 @@ import { RootState } from '@/shared/state/store';
 import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
 import { SERVER_URL } from '@env';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
-import Icons from '@/assets/svgs';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
 import { navigationStateManager } from '@/shared/services/NavigationStateManager';
 
@@ -99,7 +98,7 @@ export default function IntroScreen() {
 
       // ✅ LEGACY: Handle traditional IntroScreen authentication
       const shouldRequire = await biometricAuthService.shouldRequireBiometric();
-      
+
       if (!shouldRequire) {
         console.log('[IntroScreen] Biometric auth not required');
         return true;
@@ -107,21 +106,21 @@ export default function IntroScreen() {
 
       console.log('[IntroScreen] Biometric auth required, prompting user');
       setShowBiometricPrompt(true);
-      
+
       const biometricType = await biometricAuthService.getBiometricType();
       const result = await biometricAuthService.authenticate(
         `Use ${biometricType} to unlock Pluto Wallet`,
         'legacy' // Mark as legacy to coordinate with orchestrator
       );
-      
+
       setShowBiometricPrompt(false);
-      
+
       if (result.success) {
         console.log('[IntroScreen] Biometric auth successful');
         return true;
       } else {
         console.log('[IntroScreen] Biometric auth failed:', result.error);
-        
+
         // Show retry alert
         Alert.alert(
           'Authentication Required',
@@ -144,7 +143,7 @@ export default function IntroScreen() {
             }
           ]
         );
-        
+
         return false;
       }
     } catch (error) {
@@ -199,10 +198,10 @@ export default function IntroScreen() {
               'Content-Type': 'application/json',
             },
           });
-          
+
           const data = await response.json();
           console.log('[IntroScreen] Invite code check response:', data);
-          
+
           if (data.success && data.data.hasUsedInviteCode) {
             console.log('[IntroScreen] User has used invite code, going to MainTabs');
             finalDestination = 'MainTabs';
@@ -216,9 +215,9 @@ export default function IntroScreen() {
           finalDestination = 'InviteCodeScreen';
         }
       }
-      
+
       setDestinationScreen(finalDestination);
-      
+
       // Allow intro fade animation to complete
       await new Promise(resolve => setTimeout(resolve, 800));
 
@@ -321,7 +320,7 @@ export default function IntroScreen() {
           imageStyle={styles.backgroundImageStyle}>
           {/* Animated Gradient Overlay - matches LoginScreen's AnimatedBackground */}
           <Animated.View
-            style={[styles.gradientContainer, {opacity: gradientOpacity}]}>
+            style={[styles.gradientContainer, { opacity: gradientOpacity }]}>
             <LinearGradient
               colors={[
                 'transparent',
@@ -344,7 +343,7 @@ export default function IntroScreen() {
 
         {/* Animated Additional bottom fade - matches LoginScreen's AnimatedBackground */}
         <Animated.View
-          style={[styles.bottomFadeContainer, {opacity: gradientOpacity}]}>
+          style={[styles.bottomFadeContainer, { opacity: gradientOpacity }]}>
           <LinearGradient
             colors={[
               'transparent',
@@ -359,16 +358,7 @@ export default function IntroScreen() {
         </Animated.View>
       </Animated.View>
 
-      {/* Biometric Authentication Prompt Overlay */}
-      {showBiometricPrompt && (
-        <View style={styles.biometricOverlay}>
-          <View style={styles.biometricPromptContainer}>
-            {/* <View style={styles.biometricIconContainer}>
-              <Icons.FaceIdIcon width={32} height={32} color={COLORS.brandPrimary} />
-            </View> */}
-          </View>
-        </View>
-      )}
+      {/* Removed custom biometric overlay to avoid any visible borders behind the system Face ID sheet */}
 
       {/* Background color that shows after image animates */}
       <View style={styles.backgroundFill} />
@@ -419,7 +409,7 @@ const styles = StyleSheet.create({
   backgroundImageStyle: {
     // Exact same as HomeScreen
     resizeMode: 'cover',
-    transform: [{translateY: '0%'}],
+    transform: [{ translateY: '0%' }],
   },
   gradientContainer: {
     position: 'absolute',
@@ -479,7 +469,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     // borderColor: 'rgba(255, 255, 255, 0.1)',
     shadowColor: COLORS.brandPrimary,
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,
     shadowRadius: 16,
     elevation: 20,

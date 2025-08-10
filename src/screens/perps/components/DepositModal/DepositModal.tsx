@@ -20,10 +20,10 @@ import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { 
-  usdcToLamports, 
-  lamportsToUsdc, 
-  formatBNForDisplay, 
+import {
+  usdcToLamports,
+  lamportsToUsdc,
+  formatBNForDisplay,
   parseUserInputToLamports,
   parseUserInputToTokenBaseUnits,
   toTokenBaseUnits,
@@ -116,7 +116,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
   tokenPrices,
 }) => {
   const [depositAmount, setDepositAmount] = useState('');
-  
+
   // ✅ NEW: Track precise BN amount for USDC and other tokens
   const [depositAmountBN, setDepositAmountBN] = useState<BN>(new BN(0));
   const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
@@ -158,7 +158,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } else {
       // Reset mounted ref when modal opens
       isMountedRef.current = true;
-      
+
       // ✅ NEW: Debug wallet balances when modal opens
       const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
       const parsedBalance = parseFloat(balanceStr);
@@ -225,7 +225,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
         newAmount = depositAmount + key;
       }
     }
-    
+
     // ✅ NEW: Update both string and BN amounts with validation
     const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(newAmount, selectedToken.decimals);
     setDepositAmount(newAmount);
@@ -235,7 +235,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
   const handleMinimumAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
-    
+
     // ✅ NEW: Set both string and BN amounts for $15 minimum
     const minAmountStr = '15';
     const { baseUnits } = parseUserInputToTokenBaseUnits(minAmountStr, selectedToken.decimals);
@@ -320,7 +320,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     // ✅ NEW: For USDC, use full balance; for others, apply smart buffers
     const balance = getCurrentBalance();
-    
+
     console.log('🔍 MAX button debug:', {
       token: selectedToken.symbol,
       rawBalance: walletBalances[selectedToken.symbol]?.balance,
@@ -349,10 +349,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
       if (adjustedBalance > 0) {
         // ✅ NEW: Set both string and BN amounts with precise conversion
         const rawInput = adjustedBalance.toString();
-        
+
         // ✅ FIX: Truncate to correct decimal places to avoid validation failure
         const inputForConversion = parseFloat(rawInput).toFixed(selectedToken.decimals);
-        
+
         console.log('🔍 MAX BN conversion debug:', {
           adjustedBalance,
           rawInput,
@@ -360,16 +360,16 @@ const DepositModal: React.FC<DepositModalProps> = ({
           selectedTokenDecimals: selectedToken.decimals,
           token: selectedToken.symbol
         });
-        
+
         const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(inputForConversion, selectedToken.decimals);
-        
+
         console.log('🔍 MAX BN conversion result:', {
           baseUnits: baseUnits.toString(),
           isValid,
           error,
           isZero: baseUnits.isZero()
         });
-        
+
         // Format the amount appropriately based on size
         let formattedAmount: string;
         if (adjustedBalance < 0.001) {
@@ -387,7 +387,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
         setDepositAmount(formattedAmount);
         setDepositAmountBN(baseUnits);
         setAmountValidationError(null);
-        
+
         console.log('✅ MAX button set amount:', {
           token: selectedToken.symbol,
           isUSDC,
@@ -446,10 +446,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
     if (percentageAmount > 0) {
       // ✅ NEW: Set both string and BN amounts with precise conversion
       const rawInput = percentageAmount.toString();
-      
+
       // ✅ FIX: Truncate to correct decimal places to avoid validation failure
       const inputForConversion = parseFloat(rawInput).toFixed(selectedToken.decimals);
-      
+
       console.log('🔍 BN conversion debug:', {
         percentageAmount,
         rawInput,
@@ -460,16 +460,16 @@ const DepositModal: React.FC<DepositModalProps> = ({
         selectedTokenDecimals: selectedToken.decimals,
         token: selectedToken.symbol
       });
-      
+
       const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(inputForConversion, selectedToken.decimals);
-      
+
       console.log('🔍 BN conversion result:', {
         baseUnits: baseUnits.toString(),
         isValid,
         error,
         isZero: baseUnits.isZero()
       });
-      
+
       // Format the amount appropriately based on size
       let formattedAmount: string;
       if (percentageAmount < 0.001) {
@@ -556,16 +556,16 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const inputAmount = amount || parseFloat(depositAmount) || 0;
     const targetToken = token || selectedToken;
     const uiPrice = getCurrentTokenPrice(targetToken);
-    
+
     if (!validatePrice) {
       return inputAmount * uiPrice;
     }
-    
-          // ✅ REMOVED: Real-time price validation - not needed, adds complexity and delay
-    
+
+    // ✅ REMOVED: Real-time price validation - not needed, adds complexity and delay
+
     return inputAmount * uiPrice;
   }, [depositAmount, selectedToken, getCurrentTokenPrice]);
-  
+
   // Simple USD value calculation for display
   const getDisplayUsdValue = () => {
     const amount = parseFloat(depositAmount) || 0;
@@ -576,7 +576,20 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // Check if the current amount meets the $15 minimum requirement
   const meetsMinimumRequirement = () => {
     const usdValue = getDisplayUsdValue();
-    return usdValue >= getMinimumUsdRequired();
+    const minRequired = getMinimumUsdRequired();
+    const tolerance = 0.01;
+    const meetsRequirement = usdValue >= (minRequired - tolerance);
+
+    console.log('🔍 Minimum requirement check:', {
+      depositAmount,
+      usdValue,
+      minRequired,
+      tolerance,
+      threshold: minRequired - tolerance,
+      meetsRequirement
+    });
+
+    return meetsRequirement;
   };
 
   // Get the minimum USD required (with buffer for non-USDC tokens)
@@ -587,10 +600,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // ✅ NEW: Check if user has sufficient balance using precise BN comparison
   const hasSufficientBalance = () => {
     if (depositAmountBN.isZero()) return true;
-    
+
     const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
     const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(balanceStr, selectedToken.decimals);
-    
+
     return depositAmountBN.lte(balanceBN);
   };
 
@@ -598,14 +611,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const getCurrentBalance = () => {
     const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
     const parsedBalance = parseFloat(balanceStr);
-    
+
     console.log('🔍 getCurrentBalance debug:', {
       token: selectedToken.symbol,
       rawBalanceStr: balanceStr,
       parsedBalance: parsedBalance,
       isNaN: isNaN(parsedBalance)
     });
-    
+
     return parsedBalance;
   };
 
@@ -679,7 +692,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // ✅ NEW: Pass BN amount for USDC, string amount for other tokens
       const isUSDC = selectedToken.symbol === 'USDC';
       const amountToPass = isUSDC ? depositAmountBN : depositAmount;
-      
+
       console.log('💰 Deposit details:', {
         token: selectedToken.symbol,
         isUSDC,

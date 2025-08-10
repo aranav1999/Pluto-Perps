@@ -15,6 +15,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({
   onBiometricToggle,
   isBiometricEnabled,
   isBiometricSupported,
+  isBiometricTogglePending,
 }) => {
   const { t } = useTranslation();
 
@@ -68,6 +69,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({
               thumbColor={COLORS.white}
               ios_backgroundColor={COLORS.borderDarkColor}
               style={styles.languageSwitch}
+              disabled={isBiometricTogglePending}
             />
           </View>
         )}
