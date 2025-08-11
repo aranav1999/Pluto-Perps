@@ -469,7 +469,7 @@ export const styles = StyleSheet.create({
         left: 0,
         right: 0,
         height: 320, // Increased height for better spacing
-        backgroundColor: COLORS.background,
+        backgroundColor: COLORS.drawerBg,
         borderTopLeftRadius: 20,
         borderTopRightRadius: 20,
         elevation: 20,
