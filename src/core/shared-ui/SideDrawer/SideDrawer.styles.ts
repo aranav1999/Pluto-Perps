@@ -482,7 +482,6 @@ export const styles = StyleSheet.create({
     },
     tokenOptionsContent: {
         flex: 1,
-        paddingHorizontal: 20,
     },
     tokenOptionsTitle: {
         fontSize: 20,

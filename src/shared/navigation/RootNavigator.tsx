@@ -3,6 +3,7 @@ import { createStackNavigator, TransitionPresets, StackNavigationOptions } from 
 import { Easing } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '../state/store';
+import { useDrawerContext } from '@/shared/contexts/DrawerContext';
 import MainTabs from './MainTabs';
 import { SendshotScreen } from '@/modules/sendshot';
 import HomeScreen from '@/screens/Home/HomeScreen';
@@ -196,6 +197,7 @@ const liquidWipeTransition: StackNavigationOptions = {
 export default function RootNavigator() {
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const dispatch = useAppDispatch();
+  const { isDrawerVisible } = useDrawerContext();
 
   // Initialize app data when user is logged in
   useEffect(() => {
@@ -309,6 +311,16 @@ export default function RootNavigator() {
       screenOptions={{
         headerShown: false,
         ...customTransition,
+        // Apply rounded corners and clipping to card only when drawer is visible
+        cardStyle: {
+          overflow: isDrawerVisible ? 'hidden' : 'visible',
+          borderRadius: isDrawerVisible ? 18 : 0,
+        },
+        // Some RN versions require sceneContainerStyle for clipping
+        // This helps ensure the card's content is clipped to the rounded card
+        sceneContainerStyle: {
+          overflow: isDrawerVisible ? 'hidden' : 'visible',
+        },
       }}
     >
       {PrivateStack()}

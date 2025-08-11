@@ -5,7 +5,7 @@
  * animation state for the 3D push back effect on the main app content.
  */
 
-import React, { createContext, useContext, useRef, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useRef, useCallback, useEffect, useState } from 'react';
 import { Animated } from 'react-native';
 
 interface DrawerContextState {
@@ -17,6 +17,7 @@ interface DrawerContextState {
     scale: Animated.Value;
     rotateX: Animated.Value;
     opacity: Animated.Value;
+    borderRadius: Animated.Value;
   };
   
   /** Register a drawer as visible */
@@ -40,9 +41,11 @@ export const DrawerProvider: React.FC<DrawerProviderProps> = ({ children }) => {
   const scale = useRef(new Animated.Value(1)).current;
   const rotateX = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(1)).current;
+  const borderRadius = useRef(new Animated.Value(0)).current;
   
-  // Current visibility state
-  const isDrawerVisible = activeDrawers.current.size > 0;
+  // Current visibility state (reactive)
+  const [visibleCount, setVisibleCount] = useState(0);
+  const isDrawerVisible = visibleCount > 0;
   
   // Animation configuration for smooth 3D effect
   const animationConfig = {
@@ -65,8 +68,15 @@ export const DrawerProvider: React.FC<DrawerProviderProps> = ({ children }) => {
         toValue: 0.7, // Slight dimming
         ...animationConfig,
       }),
+      // Rounded corners while content is pushed back
+      Animated.timing(borderRadius, {
+        toValue: 28,
+        ...animationConfig,
+        // borderRadius is not supported by native driver
+        useNativeDriver: false,
+      }),
     ]).start();
-  }, [scale, rotateX, opacity]);
+  }, [scale, rotateX, opacity, borderRadius]);
   
   // Remove 3D push back effect
   const removePushBackEffect = useCallback(() => {
@@ -83,13 +93,19 @@ export const DrawerProvider: React.FC<DrawerProviderProps> = ({ children }) => {
         toValue: 1,
         ...animationConfig,
       }),
+      Animated.timing(borderRadius, {
+        toValue: 0,
+        ...animationConfig,
+        useNativeDriver: false,
+      }),
     ]).start();
-  }, [scale, rotateX, opacity]);
+  }, [scale, rotateX, opacity, borderRadius]);
   
   // Register a drawer as visible
   const registerDrawer = useCallback((id: string) => {
     const wasEmpty = activeDrawers.current.size === 0;
     activeDrawers.current.add(id);
+    setVisibleCount(activeDrawers.current.size);
     
     // Apply effect only when first drawer opens
     if (wasEmpty) {
@@ -100,6 +116,7 @@ export const DrawerProvider: React.FC<DrawerProviderProps> = ({ children }) => {
   // Unregister a drawer
   const unregisterDrawer = useCallback((id: string) => {
     activeDrawers.current.delete(id);
+    setVisibleCount(activeDrawers.current.size);
     
     // Remove effect when last drawer closes
     if (activeDrawers.current.size === 0) {
@@ -113,6 +130,7 @@ export const DrawerProvider: React.FC<DrawerProviderProps> = ({ children }) => {
       scale,
       rotateX,
       opacity,
+      borderRadius,
     },
     registerDrawer,
     unregisterDrawer,

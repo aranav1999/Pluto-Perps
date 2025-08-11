@@ -29,11 +29,6 @@ export interface TokenOptionsDrawerProps {
 export interface ManageWalletDrawerProps {
   isVisible: boolean;
   onClose: () => void;
-  translateY: any;
-  backdropOpacity: any;
-  dragY: any;
-  onGestureEvent: any;
-  onHandlerStateChange: any;
   onExportWallet?: () => void;
   onDeleteWallet?: () => void;
   onDeletePerpsAccount?: () => void;

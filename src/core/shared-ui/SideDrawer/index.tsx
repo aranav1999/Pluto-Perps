@@ -253,7 +253,6 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   // Manage wallet drawer handlers
   const handleOpenManageWalletDrawer = () => {
     setShowManageWalletDrawer(true);
-    animateManageWalletDrawerOpen();
   };
 
   const handleOpenSettingsScreen = () => {
@@ -265,9 +264,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   };
 
   const handleCloseManageWalletDrawer = () => {
-    animateManageWalletDrawerClose(() => {
-      setShowManageWalletDrawer(false);
-    });
+    setShowManageWalletDrawer(false);
   };
 
   // Delete warning drawer handlers
@@ -448,11 +445,6 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
       <ManageWalletDrawer
         isVisible={showManageWalletDrawer}
         onClose={handleCloseManageWalletDrawer}
-        translateY={manageWalletTranslateY}
-        backdropOpacity={manageWalletBackdropOpacity}
-        dragY={manageWalletDragY}
-        onGestureEvent={onManageWalletGestureEvent}
-        onHandlerStateChange={onManageWalletHandlerStateChange}
         onExportWallet={handleExportFromManageWallet}
         onDeleteWallet={handleDeleteFromManageWallet}
         onDeletePerpsAccount={handleDeletePerpsAccount}
@@ -488,7 +480,6 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         isError={toastIsError}
         isSuccess={toastIsSuccess}
         onHide={hideToast}
-        showLoading={toastShowLoading}
         autoHide={!toastShowLoading} // Don't auto-hide when loading
       />
     </>

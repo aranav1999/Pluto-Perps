@@ -1477,7 +1477,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       <View
         style={[styles.tabContainer, {position: 'relative'}]}
         onLayout={handleLayout}>
-        <BlurView intensity={10} tint="dark" style={styles.buttonBlurView} />
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
           style={styles.tab}

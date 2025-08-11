@@ -898,7 +898,7 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}>
+    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <BackgroundEffects />
 
