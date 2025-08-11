@@ -253,7 +253,14 @@ export default function RootNavigator() {
           <Stack.Screen name="ReferralScreen" component={ReferralScreen} />
           <Stack.Screen name="WalletCustomizeScreen" component={WalletCustomizeScreen} />
           <Stack.Screen name="StopLossScreen" component={StopLossScreen} />
-          <Stack.Screen name="SettingsScreen" component={SettingsScreen} />
+          <Stack.Screen
+            name="SettingsScreen"
+            component={SettingsScreen}
+            options={{
+              ...TransitionPresets.SlideFromRightIOS,
+              gestureEnabled: true,
+            }}
+          />
         </>
       );
     } else {

@@ -257,11 +257,11 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   };
 
   const handleOpenSettingsScreen = () => {
-    onClose();
-    setTimeout(() => {
-      // @ts-ignore - generic navigation
-      navigation.navigate('SettingsScreen');
-    }, 150);
+    // Navigate immediately to keep the transition snappy
+    // @ts-ignore - generic navigation
+    navigation.navigate('SettingsScreen');
+    // Close the drawer in parallel for smooth UX
+    animateDrawerClose(() => onClose());
   };
 
   const handleCloseManageWalletDrawer = () => {
