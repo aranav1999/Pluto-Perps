@@ -363,16 +363,20 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
 
       // If swiped past threshold, navigate to swap screen
       if (tx <= SWIPE_THRESHOLD) {
-        // Navigate to SwapScreen with this token as input (quick sell)
-        navigation.navigate('SwapScreen', {
-          inputToken: {
-            address: token.address,
-            symbol: stableTokenData.symbol,
-            name: stableTokenData.name || stableTokenData.symbol,
-            logoURI: stableTokenData.logoURI,
+        // Navigate to MainTabs → Swap to keep bottom navigation visible
+        // @ts-ignore - navigate to nested tab
+        navigation.navigate('MainTabs', {
+          screen: 'Swap',
+          params: {
+            inputToken: {
+              address: token.address,
+              symbol: stableTokenData.symbol,
+              name: stableTokenData.name || stableTokenData.symbol,
+              logoURI: stableTokenData.logoURI,
+            },
+            shouldInitialize: true,
+            showBackButton: false,
           },
-          showBackButton: true,
-          shouldInitialize: true,
         });
 
         // Reset the swipe state

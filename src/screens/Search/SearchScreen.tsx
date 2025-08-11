@@ -458,16 +458,20 @@ export default function SearchScreen() {
 
         // If swiped past threshold, navigate to swap screen
         if (tx <= SWIPE_THRESHOLD) {
-          // Navigate to SwapScreen with this token as output
-          navigation.navigate('SwapScreen', {
-            outputToken: {
-              address: item.address,
-              symbol: item.symbol,
-              name: item.name,
-              logoURI: item.logoURI,
+          // Navigate via MainTabs → Swap so bottom nav remains
+          // @ts-ignore - navigate to nested tab
+          navigation.navigate('MainTabs', {
+            screen: 'Swap',
+            params: {
+              outputToken: {
+                address: item.address,
+                symbol: item.symbol,
+                name: item.name,
+                logoURI: item.logoURI,
+              },
+              shouldInitialize: true,
+              showBackButton: false,
             },
-            showBackButton: true,
-            shouldInitialize: true,
           });
 
           // Reset the swipe state

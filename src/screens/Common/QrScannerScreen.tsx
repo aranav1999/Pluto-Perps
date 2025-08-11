@@ -113,11 +113,15 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
                             onPress: () => {
                                 navigation.goBack();
                                 // @ts-ignore
-                                navigation.navigate('SwapScreen', {
-                                    recipientAddress: recipient,
-                                    inputAmount: amount,
-                                    shouldInitialize: true,
-                                });
+                                navigation.navigate('MainTabs' as never, {
+                                    screen: 'Swap',
+                                    params: {
+                                        recipientAddress: recipient,
+                                        inputAmount: amount,
+                                        shouldInitialize: true,
+                                        showBackButton: false,
+                                    },
+                                } as never);
                             },
                         },
                         {

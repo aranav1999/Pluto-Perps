@@ -72,18 +72,24 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
-  directionBadge: {
+  tokenAvatarContainer: {
     width: 30,
     height: 30,
     borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  directionBadgeText: {
-    color: COLORS.white,
-    fontSize: 16,
-    fontWeight: 'bold',
+  tokenAvatarBorder: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 15,
+    borderWidth: 2,
   },
   headerTitle: {
     color: COLORS.white,

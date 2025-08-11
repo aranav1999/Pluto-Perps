@@ -691,13 +691,16 @@ const OptimizedTokenDetailsDrawer: React.FC = () => {
       mint: selectedTokenMint,
     };
 
-    // Navigate to the swap screen with the current token as input
+    // Navigate via MainTabs → Swap to retain bottom navigation
     // @ts-ignore - navigation types may not be perfectly typed
-    navigation.navigate('SwapScreen', {
-      inputToken: tokenForSwap,
-      shouldInitialize: true,
-      showBackButton: true,
-    });
+    navigation.navigate('MainTabs' as never, {
+      screen: 'Swap',
+      params: {
+        inputToken: tokenForSwap,
+        shouldInitialize: true,
+        showBackButton: false,
+      },
+    } as never);
   }, [handleClose, navigation, selectedTokenMint, tokenInfo, birdeyeData]);
 
   // Memoized OverviewTab props to prevent unnecessary re-renders

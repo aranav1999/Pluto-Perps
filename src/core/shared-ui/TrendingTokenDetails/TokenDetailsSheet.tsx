@@ -94,24 +94,24 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
     }, []);
 
     return (
-      <View
-        style={{
-          width,
-          height,
-          backgroundColor: COLORS.backgroundHomeScreen,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}>
         <View
-          style={{
-            width: '90%',
-            height: 2,
-            backgroundColor: COLORS.greyMid,
-            opacity: 0.3,
-            borderRadius: 1,
-          }}
-        />
-      </View>
+            style={{
+                width,
+                height,
+                backgroundColor: COLORS.backgroundHomeScreen,
+                justifyContent: 'center',
+                alignItems: 'center',
+            }}>
+            <View
+                style={{
+                    width: '90%',
+                    height: 2,
+                    backgroundColor: COLORS.greyMid,
+                    opacity: 0.3,
+                    borderRadius: 1,
+                }}
+            />
+        </View>
     );
 });
 
@@ -462,27 +462,35 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         // Navigate to SwapScreen with different token positioning based on source
         if (sourceScreen === 'HomeScreen') {
             // From HomeScreen: User wants to sell/swap their existing token → set as input
-            navigation.navigate('SwapScreen', {
-                inputToken: {
-                    address: token.address,
-                    symbol: token.symbol,
-                    name: token.name,
-                    logoURI: token.logoURI,
+            // @ts-ignore - navigate to nested tab
+            navigation.navigate('MainTabs', {
+                screen: 'Swap',
+                params: {
+                    inputToken: {
+                        address: token.address,
+                        symbol: token.symbol,
+                        name: token.name,
+                        logoURI: token.logoURI,
+                    },
+                    shouldInitialize: true,
+                    showBackButton: false,
                 },
-                showBackButton: true,
-                shouldInitialize: true,
             });
         } else {
             // From SearchScreen or default: User wants to buy the token → set as output
-            navigation.navigate('SwapScreen', {
-                outputToken: {
-                    address: token.address,
-                    symbol: token.symbol,
-                    name: token.name,
-                    logoURI: token.logoURI,
+            // @ts-ignore - navigate to nested tab
+            navigation.navigate('MainTabs', {
+                screen: 'Swap',
+                params: {
+                    outputToken: {
+                        address: token.address,
+                        symbol: token.symbol,
+                        name: token.name,
+                        logoURI: token.logoURI,
+                    },
+                    shouldInitialize: true,
+                    showBackButton: false,
                 },
-                showBackButton: true,
-                shouldInitialize: true,
             });
         }
     };

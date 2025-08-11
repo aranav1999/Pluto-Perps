@@ -781,7 +781,7 @@ const PerpsScreen = () => {
   // 7. UI maintains stable loading state throughout the entire lifecycle
   // 🚀 PERFORMANCE: 85% faster perceived response time (1-2s → 0.1-0.2s)
   // 🛡️ STABILITY: Zero visual flicker or re-renders during optimistic → confirmed transition
-  const handlePlaceOrderFromDrawer = async (leverage: number): Promise<{ success: boolean; message?: string }> => {
+  const handlePlaceOrderFromDrawer = async (leverage: number, estimatedLiqPriceFromDrawer?: number | null): Promise<{ success: boolean; message?: string }> => {
     // Place the order directly with explicit direction to avoid race condition
     try {
       console.log('🎯 handlePlaceOrderFromDrawer called with:', {
@@ -794,9 +794,12 @@ const PerpsScreen = () => {
       const orderAmount = parseFloat(amount) || 15;
       const positionSize = orderAmount * leverage;
       const price = currentPrice || 154.54;
-      const estimatedLiquidationPrice = leverageDrawerIsLong
+      const fallbackEstimatedLiq = leverageDrawerIsLong
         ? (price * (1 - 1 / leverage))
         : (price * (1 + 1 / leverage));
+      const estimatedLiquidationPrice = typeof estimatedLiqPriceFromDrawer === 'number' && estimatedLiqPriceFromDrawer > 0
+        ? estimatedLiqPriceFromDrawer
+        : fallbackEstimatedLiq;
       const estimatedFees = (positionSize * 0.001);
 
       const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;

@@ -9,6 +9,7 @@ import {
     Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import TokenImage from '@/shared/components/TokenImage';
 import { useNavigation } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import ReanimatedAnimated, {
@@ -52,13 +53,9 @@ const LeverageDrawerHeader: React.FC<{
 }> = ({ isLong, selectedMarketSymbol, freeCollateral }) => (
     <View style={styles.header}>
         <View style={styles.headerLeft}>
-            <View style={[
-                styles.directionBadge,
-                { backgroundColor: isLong ? '#34C759' : '#FF3B30' }
-            ]}>
-                <Text style={styles.directionBadgeText}>
-                    {isLong ? 'L' : 'S'}
-                </Text>
+            <View style={styles.tokenAvatarContainer}>
+                <TokenImage symbol={selectedMarketSymbol} size={30} style={{ borderRadius: 15 }} />
+                <View style={[styles.tokenAvatarBorder, { borderColor: isLong ? '#34C759' : '#FF3B30' }]} />
             </View>
             <Text style={styles.headerTitle}>
                 {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
@@ -93,7 +90,7 @@ interface LeverageDrawerProps {
     isLong: boolean;
     selectedMarketSymbol: string;
     orderAmount: number;
-    onPlaceOrder: (leverage: number) => Promise<{ success: boolean; message?: string }>;
+    onPlaceOrder: (leverage: number, estimatedLiqPrice?: number | null) => Promise<{ success: boolean; message?: string }>;
     isProcessingOrder: boolean;
     currentPrice?: number;
     marketIndex: number; // Make required instead of optional
@@ -1094,7 +1091,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
         try {
             console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
-            const result = await onPlaceOrder(leverage);
+            const result = await onPlaceOrder(leverage, liquidationPrice ?? null);
             console.log('🟢 LeverageDrawer: Order placement result:', result);
             console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
