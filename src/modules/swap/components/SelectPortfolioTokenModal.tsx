@@ -421,6 +421,12 @@ const SelectPortfolioTokenModal = memo(({
 
 
 
+  // Filter out the token already selected on the opposite side
+  const filteredTokens = React.useMemo(() => {
+    if (!disabledToken) return tokens;
+    return tokens.filter((t: TokenInfo) => t.address !== disabledToken.address);
+  }, [tokens, disabledToken?.address]);
+
   return (
     <BaseDrawer
       visible={visible}
@@ -462,17 +468,17 @@ const SelectPortfolioTokenModal = memo(({
       </View>
 
       {/* Token List */}
-      {loading && tokens.length === 0 ? (
+      {loading && filteredTokens.length === 0 ? (
         renderSkeletonLoaders()
       ) : (
         <FlatList
-          data={tokens}
+          data={filteredTokens}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           style={styles.flatListContainer}
           contentContainerStyle={[
             styles.listContentContainer,
-            tokens.length === 0 && { justifyContent: 'center', flex: 1 }
+            filteredTokens.length === 0 && { justifyContent: 'center', flex: 1 }
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
