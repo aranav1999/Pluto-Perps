@@ -32,7 +32,7 @@ export const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: COLORS.backgroundHomeScreen,
+    backgroundColor: COLORS.drawerBg,
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
     maxHeight: DRAWER_CONFIG.HEIGHT,
@@ -52,7 +52,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 24,
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
-    backgroundColor: COLORS.backgroundHomeScreen,
+    backgroundColor: COLORS.drawerBg,
     zIndex: DRAWER_CONFIG.Z_INDEX.HANDLE,
   },
 

@@ -76,41 +76,85 @@ const SimpleSkeleton: React.FC<{ width: number; height: number }> = React.memo((
     </View>
 ));
 
-// Optimized chart skeleton - only render when chart is ready
+// Animated chart skeleton with shimmer and soft grid lines
 const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
     const shimmerAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
-        const shimmerAnimation = Animated.loop(
+        const loop = Animated.loop(
             Animated.timing(shimmerAnim, {
                 toValue: 1,
-                duration: 1200,
-                easing: Easing.inOut(Easing.ease),
+                duration: 1400,
+                easing: Easing.linear,
                 useNativeDriver: true,
             })
         );
-        shimmerAnimation.start();
-        return () => shimmerAnimation.stop();
+        loop.start();
+        return () => loop.stop();
     }, []);
+
+    const translateX = shimmerAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [-width, width],
+    });
+
+    const gridLine = (i: number, total: number) => (
+        <View
+            key={`grid-${i}`}
+            style={{
+                position: 'absolute',
+                top: ((i + 1) / (total + 1)) * height,
+                left: 12,
+                right: 12,
+                height: 1,
+                backgroundColor: 'rgba(255,255,255,0.06)',
+            }}
+        />
+    );
 
     return (
         <View
             style={{
                 width,
                 height,
-                backgroundColor: COLORS.backgroundHomeScreen,
-                justifyContent: 'center',
-                alignItems: 'center',
-            }}>
-            <View
-                style={{
-                    width: '90%',
-                    height: 2,
-                    backgroundColor: COLORS.greyMid,
-                    opacity: 0.3,
-                    borderRadius: 1,
-                }}
+                borderRadius: 12,
+                backgroundColor: COLORS.drawerBg,
+                overflow: 'hidden',
+                borderWidth: 1,
+                borderColor: COLORS.borderDarkColor,
+            }}
+        >
+            {/* Subtle grid lines */}
+            {Array.from({ length: 4 }).map((_, i) => gridLine(i, 4))}
+
+            {/* Placeholder sparkline blocks (left/right fades) */}
+            <LinearGradient
+                colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0.0)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}
             />
+            <LinearGradient
+                colors={['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.05)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 24 }}
+            />
+
+            {/* Animated shimmer sweep */}
+            <Animated.View
+                style={{
+                    ...StyleSheet.absoluteFillObject,
+                    transform: [{ translateX }],
+                }}
+            >
+                <LinearGradient
+                    colors={['transparent', 'rgba(255,255,255,0.08)', 'transparent']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={{ width: Math.max(width * 0.45, 120), height: '100%' }}
+                />
+            </Animated.View>
         </View>
     );
 });
@@ -583,9 +627,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     <View style={styles.chartContainer}>
                         <View style={styles.graphWrapper}>
                             {/* Phase 1: Ultra-fast simple skeleton during entrance */}
-                            {showSimpleSkeleton && (
+                            {/* {showSimpleSkeleton && (
                                 <SimpleSkeleton width={width} height={220} />
-                            )}
+                            )} */}
 
                             {/* Phase 2: Heavy chart components only after drawer animation */}
                             {isChartReady && (
