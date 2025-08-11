@@ -373,11 +373,12 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 10,
     zIndex: 1000,
+    paddingBottom: 26,
   },
   sliderContainer: {
-    paddingVertical: 10,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-    paddingBottom: 38, // Added extra bottom padding to avoid collision with CustomTabBar
+    paddingBottom: 8, // Reduced to minimize gap with tab bar; further reduced dynamically when keyboard opens
     alignItems: 'center',
     width: '100%',
   },

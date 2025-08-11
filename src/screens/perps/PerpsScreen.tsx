@@ -1401,8 +1401,8 @@ const PerpsScreen = () => {
               styles.scrollContainer,
               {
                 backgroundColor: COLORS.backgroundHomeScreen,
-                // Adjust bottom padding when keyboard is visible to prevent layout shift
-                paddingBottom: isKeyboardVisible ? 100 : 180,
+                // Reduce bottom padding significantly; slider wrapper is absolute and we want less gap
+                paddingBottom: isKeyboardVisible ? 60 : 120,
               },
             ]}
             style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}
@@ -1494,6 +1494,8 @@ const PerpsScreen = () => {
         disabled={hasInsufficientBalance}
         onLongPress={handleOpenLongOrder}
         onShortPress={handleOpenShortOrder}
+        bottomOffset={isKeyboardVisible ? keyboardHeight : 0}
+        animationDurationMs={250}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}

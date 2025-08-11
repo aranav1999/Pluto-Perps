@@ -1,10 +1,12 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
   Animated,
   PanResponder,
   Dimensions,
+  Easing,
+  Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -18,6 +20,8 @@ interface FixedTradeSliderProps {
   disabled?: boolean;
   onLongPress: () => void;
   onShortPress: () => void;
+  bottomOffset?: number; // dynamic bottom offset to sit above keyboard
+  animationDurationMs?: number; // animate movement to sync with keyboard
 }
 
 const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
@@ -26,7 +30,33 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   disabled = false,
   onLongPress,
   onShortPress,
+  bottomOffset = 0,
+  animationDurationMs,
 }) => {
+  // Smoothly animate bottom offset to sync with keyboard
+  const bottomAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Snap instantly when keyboard closes (offset 0), animate when opening/moving
+    const defaultDuration = typeof animationDurationMs === 'number'
+      ? Math.max(100, Math.min(animationDurationMs, 400))
+      : (Platform.OS === 'ios' ? 250 : 0);
+
+    bottomAnim.stopAnimation();
+
+    if (bottomOffset === 0) {
+      // Immediate snap for ultra-fast close
+      bottomAnim.setValue(0);
+      return;
+    }
+
+    Animated.timing(bottomAnim, {
+      toValue: bottomOffset,
+      duration: defaultDuration,
+      easing: Easing.out(Easing.ease),
+      useNativeDriver: false,
+    }).start();
+  }, [bottomOffset, animationDurationMs, bottomAnim]);
   // Slider state and animations
   const [sliderAnimation] = useState(new Animated.Value(0));
   const [isSliding, setIsSliding] = useState(false);
@@ -425,8 +455,19 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   };
 
 
+  const isKeyboardOpen = bottomOffset > 0;
   return (
-    <View style={styles.fixedSliderWrapper}>
+    <Animated.View
+      style={[
+        styles.fixedSliderWrapper,
+        {
+          bottom: bottomAnim, // Animated value works with Animated.View
+          // Negative padding is not supported in RN – use marginBottom to pull the wrapper down
+          paddingBottom: isKeyboardOpen ? 0 : 26,
+          marginBottom: isKeyboardOpen ? -40 : 0,
+        },
+      ]}
+    >
       <View style={styles.sliderContainer}>
         {/* Enhanced Background Track with gradient borders */}
         <View style={styles.sliderTrack}>
@@ -630,7 +671,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
           </Text>
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 };
 
