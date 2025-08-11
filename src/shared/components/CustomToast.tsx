@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Image,
 } from 'react-native';
+import { SvgUri } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,7 +51,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       autoHide,
       marketLogo
     });
-    
+
     if (isVisible) {
       console.log('👁️ CustomToast becoming visible with state:', {
         isError,
@@ -145,13 +146,18 @@ const CustomToast: React.FC<CustomToastProps> = ({
   const renderIcon = () => {
     // If market logo is provided, show it
     if (marketLogo) {
+      const isSvg = typeof marketLogo === 'string' && marketLogo.toLowerCase().endsWith('.svg');
       return (
         <View style={styles.iconContainer}>
-          <Image 
-            source={{ uri: marketLogo }} 
-            style={styles.marketLogo}
-            resizeMode="cover"
-          />
+          {isSvg ? (
+            <SvgUri uri={marketLogo} width={24} height={24} />
+          ) : (
+            <Image
+              source={{ uri: marketLogo }}
+              style={styles.marketLogo}
+              resizeMode="cover"
+            />
+          )}
         </View>
       );
     }
@@ -206,7 +212,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       pointerEvents="box-none"
     >
       {/* Blur background */}
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.touchableContainer}
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -230,9 +236,9 @@ const CustomToast: React.FC<CustomToastProps> = ({
                   {message}
                 </Text>
               </View>
-              
+
               {/* Close button */}
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.closeButton}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

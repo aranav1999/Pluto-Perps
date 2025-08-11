@@ -12,6 +12,7 @@ import {
   ImageBackground,
   Alert,
 } from 'react-native';
+import TokenImage from '@/shared/components/TokenImage';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import LottieView from 'lottie-react-native';
@@ -55,12 +56,12 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   const tokenImages: Record<string, string> = {
     'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
     'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
     'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
     'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
     'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
     'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
     '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
     'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
   };
@@ -330,8 +331,9 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
               <View style={styles.tokenContainer}>
                 <View style={styles.tokenImageContainer}>
                   {tokenImageUri ? (
-                    <Image
-                      source={{ uri: tokenImageUri }}
+                    <TokenImage
+                      symbol={position.market}
+                      size={28}
                       style={styles.tokenImage}
                     />
                   ) : (

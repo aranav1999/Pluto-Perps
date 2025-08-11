@@ -44,12 +44,12 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   const tokenImages: Record<string, string> = {
     'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
     'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
     'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
     'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
     'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
     'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
     '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
     'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
   };
@@ -675,7 +675,7 @@ export default function HomeScreen() {
 
   const handlePricesUpdated = (marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate = false) => {
     console.log('Position prices updated:', { marketIndex, stopLoss, takeProfit, immediate });
-    
+
     if (immediate) {
       // ✅ IMMEDIATE TP/SL UPDATES: No delay for immediate updates from StopLossScreen
       console.log('🎯 Executing immediate position refresh in HomeScreen (TP/SL update)');
@@ -898,7 +898,7 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
+    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}>
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <BackgroundEffects />
 
@@ -920,138 +920,138 @@ export default function HomeScreen() {
               colors={[COLORS.brandPrimary]}
             />
           }>
-            {/* Net Worth Section */}
-            <View style={styles.netWorthSection}>
-              <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
+          {/* Net Worth Section */}
+          <View style={styles.netWorthSection}>
+            <Text style={styles.netWorthLabel}>{t('home.netWorth')}</Text>
 
-              {/* Container for smooth transition between shimmer and net worth value */}
-              <View
-                style={{
-                  height: 70,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  marginVertical: 0,
-                }}>
-                {/* Shimmer - shows when truly loading with no cached data */}
-                {showNetWorthShimmer ? (
-                  <NetWorthShimmer />
-                ) : (
-                  <>
-                    {/* Dog Animation - shows during loading if we have some data */}
-                    <Animated.View
-                      style={{
-                        position: 'absolute',
-                        opacity: dogAnimationOpacity,
-                      }}
-                      pointerEvents={
-                        loading && !showNetWorthShimmer ? 'auto' : 'none'
-                      }>
-                      <LottieView
-                        source={dogWakingAnimation}
-                        autoPlay={loading && !showNetWorthShimmer}
-                        loop={loading && !showNetWorthShimmer}
-                        style={{width: 100, height: 100}}
-                      />
-                    </Animated.View>
+            {/* Container for smooth transition between shimmer and net worth value */}
+            <View
+              style={{
+                height: 70,
+                justifyContent: 'center',
+                alignItems: 'center',
+                marginVertical: 0,
+              }}>
+              {/* Shimmer - shows when truly loading with no cached data */}
+              {showNetWorthShimmer ? (
+                <NetWorthShimmer />
+              ) : (
+                <>
+                  {/* Dog Animation - shows during loading if we have some data */}
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      opacity: dogAnimationOpacity,
+                    }}
+                    pointerEvents={
+                      loading && !showNetWorthShimmer ? 'auto' : 'none'
+                    }>
+                    <LottieView
+                      source={dogWakingAnimation}
+                      autoPlay={loading && !showNetWorthShimmer}
+                      loop={loading && !showNetWorthShimmer}
+                      style={{ width: 100, height: 100 }}
+                    />
+                  </Animated.View>
 
-                    {/* Net Worth Value - shows after loading */}
-                    <Animated.View
-                      style={{
-                        position: 'absolute',
-                        opacity: netWorthOpacity,
-                        transform: [{scale: netWorthScale}],
-                      }}
-                      pointerEvents={!loading ? 'auto' : 'none'}>
-                      <Text style={styles.netWorthValue}>
-                        ${displayTotalValue.toFixed(2)}
-                      </Text>
-                    </Animated.View>
-                  </>
-                )}
-              </View>
-
-              {/* Fixed height container for loading indicator to prevent layout shifts */}
-              <View
-                style={{
-                  height: 20,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  marginBottom: 12,
-                }}>
-                <BalanceLoadingIndicator
-                  show={
-                    (perpBalanceLoading &&
-                      isInitialAppLoad &&
-                      !showNetWorthShimmer &&
-                      (spotWalletValue > 0 || stableSpotBalance > 0)) ||
-                    perpLoadingCompleted
-                  }
-                  message={'setting up your perps account'}
-                  isComplete={perpLoadingCompleted}
-                  onComplete={() => {
-                    console.log(
-                      'Initial perps account setup animation completed!',
-                    );
-                    // Reset the completion state immediately since animation is truly done
-                    setPerpLoadingCompleted(false);
-                    setWasPerpLoading(false);
-                  }}
-                />
-              </View>
+                  {/* Net Worth Value - shows after loading */}
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      opacity: netWorthOpacity,
+                      transform: [{ scale: netWorthScale }],
+                    }}
+                    pointerEvents={!loading ? 'auto' : 'none'}>
+                    <Text style={styles.netWorthValue}>
+                      ${displayTotalValue.toFixed(2)}
+                    </Text>
+                  </Animated.View>
+                </>
+              )}
             </View>
 
-            {/* Send, Receive, and Deposit Buttons */}
-            <View style={{marginTop: -12}}>
-              <HeaderActions
-                onSend={handleSendPress}
-                onReceive={handleReceivePress}
-                onDeposit={handleDeposit}
+            {/* Fixed height container for loading indicator to prevent layout shifts */}
+            <View
+              style={{
+                height: 20,
+                justifyContent: 'center',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}>
+              <BalanceLoadingIndicator
+                show={
+                  (perpBalanceLoading &&
+                    isInitialAppLoad &&
+                    !showNetWorthShimmer &&
+                    (spotWalletValue > 0 || stableSpotBalance > 0)) ||
+                  perpLoadingCompleted
+                }
+                message={'setting up your perps account'}
+                isComplete={perpLoadingCompleted}
+                onComplete={() => {
+                  console.log(
+                    'Initial perps account setup animation completed!',
+                  );
+                  // Reset the completion state immediately since animation is truly done
+                  setPerpLoadingCompleted(false);
+                  setWasPerpLoading(false);
+                }}
               />
             </View>
+          </View>
 
-            {/* Holdings Section with Tabs */}
-            <Animated.View
-              style={[
-                {
-                  opacity: holdingsSectionOpacity,
-                  transform: [{translateY: holdingsSectionTranslateY}],
-                  marginTop: 36,
-                },
-              ]}>
-              <Holdings
-                activeTab={activeHoldingsTab}
-                setActiveTab={setActiveHoldingsTab}
-                tokens={stablePortfolioData.tokens}
-                visibleTokens={visibleBirdeyeTokens}
-                onTokenPress={handleTokenPress}
-                onManageTokens={() => setIsManageTokensVisible(true)}
-                isDriftLoading={isDriftLoading}
-                hasDriftUserAccount={hasPerpUserAccount}
-                driftAvailableCollateral={driftAvailableCollateral}
-                driftUtilizedCollateral={driftUtilizedCollateral}
-                driftUnrealizedProfit={driftUnrealizedProfit}
-                onDriftDeposit={handleDriftDeposit}
-                onTransferToSpot={handleTransferToSpot}
-                onCashPress={handleCashPress}
-                formatUsd={formatUsd}
-                getProfitColor={getProfitColor}
-                getProfitPrefix={getProfitPrefix}
-                onPricesUpdated={handlePricesUpdated}
-                showToast={showToast}
-                hideToast={hideToast}
-                // BalanceSection props - use stable cached values
-                spotBalance={stableSpotBalance}
-                perpBalance={stablePerpBalance}
-                balanceSectionLoading={balanceSectionIsLoading}
-                // Position closing props
-                onClosePosition={handleClosePosition}
-                getClosingStatusForPosition={getClosingStatusForPosition}
-                onDismissClosingStatus={handleDismissClosingStatus}
-                onRefreshClosingStatus={handleRefreshClosingStatus}
-                // Account creation (now handled internally by Holdings)
-                solBalance={solBalance}
-              />
-            </Animated.View>
+          {/* Send, Receive, and Deposit Buttons */}
+          <View style={{ marginTop: -12 }}>
+            <HeaderActions
+              onSend={handleSendPress}
+              onReceive={handleReceivePress}
+              onDeposit={handleDeposit}
+            />
+          </View>
+
+          {/* Holdings Section with Tabs */}
+          <Animated.View
+            style={[
+              {
+                opacity: holdingsSectionOpacity,
+                transform: [{ translateY: holdingsSectionTranslateY }],
+                marginTop: 36,
+              },
+            ]}>
+            <Holdings
+              activeTab={activeHoldingsTab}
+              setActiveTab={setActiveHoldingsTab}
+              tokens={stablePortfolioData.tokens}
+              visibleTokens={visibleBirdeyeTokens}
+              onTokenPress={handleTokenPress}
+              onManageTokens={() => setIsManageTokensVisible(true)}
+              isDriftLoading={isDriftLoading}
+              hasDriftUserAccount={hasPerpUserAccount}
+              driftAvailableCollateral={driftAvailableCollateral}
+              driftUtilizedCollateral={driftUtilizedCollateral}
+              driftUnrealizedProfit={driftUnrealizedProfit}
+              onDriftDeposit={handleDriftDeposit}
+              onTransferToSpot={handleTransferToSpot}
+              onCashPress={handleCashPress}
+              formatUsd={formatUsd}
+              getProfitColor={getProfitColor}
+              getProfitPrefix={getProfitPrefix}
+              onPricesUpdated={handlePricesUpdated}
+              showToast={showToast}
+              hideToast={hideToast}
+              // BalanceSection props - use stable cached values
+              spotBalance={stableSpotBalance}
+              perpBalance={stablePerpBalance}
+              balanceSectionLoading={balanceSectionIsLoading}
+              // Position closing props
+              onClosePosition={handleClosePosition}
+              getClosingStatusForPosition={getClosingStatusForPosition}
+              onDismissClosingStatus={handleDismissClosingStatus}
+              onRefreshClosingStatus={handleRefreshClosingStatus}
+              // Account creation (now handled internally by Holdings)
+              solBalance={solBalance}
+            />
+          </Animated.View>
         </ScrollView>
       </SafeAreaView>
 

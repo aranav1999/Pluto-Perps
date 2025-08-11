@@ -15,7 +15,7 @@ const Tab = createBottomTabNavigator();
 export default function MainTabs() {
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: COLORS.background }}
+      style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : -200}
     >

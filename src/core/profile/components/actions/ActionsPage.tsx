@@ -33,14 +33,14 @@ const FormattedNumber: React.FC<{ value: string; style?: any }> = ({ value, styl
   // Pattern matches: "text 0.0|3|31 more text" or "+0.0|3|31 SOL"
   const subscriptRegex = /(\d+\.\d*)\|(\d+)\|(\d+)/;
   const match = value.match(subscriptRegex);
-  
+
   if (match) {
     const [fullMatch, beforeSubscript, subscriptNumber, afterSubscript] = match;
     const beforeText = value.substring(0, value.indexOf(fullMatch));
     const afterText = value.substring(value.indexOf(fullMatch) + fullMatch.length);
-    
+
     return (
-      <View style={{flexDirection: 'row', alignItems: 'flex-end'}}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
         <Text style={style}>
           {beforeText}
           {beforeSubscript}
@@ -66,7 +66,7 @@ const FormattedNumber: React.FC<{ value: string; style?: any }> = ({ value, styl
       </View>
     );
   }
-  
+
   // Regular number without subscript
   return <Text style={style}>{value}</Text>;
 };
@@ -83,10 +83,10 @@ function formatAmount(amount: number, decimals: number = 4): string {
   if (isNaN(amount) || amount === null || amount === undefined || amount === 0) {
     return '0';
   }
-  
+
   const absAmount = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';
-  
+
   // Handle large numbers (>= 1000)
   if (absAmount >= 1000000) {
     return `${sign}${(absAmount / 1000000).toFixed(1)}M`;
@@ -94,7 +94,7 @@ function formatAmount(amount: number, decimals: number = 4): string {
   if (absAmount >= 1000) {
     return `${sign}${(absAmount / 1000).toFixed(1)}K`;
   }
-  
+
   // For values >= 1, use standard formatting
   if (absAmount >= 1) {
     const formatted = new Intl.NumberFormat('en-US', {
@@ -103,25 +103,25 @@ function formatAmount(amount: number, decimals: number = 4): string {
     }).format(absAmount);
     return `${sign}${formatted}`;
   }
-  
+
   // For values < 1, check for leading zeros after decimal (same logic as AnimatedPrice)
   let amountStr = absAmount.toString();
-  
+
   // Handle scientific notation (e.g., 1.4070140371381077e-7)
   if (amountStr.includes('e-')) {
     // Convert scientific notation to fixed decimal
     amountStr = absAmount.toFixed(20); // Use high precision to avoid rounding
   }
-  
+
   const decimalIndex = amountStr.indexOf('.');
-  
+
   if (decimalIndex === -1) {
     return `${sign}${amountStr}`;
   }
-  
+
   const afterDecimal = amountStr.substring(decimalIndex + 1);
   let leadingZeros = 0;
-  
+
   // Count leading zeros after decimal point
   for (let i = 0; i < afterDecimal.length; i++) {
     if (afterDecimal[i] === '0') {
@@ -130,16 +130,16 @@ function formatAmount(amount: number, decimals: number = 4): string {
       break;
     }
   }
-  
+
   // If there are 3 or more leading zeros, use subscript notation
   if (leadingZeros >= 3) {
     const significantDigits = afterDecimal.substring(leadingZeros);
-    
+
     // If all digits after leading zeros are also zeros, show a different format
     if (!significantDigits || significantDigits === '' || /^0+$/.test(significantDigits)) {
       return `${sign}0.0|${leadingZeros}|1`;
     }
-    
+
     // Take only first 2 significant digits as requested
     const displayDigits = significantDigits.substring(0, 2);
     return `${sign}0.0|${leadingZeros}|${displayDigits}`;
@@ -187,7 +187,7 @@ function getDisplayAmount(action: Action): {
     const baseAmount = driftData.baseAssetAmountFilled ? parseFloat(driftData.baseAssetAmountFilled) : 0;
     const quoteAmount = driftData.quoteAssetAmountFilled ? parseFloat(driftData.quoteAssetAmountFilled) : 0;
     const isLong = driftData.takerOrderDirection?.toLowerCase() === 'long';
-    
+
     return {
       amount: formatAmount(baseAmount),
       symbol: driftData.symbol?.replace('-PERP', '') || 'Unknown',
@@ -324,27 +324,27 @@ function getTokenAddressForSymbol(symbol: string): string {
   if (!symbol || typeof symbol !== 'string') {
     return TOKEN_ADDRESSES['SOL'];
   }
-  
+
   // Clean the symbol
   const upperSymbol = symbol.trim().toUpperCase();
-  
+
   // First, check for an exact match
   if (TOKEN_ADDRESSES[upperSymbol]) {
     return TOKEN_ADDRESSES[upperSymbol];
   }
-  
+
   // Handle prefixed symbols like '1MBONK' -> 'BONK'
   const cleanedSymbol = upperSymbol.replace(/^(1M|1K|1000)/, '').replace(/-PERP$/, '');
   if (cleanedSymbol !== upperSymbol && TOKEN_ADDRESSES[cleanedSymbol]) {
     return TOKEN_ADDRESSES[cleanedSymbol];
   }
-  
+
   // Try without numbers at the end
   const withoutNumbers = cleanedSymbol.replace(/\d+$/, '');
   if (withoutNumbers !== cleanedSymbol && TOKEN_ADDRESSES[withoutNumbers]) {
     return TOKEN_ADDRESSES[withoutNumbers];
   }
-  
+
   // Default fallback to SOL instead of empty string
   return TOKEN_ADDRESSES['SOL'];
 }
@@ -365,7 +365,7 @@ function getTokenInfo(action: Action): {
     const driftData = (action as any).drift_data;
     const baseSymbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
     const tokenAddress = getTokenAddressForSymbol(baseSymbol);
-    
+
     return {
       tokenAddress,
       symbol: baseSymbol,
@@ -385,8 +385,8 @@ function getTokenInfo(action: Action): {
       // Based on our conversion logic: quote.type_swap='from' is input, base.type_swap='to' is output
       const inputToken = action.birdeyeData.quote.type_swap === 'from' ? action.birdeyeData.quote : action.birdeyeData.base;
       const outputToken = action.birdeyeData.quote.type_swap === 'from' ? action.birdeyeData.base : action.birdeyeData.quote;
-      
-      
+
+
       return {
         tokenAddress: outputToken.address, // Primary token for fallback (what user received)
         symbol: outputToken.symbol,
@@ -450,7 +450,7 @@ const ActionItem: React.FC<{
   const { amount, symbol, color: amountColor, usdValue } = getDisplayAmount(action);
   const timeAgo = action.timestamp ? getTimeAgo(Math.floor(action.timestamp / 1000)) : '';
   const { tokenAddress, symbol: tokenSymbol, showTokenImage, isSwap, inputToken, outputToken } = getTokenInfo(action);
-  
+
   // Clean the symbol for reliable image lookup
   const displaySymbol = useMemo(() => {
     return tokenSymbol.replace(/^(1M|1K|1000)/, '').replace('-PERP', '');
@@ -475,36 +475,36 @@ const ActionItem: React.FC<{
     const directionText = driftData.takerOrderDirection?.toLowerCase() === 'long' ? 'SHORT' : 'LONG';
     const isLong = driftData.takerOrderDirection?.toLowerCase() === 'short';
     const directionColor = isLong ? COLORS.neonGreen : COLORS.neonRed;
-    
+
     // Extract base symbol from market symbol (e.g., 'SOL' from 'SOL-PERP')
     const baseSymbol = driftData.symbol?.replace('-PERP', '') || 'Unknown';
-    
+
     // Get token image URL
     const tokenImageUri = getTokenImageUrl(baseSymbol);
-    
+
     // Get appropriate arrow icon
     const ArrowIcon = isLong ? Icons.LongArrow : Icons.ShortArrow;
-    
+
     // Calculate size display using real Drift amounts
     const quoteAssetAmountFilled = driftData?.quoteAssetAmountFilled || 0;
     const baseAssetAmountFilled = driftData?.baseAssetAmountFilled || 0;
     const usdAmount = `$${parseFloat(quoteAssetAmountFilled).toFixed(2)}`;
     const solAmount = `${parseFloat(baseAssetAmountFilled).toFixed(2)}${baseSymbol}`;
-    
+
     let pnlAmount = 0;
-    
+
     // Calculate PnL from raw Drift data
-    if (driftData?.quoteAssetAmountFilled && 
-        driftData?.takerExistingQuoteEntryAmount !== undefined && 
-        driftData?.userFee) {
-      
+    if (driftData?.quoteAssetAmountFilled &&
+      driftData?.takerExistingQuoteEntryAmount !== undefined &&
+      driftData?.userFee) {
+
       const quoteAmountFilled = parseFloat(driftData.quoteAssetAmountFilled);
       const existingQuoteEntry = parseFloat(driftData.takerExistingQuoteEntryAmount);
       const userFee = parseFloat(driftData.userFee);
-      
+
       pnlAmount = isLong ? quoteAmountFilled - existingQuoteEntry - userFee : existingQuoteEntry - quoteAmountFilled - userFee;
     }
-    
+
     const pnlColor = pnlAmount >= 0 ? COLORS.neonGreen : COLORS.neonRed;
     const pnlPrefix = pnlAmount >= 0 ? '+' : '';
     const pnlDisplay = `${pnlPrefix}$${pnlAmount.toFixed(2)}`;
@@ -526,8 +526,9 @@ const ActionItem: React.FC<{
               {/* Token Image */}
               <View style={styles.newPerpTokenImageContainer}>
                 {tokenImageUri ? (
-                  <Image
-                    source={{ uri: tokenImageUri }}
+                  <TokenImage
+                    symbol={baseSymbol}
+                    size={24}
                     style={styles.newPerpTokenImage}
                   />
                 ) : (
@@ -538,12 +539,12 @@ const ActionItem: React.FC<{
                   </View>
                 )}
               </View>
-              
+
               {/* Direction Text */}
               <Text style={styles.newPerpDirection}>
                 {baseSymbol} {directionText}
               </Text>
-              
+
               {/* Arrow Icon */}
               <ArrowIcon width={16} height={16} color={directionColor} />
             </View>
@@ -613,7 +614,7 @@ const ActionItem: React.FC<{
           return `${inputSymbol} → ${outputSymbol}`;
         }
       }
-      
+
       // Regular swap
       if (inputToken && outputToken) {
         return `${inputToken.symbol} → ${outputToken.symbol}`;
@@ -669,13 +670,13 @@ const ActionItem: React.FC<{
   const getAmountDetails = () => {
     if (action.enrichedType === 'SWAP' && action.enrichedData) {
       const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
-      
+
       // Handle grouped transactions - show first and last token only
       if (action.enrichedData.isGroupedTransaction && action.enrichedData.netIntent) {
         // For grouped transactions, show the net intent as amount details
         return action.enrichedData.netIntent;
       }
-      
+
       if (inputAmount && outputAmount && inputSymbol && outputSymbol && inputAmount > 0) {
         // Calculate unit price conversion (1 input token = X output tokens)
         const unitPrice = outputAmount / inputAmount;
@@ -689,12 +690,12 @@ const ActionItem: React.FC<{
   };
 
   const amountDetails = getAmountDetails();
-  
+
   // Get swap amounts for display (both input and output)
   const getSwapAmounts = () => {
     if (action.enrichedType === 'SWAP' && action.enrichedData) {
       const { inputAmount, outputAmount, inputSymbol, outputSymbol } = action.enrichedData;
-      
+
       // Handle grouped transactions - show net result
       if (action.enrichedData.isGroupedTransaction) {
         // For grouped transactions, we still want to show the final gained amount
@@ -707,7 +708,7 @@ const ActionItem: React.FC<{
           };
         }
       }
-      
+
       if (inputAmount && outputAmount && inputSymbol && outputSymbol) {
         return {
           gainedAmount: `+${formatAmount(outputAmount, 2)} ${outputSymbol}`,
@@ -719,7 +720,7 @@ const ActionItem: React.FC<{
     }
     return null;
   };
-  
+
   const swapAmounts = getSwapAmounts();
 
   // Regular transaction card (new design matching the image)
@@ -776,7 +777,7 @@ const ActionItem: React.FC<{
               />
             )}
           </View>
-          
+
           {/* Token Info */}
           <View style={styles.newWalletConversionContainer}>
             <Text style={styles.newWalletConversion}>{mainTitle}</Text>
@@ -794,23 +795,23 @@ const ActionItem: React.FC<{
           {swapAmounts ? (
             // For swaps: show both gained and spent amounts
             <>
-              <FormattedNumber 
-                value={swapAmounts.gainedAmount} 
-                style={[styles.newWalletAmount, { color: swapAmounts.gainedColor }]} 
+              <FormattedNumber
+                value={swapAmounts.gainedAmount}
+                style={[styles.newWalletAmount, { color: swapAmounts.gainedColor }]}
               />
               {swapAmounts.spentAmount && (
-                <FormattedNumber 
-                  value={swapAmounts.spentAmount} 
-                  style={styles.newWalletSwapSpentAmount} 
+                <FormattedNumber
+                  value={swapAmounts.spentAmount}
+                  style={styles.newWalletSwapSpentAmount}
                 />
               )}
             </>
           ) : (
             // For transfers: show single amount with direction
             <>
-              <FormattedNumber 
-                value={`${directionPrefix}${amount} ${symbol}`} 
-                style={[styles.newWalletAmount, { color: amountColor }]} 
+              <FormattedNumber
+                value={`${directionPrefix}${amount} ${symbol}`}
+                style={[styles.newWalletAmount, { color: amountColor }]}
               />
               {usdValue && (
                 <FormattedNumber value={usdValue} style={styles.newWalletUsdValue} />
@@ -964,7 +965,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
         />
         <Text style={styles.errorText}>{fetchActionsError}</Text>
         <TouchableOpacity
-          style={[styles.retryButton, currentRefreshingState && {opacity: 0.7}]}
+          style={[styles.retryButton, currentRefreshingState && { opacity: 0.7 }]}
           onPress={handleRefresh}
           disabled={currentRefreshingState}>
           <View
@@ -976,14 +977,14 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
             {currentRefreshingState ? (
               <>
                 <ActivityIndicator size="small" color={COLORS.white} />
-                <Text style={[styles.retryButtonText, {marginLeft: 8}]}>
+                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>
                   {t('history.retrying')}
                 </Text>
               </>
             ) : (
               <>
                 <FontAwesome5 name="redo" size={14} color={COLORS.white} />
-                <Text style={[styles.retryButtonText, {marginLeft: 8}]}>
+                <Text style={[styles.retryButtonText, { marginLeft: 8 }]}>
                   {t('history.retry')}
                 </Text>
               </>
@@ -1018,7 +1019,7 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
         </View>
       );
     }
-    
+
     // Show empty state only for Wallet tab
     return (
       <View style={styles.centered}>

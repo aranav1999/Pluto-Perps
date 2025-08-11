@@ -762,7 +762,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     zIndex: 999999,
     elevation: 999,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
   mainDock: {
     borderRadius: 28,

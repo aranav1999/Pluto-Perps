@@ -93,12 +93,12 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
   const tokenImages: Record<string, string> = {
     'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
     'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
     'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
     'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
     'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
     'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
     '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
     'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
   };
@@ -608,12 +608,12 @@ const PerpsScreen = () => {
 
     // ✅ IMMEDIATE TP/SL UPDATES: Skip throttling for immediate updates (from StopLossScreen)
     const shouldUpdate = immediate || timeSinceLastUpdate >= 5000;
-    
+
     if (shouldUpdate) {
-      console.log('Position prices updated in PerpsScreen:', { 
-        marketIndex, 
-        stopLoss, 
-        takeProfit, 
+      console.log('Position prices updated in PerpsScreen:', {
+        marketIndex,
+        stopLoss,
+        takeProfit,
         timeSinceLastUpdate,
         immediate,
         source: immediate ? 'IMMEDIATE_TPSL_UPDATE' : 'THROTTLED_UPDATE'
@@ -1083,7 +1083,7 @@ const PerpsScreen = () => {
               maxWidth: 340,
               width: '90%',
               shadowColor: '#000',
-              shadowOffset: {width: 0, height: 10},
+              shadowOffset: { width: 0, height: 10 },
               shadowOpacity: 0.3,
               shadowRadius: 20,
               elevation: 20,
@@ -1098,8 +1098,8 @@ const PerpsScreen = () => {
                 COLORS.brandPrimaryLight,
                 'transparent',
               ]}
-              start={{x: 0, y: 0}}
-              end={{x: 1, y: 0}}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
               style={{
                 borderRadius: 20,
                 padding: 24,
@@ -1388,9 +1388,9 @@ const PerpsScreen = () => {
         driftService={driftService}
       />
 
-      <View style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
+      <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}>
         <KeyboardAvoidingView
-          style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}
+          style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined} // Disable on Android, use our custom handler
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}>
           <Animated.ScrollView
@@ -1402,7 +1402,7 @@ const PerpsScreen = () => {
                 paddingBottom: isKeyboardVisible ? 100 : 180,
               },
             ]}
-            style={{flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}
+            style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
             onScrollBeginDrag={() => {
@@ -1412,7 +1412,7 @@ const PerpsScreen = () => {
               }
             }}
             onScroll={Animated.event(
-              [{nativeEvent: {contentOffset: {y: scrollY}}}],
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
               {
                 useNativeDriver: false, // Required for BlurView animations
                 listener: (event: any) => {

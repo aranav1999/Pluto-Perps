@@ -31,12 +31,12 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
     const tokenImages: Record<string, string> = {
         'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
         'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-        'ETH': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk/logo.png',
+        'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
         'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
         'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
         'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
         'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-        'BNB': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa/logo.png',
+        'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
         '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
         'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
     };
@@ -492,7 +492,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
-    
+
     // Liquidation price state
     const [liquidationPrice, setLiquidationPrice] = useState<number | null>(null);
     const [liquidationDisplayText, setLiquidationDisplayText] = useState<string>('$0.00');
@@ -658,7 +658,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     console.warn('⚠️ Could not get fresh oracle price, using currentPrice');
                 }
             }
-            
+
             // Fallback to prop or default
             if (!oraclePrice || oraclePrice <= 0) {
                 oraclePrice = currentPrice || 154.54;
@@ -668,7 +668,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Determine net USD balance
             // If totalAccountBalance is provided, use it; otherwise fall back to freeCollateral or a reasonable default
             const netUsdBalance = totalAccountBalance || freeCollateral || 1000; // Default to $1000 if no balance provided
-            
+
             if (!totalAccountBalance) {
                 console.warn('⚠️ totalAccountBalance not provided, using fallback:', {
                     fallback: netUsdBalance,
@@ -694,10 +694,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 console.log('✅ Custom liquidation price calculated successfully:', calculatedLiquidationPrice);
             } else {
                 // Fallback calculation if custom formula fails
-                const fallbackPrice = isLong 
+                const fallbackPrice = isLong
                     ? oraclePrice * 0.98 // 2% below current price for long
                     : oraclePrice * 1.02; // 2% above current price for short
-                
+
                 setLiquidationPrice(fallbackPrice);
                 setLiquidationDisplayText(`$${fallbackPrice.toFixed(2)}`);
                 console.warn('⚠️ Custom formula failed, using fallback liquidation price:', fallbackPrice);

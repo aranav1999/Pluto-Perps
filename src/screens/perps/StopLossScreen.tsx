@@ -831,7 +831,7 @@ export default function StopLossScreen() {
           {isProcessing ? (
             <ActivityIndicator color={COLORS.brandPrimary} size="small" />
           ) : (
-            <Text style={styles.elegantDoneButtonText}>Done</Text>
+            <Text style={styles.elegantDoneButtonText}>Confirm</Text>
           )}
         </TouchableOpacity>
       </View>
