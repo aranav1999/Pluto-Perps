@@ -9,6 +9,7 @@ import {
   Share,
   Dimensions,
   Platform,
+  Linking,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -32,11 +33,12 @@ function BrowserScreen() {
   const route = useRoute<BrowserScreenRouteProp>();
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView>(null);
-  
+  const lastExternalOpenRef = useRef<number>(0);
+
   // Add wallet hooks
   const { wallet, connected, address, signTransaction, signMessage, sendTransaction } = useWallet();
   const auth = useAuth();
-  
+
   const initialUrl = route.params?.uri || 'https://jup.ag';
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [inputUrl, setInputUrl] = useState(initialUrl);
@@ -58,7 +60,7 @@ function BrowserScreen() {
   // Debug when URL changes
   useEffect(() => {
     console.log('[BrowserScreen] URL changed to:', currentUrl);
-    
+
     // Check if we're visiting Jupiter or PumpFun
     if (currentUrl.includes('jup.ag')) {
       console.log('[BrowserScreen] 🚀 Visiting Jupiter - wallet injection should work!');
@@ -75,12 +77,12 @@ function BrowserScreen() {
     console.log('[BrowserScreen] - connected:', connected);
     console.log('[BrowserScreen] - address:', address);
     console.log('[BrowserScreen] - wallet:', !!wallet);
-    
+
     if (!connected || !address || !wallet) {
       console.log('[BrowserScreen] ❌ Wallet not ready, skipping injection');
       return '// Wallet not ready for injection';
     }
-    
+
     console.log('[BrowserScreen] ✅ Wallet ready, creating injection script');
 
     return `
@@ -523,22 +525,22 @@ function BrowserScreen() {
         case 'SIGN_TRANSACTION':
           try {
             console.log('[BrowserScreen] Attempting to sign transaction...');
-            
+
             // Convert array back to Uint8Array if needed
             let transaction = message.transaction;
             if (Array.isArray(transaction)) {
               transaction = new Uint8Array(transaction);
             }
-            
+
             // Use your wallet's signTransaction method
             const signedTx = await signTransaction(transaction);
-            
+
             // Send result back to WebView - convert back to array for transfer
             let result = signedTx;
             if (signedTx instanceof Uint8Array) {
               result = Array.from(signedTx);
             }
-            
+
             webViewRef.current?.postMessage(JSON.stringify({
               type: 'SIGN_TRANSACTION_RESPONSE',
               success: true,
@@ -559,19 +561,19 @@ function BrowserScreen() {
         case 'SIGN_AND_SEND_TRANSACTION':
           try {
             console.log('[BrowserScreen] Attempting to sign and send transaction...');
-            
+
             // Convert array back to Uint8Array if needed
             let transaction = message.transaction;
             if (Array.isArray(transaction)) {
               transaction = new Uint8Array(transaction);
             }
-            
+
             // Create connection for transaction sending
             const connection = new Connection(HELIUS_STAKED_URL || 'https://api.mainnet-beta.solana.com');
-            
+
             // Use your transaction service to sign and send
             const signature = await sendTransaction(transaction, connection);
-            
+
             webViewRef.current?.postMessage(JSON.stringify({
               type: 'SIGN_AND_SEND_TRANSACTION_RESPONSE',
               success: true,
@@ -592,7 +594,7 @@ function BrowserScreen() {
         case 'SIGN_ALL_TRANSACTIONS':
           try {
             console.log('[BrowserScreen] Attempting to sign all transactions...');
-            
+
             // Handle multiple transactions - convert arrays back to Uint8Arrays
             const transactions = message.transactions.map((tx: any) => {
               if (Array.isArray(tx)) {
@@ -600,10 +602,10 @@ function BrowserScreen() {
               }
               return tx;
             });
-            
+
             // Process them one by one
             const signedTransactions = [];
-            
+
             for (const tx of transactions) {
               const signedTx = await signTransaction(tx);
               // Convert back to array for transfer
@@ -613,7 +615,7 @@ function BrowserScreen() {
                 signedTransactions.push(signedTx);
               }
             }
-            
+
             webViewRef.current?.postMessage(JSON.stringify({
               type: 'SIGN_ALL_TRANSACTIONS_RESPONSE',
               success: true,
@@ -634,7 +636,7 @@ function BrowserScreen() {
         case 'SIGN_MESSAGE':
           try {
             console.log('[BrowserScreen] Attempting to sign message...');
-            
+
             // Convert array back to Uint8Array
             let messageBytes;
             if (Array.isArray(message.message)) {
@@ -644,15 +646,15 @@ function BrowserScreen() {
             } else {
               messageBytes = message.message;
             }
-            
+
             const signedMessage = await signMessage(messageBytes);
-            
+
             // Convert result back to array for transfer if needed
             let result = signedMessage;
             if (signedMessage instanceof Uint8Array) {
               result = Array.from(signedMessage);
             }
-            
+
             webViewRef.current?.postMessage(JSON.stringify({
               type: 'SIGN_MESSAGE_RESPONSE',
               success: true,
@@ -691,7 +693,7 @@ function BrowserScreen() {
           console.log('💰 [BrowserScreen] WALLET INJECTION SUCCESS!');
           console.log('💰 [BrowserScreen] Wallet address:', message.address);
           break;
-          
+
         case 'WALLET_STANDARD_REGISTERED':
           console.log('📋 [BrowserScreen] WALLET STANDARD REGISTRATION SUCCESS!');
           console.log('📋 [BrowserScreen] Pluto wallet should now appear in dApp wallet lists');
@@ -747,6 +749,29 @@ function BrowserScreen() {
     webViewRef.current?.reload();
   };
 
+  // Intercept external app redirects to avoid bounce loops when returning
+  const handleShouldStart = (request: any) => {
+    try {
+      const url: string = request?.url || '';
+      const lower = url.toLowerCase();
+      const isHttp = lower.startsWith('http://') || lower.startsWith('https://');
+      const isIntent = lower.startsWith('intent://');
+      const isExternalScheme = !isHttp || isIntent;
+
+      if (isExternalScheme) {
+        const now = Date.now();
+        if (now - lastExternalOpenRef.current > 4000) {
+          lastExternalOpenRef.current = now;
+          Linking.openURL(url).catch(() => undefined);
+        }
+        return false; // prevent WebView from loading external scheme
+      }
+    } catch (e) {
+      // fall through
+    }
+    return true;
+  };
+
   const share = async () => {
     try {
       const result = await Share.share({
@@ -754,7 +779,7 @@ function BrowserScreen() {
         url: currentUrl,
         title: 'Check out this website',
       });
-      
+
       if (result.action === Share.sharedAction) {
         if (result.activityType) {
           // Shared with activity type of result.activityType
@@ -968,41 +993,41 @@ function BrowserScreen() {
             <View style={[styles.urlBarWithControls, isUrlBarFocused && styles.urlBarFocused]}>
               {/* Left Navigation Controls */}
               <View style={styles.inlineControls}>
-                <TouchableOpacity 
-                  onPress={goBack} 
+                <TouchableOpacity
+                  onPress={goBack}
                   style={[styles.inlineNavButton, !canGoBack && styles.disabledButton]}
                   disabled={!canGoBack}
                 >
-                  <Ionicons 
-                    name="chevron-back" 
-                    size={16} 
-                    color={canGoBack ? COLORS.white : COLORS.greyMid} 
+                  <Ionicons
+                    name="chevron-back"
+                    size={16}
+                    color={canGoBack ? COLORS.white : COLORS.greyMid}
                   />
                 </TouchableOpacity>
-                
-                <TouchableOpacity 
-                  onPress={goForward} 
+
+                <TouchableOpacity
+                  onPress={goForward}
                   style={[styles.inlineNavButton, !canGoForward && styles.disabledButton]}
                   disabled={!canGoForward}
                 >
-                  <Ionicons 
-                    name="chevron-forward" 
-                    size={16} 
-                    color={canGoForward ? COLORS.white : COLORS.greyMid} 
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={canGoForward ? COLORS.white : COLORS.greyMid}
                   />
                 </TouchableOpacity>
-                
+
                 <TouchableOpacity onPress={refresh} style={styles.inlineNavButton}>
                   <Ionicons name="refresh" size={16} color={COLORS.white} />
                 </TouchableOpacity>
 
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={() => {
                     const homeUrl = 'https://jup.ag';
                     setCurrentUrl(homeUrl);
                     setInputUrl(homeUrl);
                     webViewRef.current?.injectJavaScript(`window.location.href = "${homeUrl}";`);
-                  }} 
+                  }}
                   style={styles.inlineNavButton}
                 >
                   <Ionicons name="home" size={16} color={COLORS.white} />
@@ -1055,6 +1080,7 @@ function BrowserScreen() {
           injectedJavaScript={injectedJavaScript}
           onMessage={handleWebViewMessage}
           startInLoadingState={true}
+          onShouldStartLoadWithRequest={handleShouldStart}
 
           onLoadProgress={({ nativeEvent }) => {
             setProgress(nativeEvent.progress);

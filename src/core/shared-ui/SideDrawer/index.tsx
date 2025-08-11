@@ -9,6 +9,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import Icons from '@/assets/svgs';
@@ -35,6 +36,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   onLogout,
 }) => {
   const { t, i18n } = useTranslation();
+  const navigation = useNavigation();
   const [renderContent, setRenderContent] = useState(false);
   const [showExportDrawer, setShowExportDrawer] = useState(false);
   const [showTokenOptionsDrawer, setShowTokenOptionsDrawer] = useState(false);
@@ -159,6 +161,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     handleReview,
     handleFAQ,
     handleSupport,
+    handleOpenTwitterApp,
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,
@@ -251,6 +254,14 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const handleOpenManageWalletDrawer = () => {
     setShowManageWalletDrawer(true);
     animateManageWalletDrawerOpen();
+  };
+
+  const handleOpenSettingsScreen = () => {
+    onClose();
+    setTimeout(() => {
+      // @ts-ignore - generic navigation
+      navigation.navigate('SettingsScreen');
+    }, 150);
   };
 
   const handleCloseManageWalletDrawer = () => {
@@ -377,6 +388,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               onOpenManageWalletDrawer={handleOpenManageWalletDrawer}
               onNavigateToExplorer={handleNavigateToExplorer}
               onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
+              onOpenSettings={handleOpenSettingsScreen}
+              onFAQ={handleFAQ}
               onLanguageToggle={handleLanguageToggle}
               currentLanguage={i18n.language}
               onBiometricToggle={handleBiometricToggle}
@@ -385,46 +398,9 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               isBiometricTogglePending={isBiometricTogglePending}
             />
 
-            {/* Privacy Policy and Terms of Use - Right above Logout */}
-            <View style={styles.horizontalMenuContainer}>
-              <TouchableOpacity
-                style={styles.horizontalMenuItem}
-                onPress={handlePrivacyPolicy}>
-                <View style={styles.horizontalMenuLeft}>
-                  <Icons.PrivacyIcon
-                    width={16}
-                    height={16}
-                    color={COLORS.white}
-                  />
-                  <Text style={styles.horizontalMenuText}>{t('sideDrawer.privacyShort')}</Text>
-                </View>
-              </TouchableOpacity>
+            {/** Privacy Policy and Terms moved to Settings screen */}
 
-              <TouchableOpacity
-                style={styles.horizontalMenuItem}
-                onPress={handleTermsOfUse}>
-                <View style={styles.horizontalMenuLeft}>
-                  <Icons.TermsIcon width={16} height={16} color={COLORS.white} />
-                  <Text style={styles.horizontalMenuText}>{t('sideDrawer.termsShort')}</Text>
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* Logout Section */}
-            <View style={styles.logoutSection}>
-              <TouchableOpacity
-                style={styles.logoutMenuItem}
-                onPress={() => {
-                  onClose();
-                  onLogout();
-                }}
-                activeOpacity={0.7}>
-                <View style={styles.menuLeft}>
-                  <Icons.LogoutIcon width={20} height={20} color="#EF4444" />
-                  <Text style={styles.logoutMenuText}>{t('sideDrawer.logout')}</Text>
-                </View>
-              </TouchableOpacity>
-            </View>
+            {/** Logout moved to Settings screen */}
 
             {/* Bottom Section */}
             <SocialLinks
@@ -432,6 +408,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               onFAQ={handleFAQ}
               onSupport={handleSupport}
               onSocialLink={handleSocialLink}
+              onOpenTwitter={handleOpenTwitterApp}
             />
           </Animated.View>
         </Modal>

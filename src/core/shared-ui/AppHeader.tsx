@@ -240,7 +240,35 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
     if (showWalletCircle && walletAddress && isReady) {
       return (
-        <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle}>
+        <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle} activeOpacity={0.7}>
+          {/* Inner subtle dark layer */}
+          <View style={styles.walletCircleInner} />
+
+          {/* Bottom gradient: transparent to rgba(148,148,148,0.4) */}
+          <LinearGradient
+            colors={["rgba(102,102,102,0)", "rgba(148,148,148,0.4)"]}
+            start={{ x: 0.5, y: 0.0 }}
+            end={{ x: 0.5, y: 1.0 }}
+            style={styles.walletBgGradientBottom}
+          />
+
+          {/* Top feather gradient: rgba(102,102,102,0.2) to transparent */}
+          <LinearGradient
+            colors={["rgba(102,102,102,0.2)", "rgba(102,102,102,0)"]}
+            locations={[0, 0.3269]}
+            start={{ x: 0.5, y: 0.0 }}
+            end={{ x: 0.5, y: 1.0 }}
+            style={styles.walletBgGradientTop}
+          />
+
+          {/* Diagonal shine border */}
+          <LinearGradient
+            colors={["rgba(255,255,255,0.35)", "rgba(255,255,255,0)"]}
+            start={{ x: 0.0, y: 0.0 }}
+            end={{ x: 0.9, y: 0.6 }}
+            style={styles.walletShineDiagonal}
+          />
+
           <Text style={styles.walletEmoji}>{getWalletDisplay()}</Text>
         </TouchableOpacity>
       );
@@ -347,9 +375,35 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: COLORS.brandPrimary,
+    backgroundColor: 'rgba(20,20,20,1)',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  walletCircleInner: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 20,
+    backgroundColor: 'rgba(29,29,29,0.2)',
+    overflow: 'hidden',
+  },
+  walletBgGradientBottom: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 20,
+    pointerEvents: 'none',
+  },
+  walletBgGradientTop: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 20,
+    pointerEvents: 'none',
+  },
+  walletShineDiagonal: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 20,
+    pointerEvents: 'none',
   },
   iconButtonBackground: {
     width: 40,

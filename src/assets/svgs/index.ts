@@ -24,9 +24,9 @@ import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
 import copyIcon from './CopyIcon'
 import ClipboardAlt from './Clipboard-alt.svg'
-import walletIcon from './Wallet_icon.svg'
-import searchIcon from './Search_Icon.svg'
-import RocketIcon from './rocket.svg';
+import walletIcon from './wallet.svg'
+import searchIcon from './explore.svg'
+import RocketIcon from './launch.svg';
 import RocketIconSelected from './rocket-selected.svg';
 import SwapNavIcon from './swap-nav-icon.svg';
 import SwapNavIconSelected from './swap-nav-icon-selected.svg';
@@ -42,11 +42,13 @@ import GiftIcon from './gift.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
-import TelegramIcon from './TelegramIcon';
+import TelegramIcon from './telegram.svg';
 import WebsiteIcon from './WebsiteIcon';
-import TwitterIcon from './TwitterIcon';
+import TwitterIcon from './Twitter.svg';
 import PrivacyIcon from './PrivacyIcon';
 import TermsIcon from './TermsIcon';
+import SettingsIcon from './settings.svg';
+import FAQIcon from './FAQ.svg';
 import CheckIcon from './CheckIcon';
 import LogoutIcon from './LogoutIcon';
 import QRScannerIcon from './QRScannerIcon';
@@ -69,6 +71,11 @@ import PerpsIcon from './PerpsIcon';
 import WalletIconNew from './WalletIconNew';
 import ArrowSlider from './arrow_slider.svg';
 import RefreshIcon from './refresh_icon.svg';
+import LockIcon from './lock.svg';
+import TranslateIcon from './translate.svg';
+import ShieldIcon from './Shield.svg';
+import TermsNewIcon from './terms.svg';
+import LogoutCircleIcon from './logout.svg';
 
 export default {
   Google,
@@ -111,6 +118,8 @@ export default {
   TelegramIcon,
   WebsiteIcon,
   TwitterIcon,
+  SettingsIcon,
+  FAQIcon,
   PrivacyIcon,
   TermsIcon,
   CheckIcon,
@@ -141,4 +150,9 @@ export default {
   WalletIconNew,
   ArrowSlider,
   RefreshIcon,
+  LockIcon,
+  TranslateIcon,
+  ShieldIcon,
+  TermsNewIcon,
+  LogoutCircleIcon,
 };

@@ -64,6 +64,8 @@ export interface MenuItemsProps {
   isBiometricEnabled: boolean;
   isBiometricSupported: boolean;
   isBiometricTogglePending?: boolean;
+  onOpenSettings?: () => void;
+  onFAQ?: () => void;
 }
 
 export interface SocialLinksProps {
@@ -71,6 +73,7 @@ export interface SocialLinksProps {
   onFAQ: () => void;
   onSupport: () => void;
   onSocialLink: (url: string) => void;
+  onOpenTwitter?: () => void;
 }
 
 export interface DeleteWalletWarningDrawerProps {

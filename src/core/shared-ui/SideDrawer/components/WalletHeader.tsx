@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Animated } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -50,6 +51,34 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
   return (
     <View style={styles.headerSection}>
       <TouchableOpacity style={styles.walletCircle} onPress={handleWalletPress} activeOpacity={0.7}>
+        {/* Inner subtle dark layer */}
+        <View style={styles.walletCircleInner} />
+
+        {/* Bottom gradient: 180deg, transparent to rgba(148,148,148,0.4) */}
+        <LinearGradient
+          colors={['rgba(102,102,102,0)', 'rgba(148,148,148,0.4)']}
+          start={{ x: 0.5, y: 0.0 }}
+          end={{ x: 0.5, y: 1.0 }}
+          style={styles.walletBgGradientBottom}
+        />
+
+        {/* Top feather gradient: 180deg, rgba(102,102,102,0.2) to transparent at ~33% */}
+        <LinearGradient
+          colors={['rgba(102,102,102,0.2)', 'rgba(102,102,102,0)']}
+          locations={[0, 0.3269]}
+          start={{ x: 0.5, y: 0.0 }}
+          end={{ x: 0.5, y: 1.0 }}
+          style={styles.walletBgGradientTop}
+        />
+
+        {/* Diagonal shine border using gradient overlay (approximate border-image-source) */}
+        <LinearGradient
+          colors={['rgba(255,255,255,0.35)', 'rgba(255,255,255,0)']}
+          start={{ x: 0.0, y: 0.0 }}
+          end={{ x: 0.9, y: 0.6 }}
+          style={styles.walletShineDiagonal}
+        />
+
         <Text style={styles.walletEmoji}>{displayEmoji}</Text>
       </TouchableOpacity>
 
@@ -94,7 +123,7 @@ const WalletHeader: React.FC<WalletHeaderProps> = ({
               <Icons.copyIcon
                 width={16}
                 height={16}
-                color={COLORS.greyMid}
+                color={COLORS.white}
               />
             </Animated.View>
             <Animated.View

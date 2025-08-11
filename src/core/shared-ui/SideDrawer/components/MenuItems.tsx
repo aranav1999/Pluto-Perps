@@ -16,6 +16,8 @@ const MenuItems: React.FC<MenuItemsProps> = ({
   isBiometricEnabled,
   isBiometricSupported,
   isBiometricTogglePending,
+  onOpenSettings,
+  onFAQ,
 }) => {
   const { t } = useTranslation();
 
@@ -27,8 +29,8 @@ const MenuItems: React.FC<MenuItemsProps> = ({
         onPress={onOpenTokenOptionsDrawer}
         activeOpacity={0.7}>
         <View style={styles.menuLeft}>
-          <Icons.RocketIcon width={20} height={20} color={COLORS.brandBlue} />
-          <Text style={styles.launchTokenText}>{t('sideDrawer.launchToken')}</Text>
+          <Icons.RocketIcon width={24} height={24} color={COLORS.brandBlue} />
+          <Text style={styles.menuText}>{t('sideDrawer.launchToken')}</Text>
         </View>
       </TouchableOpacity>
 
@@ -36,7 +38,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({
         style={styles.menuItem}
         onPress={onNavigateToExplorer}>
         <View style={styles.menuLeft}>
-          <Icons.searchIcon width={20} height={20} color={COLORS.white} />
+          <Icons.searchIcon width={24} height={24} color={COLORS.white} />
           <Text style={styles.menuText}>{t('sideDrawer.explorer')}</Text>
         </View>
       </TouchableOpacity>
@@ -45,61 +47,34 @@ const MenuItems: React.FC<MenuItemsProps> = ({
         style={styles.menuItem}
         onPress={onOpenManageWalletDrawer}>
         <View style={styles.menuLeft}>
-          <Icons.walletIcon width={20} height={20} color={COLORS.white} />
+          <Icons.walletIcon width={24} height={24} color={COLORS.white} />
           <Text style={styles.menuText}>{t('sideDrawer.manageWalletText')}</Text>
         </View>
       </TouchableOpacity>
 
-      {/* Settings Section */}
+      {/* Settings Section - simplified to Settings and FAQ entries */}
       <View style={styles.settingsSection}>
-        {/* Biometric Authentication Toggle - Only show if supported */}
-        {isBiometricSupported && (
-          <View style={styles.settingsMenuItem}>
-            <View style={styles.menuLeft}>
-              <Icons.FaceIdIcon width={18} height={18} color={COLORS.white} />
-              <Text style={styles.menuText}>{t('sideDrawer.biometricAuth')}</Text>
-            </View>
-            <Switch
-              value={isBiometricEnabled}
-              onValueChange={onBiometricToggle}
-              trackColor={{
-                false: COLORS.borderDarkColor,
-                true: COLORS.brandPrimary
-              }}
-              thumbColor={COLORS.white}
-              ios_backgroundColor={COLORS.borderDarkColor}
-              style={styles.languageSwitch}
-              disabled={isBiometricTogglePending}
-            />
-          </View>
-        )}
-
-        {/* Language Toggle */}
-        <View style={styles.settingsMenuItem}>
+        <TouchableOpacity
+          style={styles.settingsMenuItem}
+          onPress={onOpenSettings}
+          activeOpacity={0.7}
+        >
           <View style={styles.menuLeft}>
-            <Icons.WebsiteIcon width={18} height={18} color={COLORS.white} />
-            <Text style={styles.menuText}>{t('sideDrawer.language')}</Text>
+            <Icons.SettingsIcon width={22} height={22} color={COLORS.white} />
+            <Text style={styles.menuText}>Settings</Text>
           </View>
-          <View style={styles.languageToggleContainer}>
-            <Text style={[styles.languageLabel, { opacity: currentLanguage === 'en' ? 1 : 0.5 }]}>
-              EN
-            </Text>
-            <Switch
-              value={currentLanguage === 'zh'}
-              onValueChange={onLanguageToggle}
-              trackColor={{
-                false: COLORS.borderDarkColor,
-                true: COLORS.brandPrimary
-              }}
-              thumbColor={COLORS.white}
-              ios_backgroundColor={COLORS.borderDarkColor}
-              style={styles.languageSwitch}
-            />
-            <Text style={[styles.languageLabel, { opacity: currentLanguage === 'zh' ? 1 : 0.5 }]}>
-              中文
-            </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.settingsMenuItem}
+          onPress={onFAQ}
+          activeOpacity={0.7}
+        >
+          <View style={styles.menuLeft}>
+            <Icons.FAQIcon width={22} height={22} color={COLORS.white} />
+            <Text style={styles.menuText}>FAQ</Text>
           </View>
-        </View>
+        </TouchableOpacity>
       </View>
     </View>
   );
