@@ -1426,11 +1426,16 @@ const PerpsScreen = () => {
               styles.scrollContainer,
               {
                 backgroundColor: COLORS.backgroundHomeScreen,
-                // Reduce bottom padding significantly; slider wrapper is absolute and we want less gap
-                paddingBottom: isKeyboardVisible ? 60 : 120,
+                // Ensure enough space at the bottom so content can scroll fully above the fixed slider/tab bar
+                // No extra space at the top – only below
+                paddingBottom: isKeyboardVisible ? 60 : 220,
+                paddingTop: 0,
               },
             ]}
             style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}
+            showsVerticalScrollIndicator={false}
+            bounces={true}
+            contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
             onScrollBeginDrag={() => {
