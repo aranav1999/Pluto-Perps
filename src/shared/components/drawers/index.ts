@@ -6,6 +6,7 @@
 
 // Main components
 export { BaseDrawer, ScrollableBaseDrawer, LoadingDrawer, ErrorDrawer } from './BaseDrawer';
+export { default as ConfirmClosePositionDrawer } from './ConfirmClosePositionDrawer';
 
 // Hooks
 export { useDrawerAnimations } from './hooks/useDrawerAnimations';

@@ -69,6 +69,8 @@ interface HoldingsProps {
   onRefreshClosingStatus: () => Promise<void>;
   // Account creation props (now only solBalance needed for validation)
   solBalance: number;
+  // ✅ NEW: Chart ref for immediate position removal
+  chartRef?: any;
 }
 
 export const Holdings: React.FC<HoldingsProps> = React.memo(({
@@ -103,6 +105,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   onRefreshClosingStatus,
   // Account creation props (now only solBalance needed for validation)
   solBalance,
+  // ✅ NEW: Chart ref for immediate position removal
+  chartRef,
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -1224,6 +1228,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               onDismissClosingStatus={onDismissClosingStatus}
               onRefreshClosingStatus={onRefreshClosingStatus}
               isAutoRefreshing={isDriftInitializing} // Assuming isAutoRefreshing is true when drift is initializing
+              chartRef={chartRef} // ✅ NEW: Pass chart ref for immediate position removal
             />
           ))}
         </View>

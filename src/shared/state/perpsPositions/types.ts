@@ -26,6 +26,10 @@ export interface Position {
   // ✅ NEW: Enhanced liquidation data
   liquidationRiskLevel?: 'extremely-safe' | 'safe' | 'moderate' | 'risky' | 'critical';
   liquidationConfidence?: 'low' | 'medium' | 'high';
+  // ✅ NEW: Optimistic closing state for immediate UX feedback
+  isClosingOptimistically?: boolean;
+  closingOptimisticId?: string;
+  closingStartTime?: number;
 }
 
 // ✅ NEW: PnL Modal State Management
@@ -181,4 +185,18 @@ export interface UpdatePollingStatePayload {
 export interface UpdateOrderTimestampPayload {
   walletAddress: string;
   timestamp: number;
+}
+
+// ✅ NEW: Optimistic position closing payloads
+export interface MarkPositionAsClosingPayload {
+  walletAddress: string;
+  marketIndex: number;
+  closingOptimisticId: string;
+}
+
+export interface RollbackPositionClosePayload {
+  walletAddress: string;
+  marketIndex: number;
+  closingOptimisticId: string;
+  errorMessage?: string;
 } 

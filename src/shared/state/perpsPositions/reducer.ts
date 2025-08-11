@@ -16,7 +16,9 @@ import {
   HidePnLModalPayload,
   InitiatePositionClosePayload,
   UpdatePositionClosingStatePayload,
-  ConfirmPositionClosePayload
+  ConfirmPositionClosePayload,
+  MarkPositionAsClosingPayload,
+  RollbackPositionClosePayload
 } from './types';
 import { PollingState, PositionClosingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -818,6 +820,55 @@ const perpsPositionsSlice = createSlice({
       }
     },
 
+    // ✅ NEW: Mark position as closing optimistically for immediate UX feedback
+    markPositionAsClosing: (state, action: PayloadAction<MarkPositionAsClosingPayload>) => {
+      const { walletAddress, marketIndex, closingOptimisticId } = action.payload;
+      
+      if (!state.positions[walletAddress]) return;
+      
+      const position = state.positions[walletAddress].find(p => p.marketIndex === marketIndex);
+      if (position && !position.isClosingOptimistically) {
+        position.isClosingOptimistically = true;
+        position.closingOptimisticId = closingOptimisticId;
+        position.closingStartTime = Date.now();
+        
+        console.log('✅ Marked position as closing optimistically:', {
+          walletAddress: walletAddress.substring(0, 8) + '...',
+          marketIndex,
+          market: position.market,
+          direction: position.direction,
+          closingOptimisticId
+        });
+      }
+    },
+
+    // ✅ NEW: Rollback optimistic position close on error
+    rollbackPositionClose: (state, action: PayloadAction<RollbackPositionClosePayload>) => {
+      const { walletAddress, marketIndex, closingOptimisticId, errorMessage } = action.payload;
+      
+      if (!state.positions[walletAddress]) return;
+      
+      const position = state.positions[walletAddress].find(p => 
+        p.marketIndex === marketIndex && 
+        p.closingOptimisticId === closingOptimisticId
+      );
+      
+      if (position && position.isClosingOptimistically) {
+        position.isClosingOptimistically = false;
+        position.closingOptimisticId = undefined;
+        position.closingStartTime = undefined;
+        
+        console.log('🔄 Rolled back optimistic position close:', {
+          walletAddress: walletAddress.substring(0, 8) + '...',
+          marketIndex,
+          market: position.market,
+          direction: position.direction,
+          closingOptimisticId,
+          errorMessage
+        });
+      }
+    },
+
     // Update position prices (for when stop loss/take profit are updated)
     updatePositionPrices: (state, action: PayloadAction<{
       walletAddress: string;
@@ -1509,6 +1560,9 @@ export const {
   confirmOptimisticPosition,
   updateOptimisticStatus,
   cleanupStaleOptimisticPositions,
+  // ✅ NEW: Optimistic position closing actions
+  markPositionAsClosing,
+  rollbackPositionClose,
   // ✅ NEW: Polling-related actions
   updatePositionCount,
   updatePollingState,

@@ -1050,6 +1050,8 @@ export default function HomeScreen() {
               onRefreshClosingStatus={handleRefreshClosingStatus}
               // Account creation (now handled internally by Holdings)
               solBalance={solBalance}
+              // ✅ NEW: Pass chart ref for immediate position removal (null for HomeScreen since it doesn't have a chart)
+              chartRef={null}
             />
           </Animated.View>
         </ScrollView>

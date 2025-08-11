@@ -122,6 +122,9 @@ const PerpsScreen = () => {
   // ✅ NEW: Ref for TradeControls to handle keyboard interactions
   const tradeControlsRef = useRef<View>(null);
 
+  // ✅ NEW: Ref for Chart to enable immediate position removal
+  const chartRef = useRef<any>(null);
+
   // ✅ NEW: Keyboard handling state
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -1430,6 +1433,7 @@ const PerpsScreen = () => {
             scrollEventThrottle={16} // 60fps for smooth animations
           >
             <PerpsChart
+              ref={chartRef} // ✅ NEW: Add chart ref for immediate position removal
               selectedMarket={selectedMarket}
               chartTimeframe={chartTimeframe}
               onPriceChange={handlePriceChangeWithPercent}

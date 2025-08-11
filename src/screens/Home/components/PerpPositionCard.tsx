@@ -13,6 +13,7 @@ import { useToast } from '@/shared/contexts/ToastContext';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { selectPositionClosingState } from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
+import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
 
 interface Position {
   marketIndex: number;
@@ -59,6 +60,8 @@ interface PerpPositionCardProps {
   onDismissClosingStatus?: () => void;
   onRefreshClosingStatus?: () => Promise<void>;
   isAutoRefreshing?: boolean;
+  // ✅ NEW: Chart ref for immediate position removal
+  chartRef?: any;
 }
 
 // Simple token image mapping - no API calls needed
@@ -96,8 +99,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   onDismissClosingStatus,
   onRefreshClosingStatus,
   isAutoRefreshing = false,
+  chartRef, // ✅ NEW: Chart ref for immediate position removal
 }) => {
   const navigation = useNavigation();
+  const dispatch = useAppDispatch(); // ✅ NEW: Redux dispatch for optimistic updates
   const walletAddress = useAppSelector((state) => state.auth.address);
 
   // ✅ FIXED: Get position closing state with error handling
@@ -237,44 +242,113 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     });
   };
 
-  // ✅ SIMPLIFIED: Position close handler - just trigger the action, no complex state management
+  // ✅ ENHANCED: Multi-layer optimistic position close with rollback support
   const handleClosePosition = async () => {
-    console.log('🔴 Close button pressed for market:', position.marketIndex);
+    console.log('🚀 Optimistic position close initiated for market:', position.marketIndex);
 
     if (isPositionClosing) {
       console.log('🔴 Position already closing, ignoring click');
       return; // Prevent multiple clicks
     }
 
+    // Generate unique ID for this close operation
+    const closingOptimisticId = `close_${position.marketIndex}_${Date.now()}`;
+    
     try {
-      console.log('🔴 Setting API call in progress state');
+      // ✅ PHASE 1: Immediate UX Feedback (0ms response)
+      console.log('⚡ Phase 1: Immediate optimistic updates');
+      
+      // 1a. Mark position as closing in Redux (immediate UI state change)
+      if (walletAddress) {
+        dispatch(markPositionAsClosing({
+          walletAddress,
+          marketIndex: position.marketIndex,
+          closingOptimisticId
+        }));
+        console.log('✅ Redux state marked as closing optimistically');
+      }
+
+      // 1b. Remove position from chart immediately (instant visual feedback)
+      if (chartRef?.current?.removePositionImmediately) {
+        chartRef.current.removePositionImmediately(position.marketIndex);
+        console.log('✅ Chart position removed immediately');
+      }
+
+      // 1c. Set local loading state
       setIsApiCallInProgress(true);
 
-      console.log('🔴 Calling onClosePosition with marketIndex:', position.marketIndex);
-      // ✅ SIMPLIFIED: Just call the parent close handler - no complex success handling
+      // ✅ PHASE 2: API Execution (100-500ms)
+      console.log('⚡ Phase 2: API execution');
       const result = await onClosePosition(position.marketIndex);
       console.log('🔴 onClosePosition result:', result);
 
       if (result.success) {
-        console.log('✅ Position close API call successful - polling will handle the rest');
+        console.log('✅ Position close API call successful - polling will handle final confirmation');
 
-        // Show success toast for position close with market logo and current price
-        const closeMessage = `Closed ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
+        // Show success toast
+        const closeMessage = `Closing ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
         const tokenImageUri = getTokenImageUrl(position.market);
         showToast(closeMessage, false, true, tokenImageUri);
 
-        // ✅ No immediate success feedback - wait for polling confirmation
-        // The PositionPollingManager will handle showing the PnL modal when confirmed
+        // ✅ Keep optimistic state - polling manager will clean up when confirmed
       } else {
-        // Show error immediately
-        showToast(result.message || 'Failed to close position', true);
+        // ✅ PHASE 3: Error Rollback
+        console.log('❌ API call failed, rolling back optimistic changes');
+        await handleOptimisticRollback(closingOptimisticId, result.message || 'API call failed');
       }
     } catch (error) {
-      console.error('❌ Error closing position:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to close position', true);
+      console.error('❌ Error during optimistic position close:', error);
+      
+      // ✅ PHASE 3: Error Rollback
+      const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
+      await handleOptimisticRollback(closingOptimisticId, errorMessage);
     } finally {
-      console.log('🔴 Clearing API call in progress state');
       setIsApiCallInProgress(false);
+    }
+  };
+
+  // ✅ NEW: Comprehensive rollback mechanism
+  const handleOptimisticRollback = async (closingOptimisticId: string, errorMessage: string) => {
+    console.log('🔄 Rolling back optimistic position close:', { closingOptimisticId, errorMessage });
+
+    try {
+      // 1. Rollback Redux state
+      if (walletAddress) {
+        dispatch(rollbackPositionClose({
+          walletAddress,
+          marketIndex: position.marketIndex,
+          closingOptimisticId,
+          errorMessage
+        }));
+        console.log('✅ Redux state rollback completed');
+      }
+
+      // 2. Restore position on chart
+      if (chartRef?.current?.rollbackPositionRemoval) {
+        const positionData = {
+          id: `position-${position.marketIndex}`,
+          entryPrice: position.entryPrice,
+          currentPrice: position.currentPrice,
+          side: position.direction === 'LONG' ? 'long' as const : 'short' as const,
+          size: position.baseAssetAmount,
+          pnl: position.pnlValue,
+          unrealizedPnl: position.pnlValue,
+          symbol: position.market,
+          pnlPercentage: position.pnlPercentage,
+          stopLossPrice: position.stopLossPrice,
+          takeProfitPrice: position.takeProfitPrice,
+        };
+        
+        chartRef.current.rollbackPositionRemoval(position.marketIndex, positionData);
+        console.log('✅ Chart position rollback completed');
+      }
+
+      // 3. Show error feedback
+      showToast(errorMessage, true);
+      
+    } catch (rollbackError) {
+      console.error('❌ Error during rollback:', rollbackError);
+      showToast('Position close failed and rollback encountered issues', true);
     }
   };
 
