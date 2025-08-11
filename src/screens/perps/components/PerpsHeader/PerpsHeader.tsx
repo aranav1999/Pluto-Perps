@@ -15,6 +15,16 @@ interface PerpsHeaderProps {
   onPricePress: () => void;
 }
 
+// US-style currency number formatting with up to 2 decimals
+const formatUsdNumber = (value: number | string) => {
+  const num = typeof value === 'string' ? parseFloat(value) : value;
+  if (isNaN(num)) return '0';
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+};
+
 const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   selectedMarket,
   tokenAddresses,
@@ -73,8 +83,11 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
       return null;
     }
 
-    // Use current price from chart if available, otherwise use market data
-    const displayPrice = currentPrice ? currentPrice.toFixed(4) : parseFloat(selectedMarket.last_price).toFixed(3);
+    // Use current price from chart if available, otherwise use market data (US style, up to 2 decimals)
+    const rawPrice = currentPrice !== null && currentPrice !== undefined
+      ? currentPrice
+      : parseFloat(selectedMarket.last_price);
+    const displayPrice = formatUsdNumber(rawPrice);
 
     // Combine initial 24h percentage with real-time session change
     let changeText = '0.00%';

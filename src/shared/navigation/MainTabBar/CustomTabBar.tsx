@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { StyleSheet, Animated, Easing, View, TouchableOpacity, TextInput, Alert, useWindowDimensions } from 'react-native';
+import { StyleSheet, Animated, Easing, View, TouchableOpacity, TextInput, Alert, useWindowDimensions, Keyboard, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
@@ -57,6 +57,60 @@ const CustomTabBar = ({ state, navigation }: any) => {
   // Add trigger states after other states.
   const [searchTrigger, setSearchTrigger] = useState(0);
   const [swapTrigger, setSwapTrigger] = useState(0);
+
+  // Keyboard-aware behavior
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const dockBottomOffset = useRef(new Animated.Value(0)).current;
+
+  // Determine per-route keyboard policy
+  const getKeyboardPolicyForRoute = (routeName: string): 'hideOnKeyboard' | 'dockAboveKeyboard' => {
+    if (routeName === 'Perps') return 'hideOnKeyboard';
+    if (routeName === 'Search') return 'dockAboveKeyboard';
+    return 'dockAboveKeyboard';
+  };
+
+  useEffect(() => {
+    const onShow = (e: any) => {
+      const height = e?.endCoordinates?.height || 0;
+      setKeyboardHeight(height);
+      setIsKeyboardVisible(true);
+    };
+    const onHide = () => {
+      setIsKeyboardVisible(false);
+      setKeyboardHeight(0);
+    };
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, onShow);
+    const hideSub = Keyboard.addListener(hideEvent, onHide);
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // Animate docking when keyboard state or route changes
+  useEffect(() => {
+    const focusedRoute = state?.routes?.[state?.index]?.name || '';
+    const policy = getKeyboardPolicyForRoute(focusedRoute);
+
+    if (isKeyboardVisible && policy === 'dockAboveKeyboard') {
+      Animated.timing(dockBottomOffset, {
+        toValue: Math.max(0, keyboardHeight),
+        duration: Platform.OS === 'ios' ? 180 : 0,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      Animated.timing(dockBottomOffset, {
+        toValue: 0,
+        duration: Platform.OS === 'ios' ? 180 : 0,
+        useNativeDriver: false,
+      }).start();
+    }
+  }, [isKeyboardVisible, keyboardHeight, state?.index]);
 
   // Animation functions
   const expandSearch = () => {
@@ -412,11 +466,20 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const mainTabs = state.routes.filter((route: any) => route.name !== 'Search');
   const searchTab = state.routes.find((route: any) => route.name === 'Search');
 
+  // If policy is to hide on keyboard and keyboard is visible, hide the whole bar
+  const focusedRoute = state.routes[state.index]?.name;
+  const shouldHide = isKeyboardVisible && getKeyboardPolicyForRoute(focusedRoute) === 'hideOnKeyboard';
+
+  if (shouldHide) {
+    return null;
+  }
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.dockContainer,
         { paddingBottom: Math.max(insets.bottom, 16) },
+        { transform: [{ translateY: Animated.multiply(dockBottomOffset, new Animated.Value(-1)) }] },
       ]}
       pointerEvents="box-none">
       {/* Main tabs dock */}
@@ -743,7 +806,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
           </BlurView>
         </Animated.View>
       )}
-    </View>
+    </Animated.View>
   );
 };
 

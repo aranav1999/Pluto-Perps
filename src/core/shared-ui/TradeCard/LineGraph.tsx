@@ -647,7 +647,7 @@ const styles = StyleSheet.create({
     height: 220,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.backgroundHomeScreen, // Changed from lightBackground to background for dark theme
+    backgroundColor: COLORS.drawerBg, // Changed from lightBackground to background for dark theme
     overflow: 'hidden',
     marginTop: 0, // Removed margin to blend seamlessly
   },

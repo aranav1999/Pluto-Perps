@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { Platform, Clipboard, Alert, Animated } from 'react-native';
+import { Platform, Clipboard, Alert, Animated, Linking } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { State } from 'react-native-gesture-handler';
 import { usePrivy } from '@privy-io/expo';
@@ -83,7 +83,8 @@ export const useDrawerHandlers = (
   const handleSocialLink = useCallback((url: string) => {
     // @ts-ignore - Navigation type is generic
     navigation.navigate('BrowserScreen', { uri: url });
-  }, [navigation]);
+    onClose();
+  }, [navigation, onClose]);
 
   const handleReview = useCallback(() => {
     const appStoreUrl = Platform.OS === 'ios'
@@ -94,6 +95,29 @@ export const useDrawerHandlers = (
     navigation.navigate('BrowserScreen', { uri: appStoreUrl });
     onClose();
   }, [onClose, navigation]);
+
+  // Open Twitter directly in app if installed, else fallback to system browser
+  const handleOpenTwitterApp = useCallback(async () => {
+    try {
+      const appUrl = 'twitter://user?screen_name=plutomobileapp';
+      const webUrl = 'https://x.com/plutomobileapp';
+      const supported = await Linking.canOpenURL(appUrl);
+      if (supported) {
+        await Linking.openURL(appUrl);
+      } else {
+        // Fallback to opening in system browser (not in-app)
+        await Linking.openURL(webUrl);
+      }
+    } catch (e) {
+      try {
+        await Linking.openURL('https://x.com/plutomobileapp');
+      } catch (ignored) {
+        console.warn('Failed to open Twitter link', e);
+      }
+    } finally {
+      onClose();
+    }
+  }, [onClose]);
 
   const handleFAQ = useCallback(() => {
     const faqUrl = 'https://docs.google.com/document/d/1LDBek1feSqv2ymCRkpSX48gLRcM2tfiZ-Z8junLWvfI/edit?tab=t.fre5yjx012o0';
@@ -440,6 +464,7 @@ export const useDrawerHandlers = (
     handleReview,
     handleFAQ,
     handleSupport,
+    handleOpenTwitterApp,
     handleLaunchViaPumpFun,
     handleViewMyTokens,
     handleLanguageToggle,

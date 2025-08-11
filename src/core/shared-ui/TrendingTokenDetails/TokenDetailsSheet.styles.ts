@@ -189,14 +189,17 @@ export const styles = StyleSheet.create({
     },
     chartSection: {
         marginBottom: 16,
-        marginHorizontal: -8, // Reduce negative margin to prevent cutoff
+        // Extend to screen edges so right-edge indicators aren't clipped
+        marginHorizontal: -16,
     },
     chartContainer: {
         height: 290,
         backgroundColor: 'transparent', // Make background transparent to blend
         paddingTop: 16,
         paddingBottom: 20,
-        paddingHorizontal: 0, // Remove horizontal padding for full width
+        // Add a small right inset so the graph tip circle has breathing room
+        paddingLeft: 0,
+        paddingRight: 16,
     },
     graphWrapper: {
         flex: 1,
@@ -205,6 +208,7 @@ export const styles = StyleSheet.create({
         height: 220,
         marginBottom: 20,
         backgroundColor: 'transparent',
+        paddingRight: 8,
     },
     graph: {
         backgroundColor: 'transparent',

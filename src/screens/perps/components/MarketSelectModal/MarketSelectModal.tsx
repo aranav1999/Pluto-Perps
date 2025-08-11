@@ -42,25 +42,18 @@ const VELOCITY_THRESHOLD = 800;
 const formatUsd = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
   if (isNaN(num)) return '$0';
-
-  if (num >= 1_000_000_000) {
-    return `$${(num / 1_000_000_000).toFixed(2)}B`;
-  }
-  if (num >= 1_000_000) {
-    return `$${(num / 1_000_000).toFixed(2)}M`;
-  }
-  if (num >= 1_000) {
-    return `$${(num / 1_000).toFixed(2)}K`;
-  }
-  return `$${num.toFixed(2)}`;
+  return `$${num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
 };
 
 const formatPrice = (value: number | string) => {
   const num = typeof value === 'string' ? parseFloat(value) : value;
-  if (isNaN(num)) return '$0.00';
-  return `$${num.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
+  if (isNaN(num)) return '$0';
+  return `$${num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   })}`;
 };
 
@@ -74,7 +67,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [pressedItem, setPressedItem] = useState<string | null>(null);
-  
+
   // Animated values
   const translateY = useSharedValue(MODAL_HEIGHT);
   const scrollY = useSharedValue(0);
@@ -116,28 +109,28 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
       // Only allow dragging if we're at the top of the list or dragging down
       const isAtTop = scrollY.value <= 0;
       const isDraggingDown = (event?.translationY ?? 0) > 0;
-      
+
       if (isAtTop || isDraggingDown) {
         // Apply resistance when dragging up beyond bounds
         let newTranslateY = context.value.y + (event?.translationY ?? 0);
-        
+
         if (newTranslateY < 0) {
           // Apply resistance when dragging up
           newTranslateY = newTranslateY * 0.3;
         }
-        
+
         translateY.value = Math.max(newTranslateY, -50); // Limit upward drag
       }
     })
     .onEnd((event) => {
       const draggedDistance = event?.translationY ?? 0;
       const dragVelocity = event?.velocityY ?? 0;
-      
+
       // Determine whether to close or reset based on distance and velocity
-      const shouldClose = 
-        draggedDistance > CLOSE_THRESHOLD || 
+      const shouldClose =
+        draggedDistance > CLOSE_THRESHOLD ||
         dragVelocity > VELOCITY_THRESHOLD;
-        
+
       if (shouldClose) {
         closeModal();
       } else {
@@ -189,7 +182,7 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
     const priceChangePercent = parseFloat(item.price_change_percent_24h || '0');
     const isPositive = priceChangePercent >= 0;
     const displaySymbol = item.base_currency.replace(/^(1M|1K|1000)/, '');
-    
+
     const formatPriceChange = (change: number) => {
       const sign = change > 0 ? '+' : '';
       return `${sign}${change.toFixed(2)}%`;
@@ -277,23 +270,23 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
       statusBarTranslucent
     >
       <View style={styles.overlay}>
-        <Animated.View 
+        <Animated.View
           style={[styles.overlay, backdropAnimatedStyle]}
         >
-          <TouchableOpacity 
+          <TouchableOpacity
             style={{ flex: 1 }}
-            activeOpacity={1} 
+            activeOpacity={1}
             onPress={handleBackdropPress}
           />
         </Animated.View>
-        
+
         <GestureDetector gesture={panGesture}>
           <Animated.View style={[styles.container, modalAnimatedStyle]}>
             <View style={styles.draggableArea}>
               <View style={styles.handle} />
               <Text style={styles.title}>Perp Markets</Text>
             </View>
-            
+
             <View style={styles.searchContainer}>
               <Icons.searchIcon height={18} width={18} color={COLORS.greyMid} />
               <TextInput

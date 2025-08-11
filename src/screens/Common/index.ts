@@ -7,3 +7,4 @@ export { default as WebViewScreen } from './WebViewScreen';
 export { default as BrowserScreen } from './BrowserScreen';
 export { default as QrScannerScreen } from './QrScannerScreen';
 export { default as WalletCustomizeScreen } from './WalletCustomizeScreen';
+export { default as SettingsScreen } from './SettingsScreen';

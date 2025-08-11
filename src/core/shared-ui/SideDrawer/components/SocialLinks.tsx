@@ -11,6 +11,7 @@ const SocialLinks: React.FC<SocialLinksProps> = ({
   onFAQ,
   onSupport,
   onSocialLink,
+  onOpenTwitter,
 }) => {
   const { t } = useTranslation();
 
@@ -25,64 +26,24 @@ const SocialLinks: React.FC<SocialLinksProps> = ({
             <View style={styles.starIcon}>
               <Text style={styles.starText}>★</Text>
             </View>
-            <Text
-              style={[styles.bottomButtonText, styles.reviewButtonText]}>
-              {t('sideDrawer.rateUs')}
-            </Text>
+            <Text style={[styles.bottomButtonText, styles.reviewButtonText]}>Review</Text>
           </View>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.smallButton}
-          onPress={onFAQ}
-          activeOpacity={0.7}>
-          <Text style={styles.smallButtonText}>
-            FAQ
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={styles.smallButton}
-          onPress={onSupport}
-          activeOpacity={0.7}>
-          <Text style={styles.smallButtonText}>
-            Support
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Social Links */}
-      <View style={styles.socialLinks}>
-        <TouchableOpacity
-          style={styles.socialButton}
-          onPress={() => onSocialLink('https://x.com/solanaappkit')}>
-          <Icons.TwitterIcon
-            width={20}
-            height={20}
-            color={COLORS.brandPrimary}
-          />
+          style={styles.iconGlassButton}
+          onPress={onOpenTwitter}
+          activeOpacity={0.7}
+        >
+          <Icons.TwitterIcon width={20} height={20} color={COLORS.white} />
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.socialButton}
-          onPress={() =>
-            onSocialLink('https://t.me/+Y7PELDpOY2IxNjll')
-          }>
-          <Icons.TelegramIcon
-            width={20}
-            height={20}
-            color={COLORS.brandPrimary}
-          />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.socialButton}
-          onPress={() => onSocialLink('https://plutomobile.app/')}>
-          <Icons.WebsiteIcon
-            width={20}
-            height={20}
-            color={COLORS.brandPrimary}
-          />
+          style={styles.iconGlassButton}
+          onPress={() => onSocialLink('https://t.me/+Y7PELDpOY2IxNjll')}
+          activeOpacity={0.7}
+        >
+          <Icons.TelegramIcon width={20} height={20} color={COLORS.white} />
         </TouchableOpacity>
       </View>
     </View>
