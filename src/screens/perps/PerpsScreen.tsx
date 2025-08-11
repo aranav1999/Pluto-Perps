@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   Keyboard,
 } from 'react-native';
+import { Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -125,6 +126,8 @@ const PerpsScreen = () => {
   // ✅ NEW: Keyboard handling state
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  // Shared animated bottom to synchronize slider with keyboard frames on iOS
+  const animatedKeyboardBottom = useRef(new Animated.Value(0)).current;
 
   // Get wallet address from Redux
   const walletAddress = useAppSelector((state) => state.auth.address);
@@ -284,6 +287,16 @@ const PerpsScreen = () => {
       (event) => {
         setKeyboardHeight(event.endCoordinates.height);
         setIsKeyboardVisible(true);
+        if (Platform.OS === 'ios') {
+          Animated.timing(animatedKeyboardBottom, {
+            toValue: event.endCoordinates.height,
+            duration: event.duration || 250,
+            easing: Easing.out(Easing.ease),
+            useNativeDriver: false,
+          }).start();
+        } else {
+          animatedKeyboardBottom.setValue(event.endCoordinates.height);
+        }
 
         // Smooth scroll to keep input visible - optimized timing to reduce white flash
         setTimeout(() => {
@@ -295,8 +308,20 @@ const PerpsScreen = () => {
     const keyboardWillHideListener = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
+        // Set state synchronously and provide an animated value to children
         setKeyboardHeight(0);
         setIsKeyboardVisible(false);
+        if (Platform.OS === 'ios') {
+          Animated.timing(animatedKeyboardBottom, {
+            toValue: 0,
+            duration: 0,
+            useNativeDriver: false,
+          }).start(() => {
+            animatedKeyboardBottom.setValue(0);
+          });
+        } else {
+          animatedKeyboardBottom.setValue(0);
+        }
       }
     );
 
@@ -1496,6 +1521,7 @@ const PerpsScreen = () => {
         onShortPress={handleOpenShortOrder}
         bottomOffset={isKeyboardVisible ? keyboardHeight : 0}
         animationDurationMs={250}
+        isKeyboardOpen={isKeyboardVisible}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}
