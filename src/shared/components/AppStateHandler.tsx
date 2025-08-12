@@ -127,8 +127,7 @@ const AppStateHandler: React.FC = () => {
             authenticationOrchestrator.isAuthenticationInProgress()
           ) {
             console.log('[AppStateHandler] Biometric/authentication already in progress - skipping app-resume auth');
-            // Ensure any privacy overlay is not shown unnecessarily
-            privacyBlurOverlayController.hide();
+            // Do not hide the privacy overlay here; let the orchestrator manage it.
             backgroundTime.current = null;
             return;
           }
@@ -182,16 +181,23 @@ const AppStateHandler: React.FC = () => {
       // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
 
-      // ✅ NEW: Prepare for authentication (capture state and show privacy blur)
-      // Skip preparation if a biometric flow is already in progress (e.g., enabling Face ID)
+      // ✅ IMMEDIATE: Show overlay immediately when backgrounding for security
       if (isLoggedIn && walletAddress) {
+        // Show overlay immediately - no delays or conditions
+        privacyBlurOverlayController.show();
+        console.log('[AppStateHandler] Privacy overlay shown immediately on background');
+
+        // Then handle state capture async (don't await to avoid delays)
         if (
-          biometricAuthService.isAuthenticationInProgress() ||
-          authenticationOrchestrator.isAuthenticationInProgress()
+          !biometricAuthService.isAuthenticationInProgress() &&
+          !authenticationOrchestrator.isAuthenticationInProgress()
         ) {
-          console.log('[AppStateHandler] Authentication in progress - skipping preparation to avoid double prompt');
+          // Async state capture without blocking overlay display
+          authenticationOrchestrator.prepareForAuthentication().catch((error) => {
+            console.error('[AppStateHandler] Error during state preparation:', error);
+          });
         } else {
-          await authenticationOrchestrator.prepareForAuthentication();
+          console.log('[AppStateHandler] Authentication in progress - skipping state capture');
         }
       }
     }

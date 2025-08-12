@@ -104,6 +104,9 @@ class AuthenticationOrchestrator {
         timestamp: Date.now(),
       }));
 
+      // Clear any prior failure prompt before starting a new attempt
+      privacyBlurOverlayController.hideFailurePrompt?.();
+
       // Check if biometric authentication is required
       const shouldRequire = await biometricAuthService.shouldRequireBiometric();
       
@@ -148,10 +151,10 @@ class AuthenticationOrchestrator {
       clearTimeout(authTimeout);
       this.isAuthenticating = false;
       navigationStateManager.setFaceIDInProgress(false);
-      
-      // ✅ FORCE: Ensure overlay is hidden on completion
-      privacyBlurOverlayController.hide();
-      
+
+      // Do not force-hide the overlay here. Success path hides it in handleAuthSuccess.
+      // Failure/error paths intentionally keep it visible for security.
+
       // Update Redux state
       store.dispatch(setFaceIDAuthenticationState({
         isAuthenticating: false,
@@ -179,7 +182,8 @@ class AuthenticationOrchestrator {
       let requiresNavigation = false;
       let targetRoute: string | undefined;
 
-      // Hide privacy overlay
+      // Hide failure prompt (if any) and privacy overlay
+      privacyBlurOverlayController.hideFailurePrompt?.();
       privacyBlurOverlayController.hide();
 
       // Handle navigation restoration based on trigger
@@ -239,6 +243,14 @@ class AuthenticationOrchestrator {
     // Keep privacy overlay visible for security
     // Don't hide it on failure - user needs to authenticate
 
+    // Show a blocking failure prompt with Retry and Exit options
+    privacyBlurOverlayController.showFailurePrompt?.(() => {
+      // Retry using a manual trigger to avoid navigation confusion
+      this.authenticate('manual').catch(() => {
+        // swallow errors; overlay remains visible
+      });
+    });
+
     // For app resume failures, we can retry
     if (trigger === 'app_resume') {
       console.log('[AuthenticationOrchestrator] App resume auth failed, keeping overlay visible');
@@ -263,6 +275,11 @@ class AuthenticationOrchestrator {
 
     // Hide Face ID prompt but keep blur for security
     privacyBlurOverlayController.hideFaceIDPrompt();
+
+    // Show a blocking failure prompt for errors as well
+    privacyBlurOverlayController.showFailurePrompt?.(() => {
+      this.authenticate('manual').catch(() => {});
+    });
 
     return {
       success: false,
@@ -290,15 +307,17 @@ class AuthenticationOrchestrator {
     try {
       console.log('[AuthenticationOrchestrator] Preparing for authentication');
       
+      // Ensure overlay is visible first (redundant but safe)
+      privacyBlurOverlayController.show();
+      
       // Capture current navigation state for later restoration
       await navigationStateManager.captureCurrentState();
-      
-      // Show privacy overlay immediately
-      privacyBlurOverlayController.show();
       
       console.log('[AuthenticationOrchestrator] Preparation complete');
     } catch (error) {
       console.error('[AuthenticationOrchestrator] Error preparing for authentication:', error);
+      // Ensure overlay is still shown even if preparation fails
+      privacyBlurOverlayController.show();
     }
   }
 

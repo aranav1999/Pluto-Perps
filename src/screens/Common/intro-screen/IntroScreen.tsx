@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler, Text, Alert } from 'react-native';
+import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler, Text, Alert, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -136,8 +136,16 @@ export default function IntroScreen() {
             {
               text: 'Exit App',
               onPress: () => {
-                // On React Native, we can't truly exit the app, but we can minimize it
-                BackHandler.exitApp();
+                if (Platform.OS === 'android') {
+                  BackHandler.exitApp();
+                } else {
+                  // iOS does not support programmatic exit. Keep app locked and instruct user to close it.
+                  Alert.alert(
+                    'Close App',
+                    'Please close the app from the App Switcher to exit. Your data remains protected.',
+                    [{ text: 'OK', style: 'default' }]
+                  );
+                }
               },
               style: 'destructive'
             }

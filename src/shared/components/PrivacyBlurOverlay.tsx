@@ -9,6 +9,8 @@ import {
   Text,
   StatusBar,
   Modal,
+  TouchableOpacity,
+  BackHandler,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +34,8 @@ interface PrivacyBlurOverlayProps {
   biometricType?: string;
   onFaceIDComplete?: () => void;
   onFaceIDCancel?: () => void;
+  showFailurePrompt?: boolean;
+  onRetry?: () => void;
 }
 
 const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
@@ -40,6 +44,8 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   biometricType = 'Face ID',
   onFaceIDComplete,
   onFaceIDCancel,
+  showFailurePrompt = false,
+  onRetry,
 }) => {
   const insets = useSafeAreaInsets();
   const [isReduceMotionEnabled, setReduceMotionEnabled] = useState(false);
@@ -47,6 +53,19 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   // Animation values
   const overlayOpacity = useRef(new Animated.Value(0)).current;
   const blurIntensity = useRef(new Animated.Value(0)).current;
+
+  const AnimatedBlurView: React.FC<{ animatedIntensity: Animated.Value; tint: 'dark' | 'light' | 'default'; style: any; }> = ({ animatedIntensity, tint, style }) => {
+    const [intensity, setIntensity] = useState(0);
+    useEffect(() => {
+      const listenerId = animatedIntensity.addListener(({ value }) => {
+        setIntensity(Math.max(0, Math.min(100, Math.round(value))));
+      });
+      return () => {
+        animatedIntensity.removeListener(listenerId);
+      };
+    }, [animatedIntensity]);
+    return <BlurView intensity={intensity} tint={tint} style={style} />;
+  };
 
   // ✅ SAFETY: Auto-dismiss timeout to prevent stuck overlays
   const autoHideTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -91,17 +110,11 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   useEffect(() => {
     if (visible) {
       showOverlay();
-
-      // ✅ SAFETY: Set auto-hide timeout (60 seconds to allow Face ID authentication)
-      const timeout = 60000;
-      autoHideTimeout.current = setTimeout(() => {
-        console.warn('[PrivacyBlurOverlay] Auto-hiding overlay after timeout');
-        privacyBlurOverlayController.hide();
-      }, timeout);
+      // Do not auto-hide the privacy overlay while authentication is required.
+      // Keeping the overlay until explicit success ensures no data leak.
     } else {
       hideOverlay();
-
-      // Clear auto-hide timeout
+      // Clear any pending timeout just in case (defensive)
       if (autoHideTimeout.current) {
         clearTimeout(autoHideTimeout.current);
         autoHideTimeout.current = null;
@@ -111,22 +124,14 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 
 
   const showOverlay = () => {
-    const duration = isReduceMotionEnabled ? 0 : 300;
+    // Immediate visibility for security - no animation delay
+    const duration = 0;
 
-    Animated.parallel([
-      Animated.timing(overlayOpacity, {
-        toValue: 1,
-        duration,
-        useNativeDriver: false, // BlurView requires non-native driver
-      }),
-      Animated.timing(blurIntensity, {
-        toValue: 20,
-        duration,
-        useNativeDriver: false,
-      }),
-    ]).start();
+    // Set overlay to visible immediately
+    overlayOpacity.setValue(1);
+    blurIntensity.setValue(60); // High blur intensity - let the blur effect do the privacy work, not dark overlays
 
-    console.log('[PrivacyBlurOverlay] Overlay shown for privacy protection');
+    console.log('[PrivacyBlurOverlay] Overlay shown immediately for privacy protection');
   };
 
   const hideOverlay = () => {
@@ -183,27 +188,56 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
         ]}
         pointerEvents={visible ? 'auto' : 'none'}
       >
-        {/* Main Blur Background */}
+        {/* Main Blur Background - Always use strong protection */}
         {Platform.OS === 'ios' ? (
-          showFaceIDPrompt ? (
-            // While Face ID sheet is visible, render a fully transparent view to avoid any dark borders
-            <View style={styles.transparentFill} />
-          ) : (
-            <Animated.View style={styles.blurContainer}>
-              <BlurView
-                intensity={20}
-                tint="dark"
-                style={styles.blurView}
-              />
-            </Animated.View>
-          )
+          <Animated.View style={styles.blurContainer}>
+            <AnimatedBlurView
+              animatedIntensity={blurIntensity}
+              tint="dark"
+              style={styles.blurView}
+            />
+          </Animated.View>
         ) : (
           // Android fallback - solid overlay
           <View style={styles.androidFallback} />
         )}
 
-        {/* Additional Privacy Overlay - hidden while Face ID sheet is visible to avoid black border */}
-        {!showFaceIDPrompt && <View style={styles.privacyOverlay} />}
+        {/* Strong Privacy Overlay - Always visible for maximum security */}
+        <View style={styles.strongPrivacyOverlay} />
+
+        {/* Additional blur protection during Face ID */}
+        {showFaceIDPrompt && <View style={styles.faceIDPrivacyOverlay} />}
+
+        {/* Failure Prompt - blocks interaction until user retries or exits */}
+        {showFailurePrompt && (
+          <View style={styles.failureContainer}>
+            <Text style={styles.failureTitle}>Authentication Required</Text>
+            <Text style={styles.failureSubtitle}>{`Use ${biometricType} to unlock Pluto Wallet.`}</Text>
+            <View style={styles.failureButtonsRow}>
+              <TouchableOpacity
+                onPress={() => { onRetry?.(); }}
+                activeOpacity={0.85}
+                style={[styles.failureButton, styles.retryButton]}
+              >
+                <Text style={[styles.failureButtonText, styles.retryButtonText]}>Try Again</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  if (Platform.OS === 'android') {
+                    BackHandler.exitApp();
+                  }
+                }}
+                activeOpacity={0.85}
+                style={[styles.failureButton, styles.exitButton]}
+              >
+                <Text style={[styles.failureButtonText, styles.exitButtonText]}>Exit</Text>
+              </TouchableOpacity>
+            </View>
+            {Platform.OS === 'ios' && (
+              <Text style={styles.iosExitHint}>On iPhone, close the app from the App Switcher to exit.</Text>
+            )}
+          </View>
+        )}
 
 
         {/* App Logo/Branding for Privacy Screen */}
@@ -236,6 +270,75 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0, 19, 29, 0.7)', // Match app theme
   },
+  strongPrivacyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 19, 29, 0.15)', // Very light tint to enhance blur without darkening
+  },
+  faceIDPrivacyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 19, 29, 0.2)', // Light protection during Face ID - let the blur do the work
+  },
+  failureContainer: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    bottom: screenHeight * 0.25,
+    backgroundColor: 'rgba(12, 16, 26, 0.95)',
+    borderRadius: 16,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  failureTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  failureSubtitle: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  failureButtonsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  failureButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+  },
+  retryButton: {
+    backgroundColor: 'rgba(60, 193, 225, 0.15)',
+    borderColor: 'rgba(60, 193, 225, 0.35)',
+  },
+  exitButton: {
+    backgroundColor: 'rgba(255, 69, 58, 0.15)',
+    borderColor: 'rgba(255, 69, 58, 0.35)',
+  },
+  failureButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  retryButtonText: {
+    color: '#3CC1E1',
+  },
+  exitButtonText: {
+    color: '#FF453A',
+  },
+  iosExitHint: {
+    marginTop: 10,
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 12,
+    textAlign: 'center',
+  },
   transparentFill: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'transparent',
@@ -267,13 +370,16 @@ const styles = StyleSheet.create({
 class PrivacyBlurOverlayController {
   private setVisibleCallback: ((visible: boolean) => void) | null = null;
   private setFaceIDPromptCallback: ((show: boolean, biometricType?: string) => void) | null = null;
+  private setFailurePromptCallback: ((show: boolean, onRetry?: () => void) => void) | null = null;
 
   registerCallbacks(
     setVisible: (visible: boolean) => void,
-    setFaceIDPrompt: (show: boolean, biometricType?: string) => void
+    setFaceIDPrompt: (show: boolean, biometricType?: string) => void,
+    setFailurePrompt?: (show: boolean, onRetry?: () => void) => void,
   ) {
     this.setVisibleCallback = setVisible;
     this.setFaceIDPromptCallback = setFaceIDPrompt;
+    this.setFailurePromptCallback = setFailurePrompt || null;
   }
 
   show() {
@@ -285,6 +391,7 @@ class PrivacyBlurOverlayController {
     console.log('[PrivacyBlurOverlayController] Hiding privacy overlay');
     this.setVisibleCallback?.(false);
     this.setFaceIDPromptCallback?.(false);
+    this.setFailurePromptCallback?.(false);
   }
 
   showWithFaceID(biometricType: string = 'Face ID') {
@@ -294,9 +401,20 @@ class PrivacyBlurOverlayController {
   }
 
   hideFaceIDPrompt() {
-    console.log('[PrivacyBlurOverlayController] Hiding overlay');
+    console.log('[PrivacyBlurOverlayController] Hiding Face ID prompt');
     this.setFaceIDPromptCallback?.(false);
-    this.setVisibleCallback?.(false);
+    // Keep the overlay visible. It will be explicitly hidden on successful authentication.
+  }
+
+  showFailurePrompt(onRetry?: () => void) {
+    console.log('[PrivacyBlurOverlayController] Showing failure prompt');
+    this.setVisibleCallback?.(true);
+    this.setFailurePromptCallback?.(true, onRetry);
+  }
+
+  hideFailurePrompt() {
+    console.log('[PrivacyBlurOverlayController] Hiding failure prompt');
+    this.setFailurePromptCallback?.(false);
   }
 }
 
@@ -307,6 +425,8 @@ export const PrivacyBlurOverlayManager: React.FC = () => {
   const [visible, setVisible] = useState(false);
   const [showFaceIDPrompt, setShowFaceIDPrompt] = useState(false);
   const [biometricType, setBiometricType] = useState('Face ID');
+  const [showFailurePrompt, setShowFailurePrompt] = useState(false);
+  const retryRef = React.useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => {
     // Register callbacks with controller
@@ -315,7 +435,11 @@ export const PrivacyBlurOverlayManager: React.FC = () => {
       (show: boolean, type?: string) => {
         if (type) setBiometricType(type);
         setShowFaceIDPrompt(show);
-      }
+      },
+      (show: boolean, onRetry?: () => void) => {
+        retryRef.current = onRetry;
+        setShowFailurePrompt(show);
+      },
     );
   }, []);
 
@@ -324,6 +448,8 @@ export const PrivacyBlurOverlayManager: React.FC = () => {
       visible={visible}
       showFaceIDPrompt={showFaceIDPrompt}
       biometricType={biometricType}
+      showFailurePrompt={showFailurePrompt}
+      onRetry={() => retryRef.current?.()}
     />
   );
 };
