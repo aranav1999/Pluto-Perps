@@ -17,7 +17,7 @@ const styles = StyleSheet.create({
     },
     headerTitle: {
         color: COLORS.white,
-        marginRight: 8,
+        marginRight: 4,
         fontSize: TYPOGRAPHY.size.lg,
         fontWeight: TYPOGRAPHY.weights.bold,
     },
@@ -34,7 +34,8 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.size.xs,
     },
     dropdownArrow: {
-        marginLeft: 4,
+        marginLeft: 1,
+        marginBottom: 2,
         opacity: 0.7,
     },
     dropdownArrowText: {
