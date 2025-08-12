@@ -29,7 +29,8 @@ export const styles = StyleSheet.create({
   },
   cardContainer: {
     width: SCREEN_WIDTH * 0.9,
-    height: SCREEN_WIDTH * 0.75,
+    // Match image aspect ratio (height = width * 3/4)
+    height: SCREEN_WIDTH * 0.9 * 0.75,
     borderRadius: 20,
     overflow: 'hidden',
     elevation: 20,
@@ -46,7 +47,7 @@ export const styles = StyleSheet.create({
   },
   card: {
     flex: 1,
-    padding: 20,
+    padding: 18,
     paddingTop: 25,
     paddingBottom: 30,
     borderRadius: 20,
@@ -66,8 +67,8 @@ export const styles = StyleSheet.create({
   },
   closeButton: {
     position: 'absolute',
-    top: 15,
-    right: 15,
+    top: 12,
+    right: 12,
     width: 30,
     height: 30,
     borderRadius: 15,
@@ -78,8 +79,8 @@ export const styles = StyleSheet.create({
   },
   shareButton: {
     position: 'absolute',
-    top: 15,
-    right: 55,
+    top: 12,
+    right: 52,
     width: 30,
     height: 30,
     borderRadius: 15,
