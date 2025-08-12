@@ -158,6 +158,21 @@ class UnifiedDriftManager {
           hasSwiftAccount: updates.hasSwiftAccount ?? false
         })));
       }
+      
+      // ✅ NEW: Trigger position refresh after service becomes ready to ensure positions are loaded
+      const currentWalletAddress = store.getState().auth.address;
+      if (currentWalletAddress && updates.hasUserAccount) {
+        console.log('🚀 UnifiedDriftManager: Drift service ready with user account, triggering position refresh');
+        
+        // Schedule position fetch after state updates complete
+        setTimeout(() => {
+          store.dispatch(fetchUserPositions({ 
+            walletAddress: currentWalletAddress, 
+            forceRefresh: false, // Use cache if available, but allow fetch if cache is stale
+            source: 'drift_ready' 
+          }));
+        }, 100); // Small delay to ensure state updates are complete
+      }
     }
 
     // ✅ POLLING FIX: Handle position count updates from polling callback

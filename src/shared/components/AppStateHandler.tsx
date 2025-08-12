@@ -8,6 +8,7 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
+import { updateManager } from '@/shared/services/updateManager';
 
 /**
  * ✅ NEW: Helper function for performing TP/SL cleanup on app resume
@@ -207,6 +208,11 @@ const AppStateHandler: React.FC = () => {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', handleAppStateChange);
+    
+    // Initialize update manager
+    updateManager.initialize().catch(error => {
+      console.error('[AppStateHandler] Failed to initialize update manager:', error);
+    });
 
     return () => {
       subscription?.remove();
@@ -214,6 +220,8 @@ const AppStateHandler: React.FC = () => {
       if (cleanupTimeoutRef.current) {
         clearTimeout(cleanupTimeoutRef.current);
       }
+      // Cleanup update manager
+      updateManager.cleanup();
     };
   }, [handleAppStateChange]); // ✅ FIX: Only depend on the memoized handler
 

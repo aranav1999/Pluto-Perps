@@ -25,6 +25,8 @@ import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
 import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
 import { calculateLiquidationPrice } from '../../../../shared/config/markets';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
 // Removed SmartLiquidationService - using custom liquidation calculation
 
 // Token image mapping - same as PerpPositionCard
@@ -68,20 +70,7 @@ const LeverageDrawerHeader: React.FC<{
     </View>
 );
 
-// Enhanced Button State Machine Types
-interface ButtonState {
-    id: string;
-    text: string;
-    duration: number;
-    hapticFeedback: boolean;
-    style: {
-        animation: 'slide' | 'fade' | 'scale' | 'pulse';
-        direction: 'up' | 'down' | 'none';
-        easing: (value: number) => number;
-    };
-}
-
-type ButtonStateName = 'idle' | 'confirming' | 'filling' | 'processing' | 'complete';
+// Button types now handled by UnifiedButton component
 
 interface LeverageDrawerProps {
     visible: boolean;
@@ -196,275 +185,11 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
     );
 });
 
-// Enhanced Button Animation Hook with State Machine
-const useButtonStateMachine = (isLong: boolean, isProcessingOrder: boolean) => {
-    const [currentState, setCurrentState] = useState<ButtonStateName>('idle');
-    const [isTransitioning, setIsTransitioning] = useState(false);
-    const sequenceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-    const transitionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+// Enhanced Button Animation Hook with State Machine - REMOVED
+// Now handled by UnifiedButton component
 
-    // Define state machine with predictable transitions
-    const stateMachine = useMemo((): Record<ButtonStateName, ButtonState> => ({
-        idle: {
-            id: 'idle',
-            text: `Place ${isLong ? 'Long' : 'Short'} Order`,
-            duration: 0,
-            hapticFeedback: false,
-            style: {
-                animation: 'fade',
-                direction: 'none',
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-            }
-        },
-        confirming: {
-            id: 'confirming',
-            text: 'Confirming Order...',
-            duration: 1800,
-            hapticFeedback: true,
-            style: {
-                animation: 'slide',
-                direction: 'up',
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-            }
-        },
-        filling: {
-            id: 'filling',
-            text: 'Filling Orders...',
-            duration: 1600,
-            hapticFeedback: true,
-            style: {
-                animation: 'slide',
-                direction: 'up',
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-            }
-        },
-        processing: {
-            id: 'processing',
-            text: 'Processing Position...',
-            duration: 1400,
-            hapticFeedback: false,
-            style: {
-                animation: 'slide',
-                direction: 'up',
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-            }
-        },
-        complete: {
-            id: 'complete',
-            text: 'Check Your Positions...',
-            duration: 800,
-            hapticFeedback: true,
-            style: {
-                animation: 'scale',
-                direction: 'none',
-                easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
-            }
-        }
-    }), [isLong]);
-
-    // State progression sequence
-    const stateSequence: ButtonStateName[] = ['confirming', 'filling', 'processing', 'complete'];
-
-    // Cleanup function
-    const cleanup = useCallback(() => {
-        if (sequenceTimeoutRef.current) {
-            clearTimeout(sequenceTimeoutRef.current);
-            sequenceTimeoutRef.current = null;
-        }
-        if (transitionTimeoutRef.current) {
-            clearTimeout(transitionTimeoutRef.current);
-            transitionTimeoutRef.current = null;
-        }
-    }, []);
-
-    // Start processing sequence
-    const startProcessingSequence = useCallback(() => {
-        cleanup();
-        setCurrentState('confirming');
-
-        let currentIndex = 0;
-
-        const progressToNextState = () => {
-            if (currentIndex < stateSequence.length - 1) {
-                currentIndex++;
-                const nextState = stateSequence[currentIndex];
-                const currentStateData = stateMachine[stateSequence[currentIndex - 1]];
-
-                // Set transition flag
-                setIsTransitioning(true);
-
-                // Trigger haptic feedback if required
-                if (currentStateData.hapticFeedback) {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }
-
-                // Transition to next state
-                transitionTimeoutRef.current = setTimeout(() => {
-                    setCurrentState(nextState);
-                    setIsTransitioning(false);
-                }, 200); // Brief transition time
-
-                // Schedule next progression
-                const nextStateData = stateMachine[nextState];
-                sequenceTimeoutRef.current = setTimeout(progressToNextState, nextStateData.duration);
-            }
-        };
-
-        // Start the sequence after initial state duration
-        const initialState = stateMachine['confirming'];
-        sequenceTimeoutRef.current = setTimeout(progressToNextState, initialState.duration);
-    }, [stateMachine, stateSequence, cleanup]);
-
-    // Reset to idle state
-    const resetToIdle = useCallback(() => {
-        cleanup();
-        setIsTransitioning(false);
-        setCurrentState('idle');
-    }, [cleanup]);
-
-    // Effect to handle processing state changes
-    useEffect(() => {
-        if (isProcessingOrder && currentState === 'idle') {
-            startProcessingSequence();
-        } else if (!isProcessingOrder && currentState !== 'idle') {
-            resetToIdle();
-        }
-    }, [isProcessingOrder, currentState, startProcessingSequence, resetToIdle]);
-
-    // Cleanup on unmount
-    useEffect(() => {
-        return cleanup;
-    }, [cleanup]);
-
-    return {
-        currentState,
-        stateMachine,
-        isTransitioning,
-        getCurrentStateData: () => stateMachine[currentState],
-        getNextStateData: () => {
-            const currentIndex = stateSequence.indexOf(currentState);
-            const nextIndex = currentIndex + 1;
-            if (nextIndex < stateSequence.length) {
-                return stateMachine[stateSequence[nextIndex]];
-            }
-            return null;
-        }
-    };
-};
-
-// Enhanced Animated Button Text Component
-const AnimatedButtonText: React.FC<{
-    currentStateData: ButtonState;
-    nextStateData: ButtonState | null;
-    isTransitioning: boolean;
-    isOrderSizeTooSmall: boolean;
-    minOrderSizeText: string | null;
-}> = ({ currentStateData, nextStateData, isTransitioning, isOrderSizeTooSmall, minOrderSizeText }) => {
-    // Animation values - always mounted for smooth transitions
-    const currentTextOpacity = useRef(new Animated.Value(1)).current;
-    const currentTextTranslateY = useRef(new Animated.Value(0)).current;
-    const nextTextOpacity = useRef(new Animated.Value(0)).current;
-    const nextTextTranslateY = useRef(new Animated.Value(30)).current;
-
-    // Handle text transitions
-    useEffect(() => {
-        if (isTransitioning && nextStateData) {
-            // Animate current text out
-            const slideOut = Animated.parallel([
-                Animated.timing(currentTextOpacity, {
-                    toValue: 0,
-                    duration: 250,
-                    easing: currentStateData.style.easing,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(currentTextTranslateY, {
-                    toValue: currentStateData.style.direction === 'up' ? -30 : 30,
-                    duration: 250,
-                    easing: currentStateData.style.easing,
-                    useNativeDriver: true,
-                }),
-            ]);
-
-            // Animate new text in
-            const slideIn = Animated.parallel([
-                Animated.timing(nextTextOpacity, {
-                    toValue: 1,
-                    duration: 250,
-                    easing: nextStateData.style.easing,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(nextTextTranslateY, {
-                    toValue: 0,
-                    duration: 250,
-                    easing: nextStateData.style.easing,
-                    useNativeDriver: true,
-                }),
-            ]);
-
-            // Execute transition
-            slideOut.start(() => {
-                slideIn.start(() => {
-                    // Reset values for next transition
-                    currentTextOpacity.setValue(1);
-                    currentTextTranslateY.setValue(0);
-                    nextTextOpacity.setValue(0);
-                    nextTextTranslateY.setValue(30);
-                });
-            });
-        }
-    }, [isTransitioning, currentStateData, nextStateData, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
-
-    // Reset animations when not transitioning
-    useEffect(() => {
-        if (!isTransitioning) {
-            currentTextOpacity.setValue(1);
-            currentTextTranslateY.setValue(0);
-            nextTextOpacity.setValue(0);
-            nextTextTranslateY.setValue(30);
-        }
-    }, [isTransitioning, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
-
-    if (isOrderSizeTooSmall && minOrderSizeText) {
-        return (
-            <Text style={[styles.placeOrderButtonText, { fontSize: 14 }]}>
-                {minOrderSizeText}
-            </Text>
-        );
-    }
-
-    return (
-        <View style={styles.buttonTextContainer}>
-            {/* Current text layer - always mounted */}
-            <Animated.Text
-                style={[
-                    styles.placeOrderButtonText,
-                    styles.animatedButtonText,
-                    {
-                        opacity: currentTextOpacity,
-                        transform: [{ translateY: currentTextTranslateY }],
-                    },
-                ]}
-            >
-                {currentStateData.text}
-            </Animated.Text>
-
-            {/* Next text layer - always mounted, only visible during transitions */}
-            <Animated.Text
-                style={[
-                    styles.placeOrderButtonText,
-                    styles.animatedButtonText,
-                    styles.nextButtonText,
-                    {
-                        opacity: nextTextOpacity,
-                        transform: [{ translateY: nextTextTranslateY }],
-                    },
-                ]}
-            >
-                {nextStateData?.text || ''}
-            </Animated.Text>
-        </View>
-    );
-};
+// Enhanced Animated Button Text Component - REMOVED
+// Now handled by UnifiedButton component
 
 const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     visible,
@@ -500,13 +225,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Add toast functionality
     const { showToast } = useToast();
 
-    // Enhanced button state management
-    const buttonStateMachine = useButtonStateMachine(isLong, isProcessingOrder);
+    // Navigation and component refs
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
-
-    // Enhanced button animation with state machine
-    const buttonScale = useRef(new Animated.Value(1)).current;
     const previousLeverage = useRef(1.1);
 
     const leverageValues = React.useMemo(() => {
@@ -716,33 +437,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     }, [leverageValues, scrollX]);
 
-    // Enhanced button pulse animation for state transitions
-    const animateButtonPulse = React.useCallback(() => {
-        // Subtle button pulse on state transitions
-        const buttonPulse = Animated.sequence([
-            Animated.timing(buttonScale, {
-                toValue: 0.98,
-                duration: 150,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-            Animated.timing(buttonScale, {
-                toValue: 1,
-                duration: 150,
-                easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
-                useNativeDriver: true,
-            }),
-        ]);
-
-        buttonPulse.start();
-    }, [buttonScale]);
-
-    // Enhanced pulse animation when transitioning states
-    useEffect(() => {
-        if (buttonStateMachine.isTransitioning) {
-            animateButtonPulse();
-        }
-    }, [buttonStateMachine.isTransitioning, animateButtonPulse]);
+    // Button animations now handled by UnifiedButton component
 
     // Reset leverage to 1.1 when drawer opens
     useEffect(() => {
@@ -1191,47 +886,26 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
             {/* Place Order Button */}
             <View style={styles.buttonContainer}>
-                <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
-                    <TouchableOpacity
-                        style={[
-                            styles.placeOrderButton,
-                            (isProcessingOrder || isOrderSizeTooSmall) && { opacity: 0.7 }
-                        ]}
+                <UnifiedButton
+                    variant={ButtonVariant.TRADING}
+                    title={`Place ${isLong ? 'Long' : 'Short'} Order`}
                         onPress={() => {
-                            console.log(`🔴 Button Press Debug:`, {
-                                isProcessingOrder,
-                                isOrderSizeTooSmall,
-                                disabled: isProcessingOrder || isOrderSizeTooSmall,
-                                positionSize,
-                                minOrderSizeUsd,
-                                canProceed: !isProcessingOrder && !isOrderSizeTooSmall
-                            });
                             handlePlaceOrder();
                         }}
-                        disabled={isProcessingOrder || isOrderSizeTooSmall}
-                    >
-                        <LinearGradient
-                            colors={
-                                isLong
-                                    ? ['#22c55e', '#16a34a', '#15803d'] // Sophisticated green gradient
-                                    : ['#ef4444', '#dc2626', '#b91c1c'] // Sophisticated red gradient
-                            }
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={styles.placeOrderButtonGradient}
-                        >
-                            <View style={styles.buttonTextContainer}>
-                                <AnimatedButtonText
-                                    currentStateData={buttonStateMachine.getCurrentStateData()}
-                                    nextStateData={buttonStateMachine.getNextStateData()}
-                                    isTransitioning={buttonStateMachine.isTransitioning}
-                                    isOrderSizeTooSmall={isOrderSizeTooSmall}
-                                    minOrderSizeText={minOrderSizeText}
-                                />
-                            </View>
-                        </LinearGradient>
-                    </TouchableOpacity>
-                </Animated.View>
+                    disabled={isOrderSizeTooSmall}
+                    loading={isProcessingOrder}
+                    isLong={isLong}
+                    isProcessingOrder={isProcessingOrder}
+                    stateMachine={true}
+                    animationConfig={{
+                        enableStateMachine: true,
+                        textTransitions: true,
+                        buttonPulse: true,
+                        scaleOnPress: true
+                    }}
+                    hapticFeedback={true}
+                    loadingText={isOrderSizeTooSmall && minOrderSizeText ? minOrderSizeText : undefined}
+                />
             </View>
         </BaseDrawer>
     );

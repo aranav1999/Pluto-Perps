@@ -29,8 +29,95 @@ import {
   toTokenBaseUnits,
   fromTokenBaseUnits
 } from '@/shared/utils/precisionMath';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
+import { Easing } from 'react-native';
 
 import { PublicKey } from '@solana/web3.js';
+import { useDispatch } from 'react-redux';
+import { clearNotification, enableTransactionNotifications, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
+
+// Custom state machine for deposit button
+const depositStates: ButtonStateConfig[] = [
+  {
+    id: 'idle',
+    text: 'Deposit',
+    duration: 0,
+    hapticFeedback: false,
+    style: {
+      animation: 'fade',
+      direction: 'none',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'idle_create_account',
+    text: 'Create Account & Deposit',
+    duration: 0,
+    hapticFeedback: false,
+    style: {
+      animation: 'fade',
+      direction: 'none',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'initiating',
+    text: 'Initiating Deposit...',
+    duration: 1000,
+    hapticFeedback: true,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'processing',
+    text: 'Processing Deposit...',
+    duration: 1500,
+    hapticFeedback: true,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'confirming',
+    text: 'Confirming Transaction...',
+    duration: 1800,
+    hapticFeedback: false,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'finalizing',
+    text: 'Finalizing Deposit...',
+    duration: 1200,
+    hapticFeedback: false,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'complete',
+    text: 'Deposit Complete ✓',
+    duration: 800,
+    hapticFeedback: true,
+    style: {
+      animation: 'scale',
+      direction: 'none',
+      easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
+    }
+  }
+];
 
 interface DepositModalProps {
   visible: boolean;
@@ -115,6 +202,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
   tokenImages,
   tokenPrices,
 }) => {
+  const dispatch = useDispatch();
+  const { showToast: showGlobalToast } = useToast();
   const [depositAmount, setDepositAmount] = useState('');
 
   // ✅ NEW: Track precise BN amount for USDC and other tokens
@@ -676,6 +765,9 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const messages = getOperationMessages('deposit');
 
     try {
+      // Suppress global TransactionNotification during deposit flow
+      dispatch(clearNotification());
+      dispatch(suppressTransactionNotifications());
       console.log('🚀 Starting deposit process...');
 
       // Show loading toast
@@ -712,16 +804,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
       if (success === true) {
         console.log('✅ SUCCESS PATH: Showing success immediately');
 
-        // Show success immediately
+        // Close modal and navigate first so toast is not occluded by Modal
         hideToast();
-        safeSetTimeout(() => {
-          if (isMountedRef.current) {
-            console.log('🎉 Displaying success toast immediately');
-            showToast(messages.success, false, false, true);
-          }
-        }, 200);
-
-        // Close modal and navigate
         safeSetTimeout(() => {
           if (isMountedRef.current) {
             console.log('🏠 Closing modal immediately and navigating home');
@@ -736,7 +820,18 @@ const DepositModal: React.FC<DepositModalProps> = ({
               })
             );
           }
-        }, 500);
+        }, 200);
+
+        // Show global success toast after closing modal (do NOT guard on isMounted)
+        setTimeout(() => {
+          console.log('🎉 Displaying GLOBAL success toast');
+          showGlobalToast(messages.success, false, true);
+        }, 400);
+
+        // Re-enable TransactionNotification shortly after showing success toast
+        safeSetTimeout(() => {
+          dispatch(enableTransactionNotifications());
+        }, 1000);
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
         hideToast();
@@ -746,6 +841,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
             showToast(messages.failed, true, false, false);
           }
         }, 200);
+        // Re-enable notifications after showing failure toast
+        safeSetTimeout(() => {
+          dispatch(enableTransactionNotifications());
+        }, 1000);
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Deposit error in modal:', error);
@@ -764,6 +863,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
           showToast(errorMessage, true, false, false);
         }
       }, 200);
+      // Re-enable notifications after error toast
+      safeSetTimeout(() => {
+        dispatch(enableTransactionNotifications());
+      }, 1000);
     }
   };
 
@@ -978,30 +1081,28 @@ const DepositModal: React.FC<DepositModalProps> = ({
                   </Text>
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity
-                  style={[
-                    styles.depositActionButton,
-                    (isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || (!depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance())) && { opacity: 0.7 }
-                  ]}
+                <UnifiedButton
+                  variant={ButtonVariant.MINIMAL}
+                  title={!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
                   onPress={handleDeposit}
                   disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
-                >
-                  {(isProcessingDeposit || toastShowLoading) ? (
-                    <ShimmerText
-                      text={depositStateDescription || 'Processing deposit...'}
-                      isActive={true}
-                      style={styles.depositActionButtonText}
-                    />
-                  ) : isLoadingTokenPrice ? (
-                    <Text style={styles.depositActionButtonText}>Loading Price...</Text>
-                  ) : !isDriftServiceReady ? (
-                    <Text style={styles.depositActionButtonText}>Initializing Service...</Text>
-                  ) : (
-                    <Text style={styles.depositActionButtonText}>
-                      {!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
-                    </Text>
-                  )}
-                </TouchableOpacity>
+                  loading={isProcessingDeposit || toastShowLoading}
+                  loadingTextColor={COLORS.backgroundHomeScreen}
+                  loadingText={isLoadingTokenPrice ? 'Loading Price...' : !isDriftServiceReady ? 'Initializing Service...' : depositStateDescription || 'Processing deposit...'}
+                  useShimmerText={false}
+                  style={styles.depositActionButton}
+                  textStyle={{ color: COLORS.backgroundHomeScreen }}
+                  gradientColors={['#63D4FF', '#63D4FF']}
+                  stateMachine={true}
+                  customStates={depositStates}
+                  animationConfig={{
+                    enableStateMachine: true,
+                    textTransitions: true,
+                    buttonPulse: true,
+                    scaleOnPress: true
+                  }}
+                  hapticFeedback={true}
+                />
               )}
             </View>
           </View>

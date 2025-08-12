@@ -168,6 +168,7 @@ const newDepositModalStyles = StyleSheet.create({
         shadowOpacity: 0.3,
         shadowRadius: 8,
         elevation: 8,
+        color: COLORS.backgroundHomeScreen,
     },
     depositActionButtonText: {
         color: COLORS.background,

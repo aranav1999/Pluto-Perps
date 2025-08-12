@@ -5,6 +5,7 @@ import TYPOGRAPHY from '@/assets/typography';
 const styles = StyleSheet.create({
   container: {
     gap: 12,
+    paddingHorizontal: 16,
   },
   header: {
     alignItems: 'center',
@@ -68,16 +69,18 @@ const styles = StyleSheet.create({
   },
   buttons: {
     marginTop: 16,
-    flexDirection: 'row',
-    gap: 12,
+    width: '100%',
   },
   btn: {
-    flex: 1,
+    width: '100%',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
+    borderColor: COLORS.bgBlue,
+    backgroundColor: COLORS.bgBlue,
+    color: COLORS.white,
   },
   btnCancel: {
     backgroundColor: COLORS.lighterBackground,

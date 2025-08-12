@@ -68,18 +68,45 @@ export const usePerpsPositions = () => {
 
   // ✅ SIMPLIFIED: Remove complex local state - use Redux only
   const [closingPositions, setClosingPositions] = useState<Record<number, boolean>>({});
+  
+  // ✅ NEW: Track if initial fetch has been attempted
+  const [hasAttemptedInitialFetch, setHasAttemptedInitialFetch] = useState(false);
 
-  // ✅ ENHANCED: Fetch positions function with drift service readiness check and source tracking
+  // ✅ ENHANCED: Fetch positions function with improved resilience to timing issues
   const refreshUserPositions = useCallback(async (forceRefresh: boolean = false, source: 'manual' | 'polling' | 'initial' | 'background' = 'background') => {
     if (!walletAddress) {
       console.log('⏭️ No wallet address, skipping position fetch');
       return;
     }
 
-    // ✅ NEW: Only fetch if drift service is ready or if force refresh is requested
+    // ✅ IMPROVED: More resilient drift service readiness check with retry logic
     if (!driftServiceReady && !forceRefresh) {
-      console.log('⏭️ Drift service not ready, skipping position fetch (unless force refresh)');
-      return;
+      console.log(`⏳ Drift service not ready for ${source} fetch, attempting to wait for readiness...`);
+      
+      // ✅ NEW: Wait briefly for drift service to become ready (for timing race conditions)
+      let waitAttempts = 0;
+      const maxWaitAttempts = source === 'initial' ? 10 : 3; // More patience for initial loads
+      
+      while (!driftServiceReady && waitAttempts < maxWaitAttempts) {
+        await new Promise(resolve => setTimeout(resolve, 200)); // Wait 200ms
+        waitAttempts++;
+        
+        // Check if service became ready
+        const currentState = store.getState();
+        const currentDriftReady = currentState.perpsPositions.isDriftServiceReady;
+        
+        if (currentDriftReady) {
+          console.log(`✅ Drift service became ready after ${waitAttempts * 200}ms wait`);
+          break;
+        }
+      }
+      
+      // Final check - if still not ready and not force refresh, skip
+      const finalState = store.getState();
+      if (!finalState.perpsPositions.isDriftServiceReady && !forceRefresh) {
+        console.log(`⏭️ Drift service still not ready after waiting, skipping ${source} fetch`);
+        return;
+      }
     }
 
     console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Source: ${source} - Drift ready: ${driftServiceReady}`);
@@ -273,6 +300,25 @@ export const usePerpsPositions = () => {
   const getPositionByMarketIndex = useCallback((marketIndex: number) => {
     return positions.find((p: Position) => p.marketIndex === marketIndex);
   }, [positions]);
+
+  // ✅ NEW: Auto-initialization effect for consistent behavior across all entry points
+  useEffect(() => {
+    if (walletAddress && !hasAttemptedInitialFetch) {
+      console.log(`🚀 usePerpsPositions: Auto-initializing positions for ${walletAddress.substring(0, 8)}...`);
+      setHasAttemptedInitialFetch(true);
+      
+      // Attempt initial fetch with 'initial' source for better waiting logic
+      refreshUserPositions(false, 'initial').catch((error) => {
+        console.warn('⚠️ Initial positions fetch failed:', error);
+        // Don't throw - let component continue functioning
+      });
+    }
+  }, [walletAddress, hasAttemptedInitialFetch, refreshUserPositions]);
+
+  // ✅ RESET: Reset initial fetch flag when wallet changes
+  useEffect(() => {
+    setHasAttemptedInitialFetch(false);
+  }, [walletAddress]);
 
   // ✅ REMOVED: Complex optimistic position cleanup - handled by Redux
   // ✅ REMOVED: Manual polling cleanup - handled by PositionPollingManager

@@ -1297,20 +1297,40 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     
     // ✅ NEW: Effect to send existing positions when chart becomes fully ready for the first time
     React.useEffect(() => {
+        if (isChartFullyReady()) {
+            const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+            
+            console.log('🔄 TradingViewChart: Chart became ready, checking for positions to send:', {
+                validPositionsCount: validPositions.length,
+                allPositionsCount: allPositions.length,
+                chartWasReady: !!webViewRef.current,
+                symbol
+            });
+            
+            // ✅ IMPROVED: Always send positions when chart becomes ready (even if empty)
+            // This ensures chart is in sync with current position state
+            sendPositionsToChart(validPositions, 'chart_ready_sync');
+        }
+    }, [isChartFullyReady]); // Only depend on chart readiness, not position changes
+    
+    // ✅ NEW: Additional effect to handle late-arriving position data
+    // This handles cases where positions arrive after chart is ready
+    React.useEffect(() => {
         if (isChartFullyReady() && allPositions.length > 0) {
             const validPositions = allPositions.filter((p): p is PositionData => p !== null);
             
             if (validPositions.length > 0) {
-                console.log('🔄 TradingViewChart: Chart became ready with existing positions, sending them:', {
-                    positionsCount: validPositions.length,
-                    chartWasReady: !!webViewRef.current
+                console.log('🔄 TradingViewChart: Late-arriving positions detected, ensuring they are sent to chart:', {
+                    positionsCount: validPositions.length
                 });
                 
-                // Send positions immediately when chart becomes ready
-                sendPositionsToChart(validPositions, 'chart_ready_with_existing_positions');
+                // Small delay to avoid race conditions with the main position sending effect
+                setTimeout(() => {
+                    sendPositionsToChart(validPositions, 'late_arriving_positions');
+                }, 50);
             }
         }
-    }, [isChartFullyReady]); // Only depend on chart readiness, not position changes
+    }, [allPositions.length, isChartFullyReady, sendPositionsToChart]);
     
     // ✅ ENHANCED: Clean up all timeouts and refs on unmount
     useEffect(() => {
@@ -1594,7 +1614,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
           onConfirm={async () => {
             if (!pendingClose || isClosingInProgress) return;
             if (!onPositionClose) {
-              dispatch(showErrorNotification({ message: 'Close action not available' }));
               setConfirmDrawerVisible(false);
               setPendingClose(null);
               return;
@@ -1609,9 +1628,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 if (pendingClose.position) {
                   rollbackPositionRemoval(pendingClose.marketIndex, pendingClose.position);
                 }
-                dispatch(showErrorNotification({ message: result?.message || 'Failed to close position' }));
               } else {
-                dispatch(showSuccessNotification({ message: 'Position closed' }));
                 if (walletAddress) {
                   dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'manual' }));
                 }
@@ -1620,7 +1637,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
               if (pendingClose?.position) {
                 rollbackPositionRemoval(pendingClose.marketIndex, pendingClose.position);
               }
-              dispatch(showErrorNotification({ message: err?.message || 'Failed to close position' }));
             } finally {
               setIsClosingInProgress(false);
               setConfirmDrawerVisible(false);

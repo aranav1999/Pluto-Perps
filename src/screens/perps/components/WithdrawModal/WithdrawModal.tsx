@@ -20,7 +20,8 @@ import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
-import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
+import { clearNotification, enableTransactionNotifications, showErrorNotification, showSuccessNotification, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { 
   usdcToLamports, 
   lamportsToUsdc, 
@@ -30,6 +31,9 @@ import {
   adjustWithdrawalAmount,
   getMaxWithdrawable
 } from '@/shared/utils/precisionMath';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
+import { Easing } from 'react-native';
 
 // ✅ NEW: Dynamic buffer calculation helpers
 const getTokenVolatility = (tokenSymbol: string): number => {
@@ -73,6 +77,76 @@ const calculateDynamicBufferPercent = (
   // Cap the buffer at reasonable bounds (0.1% to 5%)
   return Math.max(0.001, Math.min(bufferPercent, 0.05));
 };
+
+// Custom state machine for withdraw button
+const withdrawStates: ButtonStateConfig[] = [
+  {
+    id: 'idle',
+    text: 'Withdraw',
+    duration: 0,
+    hapticFeedback: false,
+    style: {
+      animation: 'fade',
+      direction: 'none',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'initiating',
+    text: 'Initiating Withdrawal...',
+    duration: 1000,
+    hapticFeedback: true,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'processing',
+    text: 'Processing Withdrawal...',
+    duration: 1500,
+    hapticFeedback: true,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'confirming',
+    text: 'Confirming Transaction...',
+    duration: 1800,
+    hapticFeedback: false,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'finalizing',
+    text: 'Finalizing Withdrawal...',
+    duration: 1200,
+    hapticFeedback: false,
+    style: {
+      animation: 'slide',
+      direction: 'up',
+      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+    }
+  },
+  {
+    id: 'complete',
+    text: 'Withdrawal Complete ✓',
+    duration: 800,
+    hapticFeedback: true,
+    style: {
+      animation: 'scale',
+      direction: 'none',
+      easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
+    }
+  }
+];
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -160,6 +234,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   clearWithdrawState,
 }) => {
   const dispatch = useDispatch();
+  const { showToast: showGlobalToast } = useToast();
   const [withdrawAmount, setWithdrawAmount] = useState('');
   
   // ✅ NEW: Track precise BN amount internally
@@ -496,6 +571,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     console.log('✅ All validations passed, starting withdrawal operation');
     operationInProgressRef.current = true;
+    // Suppress global TransactionNotification during withdraw flow
+    dispatch(clearNotification());
+    dispatch(suppressTransactionNotifications());
     // Mark that we've started a withdrawal to prevent red styling
     hasStartedWithdrawalRef.current = true;
     // Capture the current balance at the moment withdrawal starts
@@ -582,16 +660,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         // Clear the operation in progress flag BEFORE showing success
         operationInProgressRef.current = false;
 
-        // Show success immediately - don't wait for balance refresh
+        // Close modal first so toast is not occluded by Modal
         hideToast();
-        safeSetTimeout(() => {
-          if (isMountedRef.current) {
-            console.log('🎉 Displaying success toast immediately');
-            showToast(messages.success, false, false, true);
-          }
-        }, 200); // Ensure loading state is cleared before showing success
-
-        // Close modal immediately and navigate - no delay
         safeSetTimeout(() => {
           if (isMountedRef.current) {
             console.log('🏠 Closing modal immediately and navigating home');
@@ -606,7 +676,18 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               })
             );
           }
-        }, 500); // Very brief delay just to show success toast, then close immediately
+        }, 200);
+
+        // Show global success toast after closing modal (do NOT guard on isMounted)
+        setTimeout(() => {
+          console.log('🎉 Displaying GLOBAL success toast');
+          showGlobalToast(messages.success, false, true);
+        }, 400);
+
+        // Re-enable TransactionNotification shortly after showing success toast
+        safeSetTimeout(() => {
+          dispatch(enableTransactionNotifications());
+        }, 1000);
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
         // Clear loading toast first, then show error
@@ -617,6 +698,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             showToast(messages.failed, true, false, false);
           }
         }, 200);
+        // Re-enable notifications after showing failure toast
+        safeSetTimeout(() => {
+          dispatch(enableTransactionNotifications());
+        }, 1000);
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Withdraw error in modal:', error);
@@ -650,6 +735,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       operationInProgressRef.current = false;
       // Clean up any remaining timeouts
       timeouts.forEach(clearTimeout);
+      // Ensure notifications are re-enabled after flow ends
+      safeSetTimeout(() => {
+        dispatch(enableTransactionNotifications());
+      }, 1000);
     }
   };
 
@@ -862,25 +951,28 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           <View style={styles.bottomSection}>
             <View style={styles.actionContainer}>
               {isValidAmount && !isLoadingTokenPrice ? (
-                <TouchableOpacity
-                  style={[
-                    styles.depositActionButton,
-                    (isProcessingWithdraw || toastShowLoading) && {
-                      opacity: 0.7,
-                    },
-                  ]}
+                <UnifiedButton
+                  variant={ButtonVariant.MINIMAL}
+                  title="Withdraw"
                   onPress={handleWithdraw}
-                  disabled={isProcessingWithdraw || toastShowLoading}>
-                  {isProcessingWithdraw || toastShowLoading ? (
-                    <ShimmerText
-                      text={withdrawStateDescription || 'Processing withdrawal...'}
-                      isActive={true}
-                      style={[styles.depositActionButtonText, { fontSize: 14 }]}
-                    />
-                  ) : (
-                    <Text style={styles.depositActionButtonText}>Withdraw</Text>
-                  )}
-                </TouchableOpacity>
+                  disabled={isProcessingWithdraw || toastShowLoading}
+                  loading={isProcessingWithdraw || toastShowLoading}
+                  loadingTextColor={COLORS.backgroundHomeScreen}
+                  loadingText={withdrawStateDescription || 'Processing withdrawal...'}
+                  useShimmerText={false}
+                  style={styles.depositActionButton}
+                  textStyle={{ color: COLORS.backgroundHomeScreen }}
+                  gradientColors={['#63D4FF', '#63D4FF']}
+                  stateMachine={true}
+                  customStates={withdrawStates}
+                  animationConfig={{
+                    enableStateMachine: true,
+                    textTransitions: true,
+                    buttonPulse: true,
+                    scaleOnPress: true
+                  }}
+                  hapticFeedback={true}
+                />
               ) : (
                 <TouchableOpacity
                   style={[styles.minimumButton, { opacity: 0.5 }]}

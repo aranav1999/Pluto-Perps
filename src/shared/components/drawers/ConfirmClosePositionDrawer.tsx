@@ -7,6 +7,9 @@ import Icons from '@/assets/svgs';
 import { getTokenImageUrl } from '@/shared/config/tokenMaps';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { selectPositionByMarketIndex } from '@/shared/state/perpsPositions/selectors';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
+import { Easing } from 'react-native';
 
 export type ConfirmClosePositionData = {
   symbol?: string;
@@ -45,6 +48,75 @@ export const ConfirmClosePositionDrawer: React.FC<Props> = ({
   onCancel,
   loading = false,
 }) => {
+  // Custom state machine for close position button
+  const closePositionStates: ButtonStateConfig[] = useMemo(() => [
+    {
+      id: 'idle',
+      text: 'Confirm Close Position',
+      duration: 0,
+      hapticFeedback: false,
+      style: {
+        animation: 'fade',
+        direction: 'none',
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+      }
+    },
+    {
+      id: 'confirming',
+      text: 'Confirming Close...',
+      duration: 1200,
+      hapticFeedback: true,
+      style: {
+        animation: 'slide',
+        direction: 'up',
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+      }
+    },
+    {
+      id: 'processing',
+      text: 'Processing Order...',
+      duration: 1500,
+      hapticFeedback: true,
+      style: {
+        animation: 'slide',
+        direction: 'up',
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+      }
+    },
+    {
+      id: 'executing',
+      text: 'Executing Close...',
+      duration: 1800,
+      hapticFeedback: false,
+      style: {
+        animation: 'slide',
+        direction: 'up',
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+      }
+    },
+    {
+      id: 'finalizing',
+      text: 'Finalizing Position...',
+      duration: 1000,
+      hapticFeedback: false,
+      style: {
+        animation: 'slide',
+        direction: 'up',
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
+      }
+    },
+    {
+      id: 'complete',
+      text: 'Position Closed ✓',
+      duration: 800,
+      hapticFeedback: true,
+      style: {
+        animation: 'scale',
+        direction: 'none',
+        easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
+      }
+    }
+  ], []);
   const walletAddress = useAppSelector(state => state.auth.address);
   const reduxPosition = useAppSelector(state => (
     walletAddress && marketIndex != null
@@ -149,27 +221,26 @@ export const ConfirmClosePositionDrawer: React.FC<Props> = ({
         <Text style={styles.disclaimer}>This will close the full position at market.</Text>
 
         <View style={styles.buttons}>
-          <TouchableOpacity
-            style={[styles.btn, styles.btnCancel]}
-            onPress={onCancel}
-            disabled={loading}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.btnText}>Cancel</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.btn, styles.btnConfirm]}
+          <UnifiedButton
+            variant={ButtonVariant.MINIMAL}
+            title="Confirm Close Position"
             onPress={onConfirm}
             disabled={loading}
-            activeOpacity={0.8}
-          >
-            {loading ? (
-              <ActivityIndicator color={COLORS.white} />
-            ) : (
-              <Text style={styles.btnText}>Confirm</Text>
-            )}
-          </TouchableOpacity>
+            loading={loading}
+            loadingText="Closing Position..."
+            loadingTextColor="#FFFFFF"
+            useShimmerText={false}
+            stateMachine={true}
+            customStates={closePositionStates}
+            animationConfig={{
+              enableStateMachine: true,
+              textTransitions: true,
+              buttonPulse: true,
+              scaleOnPress: true
+            }}
+            hapticFeedback={true}
+            style={styles.btn}
+          />
         </View>
       </View>
     </BaseDrawer>

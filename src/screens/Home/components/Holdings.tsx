@@ -21,6 +21,8 @@ import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
 import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
 
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -200,6 +202,18 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // This prevents any interference with the global modal state
 
   // ✅ REMOVED: PnL modal handlers - now fully managed by GlobalPnLModalManager
+
+  // ✅ NEW: Auto-initialization effect for perps data when perps tab is viewed
+  // This ensures consistent behavior whether user navigates directly to PerpsScreen or via Holdings
+  useEffect(() => {
+    if (activeTab === 'perps' && walletAddress) {
+      console.log('🚀 Holdings: Perps tab activated, ensuring comprehensive data refresh');
+      refreshAllData().catch((error) => {
+        console.warn('⚠️ Holdings: Comprehensive data refresh failed:', error);
+        // Don't throw - let component continue functioning
+      });
+    }
+  }, [activeTab, walletAddress, refreshAllData]);
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
@@ -1260,24 +1274,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             Deposit funds into perps account to start trading
           </Text>
         )}
-        <TouchableOpacity 
-          style={[
-            styles.makeTradeButton, 
-            driftAvailableCollateral === 0 && { marginTop: 8 }
-          ]} 
+        <UnifiedButton
+          variant={ButtonVariant.PRIMARY}
+          title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
           onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
-        >
-          <LinearGradient
-            colors={['#3E63DD', '#00A3FF']}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={styles.makeTradeButtonGradient}
-          >
-            <Text style={styles.makeTradeButtonText}>
-              {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
-            </Text>
-          </LinearGradient>
-        </TouchableOpacity>
+          style={[
+            driftAvailableCollateral === 0 && { marginTop: 8 }
+          ]}
+          hapticFeedback={true}
+        />
       </View>
     );
   }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade, driftAvailableCollateral, onDriftDeposit]);
@@ -1313,36 +1318,27 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   <Text style={styles.solBalanceLabel}>Your SOL balance: </Text>
                   <Text style={styles.solBalanceValue}>{solBalance.toFixed(3)} SOL</Text>
                 </View>
-                <TouchableOpacity 
-                  style={[
-                    styles.makeTradeButton,
-                    { opacity: (accountCreationState.isCreating || solBalance < 0.04) ? 0.5 : 1 }
-                  ]} 
+                <UnifiedButton
+                  variant={ButtonVariant.FINANCIAL}
+                  title={currentButtonText}
                   onPress={handleCreateAccountDirectly}
                   disabled={accountCreationState.isCreating || solBalance < 0.04}
-                >
-                  <LinearGradient
-                    colors={[COLORS.brandPrimary, COLORS.brandBlue]}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    style={[
-                      styles.makeTradeButtonGradient,
-                      { opacity: (accountCreationState.isCreating || solBalance < 0.04) ? 0.4 : 1 }
-                    ]}
-                  >
-                    <Animated.Text 
-                      style={[
-                        styles.makeTradeButtonText,
-                        {
-                          opacity: buttonTextOpacity,
-                          transform: [{ translateY: buttonTextTranslateY }]
-                        }
-                      ]}
-                    >
-                      {currentButtonText}
-                    </Animated.Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+                  loading={accountCreationState.isCreating}
+                  stateMachine={true}
+                  animationConfig={{
+                    enableStateMachine: true,
+                    textTransitions: true,
+                    buttonPulse: true,
+                    scaleOnPress: true
+                  }}
+                  customStates={[
+                    { id: 'checking', text: 'Checking Requirements...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
+                    { id: 'preparing', text: 'Preparing Account...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
+                    { id: 'creating', text: 'Creating Account...', duration: 1800, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
+                    { id: 'finalizing', text: 'Finalizing Setup...', duration: 1200, hapticFeedback: false, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }}
+                  ]}
+                  hapticFeedback={true}
+                />
               </BlurView>
             </View>
           ) : hasDriftUserAccount ? (
@@ -1442,24 +1438,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                           Deposit funds into perps account to start trading
                         </Text>
                       )}
-                      <TouchableOpacity 
-                        style={[
-                          styles.makeTradeButton, 
-                          driftAvailableCollateral === 0 && { marginTop: 8 }
-                        ]} 
+                      <UnifiedButton
+                        variant={ButtonVariant.PRIMARY}
+                        title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
                         onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
-                      >
-                        <LinearGradient
-                          colors={[COLORS.brandPrimary, COLORS.brandBlue]}
-                          start={{ x: 0, y: 0.5 }}
-                          end={{ x: 1, y: 0.5 }}
-                          style={styles.makeTradeButtonGradient}
-                        >
-                          <Text style={styles.makeTradeButtonText}>
-                            {driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
-                          </Text>
-                        </LinearGradient>
-                      </TouchableOpacity>
+                        style={[
+                          driftAvailableCollateral === 0 && { marginTop: 8 }
+                        ]}
+                        hapticFeedback={true}
+                      />
                     </BlurView>
                   </View>
                 )}

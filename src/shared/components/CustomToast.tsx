@@ -15,6 +15,7 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
+import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 
 interface CustomToastProps {
   isVisible: boolean;
@@ -264,7 +265,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    zIndex: 9999,
+    // Ensure toast is always above tab bar, drawers, and other overlays
+    zIndex: Z_INDEX_LAYERS.TAB_BAR_MAX + 1,
   },
   touchableContainer: {
     flex: 1,

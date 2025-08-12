@@ -91,8 +91,9 @@ export const fetchUserPositions = createAsyncThunk(
       const state = getState() as RootState;
       const positionsState = state.perpsPositions;
       
-      // Check cache unless force refresh
-      if (!forceRefresh && positionsState.lastFetched[walletAddress]) {
+      // Check cache unless force refresh or critical source
+      const isCriticalSource = source === 'drift_ready' || source === 'initial';
+      if (!forceRefresh && !isCriticalSource && positionsState.lastFetched[walletAddress]) {
         if (isCacheValid(positionsState.lastFetched[walletAddress])) {
           console.log('✅ Using cached positions data (cache is still valid)');
           return {
@@ -106,6 +107,8 @@ export const fetchUserPositions = createAsyncThunk(
         }
       } else if (forceRefresh) {
         console.log('🔄 Force refresh requested, bypassing cache');
+      } else if (isCriticalSource) {
+        console.log(`🔄 Critical source (${source}) - bypassing cache for fresh data`);
       } else {
         console.log('🔄 No cache found, fetching fresh data');
       }
