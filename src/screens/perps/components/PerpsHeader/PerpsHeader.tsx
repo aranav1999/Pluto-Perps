@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
 import TokenImage from '@/shared/components/TokenImage';
+import Icons from '@/assets/svgs';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
 
@@ -72,7 +73,7 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
         <Text style={styles.headerTitle}>{selectedMarket.ticker_id}</Text>
         {/* Dropdown arrow to indicate it's clickable */}
         <View style={styles.dropdownArrow}>
-          <Text style={styles.dropdownArrowText}>▼</Text>
+          <Icons.ArrowDownIcon width={15} height={15} color={COLORS.white} />
         </View>
       </TouchableOpacity>
     );
