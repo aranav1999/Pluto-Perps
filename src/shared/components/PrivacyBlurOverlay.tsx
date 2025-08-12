@@ -129,7 +129,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 
     // Set overlay to visible immediately
     overlayOpacity.setValue(1);
-    blurIntensity.setValue(60); // High blur intensity - let the blur effect do the privacy work, not dark overlays
+    blurIntensity.setValue(20); // High blur intensity - let the blur effect do the privacy work, not dark overlays
 
     console.log('[PrivacyBlurOverlay] Overlay shown immediately for privacy protection');
   };
@@ -193,7 +193,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
           <Animated.View style={styles.blurContainer}>
             <AnimatedBlurView
               animatedIntensity={blurIntensity}
-              tint="dark"
+              tint="default"
               style={styles.blurView}
             />
           </Animated.View>
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
     left: 24,
     right: 24,
     bottom: screenHeight * 0.25,
-    backgroundColor: 'rgba(12, 16, 26, 0.95)',
+    backgroundColor: 'rgba(12, 16, 26, 0.75)',
     borderRadius: 16,
     paddingVertical: 20,
     paddingHorizontal: 16,
