@@ -4,7 +4,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Image,
   Animated,
   Dimensions,
   PanResponder,
@@ -16,7 +15,6 @@ import TokenImage from '@/shared/components/TokenImage';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import LottieView from 'lottie-react-native';
-import QRCodeStyled from 'react-native-qrcode-styled';
 import { captureRef } from 'react-native-view-shot';
 import Share from 'react-native-share';
 import Icons from '@/assets/svgs';
@@ -300,7 +298,9 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
           {...panResponder.panHandlers}
         >
           <ImageBackground
-            source={require('@/assets/images/PnL_Card_bg.png')}
+            source={isPositivePnL
+              ? require('@/assets/images/pnl-card-long.png')
+              : require('@/assets/images/pnl-card-short.png')}
             style={[styles.card, isCapturing && styles.cardCapture]}
             imageStyle={isCapturing ? styles.cardBackgroundImageCapture : styles.cardBackgroundImage}
           >
@@ -351,7 +351,7 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
             </View>
 
             {/* Main PnL display */}
-            <View style={styles.pnlContainer}>
+            <View style={[styles.pnlContainer]}>
               <View style={styles.pnlRow}>
                 <Text
                   style={[
@@ -361,56 +361,24 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
                     }
                   ]}
                 >
-                  {isPositivePnL ? '+' : ''}${Math.abs(position.pnlValue || 0).toFixed(2)}
+                  {position.pnlValue > 0 ? '+' : position.pnlValue < 0 ? '-' : ''}${Math.abs(position.pnlValue || 0).toFixed(2)}
                 </Text>
               </View>
             </View>
 
             {/* Price details */}
             <View style={styles.priceDetails}>
-              <View style={styles.priceColumn}>
+              <View style={[styles.priceColumn, { alignItems: 'center', marginHorizontal: 8 }]}>
                 <Text style={styles.priceLabel}>Entry Price</Text>
                 <Text style={styles.priceValue}>${position.entryPrice.toFixed(2)}</Text>
               </View>
-              <View style={styles.priceColumn}>
+              <View style={[styles.priceColumn, { alignItems: 'center', marginHorizontal: 8 }]}>
                 <Text style={styles.priceLabel}>Exit Price</Text>
                 <Text style={styles.priceValue}>${position.currentPrice.toFixed(2)}</Text>
               </View>
             </View>
 
-            {/* Footer branding */}
-            <View style={styles.footer}>
-              <View style={styles.brandContainer}>
-                <Image
-                  source={require('@/assets/images/PlutoLogo.png')}
-                  style={styles.logoImage}
-                  resizeMode="contain"
-                />
-                <View style={styles.brandTextContainer}>
-                  <Text style={styles.brandTitle}>Pluto</Text>
-                  <Text style={styles.brandSubtitle}>plutomobile.app</Text>
-                </View>
-              </View>
-
-              {/* QR Code */}
-              <View style={styles.qrContainer}>
-                <View style={styles.qrCode}>
-                  <QRCodeStyled
-                    data="https://plutomobile.app/"
-                    style={{
-                      width: 44,
-                      height: 44,
-                      backgroundColor: '#FFFFFF', // Always keep white background for readability
-                      padding: 1
-                    }}
-                    pieceSize={1.8}
-                    pieceBorderRadius={0.3}
-                    isPiecesGlued
-                    color={'#000000'}
-                  />
-                </View>
-              </View>
-            </View>
+            {/* Footer removed: background already includes branding and QR */}
 
             {/* Swipe indicator - hide during capture */}
             {!isCapturing && (

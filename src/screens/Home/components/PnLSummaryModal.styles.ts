@@ -51,7 +51,7 @@ export const styles = StyleSheet.create({
     paddingBottom: 30,
     borderRadius: 20,
     position: 'relative',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
   },
   cardCapture: {
     borderRadius: 0, // Square corners for capture
@@ -90,7 +90,7 @@ export const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'flex-start',
-    marginBottom: 10,
+    marginBottom: 4,
   },
   tokenContainer: {
     flexDirection: 'row',
@@ -132,13 +132,14 @@ export const styles = StyleSheet.create({
   },
   pnlContainer: {
     alignItems: 'flex-start',
-    marginBottom: 15,
-    marginTop: 5,
+    marginBottom: 6,
+    marginTop: 0,
   },
   pnlRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 8,
+    marginLeft: 4,
   },
   pnlPercentage: {
     fontSize: 48,
@@ -152,7 +153,7 @@ export const styles = StyleSheet.create({
   pnlValue: {
     fontSize: 48,
     fontWeight: '700',
-    letterSpacing: -2,
+    letterSpacing: -1.5,
     textAlign: 'left',
     textShadowColor: 'rgba(0, 0, 0, 0.2)',
     textShadowOffset: {width: 0, height: 2},
@@ -160,24 +161,29 @@ export const styles = StyleSheet.create({
   },
   priceDetails: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-    paddingHorizontal: 5,
+    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
+    marginTop: 2,
+    marginLeft: -4,
+    marginBottom: 0,
+    paddingHorizontal: 0,
   },
   priceColumn: {
-    flex: 1,
+    flexGrow: 0,
+    alignItems: 'flex-start',
+    marginRight: 26,
   },
   priceLabel: {
     color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '500',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   priceValue: {
     color: 'white',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   footer: {
     flexDirection: 'row',
