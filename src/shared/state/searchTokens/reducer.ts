@@ -270,6 +270,32 @@ const searchTokensSlice = createSlice({
       }
     },
     
+    // Merge per-token updates (from token details WS) into trending tokens
+    mergeTokenDetailsFromWebSocket: (
+      state,
+      action: PayloadAction<{ address: string; liquidity?: number; marketcap?: number; price?: number }>
+    ) => {
+      const { address, liquidity, marketcap, price } = action.payload;
+      const updateArray = (arr: (TrendingToken | TokenInfo)[]) =>
+        arr.map((token) => {
+          // Only update items that have an address and match
+          // Works for both TrendingToken and TokenInfo where applicable
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          if (token && 'address' in token && token.address === address) {
+            const updated: any = { ...token };
+            if (typeof liquidity === 'number') updated.liquidity = liquidity;
+            if (typeof marketcap === 'number') updated.marketcap = marketcap;
+            if (typeof price === 'number') updated.price = price;
+            return updated;
+          }
+          return token;
+        });
+
+      state.trendingTokens = updateArray(state.trendingTokens) as TrendingToken[];
+      state.filteredTokens = updateArray(state.filteredTokens);
+    },
+    
     clearWebSocketState: (state) => {
       state.webSocketStatus = 'disconnected';
       state.isUsingWebSocket = false;
@@ -354,6 +380,7 @@ export const {
   setWebSocketStatus,
   setIsUsingWebSocket,
   updateTrendingTokensFromWebSocket,
+  mergeTokenDetailsFromWebSocket,
   clearWebSocketState
 } = searchTokensSlice.actions;
 export default searchTokensSlice.reducer; 
