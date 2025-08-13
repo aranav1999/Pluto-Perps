@@ -1,12 +1,14 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from './useReduxHooks';
 import { trendingTokensWebSocketService } from '@/shared/services/trendingTokensWebSocketService';
+import { tokenDetailsWebSocketService } from '@/shared/services/tokenDetailsWebSocketService';
 import { 
   updateTrendingTokensFromWebSocket, 
   setWebSocketStatus, 
   setIsUsingWebSocket,
   fetchTrendingTokens 
-} from '@/shared/state/searchTokens/reducer';
+  } from '@/shared/state/searchTokens/reducer';
+import { mergeTokenDetailsFromWebSocket } from '@/shared/state/searchTokens/reducer';
 import { TrendingToken } from '@/shared/state/searchTokens/reducer';
 
 export interface UseTrendingTokensWebSocketOptions {
@@ -54,6 +56,14 @@ export const useTrendingTokensWebSocket = ({
     
     console.log('🔄 Updating trending tokens from WebSocket:', tokens.length, 'tokens');
     dispatch(updateTrendingTokensFromWebSocket(tokens));
+
+    // Subscribe token details WS to these addresses for live liquidity/mcap/price
+    const addresses = tokens.map(t => t.address).filter(Boolean);
+    if (addresses.length > 0) {
+      // Ensure details WS is connected
+      tokenDetailsWebSocketService.connect();
+      addresses.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
+    }
   }, [dispatch]);
 
   /**
@@ -191,6 +201,22 @@ export const useTrendingTokensWebSocket = ({
     // Set up event listeners
     trendingTokensWebSocketService.addEventListener('trending_update', handleTrendingUpdate);
     trendingTokensWebSocketService.addEventListener('connection', handleConnectionStatusChange);
+
+    // Listen for per-token detail updates to merge liquidity/mcap/price
+    const tokenUpdateListener = (data: any) => {
+      // data includes address and full token details per tokenDetailsWebSocketService
+      const address = data?.address;
+      if (!address) return;
+      dispatch(
+        mergeTokenDetailsFromWebSocket({
+          address,
+          liquidity: typeof data.liquidity === 'number' ? data.liquidity : undefined,
+          marketcap: typeof data.mcap === 'number' ? data.mcap : undefined,
+          price: typeof data.usdPrice === 'number' ? data.usdPrice : undefined,
+        })
+      );
+    };
+    tokenDetailsWebSocketService.addEventListener('token_update', tokenUpdateListener);
     
     // Auto-connect if enabled
     if (autoConnect) {
@@ -205,6 +231,7 @@ export const useTrendingTokensWebSocket = ({
       // Remove event listeners
       trendingTokensWebSocketService.removeEventListener('trending_update', handleTrendingUpdate);
       trendingTokensWebSocketService.removeEventListener('connection', handleConnectionStatusChange);
+      tokenDetailsWebSocketService.removeEventListener('token_update', tokenUpdateListener);
       
       // Clear timers
       if (fallbackTimerRef.current) {
@@ -216,6 +243,7 @@ export const useTrendingTokensWebSocket = ({
       
       // Disconnect WebSocket
       disconnectWebSocket();
+      tokenDetailsWebSocketService.disconnect();
     };
   }, [autoConnect, connectWebSocket, disconnectWebSocket, handleTrendingUpdate, handleConnectionStatusChange]);
 

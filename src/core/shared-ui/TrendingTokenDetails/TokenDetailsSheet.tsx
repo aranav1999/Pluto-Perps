@@ -159,6 +159,91 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
     );
 });
 
+// Header with image fade-in, memoized to prevent image flicker on re-renders
+const TokenHeader: React.FC<{
+    token: { name: string; symbol: string; logoURI?: string };
+    metadata: any;
+    swapButtonScale: Animated.Value;
+    onSwapPress: () => void;
+}> = React.memo(({ token, metadata, swapButtonScale, onSwapPress }) => {
+    const { t } = useTranslation();
+    const imageOpacity = useRef(new Animated.Value(0)).current;
+    const hasLoadedRef = useRef(false);
+
+    const getValidImageUri = (uri?: string) => {
+        if (!uri) return undefined as unknown as string;
+        if (uri.startsWith('http://')) return uri.replace('http://', 'https://');
+        return uri;
+    };
+
+    useEffect(() => {
+        // Keep image visible across re-renders once loaded
+        if (hasLoadedRef.current) {
+            imageOpacity.setValue(1);
+        }
+    });
+
+    const handleImageLoad = () => {
+        if (!hasLoadedRef.current) {
+            hasLoadedRef.current = true;
+            Animated.timing(imageOpacity, {
+                toValue: 1,
+                duration: 250,
+                useNativeDriver: true,
+            }).start();
+        }
+    };
+
+    return (
+        <View style={styles.header}>
+            <View style={styles.tokenImageContainer}>
+                {/* Skeleton placeholder under the image */}
+                <View style={{
+                    position: 'absolute',
+                    width: styles.tokenLogo.width,
+                    height: styles.tokenLogo.height,
+                    borderRadius: (styles.tokenLogo as any).borderRadius,
+                    backgroundColor: 'rgba(255,255,255,0.06)'
+                }} />
+                <Animated.Image
+                    source={{
+                        uri: getValidImageUri(token.logoURI),
+                        ...(Platform.OS === 'android' && {
+                            cache: 'force-cache',
+                            headers: { 'User-Agent': 'PlutoMobile' },
+                        }),
+                    }}
+                    style={[styles.tokenLogo, { opacity: imageOpacity }]}
+                    onLoad={handleImageLoad}
+                    defaultSource={require('@/assets/images/SENDlogo.png')}
+                    {...(Platform.OS === 'android' && { fadeDuration: 0, progressiveRenderingEnabled: true })}
+                />
+                <View style={styles.tokenBadge}>
+                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
+                        {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
+                    </Text>
+                </View>
+            </View>
+            <View style={styles.tokenInfo}>
+                <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
+                <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+            </View>
+            <TouchableOpacity
+                style={[
+                    styles.swapButton,
+                    {
+                        transform: [{ scale: swapButtonScale }],
+                    }
+                ]}
+                onPress={onSwapPress}
+                activeOpacity={0.9}
+            >
+                <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
+            </TouchableOpacity>
+        </View>
+    );
+});
+
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
     onClose,
@@ -539,39 +624,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     };
 
-    // Custom header component for TokenDetailsSheet
-    const TokenHeader = () => (
-        <View style={styles.header}>
-            <View style={styles.tokenImageContainer}>
-                <Image
-                    source={{ uri: token.logoURI }}
-                    style={styles.tokenLogo}
-                    defaultSource={require('@/assets/images/SENDlogo.png')}
-                />
-                <View style={styles.tokenBadge}>
-                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
-                        {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
-                    </Text>
-                </View>
-            </View>
-            <View style={styles.tokenInfo}>
-                <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
-                <Text style={styles.tokenSymbol}>{token.symbol}</Text>
-            </View>
-            <TouchableOpacity
-                style={[
-                    styles.swapButton,
-                    {
-                        transform: [{ scale: swapButtonScale }],
-                    }
-                ]}
-                onPress={handleSwapPress}
-                activeOpacity={0.9}
-            >
-                <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
-            </TouchableOpacity>
-        </View>
-    );
+    // Custom header component for TokenDetailsSheet (memoized)
 
     return (
         <BaseDrawer
@@ -590,7 +643,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 scrollEnabled={!isGraphInteracting}
             >
                 {/* Token Header */}
-                <TokenHeader />
+                <TokenHeader
+                    token={token}
+                    metadata={metadata}
+                    swapButtonScale={swapButtonScale}
+                    onSwapPress={handleSwapPress}
+                />
 
                 {/* Price Information */}
                 <View style={styles.priceContainer}>
