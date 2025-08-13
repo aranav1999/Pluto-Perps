@@ -169,7 +169,7 @@ class UnifiedDriftManager {
           store.dispatch(fetchUserPositions({ 
             walletAddress: currentWalletAddress, 
             forceRefresh: false, // Use cache if available, but allow fetch if cache is stale
-            source: 'drift_ready' 
+            source: 'initial' 
           }));
         }, 100); // Small delay to ensure state updates are complete
       }

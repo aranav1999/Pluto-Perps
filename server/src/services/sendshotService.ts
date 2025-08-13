@@ -17,6 +17,7 @@ export interface SendshotLaunchParams {
   telegram?: string;
   website?: string;
   platform?: 'pumpfun' | 'meteora';
+  cluster?: string; // e.g., 'mainnet', 'devnet' (optional)
 }
 
 export interface SendshotLaunchResponse {
@@ -109,6 +110,8 @@ export class SendshotService {
           telegram: params.telegram || '',
           website: params.website || '',
           platform: params.platform || 'pumpfun',
+          referral: 'pluto',
+          cluster: params.cluster,
         },
         {
           headers: this.getHeaders(),
@@ -164,6 +167,8 @@ export class SendshotService {
           telegram: params.telegram || '',
           website: params.website || '',
           platform: params.platform || 'pumpfun',
+          referral: 'pluto',
+          cluster: params.cluster,
         },
         {
           headers: this.getHeaders(),

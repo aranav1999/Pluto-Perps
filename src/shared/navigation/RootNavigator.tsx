@@ -21,6 +21,7 @@ import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeSc
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 import { StopLossScreen } from '@/screens/perps';
+import LaunchedTokensScreen from '@/modules/sendshot/screens/LaunchedTokensScreen';
 
 export type RootStackParamList = {
   IntroScreen: undefined;
@@ -255,6 +256,14 @@ export default function RootNavigator() {
           <Stack.Screen name="ReferralScreen" component={ReferralScreen} />
           <Stack.Screen name="WalletCustomizeScreen" component={WalletCustomizeScreen} />
           <Stack.Screen name="StopLossScreen" component={StopLossScreen} />
+          <Stack.Screen
+            name="LaunchedTokens"
+            component={LaunchedTokensScreen}
+            options={{
+              ...TransitionPresets.SlideFromRightIOS,
+              gestureEnabled: true,
+            }}
+          />
           <Stack.Screen
             name="SettingsScreen"
             component={SettingsScreen}

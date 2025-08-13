@@ -1,5 +1,3 @@
-// src/modules/sendshot/hooks/useSendshot.ts
-
 import { useCallback } from 'react';
 import { Alert } from 'react-native';
 import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
@@ -387,13 +385,43 @@ export function useSendshot() {
 
         const result = await launchTokenViaSendshotFrontendSigned(launchParams);
         console.log('[useSendshot.launchTokenFrontendSigned] Result:', result);
+        
+
 
         const endTime = Date.now();
         const duration = endTime - startTime;
 
         if (result.success && result.data) {
-          // Track successful launch
-          analytics.trackEvent('sendshot_launch_frontend_signed_success', {
+
+          const tx = VersionedTransaction.deserialize(Buffer.from(result.data.unsignedTransaction || '', 'base64'));
+          const signedTransaction = await signTransaction(tx);
+
+          const signedBase64 = Buffer.from(signedTransaction.serialize()).toString('base64');
+          const submit = await submitSignedTransaction(signedBase64, result.data.mintAddress);
+
+          if (submit.success) {
+
+            // Track successful launch
+            analytics.trackEvent('sendshot_launch_frontend_signed_success', {
+              token_name: tokenName,
+              token_symbol: tokenSymbol,
+              mint_address: result.data.mintAddress,
+              transaction_id: result.data.transactionId,
+              duration_ms: duration,
+              platform: platform,
+              wallet_provider: getWalletProvider(),
+              user_wallet: address,
+            });
+
+            onStatusUpdate?.(`Token launched successfully! Mint: ${result.data.mintAddress}`);
+            return {
+              success: true,
+              mintAddress: result.data.mintAddress,
+              transactionId: result.data.transactionId,
+            };
+          } else {
+            // Track failed launch
+          analytics.trackEvent('sendshot_launch_frontend_signed_error', {
             token_name: tokenName,
             token_symbol: tokenSymbol,
             mint_address: result.data.mintAddress,
@@ -404,12 +432,13 @@ export function useSendshot() {
             user_wallet: address,
           });
 
-          onStatusUpdate?.(`Token launched successfully! Mint: ${result.data.mintAddress}`);
+          onStatusUpdate?.(`Launch failed: ${result.error}`);
           return {
             success: true,
-            mintAddress: result.data.mintAddress,
-            transactionId: result.data.transactionId,
-          };
+              mintAddress: result.data.mintAddress,
+              transactionId: result.data.transactionId,
+            };
+          }
         } else {
           // Track failed launch
           analytics.trackEvent('sendshot_launch_frontend_signed_error', {

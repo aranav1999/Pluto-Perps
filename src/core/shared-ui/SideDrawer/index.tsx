@@ -238,10 +238,12 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     });
   };
 
-  // Token options drawer handlers
+  // Launch Token: navigate directly to LaunchedTokens for smooth UX (like Settings)
   const handleOpenTokenOptionsDrawer = () => {
-    setShowTokenOptionsDrawer(true);
-    animateTokenOptionsDrawerOpen();
+    // @ts-ignore - generic navigation
+    navigation.navigate('LaunchedTokens');
+    // Close the side drawer in parallel
+    animateDrawerClose(() => onClose());
   };
 
   const handleCloseTokenOptionsDrawer = () => {

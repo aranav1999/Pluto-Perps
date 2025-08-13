@@ -29,7 +29,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({
         onPress={onOpenTokenOptionsDrawer}
         activeOpacity={0.7}>
         <View style={styles.menuLeft}>
-          <Icons.RocketIcon width={24} height={24} color={COLORS.brandBlue} />
+          <Icons.RocketIcon width={24} height={24} />
           <Text style={styles.menuText}>{t('sideDrawer.launchToken')}</Text>
         </View>
       </TouchableOpacity>

@@ -26,7 +26,7 @@ import copyIcon from './CopyIcon'
 import ClipboardAlt from './Clipboard-alt.svg'
 import walletIcon from './wallet.svg'
 import searchIcon from './explore.svg'
-import RocketIcon from './launch.svg';
+import RocketIcon from './RocketIcon';
 import RocketIconSelected from './rocket-selected.svg';
 import SwapNavIcon from './swap-nav-icon.svg';
 import SwapNavIconSelected from './swap-nav-icon-selected.svg';
@@ -76,6 +76,14 @@ import TranslateIcon from './translate.svg';
 import ShieldIcon from './Shield.svg';
 import TermsNewIcon from './terms.svg';
 import LogoutCircleIcon from './logout.svg';
+import ClaimDiamond from './claim-diamond.svg';
+import SendshotDogPlaceholder from './SendshotDogPlaceholder';
+import SendshotEditBadge from './SendshotEditBadge';
+import SendshotBrandBadge from './SendshotBrandBadge';
+import GlobeBadge from '../../../pluto-notification-dashboard/public/globe.svg';
+import SendshotGlobeBlue from './SendshotGlobeBlue';
+import FlywheelTechIcon from './FlywheelTechIcon';
+import CreatorFeeIcon from './CreatorFeeIcon';
 
 export default {
   Google,
@@ -155,4 +163,12 @@ export default {
   ShieldIcon,
   TermsNewIcon,
   LogoutCircleIcon,
+  ClaimDiamond,
+  SendshotDogPlaceholder,
+  SendshotEditBadge,
+  SendshotBrandBadge,
+  GlobeBadge,
+  SendshotGlobeBlue,
+  FlywheelTechIcon,
+  CreatorFeeIcon,
 };

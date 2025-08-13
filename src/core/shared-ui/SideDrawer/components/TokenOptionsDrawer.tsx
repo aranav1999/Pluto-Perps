@@ -74,7 +74,8 @@ const TokenOptionsDrawer: React.FC<TokenOptionsDrawerProps> = ({
               style={styles.tokenOption}
               onPress={() => {
                 console.log('Launch token option pressed');
-                onLaunchViaPumpFun?.();
+                // For consistency with new behavior, go to My Tokens (LaunchedTokens)
+                onViewMyTokens?.();
               }}
               activeOpacity={0.6}>
               <View style={styles.tokenOptionLeft}>

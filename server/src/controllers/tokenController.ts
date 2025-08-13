@@ -1,13 +1,26 @@
 import { Request, Response } from 'express';
 import * as TokenModel from '../db/models/token';
 
+// TODO: Import Redis client when caching is implemented
+// import redisClient from '../utils/redis';
+
 export async function getAllTokens(req: Request, res: Response) {
   try {
-    const tokens = await TokenModel.getAllTokens();
+    // Get launched tokens in the API specification format
+    const tokens = await TokenModel.getLaunchedTokens();
+    
+    // TODO: Add Redis caching here
+    // const cacheKey = 'launched_tokens';
+    // const cachedTokens = await redisClient.get(cacheKey);
+    // if (cachedTokens) {
+    //   return res.status(200).json(JSON.parse(cachedTokens));
+    // }
+    // await redisClient.setex(cacheKey, 300, JSON.stringify(tokens)); // Cache for 5 minutes
+    
     return res.status(200).json({ success: true, tokens });
   } catch (error) {
     console.error('Error in getAllTokens:', error);
-    return res.status(500).json({ success: false, error: 'Failed to fetch tokens' });
+    return res.status(500).json({ success: false, error: 'Internal server error' });
   }
 }
 

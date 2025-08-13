@@ -2,7 +2,7 @@
 
 import { Request, Response } from 'express';
 import { SendshotService, SendshotLaunchParams } from '../services/sendshotService';
-import { PinataSDK } from 'pinata';
+// Removed PinataSDK import - now using sendshot.ag API
 
 export interface TokenLaunchRequest {
   userPublicKey: string;
@@ -15,6 +15,7 @@ export interface TokenLaunchRequest {
   telegram?: string;
   website?: string;
   platform?: 'pumpfun' | 'meteora';
+  cluster?: string; // e.g., 'mainnet', 'devnet'
 }
 
 export interface ClaimFeesRequest {
@@ -50,6 +51,7 @@ export async function launchTokenController(
       telegram,
       website,
       platform,
+      cluster,
     }: TokenLaunchRequest = req.body;
 
     console.log('[SendshotController] Token launch request:', {
@@ -92,6 +94,7 @@ export async function launchTokenController(
       telegram: telegram,
       website: website,
       platform: platform || 'pumpfun',
+      cluster,
     };
 
     // Launch token via Sendshot
@@ -134,6 +137,7 @@ export async function launchTokenFrontendSignedController(
       telegram,
       website,
       platform,
+      cluster,
     }: TokenLaunchRequest = req.body;
 
     console.log('[SendshotController] Token launch (frontend signed) request:', {
@@ -176,6 +180,7 @@ export async function launchTokenFrontendSignedController(
       telegram: telegram,
       website: website,
       platform: platform || 'pumpfun',
+      cluster,
     };
 
     // Launch token via Sendshot (frontend signed)
@@ -317,30 +322,41 @@ export async function getPresignedPinataUrlController(
   res: Response,
 ): Promise<void> {
   try {
-
-    console.log({
-      pinataJwt: process.env.PINATA_JWT_KEY,
-      pinataGateway: process.env.PINATA_GATEWAY,
-    })
-
-    const pinata = new PinataSDK({
-      pinataJwt: process.env.PINATA_JWT_KEY,
-      pinataGateway: process.env.PINATA_GATEWAY,
+    // Use sendshot.ag API to get presigned URL
+    console.log("Sendshot API key:", process.env.SENDSHOT_API_KEY);
+    const response = await fetch('https://api.sendshot.ag/image/get-signed-url', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': process.env.SENDSHOT_API_KEY || 'FF5AFEBE-C665-4EC4-B78F-CDA2D1ADC70F',
+      },
     });
+    console.log("response:", response);
+    
+    
 
-    const presigned = await pinata.upload.public.createSignedURL({
-      expires: 60
-    })
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
 
-    res.status(200).json({
-      success: true,
-      data: presigned,
-    });
-  } catch (error: any) {
-    console.error('[SendshotController] Get presigned Pinata URL failed:', error);
+    const data = await response.json();
+    
+
+    if (!data.url) {
+      throw new Error('No URL received from sendshot.ag API');
+    }
+
+      res.status(200).json({
+        success: true,
+        data: {
+          url: data.url
+        },
+      });
+    } catch (error: any) {
+    console.error('[SendshotController] Get presigned URL failed:', error);
     res.status(500).json({
       success: false,
-      error: error.message || 'Failed to get presigned Pinata URL',
+      error: error.message || 'Failed to get presigned URL',
     });
   }
 }

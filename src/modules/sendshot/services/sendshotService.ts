@@ -15,6 +15,7 @@ export interface SendshotLaunchParams {
   telegram?: string;
   website?: string;
   platform?: 'pumpfun' | 'meteora';
+  cluster?: string; // e.g., 'mainnet', 'devnet'
   onStatusUpdate?: (status: string) => void;
 }
 
@@ -80,6 +81,7 @@ export async function launchTokenViaSendshot(
     telegram,
     website,
     platform,
+    cluster,
     onStatusUpdate,
   } = params;
 
@@ -108,6 +110,8 @@ export async function launchTokenViaSendshot(
       telegram: telegram || '',
       website: website || '',
       platform: platform || 'pumpfun',
+      referral: 'pluto',
+      cluster,
     };
 
     onStatusUpdate?.('Launching token...');
@@ -190,6 +194,7 @@ export async function launchTokenViaSendshotFrontendSigned(
     telegram,
     website,
     platform,
+    cluster,
     onStatusUpdate,
   } = params;
 
@@ -218,6 +223,8 @@ export async function launchTokenViaSendshotFrontendSigned(
       telegram: telegram || '',
       website: website || '',
       platform: platform || 'pumpfun',
+      referral: 'pluto',
+      cluster,
     };
 
     onStatusUpdate?.('Launching token...');
@@ -267,7 +274,7 @@ export async function launchTokenViaSendshotFrontendSigned(
       success: true,
       data: {
         mintAddress: result.mintAddress || result.mint || result.mint_address,
-        transactionId: result.transactionId || result.transaction || result.tx || result.signature,
+        transactionId: result.hash,
       },
     };
   } catch (error: any) {
@@ -324,7 +331,7 @@ export async function submitSignedTransaction(
       success: true,
       data: {
         mintAddress: mintAddress,
-        transactionId: result.transactionId || result.transaction || result.tx || result.signature,
+        transactionId: result.hash,
       },
     };
   } catch (error: any) {
@@ -392,6 +399,7 @@ export async function getPendingFees(params: SendshotFeeParams): Promise<Sendsho
     });
 
     const result = await response.json();
+    console.log('[SendshotService] Raw pending-fee response:', result);
 
     if (!response.ok) {
       throw new Error(result.error || `HTTP error! status: ${response.status}`);

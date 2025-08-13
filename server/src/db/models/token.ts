@@ -15,6 +15,15 @@ export interface Token {
   total_supply: string;
   holders?: number;
   protocol_type: 'pumpfun' | 'raydium' | 'tokenmill' | 'meteora';
+  description?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  image_url?: string;
+  flywheel?: boolean;
+  type?: 'meme' | 'tech';
+  launchpad?: 'pumpfun' | 'meteora' | 'raydium' | 'tokenmill';
+  platform?: string;
 }
 
 export interface TokenResponse {
@@ -31,6 +40,33 @@ export interface TokenResponse {
   totalSupply: string;
   holders?: number;
   protocolType: 'pumpfun' | 'raydium' | 'tokenmill' | 'meteora';
+  description?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  imageUrl?: string;
+  flywheel?: boolean;
+  type?: 'meme' | 'tech';
+  launchpad?: 'pumpfun' | 'meteora' | 'raydium' | 'tokenmill';
+  platform?: string;
+}
+
+// Interface for the launched tokens endpoint API specification
+export interface LaunchedTokenResponse {
+  tokenAddress: string;
+  tokenName: string;
+  tokenTicker: string;
+  description?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  imageUrl?: string;
+  createdAt: string;
+  launchpad: string;
+  type: string;
+  flywheel: boolean;
+  creatorWalletAddress: string;
+  platform: string;
 }
 
 // Convert from database snake_case to camelCase for frontend
@@ -63,6 +99,15 @@ export function convertDbTokenToResponse(token: Token): TokenResponse | null {
     totalSupply: token.total_supply,
     holders: token.holders,
     protocolType: token.protocol_type,
+    description: token.description,
+    website: token.website,
+    twitter: token.twitter,
+    telegram: token.telegram,
+    imageUrl: token.image_url,
+    flywheel: token.flywheel,
+    type: token.type,
+    launchpad: token.launchpad,
+    platform: token.platform,
   };
 }
 
@@ -80,6 +125,15 @@ export function convertRequestToDbToken(tokenRequest: any): Omit<Token, 'id' | '
     total_supply: tokenRequest.totalSupply,
     holders: tokenRequest.holders,
     protocol_type: tokenRequest.protocolType,
+    description: tokenRequest.description,
+    website: tokenRequest.website,
+    twitter: tokenRequest.twitter,
+    telegram: tokenRequest.telegram,
+    image_url: tokenRequest.imageUrl,
+    flywheel: tokenRequest.flywheel,
+    type: tokenRequest.type,
+    launchpad: tokenRequest.launchpad,
+    platform: tokenRequest.platform,
   };
 }
 
@@ -117,7 +171,32 @@ export async function getAllTokens(): Promise<TokenResponse[]> {
   // Convert and filter out any null results
   return data
     .map(convertDbTokenToResponse)
-    .filter(token => token !== null);
+    .filter((token: TokenResponse | null) => token !== null);
+}
+
+// Convert TokenResponse to LaunchedTokenResponse format for the API
+export function convertToLaunchedTokenResponse(token: TokenResponse): LaunchedTokenResponse {
+  return {
+    tokenAddress: token.address,
+    tokenName: token.name,
+    tokenTicker: token.symbol,
+    description: token.description || '',
+    website: token.website || '',
+    twitter: token.twitter || '',
+    telegram: token.telegram || '',
+    imageUrl: token.imageUrl || token.metadataURI || '',
+    createdAt: token.createdAt,
+    launchpad: token.launchpad || token.protocolType || 'pumpfun',
+    type: token.type || 'meme',
+    flywheel: token.flywheel || false,
+    creatorWalletAddress: token.creatorId,
+    platform: token.platform || 'pluto',
+  };
+}
+
+export async function getLaunchedTokens(): Promise<LaunchedTokenResponse[]> {
+  const tokens = await getAllTokens();
+  return tokens.map(convertToLaunchedTokenResponse);
 }
 
 export async function getUserTokens(userId: string): Promise<TokenResponse[]> {
@@ -135,7 +214,7 @@ export async function getUserTokens(userId: string): Promise<TokenResponse[]> {
   // Convert and filter out any null results
   return data
     .map(convertDbTokenToResponse)
-    .filter(token => token !== null);
+    .filter((token: TokenResponse | null) => token !== null);
 }
 
 export async function getTokenById(tokenId: string): Promise<TokenResponse | null> {

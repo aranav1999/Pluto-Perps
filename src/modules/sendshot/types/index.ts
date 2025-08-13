@@ -11,6 +11,7 @@ export interface SendshotLaunchParams {
   telegram?: string;
   website?: string;
   platform?: 'pumpfun' | 'meteora';
+  cluster?: string; // 'mainnet' | 'devnet' | etc
   onStatusUpdate?: (status: string) => void;
 }
 
