@@ -18,33 +18,9 @@
       },
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA"
       ],
       "intentFilters": [
-        {
-          "action": "VIEW",
-          "autoVerify": true,
-          "data": [
-            {
-              "scheme": "https",
-              "host": "pluto.app.link"
-            },
-            {
-              "scheme": "https",
-              "host": "plutowallet.app.link"
-            },
-            {
-              "scheme": "https",
-              "host": "plutomobile.app"
-            }
-          ],
-          "category": [
-            "BROWSABLE",
-            "DEFAULT"
-          ]
-        },
         {
           "action": "VIEW",
           "autoVerify": true,
@@ -84,18 +60,9 @@
               "plutowallet",
               "com.sendai.plutowallet"
             ]
-          },
-          {
-            "CFBundleURLSchemes": [
-              "plutowallet",
-              "com.sendai.plutowallet"
-            ]
           }
         ],
         "com.apple.developer.associated-domains": [
-          "applinks:pluto.app.link",
-          "applinks:plutowallet.app.link",
-          "applinks:plutomobile.app",
           "applinks:pluto.app.link",
           "applinks:plutowallet.app.link",
           "applinks:plutomobile.app"

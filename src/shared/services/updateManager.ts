@@ -43,9 +43,9 @@ class UpdateManager {
       }
 
       console.log('🔄 Initializing UpdateManager...');
-      
-      // Get initial update state
-      await this.refreshUpdateState();
+
+      // Perform an initial check to seed state
+      await this.checkForUpdate();
 
       // Set up app state listener for foreground checks
       this.setupAppStateListener();
@@ -271,17 +271,7 @@ class UpdateManager {
    * Private: Refresh update state from expo-updates
    */
   private async refreshUpdateState(): Promise<void> {
-    try {
-      // Get the current state from expo-updates
-      const updatesState = Updates.useUpdates?.() || {};
-      
-      this.setState({
-        isUpdateAvailable: updatesState.isUpdateAvailable || false,
-        isUpdatePending: updatesState.isUpdatePending || false,
-      });
-    } catch (error) {
-      console.warn('⚠️ Could not refresh update state:', error);
-    }
+    // No-op: React hooks cannot be used here; rely on checkForUpdate/fetchUpdate
   }
 
   /**

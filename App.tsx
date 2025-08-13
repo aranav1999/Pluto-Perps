@@ -27,7 +27,7 @@ import { GlobalPnLModalManager } from './src/shared/components';
 import { DrawerProvider } from './src/shared/contexts/DrawerContext';
 import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
 import { PrivacyBlurOverlayManager } from './src/shared/components/PrivacyBlurOverlay';
-import UpdateNotificationBanner from './src/shared/components/UpdateNotificationBanner';
+import AutoUpdateManager from './src/shared/components/AutoUpdateManager';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -246,8 +246,8 @@ export default function App() {
         />
         {/* ✅ NEW: Privacy Blur Overlay Manager - handles Face ID authentication overlays */}
         <PrivacyBlurOverlayManager />
-        {/* ✅ NEW: Update notification banner */}
-        <UpdateNotificationBanner position="top" />
+        {/* ✅ NEW: Auto-update manager - silently handles updates without UI */}
+        <AutoUpdateManager />
       </>
     );
   };
