@@ -11,11 +11,10 @@ import {
   Platform,
   Animated,
   Dimensions,
-  Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { PanGestureHandler, State } from 'react-native-gesture-handler';
+// Gesture handler no longer needed for swipe-to-buy on rows
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
@@ -81,22 +80,21 @@ const TokenSkeleton = ({ index }: { index: number }) => {
 
   return (
     <Animated.View style={styles.tokenSkeletonRow}>
-      {/* Ranking Column */}
-      <View style={styles.rankingColumn}>
-        <SkeletonElement style={styles.skeletonRanking} />
+      {/* Token Image Column */}
+      <View style={styles.hashColumn}>
+        <SkeletonElement style={styles.skeletonLogo} />
       </View>
 
       {/* Token Info Column */}
       <View style={styles.tokenInfoColumn}>
-        <SkeletonElement style={styles.skeletonLogo} />
         <View style={styles.tokenDetails}>
           <SkeletonElement style={styles.skeletonSymbol} />
           <SkeletonElement style={styles.skeletonName} />
         </View>
       </View>
 
-      {/* Liquidity Column */}
-      <View style={styles.liquidityColumn}>
+      {/* Price Column */}
+      <View style={styles.priceColumn}>
         <SkeletonElement style={styles.skeletonPrice} />
       </View>
 
@@ -191,16 +189,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
     const skeletonOpacity = useRef(new Animated.Value(1)).current;
     const imageOpacity = useRef(new Animated.Value(0)).current;
 
-    // Swipe gesture state
-    const translateX = useRef(new Animated.Value(0)).current;
-    const quickBuyOpacity = useRef(new Animated.Value(0)).current;
-    const quickBuyScale = useRef(new Animated.Value(0.8)).current;
-    const shimmerTranslateX = useRef(new Animated.Value(-200)).current;
-    const [isSwipeActive, setIsSwipeActive] = useState(false);
-    const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
-
-    const SWIPE_THRESHOLD = -80; // Threshold for triggering quick buy
-    const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick buy button
+    // Static quick-action button (no swipe)
 
     // Reset states when item changes
     useEffect(() => {
@@ -212,137 +201,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
       imageOpacity.setValue(0);
     }, [item.logoURI, skeletonOpacity, imageOpacity]);
 
-    // Handle swipe gesture
-    const onGestureEvent = Animated.event(
-      [{ nativeEvent: { translationX: translateX } }],
-      {
-        useNativeDriver: false,
-        listener: (event: any) => {
-          const { translationX: tx } = event.nativeEvent;
-
-          // Only allow left swipe (negative values)
-          if (tx > 0) {
-            translateX.setValue(0);
-            return;
-          }
-
-          // Clamp the translation to prevent over-swiping
-          const clampedTx = Math.max(tx, -120);
-          translateX.setValue(clampedTx);
-
-          // Show quick buy button when past activation threshold
-          if (clampedTx <= ACTIVATION_THRESHOLD && !isSwipeActive) {
-            setIsSwipeActive(true);
-            Animated.parallel([
-              Animated.timing(quickBuyOpacity, {
-                toValue: 1,
-                duration: 200,
-                useNativeDriver: true,
-              }),
-              Animated.spring(quickBuyScale, {
-                toValue: 1,
-                tension: 100,
-                friction: 8,
-                useNativeDriver: true,
-              }),
-            ]).start();
-
-            // Start shimmer animation
-            shimmerTranslateX.setValue(-200);
-            Animated.timing(shimmerTranslateX, {
-              toValue: 200,
-              duration: 800,
-              useNativeDriver: true,
-            }).start();
-          } else if (clampedTx > ACTIVATION_THRESHOLD && isSwipeActive) {
-            setIsSwipeActive(false);
-            Animated.parallel([
-              Animated.timing(quickBuyOpacity, {
-                toValue: 0,
-                duration: 150,
-                useNativeDriver: true,
-              }),
-              Animated.spring(quickBuyScale, {
-                toValue: 0.8,
-                tension: 100,
-                friction: 8,
-                useNativeDriver: true,
-              }),
-            ]).start();
-          }
-
-          // Trigger vibration when reaching threshold
-          if (clampedTx <= SWIPE_THRESHOLD && !hasTriggeredVibration) {
-            setHasTriggeredVibration(true);
-            if (Platform.OS === 'ios') {
-              Vibration.vibrate();
-            } else {
-              Vibration.vibrate(50);
-            }
-          } else if (clampedTx > SWIPE_THRESHOLD) {
-            setHasTriggeredVibration(false);
-          }
-        }
-      }
-    );
-
-    const onHandlerStateChange = (event: any) => {
-      if (event.nativeEvent.oldState === State.ACTIVE) {
-        const { translationX: tx } = event.nativeEvent;
-
-        // If swiped past threshold, navigate to swap screen
-        if (tx <= SWIPE_THRESHOLD) {
-        onQuickBuy(item);
-
-          // Reset the swipe state
-          setIsSwipeActive(false);
-          setHasTriggeredVibration(false);
-          shimmerTranslateX.setValue(-200);
-          Animated.timing(translateX, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: false,
-          }).start();
-          Animated.parallel([
-            Animated.timing(quickBuyOpacity, {
-              toValue: 0,
-              duration: 200,
-              useNativeDriver: true,
-            }),
-            Animated.spring(quickBuyScale, {
-              toValue: 0.8,
-              tension: 100,
-              friction: 8,
-              useNativeDriver: true,
-            }),
-          ]).start();
-        } else {
-          // Spring back to original position
-          setIsSwipeActive(false);
-          setHasTriggeredVibration(false);
-          shimmerTranslateX.setValue(-200);
-          Animated.spring(translateX, {
-            toValue: 0,
-            tension: 100,
-            friction: 8,
-            useNativeDriver: false,
-          }).start();
-          Animated.parallel([
-            Animated.timing(quickBuyOpacity, {
-              toValue: 0,
-              duration: 200,
-              useNativeDriver: true,
-            }),
-            Animated.spring(quickBuyScale, {
-              toValue: 0.8,
-              tension: 100,
-              friction: 8,
-              useNativeDriver: true,
-            }),
-          ]).start();
-        }
-      }
-    };
+    // no-op
 
     // Get liquidity and market cap for display
     const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
@@ -363,46 +222,18 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
       }
     };
 
-    const formattedLiquidity = formatLargeNumber(liquidity);
     const formattedMarketCap = formatLargeNumber(marketCap);
+    const price = item.price ?? 0;
+    const priceChange = typeof item.priceChange24h === 'number' ? item.priceChange24h : 0;
+    const isPriceUp = priceChange >= 0;
+    const formattedPrice = (() => {
+      if (!price || price <= 0) return '$0.00';
+      if (price < 1) return `$${price.toFixed(5)}`;
+      if (price < 100) return `$${price.toFixed(2)}`;
+      return `$${Math.round(price).toLocaleString()}`;
+    })();
 
-    // Get ranking - use rank from trending token or index + 1
-    const ranking = isTrendingToken(item) && item.rank ? item.rank : index + 1;
-
-    // Medal configurations for top 3
-    const getMedalConfig = (rank: number) => {
-      switch (rank) {
-        case 1:
-          return {
-            color: '#FFD700', // Gold
-            gradientColors: ['rgba(255, 215, 0, 0.15)', 'rgba(255, 215, 0, 0.08)', 'rgba(255, 215, 0, 0.02)', 'transparent'] as const,
-            borderColor: 'rgba(255, 215, 0, 0.15)',
-            icon: '👑',
-            shadow: 'rgba(255, 215, 0, 0.2)',
-          };
-        case 2:
-          return {
-            color: '#C0C0C0', // Silver
-            gradientColors: ['rgba(192, 192, 192, 0.15)', 'rgba(192, 192, 192, 0.08)', 'rgba(192, 192, 192, 0.02)', 'transparent'] as const,
-            borderColor: 'rgba(192, 192, 192, 0.15)',
-            icon: '🥈',
-            shadow: 'rgba(192, 192, 192, 0.2)',
-          };
-        case 3:
-          return {
-            color: '#CD7F32', // Bronze
-            gradientColors: ['rgba(205, 127, 50, 0.15)', 'rgba(205, 127, 50, 0.08)', 'rgba(205, 127, 50, 0.02)', 'transparent'] as const,
-            borderColor: 'rgba(205, 127, 50, 0.15)',
-            icon: '🥉',
-            shadow: 'rgba(205, 127, 50, 0.2)',
-          };
-        default:
-          return null;
-      }
-    };
-
-    const medalConfig = getMedalConfig(ranking);
-  const shouldShowMedal = !!(medalConfig && !searchQuery.trim() && !hasSearched);
+    // Ranking/medals removed per new design
 
     const getValidImageUri = (uri?: string) => {
       if (!uri) return null;
@@ -449,115 +280,16 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
 
     return (
       <View style={styles.tokenRowContainer}>
-        {/* Quick Buy Button - Only shows in the revealed area */}
-        <Animated.View
+        <TouchableOpacity
           style={[
-            styles.quickBuyButton,
-            {
-              opacity: quickBuyOpacity,
-              transform: [{ scale: quickBuyScale }],
-            }
+            styles.tokenRow
           ]}
+          onPress={() => onPress(item)}
+          activeOpacity={0.7}
         >
-          <View style={styles.quickBuyContainer}>
-            <LinearGradient
-              colors={['#00C851', '#00A843', '#007E33', '#005A24']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.quickBuyGradient}
-            >
-              {/* Shimmer overlay effect */}
-              <Animated.View
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  transform: [{ translateX: shimmerTranslateX }],
-                }}
-              >
-                <LinearGradient
-                  colors={['transparent', 'rgba(255, 255, 255, 0.4)', 'transparent']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{
-                    width: 100,
-                    height: '100%',
-                    transform: [{ skewX: '-20deg' }],
-                  }}
-                />
-              </Animated.View>
-              <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
-              <Text style={styles.quickBuyText}>{t('search.quickBuy')}</Text>
-            </LinearGradient>
-          </View>
-        </Animated.View>
-
-        {/* Main Token Row with Swipe Gesture */}
-        <PanGestureHandler
-          onGestureEvent={onGestureEvent}
-          onHandlerStateChange={onHandlerStateChange}
-          activeOffsetX={[-10, 10]}
-          failOffsetY={[-5, 5]}
-        >
-          <Animated.View
-            style={[
-              {
-                transform: [{ translateX }],
-              }
-            ]}
-          >
-            <TouchableOpacity
-              style={[
-                styles.tokenRow,
-                shouldShowMedal && {
-                  borderLeftWidth: 2,
-                borderLeftColor: medalConfig?.borderColor,
-                shadowColor: medalConfig?.shadow,
-                  shadowOffset: { width: 0, height: 1 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 2,
-                  elevation: 2,
-                  overflow: 'hidden',
-                }
-              ]}
-              onPress={() => onPress(item)}
-              activeOpacity={0.7}
-            >
-              {/* Gradient Background for Medal Tokens */}
-              {shouldShowMedal && (
-                <LinearGradient
-                colors={medalConfig!.gradientColors}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.gradientBackground}
-                />
-              )}
-
-              {/* Ranking Column */}
-              <View style={styles.rankingColumn}>
-                {shouldShowMedal ? (
-                <View style={[styles.medalContainer, { borderColor: medalConfig!.borderColor }]}>
-                  <Text style={styles.medalIcon}>{medalConfig!.icon}</Text>
-                  <Text style={[styles.rankingText, { color: medalConfig!.color, fontWeight: '700' }]}>
-                      {ranking}
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={styles.rankingText}>{ranking}</Text>
-                )}
-              </View>
-
-              {/* Token Info Column */}
-              <View style={styles.tokenInfoColumn}>
-                <View style={[
-                  styles.tokenLogoContainer,
-                  shouldShowMedal && {
-                    borderWidth: 1.5,
-                  borderColor: medalConfig!.borderColor,
-                  }
-                ]}>
+              {/* Token Image Column */}
+              <View style={styles.hashColumn}>
+                 <View style={styles.tokenLogoContainer}>
                   {validImageUri && !imageError ? (
                     <>
                       {/* Skeleton - shows initially and fades out when image loads */}
@@ -612,41 +344,46 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                         {item.symbol?.[0]?.toUpperCase() || '?'}
                       </Text>
                     </View>
-                  )}
-                </View>
-                <View style={styles.tokenDetails}>
-                  <Text style={[
-                    styles.tokenSymbol,
-                  shouldShowMedal && { color: medalConfig!.color }
-                  ]}>
-                    {item.symbol}
-                  </Text>
-                  <Text style={styles.tokenName} numberOfLines={1}>{item.name}</Text>
+                                    )}
                 </View>
               </View>
 
-              {/* Liquidity Column */}
-              <View style={styles.liquidityColumn}>
-                <Text style={[
-                  styles.liquidityText,
-                shouldShowMedal && { color: medalConfig!.color }
-                ]}>
-                  {formattedLiquidity}
+              {/* Token Info Column */}
+              <View style={styles.tokenInfoColumn}>
+                <View style={styles.tokenDetails}>
+                  <View style={styles.tokenSymbolRow}>
+                    <Text style={styles.tokenSymbol}>
+                      {item.symbol}
+                    </Text>
+                    <Icons.BlueCheck width={14} height={14} />
+                  </View>
+                  <Text style={styles.tokenAgeText}>9mo</Text>
+                </View>
+              </View>
+
+              {/* Price Column */}
+              <View style={styles.priceColumn}>
+                <Text style={styles.priceText}>
+                  {formattedPrice}
+                </Text>
+                <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
+                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(0)}%
                 </Text>
               </View>
 
               {/* Market Cap Column */}
               <View style={styles.marketCapColumn}>
-                <Text style={[
-                  styles.marketCapText,
-                shouldShowMedal && { color: medalConfig!.color }
-                ]}>
+                <Text style={styles.marketCapText}>
                   {formattedMarketCap}
                 </Text>
+                <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
+                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(0)}%
+                </Text>
               </View>
+              <TouchableOpacity style={styles.rowActionButton} onPress={() => onQuickBuy(item)} activeOpacity={0.8}>
+                <Icons.Lightning width={16} height={16} color={COLORS.white}/>
+              </TouchableOpacity>
             </TouchableOpacity>
-          </Animated.View>
-        </PanGestureHandler>
       </View>
     );
   });
@@ -1043,6 +780,25 @@ export default function SearchScreen() {
     return null;
   };
 
+  // Filters row (Trending, timeframe, min SOL)
+  const [activeTimeframe] = useState<'24h' | '7d' | '1h'>('24h');
+  const [minSol] = useState('0.1 SOL');
+
+  const renderFilters = () => (
+    <View style={styles.filtersRow}>
+      <TouchableOpacity style={[styles.chip, styles.chipPrimary]} activeOpacity={0.8}>
+        <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+        <Text style={styles.chipText}>Trending</Text>
+        <Icons.ArrowDown width={14} height={14} />
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.chip} activeOpacity={0.8}>
+        <Text style={styles.chipText}>{activeTimeframe}</Text>
+        <Icons.ArrowDown width={14} height={14} />
+      </TouchableOpacity>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <AppHeader
@@ -1053,79 +809,40 @@ export default function SearchScreen() {
       />
 
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
-
-
+        {renderFilters()}
+        
         {/* Search Status */}
         {renderSearchStatus()}
 
-        {/* Trending Tokens Section Header */}
-        {!searchQuery.trim() && !trendingLoading && !trendingError && trendingTokens.length > 0 && (
-          <Animated.View style={styles.trendingSection}>
-            {/* Clean Gradient Background */}
-            <LinearGradient
-              colors={[
-                'rgba(255, 107, 53, 0.08)',
-                'rgba(255, 107, 53, 0.04)',
-                'rgba(255, 107, 53, 0.02)',
-                'transparent'
-              ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.trendingGradientBg}
-            />
+        {/* Trending banner removed for updated design */}
 
-            {/* Subtle Shimmer overlay */}
-            <Animated.View
-              style={[
-                styles.shimmerOverlay,
-                {
-                  transform: [
-                    {
-                      translateX: bgShimmerAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [-width, width],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            />
-
-            <View style={styles.trendingContent}>
-              <View style={styles.trendingHeader}>
-                <View style={styles.trendingTitleContainer}>
-                  <Animated.View
-                    style={[
-                      styles.trendingIconContainer,
-                      { transform: [{ scale: pulseAnim }] }
-                    ]}
-                  >
-                    <Icons.RocketIcon width={20} height={20} color={COLORS.white} />
-                  </Animated.View>
-                  <Text style={styles.trendingTitle}>{t('search.trendingNow')}</Text>
-                </View>
-              </View>
-              <Text style={styles.trendingSubtitle}>
-                {t('search.trendingSubtitle')}
-              </Text>
-            </View>
-          </Animated.View>
-        )}
-
-        {/* Table Header */}
+        {/* Table Header - matches row structure exactly */}
         {filteredTokens.length > 0 && (
-          <View style={styles.tableHeader}>
-            <View style={styles.rankingColumn}>
-              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.rank')}</Text>
+          <View style={styles.headerRow}>
+            {/* Hash Column - matches hashColumn */}
+            <View style={styles.headerHashColumn}>
+              <Text style={styles.headerCell}>#</Text>
             </View>
-            <View style={[styles.tokenInfoColumn, { paddingRight: 0 }]}>
-              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.token')}</Text>
+            
+            {/* Ticker Column - matches tokenInfoColumn */}
+            <View style={styles.headerTickerColumn}>
+              <Text style={styles.headerCell}>Ticker</Text>
             </View>
-            <View style={styles.liquidityColumn}>
-              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.liquidity')}</Text>
+            
+            {/* Price Column - matches priceColumn */}
+            <View style={styles.headerPriceColumn}>
+              <Text style={[styles.headerCell, styles.headerRightAlign]} numberOfLines={1}>PRC/%Δ</Text>
             </View>
-            <View style={styles.marketCapColumn}>
-              <Text style={styles.tableHeaderText}>{t('search.tableHeaders.marketCap')}</Text>
+            
+            {/* Market Cap Column - matches marketCapColumn */}
+            <View style={styles.headerMktColumn}>
+              <Text style={[styles.headerCell, styles.headerRightAlign]} numberOfLines={1}>MKT/%Δ</Text>
+            </View>
+            
+            {/* SOL Column - matches action button area */}
+            <View style={styles.headerSolColumn}>
+              <Icons.Lightning width={12} height={12} color={COLORS.brandPrimary} />
+              <Text style={styles.headerSolText}>0.1 SOL</Text>
             </View>
           </View>
         )}
@@ -1169,12 +886,12 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundSearchScreen,
   },
   content: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: 50, // Increased padding to prevent overlap with header/trending section
+    paddingTop: 70, // Increased padding to prevent overlap with header/trending section
   },
 
   resultsHeader: {
@@ -1235,31 +952,67 @@ const styles = StyleSheet.create({
     color: COLORS.greyMid,
     textAlign: 'center',
   },
-  // Table Styles
-  tableHeader: {
+  // Header row (blends with background, no container)
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
     paddingLeft: 2,
     paddingRight: 10,
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    marginBottom: 2,
   },
-  tableHeaderText: {
+  headerCell: {
     fontSize: TYPOGRAPHY.size.xs,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.greyMid,
+    // width: '100%',
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    letterSpacing: 0.3,
+  },
+  headerHashColumn: {
+    flex: 0.3,
+    alignItems: 'center',
+    paddingRight: 4,
+    minWidth: 25,
+  },
+  headerTickerColumn: {
+    flex: 2.9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 0,
+    paddingLeft: 12,
+  },
+  headerPriceColumn: {
+    flex: 0.95,
+    alignItems: 'flex-end',
+    paddingRight: 8,
+    minWidth: 90,
+  },
+  headerMktColumn: {
+    flex: 0.9,
+    alignItems: 'flex-end',
+    minWidth: 60,
+  },
+  headerSolColumn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 16,
+    width: 48,
+    gap: 4,
+  },
+  headerRightAlign: {
+    textAlign: 'right',
+  },
+  headerSolText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.brandPrimary,
   },
   // Token Row Styles
   tokenRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: 18,
     paddingLeft: 2,
     paddingRight: 10,
     borderBottomWidth: 1,
@@ -1267,45 +1020,20 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginBottom: 2,
     position: 'relative',
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundSearchScreen,
     zIndex: 1,
   },
-  gradientBackground: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 0,
-  },
-  rankingColumn: {
+
+  // Hash/Index Column
+  hashColumn: {
     flex: 0.3,
     alignItems: 'center',
     paddingRight: 4,
     minWidth: 25,
-    zIndex: 1,
   },
-  rankingText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.greyMid,
-  },
-  medalContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    minWidth: 24,
-  },
-  medalIcon: {
-    fontSize: 10,
-    marginBottom: 1,
-  },
+
   tokenInfoColumn: {
-    flex: 3.2,
+    flex: 2.9,
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
@@ -1339,41 +1067,64 @@ const styles = StyleSheet.create({
     color: COLORS.greyMid,
   },
   tokenDetails: {
-    marginLeft: 12,
     flex: 1,
     minWidth: 0,
+    marginLeft: 12,
   },
-  tokenSymbol: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
+  tokenSymbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 2,
   },
-  tokenName: {
+  tokenSymbol: {
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
+  },
+
+  tokenAgeText: {
     fontSize: TYPOGRAPHY.size.xs,
     color: COLORS.greyMid,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
-  liquidityColumn: {
-    flex: 0.65,
+  priceColumn: {
+    flex: 0.95,
     alignItems: 'flex-end',
-    paddingRight: 2,
-    minWidth: 60,
+    paddingRight: 8,
+    minWidth: 90,
   },
-  liquidityText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
+  priceText: {
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
   },
   marketCapColumn: {
-    flex: 0.65,
+    flex: 0.9,
     alignItems: 'flex-end',
     minWidth: 60,
   },
   marketCapText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
+    fontSize: TYPOGRAPHY.size.md,
+    fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
+  },
+  percentText: {
+    marginTop: 2,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.bold,
+  },
+  rowActionButton: {
+    marginLeft: 16,
+    marginRight: -4,
+    width: 48,
+    height: 40,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.bgBlueLight,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
   },
   searchStatusInline: {
     flexDirection: 'row',
@@ -1398,65 +1149,39 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     textAlign: 'center',
   },
-  trendingSection: {
-    marginBottom: 12,
-    paddingHorizontal: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 107, 53, 0.15)',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  shimmerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: width * 0.3,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    transform: [{ skewX: '-15deg' }],
-  },
-  trendingContent: {
-    padding: 12,
-    zIndex: 1,
-  },
-  trendingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  trendingTitleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  trendingIconContainer: {
-    marginRight: 8,
-  },
-  trendingTitle: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
-  trendingSubtitle: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
+
   tableContainer: {
     flex: 1,
   },
   tableList: {
     flex: 1,
   },
-  trendingGradientBg: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 0,
+
+  // Filters
+  filtersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 20,
+    gap: 12,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: COLORS.lighterBackground,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    gap: 8,
+  },
+  chipPrimary: {
+    flex: 1,
+  },
+  chipText: {
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.sm,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
   },
   skeletonElement: {
     backgroundColor: COLORS.lighterBackground,
@@ -1506,48 +1231,7 @@ const styles = StyleSheet.create({
   tokenRowContainer: {
     position: 'relative',
   },
-  quickBuyButton: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 120,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 0,
-  },
-  quickBuyContainer: {
-    width: 100,
-    height: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 16,
-    shadowColor: '#00C851',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  quickBuyGradient: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 16,
-    flexDirection: 'row',
-    paddingHorizontal: 8,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  quickBuyText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-    marginLeft: 6,
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
+
   tokenImageSkeleton: {
     width: 32,
     height: 32,

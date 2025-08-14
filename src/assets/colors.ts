@@ -44,6 +44,7 @@ const COLORS = {
   // DarkBackground colors - Updated with cosmic-teal palette
   background: '#001A29', // Primary Background
   backgroundHomeScreen: 'rgba(0, 19, 29, 1)',
+  backgroundSearchScreen: 'rgba(8, 12, 21, 1)',
   lightBackground: '#0D1F2C', // Secondary Background
   lighterBackground: 'rgba(0, 179, 255, 0.12)', // Tertiary Background
   darkerBackground: '#061017', // Neutral Dark
