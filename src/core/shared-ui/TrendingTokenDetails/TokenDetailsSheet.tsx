@@ -44,6 +44,7 @@ import AnimatedPrice from './AnimatedPrice';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 
 const { width, height } = Dimensions.get('window');
 
@@ -398,6 +399,32 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // State for star/favorite functionality
     const [isStarred, setIsStarred] = useState<boolean>(false);
 
+    // Check if user owns this token in portfolio
+    const portfolioData = useAppSelector((state) => state.portfolio.heliusData);
+    const solBalance = useAppSelector((state) => state.portfolio.solBalance);
+    
+    const ownsToken = (() => {
+        // Check if it's SOL (wrapped SOL address or native SOL)
+        if (token.address === 'So11111111111111111111111111111111111111112' || 
+            token.symbol === 'SOL') {
+            // For SOL, check both native balance and portfolio items
+            return solBalance > 0 || 
+                   (portfolioData.nativeBalance && portfolioData.nativeBalance.lamports > 0) ||
+                   portfolioData.items.some((item) => 
+                       (item.id === token.address || item.symbol === 'SOL') && 
+                       item.token_info?.balance && 
+                       parseFloat(item.token_info.balance) > 0
+                   );
+        }
+        
+        // For other tokens, check portfolio items
+        return portfolioData.items.some((item) => 
+            item.id === token.address && 
+            item.token_info?.balance && 
+            parseFloat(item.token_info.balance) > 0
+        );
+    })();
+
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
     const [lastLivePrice, setLastLivePrice] = useState<number | null>(null);
@@ -722,7 +749,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         >
             <ScrollView
                 style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 20 }}
+                contentContainerStyle={{ paddingBottom: 100 }} // Extra padding for fixed buttons
                 showsVerticalScrollIndicator={false}
                 bounces={true}
                 scrollEnabled={!isGraphInteracting}
@@ -754,13 +781,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 styles.priceChangeAmount,
                                 { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
                             ]}>
-                                {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)}
-                            </Text>
-                            <Text style={[
-                                styles.percentageText,
-                                { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
-                            ]}>
-                                {formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)}
+                                {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)} ({formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)})
                             </Text>
                         </View>
                     )}
@@ -947,6 +968,38 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 </View>
             </ScrollView>
+            
+            {/* Fixed Bottom Buttons */}
+            <View style={styles.fixedBottomSection}>
+                {ownsToken ? (
+                    // Show both Sell and Buy buttons when user owns the token
+                    <View style={styles.twoButtonContainer}>
+                        <TouchableOpacity 
+                            style={[styles.sellButton, styles.bottomButton]} 
+                            onPress={() => {/* Handle sell */}}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.sellButtonText}>Sell</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity 
+                            style={[styles.buyButton, styles.bottomButton]} 
+                            onPress={() => {/* Handle buy */}}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.buyButtonText}>Buy</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    // Show single Buy Token button when user doesn't own the token
+                    <TouchableOpacity 
+                        style={[styles.buyTokenButton, styles.bottomButton]} 
+                        onPress={() => {/* Handle buy token */}}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.buyTokenButtonText}>Buy Token</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
         </BaseDrawer>
     );
 };

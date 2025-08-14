@@ -156,9 +156,9 @@ export const styles = StyleSheet.create({
         fontWeight: 'bold',
     },
     priceContainer: {
-        marginBottom: 16,
+        marginBottom: 8,
         marginTop: 16,
-        minHeight: 80, // Ensure enough space for the 60px animated price
+        minHeight: 70, // Reduced height for tighter spacing
         paddingHorizontal: 0,
     },
     price: {
@@ -175,7 +175,7 @@ export const styles = StyleSheet.create({
     priceChangeContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        height: 56, // Fixed height to prevent jerk when switching to timestamp
+        height: 40, // Reduced height for tighter spacing
     },
     priceChangeAmount: {
         fontSize: TYPOGRAPHY.size.xl,
@@ -199,7 +199,7 @@ export const styles = StyleSheet.create({
     },
     timestampContainer: {
         marginTop: 4,
-        height: 56, // Fixed height to match priceChangeContainer exactly
+        height: 40, // Fixed height to match priceChangeContainer exactly
         justifyContent: 'center', // Center the timestamp vertically
     },
     timestampText: {
@@ -499,5 +499,60 @@ export const styles = StyleSheet.create({
         color: '#00C851',
         letterSpacing: 0.6,
         textTransform: 'uppercase',
+    },
+    // Fixed bottom section styles
+    fixedBottomSection: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: COLORS.backgroundHomeScreen,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        borderTopLeftRadius: 16,
+        borderTopRightRadius: 16,
+        paddingHorizontal: 16,
+        paddingTop: 16,
+        paddingBottom: 34, // Extra padding for safe area
+    },
+    twoButtonContainer: {
+        flexDirection: 'row',
+        gap: 12,
+    },
+    bottomButton: {
+        height: 48,
+        borderRadius: 12,
+        justifyContent: 'center',
+        alignItems: 'center',
+        fontWeight: '600',
+    },
+    sellButton: {
+        flex: 1,
+        backgroundColor: COLORS.neonGreenBg,
+        borderWidth: 1,
+        borderColor: COLORS.neonGreenBg,
+    },
+    sellButtonText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: COLORS.neonGreen,
+    },
+    buyButton: {
+        flex: 1,
+        backgroundColor: COLORS.neonGreen,
+    },
+    buyButtonText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: COLORS.background,
+    },
+    buyTokenButton: {
+        width: '100%',
+        backgroundColor: COLORS.neonGreen,
+    },
+    buyTokenButtonText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: COLORS.background,
     },
 }); 
