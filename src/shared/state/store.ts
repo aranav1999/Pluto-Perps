@@ -27,6 +27,7 @@ import driftServiceReducer from './driftService/reducer';
 import atomicTransactionsReducer from './atomicTransactions/reducer';
 import accountCacheReducer from './accountCache/reducer';
 import watchlistReducer from './watchlist/reducer';
+import quickBuyReducer from './quickBuy/reducer';
 
 // Middleware
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
@@ -36,7 +37,7 @@ import { accountCacheMiddleware } from './middleware/accountCacheMiddleware';
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache', 'watchlist'], // Only persist specific reducers
+  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache', 'watchlist', 'quickBuy'], // Only persist specific reducers
   blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
 };
 
@@ -56,6 +57,7 @@ const rootReducer = combineReducers({
   atomicTransactions: atomicTransactionsReducer,
   accountCache: accountCacheReducer,
   watchlist: watchlistReducer,
+  quickBuy: quickBuyReducer,
 });
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);

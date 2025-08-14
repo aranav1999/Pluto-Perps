@@ -36,6 +36,8 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { FontAwesome } from '@expo/vector-icons';
+import { QuickBuyDrawer } from '@/shared/components/drawers/QuickBuyDrawer';
+import { selectQuickBuyAmount } from '@/shared/state/quickBuy';
 
 const { width } = Dimensions.get('window');
 
@@ -427,6 +429,8 @@ export default function SearchScreen() {
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
+  const [showQuickBuyDrawer, setShowQuickBuyDrawer] = useState(false);
+  const quickBuyAmount = useAppSelector(selectQuickBuyAmount);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const shimmerAnim = useRef(new Animated.Value(0)).current;
@@ -845,10 +849,14 @@ export default function SearchScreen() {
             </View>
             
             {/* SOL Column - matches action button area */}
-            <View style={styles.headerSolColumn}>
+            <TouchableOpacity 
+              style={styles.headerSolColumn}
+              onPress={() => setShowQuickBuyDrawer(true)}
+              activeOpacity={0.7}
+            >
               <Icons.Lightning width={12} height={12} color={COLORS.brandPrimary} />
-              <Text style={styles.headerSolText}>0.1 SOL</Text>
-            </View>
+              <Text style={styles.headerSolText}>{quickBuyAmount} SOL</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -884,6 +892,12 @@ export default function SearchScreen() {
           sourceScreen="SearchScreen"
         />
       )}
+
+      {/* Quick Buy Drawer */}
+      <QuickBuyDrawer
+        visible={showQuickBuyDrawer}
+        onClose={() => setShowQuickBuyDrawer(false)}
+      />
     </SafeAreaView>
   );
 }

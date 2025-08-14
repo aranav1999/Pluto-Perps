@@ -93,7 +93,7 @@ export const styles = StyleSheet.create({
   // Content area
   content: {
     flex: 1,
-    padding: 24,
+    padding: 16,
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 34 : 20, // Account for safe area
   },
