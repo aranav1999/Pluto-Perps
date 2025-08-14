@@ -32,7 +32,7 @@ import { AppHeader } from '@/core/shared-ui';
 import Icons from '@/assets/svgs';
 import { HELIUS_STAKED_URL, CLUSTER } from '@env';
 import { ENDPOINTS } from '@/shared/config/constants';
-import { useBirdeyePortfolio } from '@/modules/data-module/hooks/useBirdeyePortfolio';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { TokenInfo } from '@/modules/data-module';
 import { swapBalanceService } from '@/shared/services/swapBalanceService';
@@ -65,8 +65,9 @@ export default function SwapScreen() {
   // Use Privy's embedded Solana wallet for signing
   const { wallets } = useEmbeddedSolanaWallet();
 
-  // Fetch portfolio tokens for the SelectPortfolioTokenModal
-  const { portfolio } = useBirdeyePortfolio(userPublicKey?.toBase58());
+  // Get portfolio tokens from Redux state for the SelectPortfolioTokenModal
+  const portfolioState = useAppSelector((state) => state.portfolio);
+  const portfolio = portfolioState.birdeyeData;
 
   // Add balance refresh hook
   const { refreshAllData } = useBalanceRefresh();
