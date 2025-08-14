@@ -42,6 +42,7 @@ import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { TradeService } from '@/modules/swap/services/tradeService';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import boltAnimation from '@/assets/animation/bolt.json';
 
 const { width } = Dimensions.get('window');
@@ -602,6 +603,9 @@ export default function SearchScreen() {
     };
   };
 
+  // Use balance refresh hook
+  const { refreshAllData } = useBalanceRefresh();
+
   // Direct swap execution for quick buy
   const handleQuickBuy = useCallback(async (token: DisplayToken) => {
     if (!userPublicKey || !connected || !signTransaction) {
@@ -645,14 +649,21 @@ export default function SearchScreen() {
       if (swapResponse.success && swapResponse.signature) {
         console.log('[SearchScreen] ✅ Quick buy successful!', swapResponse.signature);
         
-        // Keep animation for a moment to show success
-        setTimeout(() => {
-          setSwappingTokens(prev => {
-            const newSet = new Set(prev);
-            newSet.delete(token.address);
-            return newSet;
-          });
-        }, 2000);
+        // Refresh portfolio data after successful swap
+        try {
+          console.log('[SearchScreen] Refreshing portfolio after quick buy');
+          await refreshAllData();
+          console.log('[SearchScreen] Portfolio refresh completed');
+        } catch (refreshError) {
+          console.error('[SearchScreen] Error refreshing portfolio:', refreshError);
+        }
+        
+        // Immediately close animation after success
+        setSwappingTokens(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(token.address);
+          return newSet;
+        });
       } else {
         console.error('[SearchScreen] ❌ Quick buy failed:', swapResponse.error);
         setSwappingTokens(prev => {
@@ -669,7 +680,7 @@ export default function SearchScreen() {
         return newSet;
       });
     }
-  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics]);
+  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData]);
 
   const renderTokenItem = useCallback(({ item, index }: { item: DisplayToken; index: number }) => (
     <TokenItem
