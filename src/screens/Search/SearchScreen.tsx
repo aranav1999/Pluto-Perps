@@ -228,7 +228,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
     const isPriceUp = priceChange >= 0;
     const formattedPrice = (() => {
       if (!price || price <= 0) return '$0.00';
-      if (price < 1) return `$${price.toFixed(5)}`;
+      if (price < 1) return `$${price.toFixed(4)}`;
       if (price < 100) return `$${price.toFixed(2)}`;
       return `$${Math.round(price).toLocaleString()}`;
     })();
@@ -957,11 +957,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 2,
-    paddingRight: 10,
+    paddingRight: 2,
     marginBottom: 2,
   },
   headerCell: {
-    fontSize: TYPOGRAPHY.size.xs,
+    fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.greyMid,
     // width: '100%',
@@ -996,15 +996,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 16,
-    width: 48,
+    marginLeft: 24,
+    width: 56,
     gap: 4,
   },
   headerRightAlign: {
     textAlign: 'right',
   },
   headerSolText: {
-    fontSize: TYPOGRAPHY.size.xs,
+    fontSize: TYPOGRAPHY.size.sm,
     fontWeight: TYPOGRAPHY.weights.semiBold,
     color: COLORS.brandPrimary,
   },
@@ -1076,6 +1076,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginBottom: 2,
+    width: '120%',
   },
   tokenSymbol: {
     fontSize: TYPOGRAPHY.size.sm,
@@ -1116,13 +1117,13 @@ const styles = StyleSheet.create({
   },
   rowActionButton: {
     marginLeft: 16,
-    marginRight: -4,
+    marginRight: -8,
     width: 48,
     height: 40,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bgBlueLight,
+    backgroundColor: COLORS.bgBlue,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
   },
