@@ -735,6 +735,50 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setIsStarred(!isStarred);
     };
 
+    // Handle buy button press - navigate to swap with token as output (to buy)
+    const handleBuyPress = () => {
+        // Close the current modal first
+        onClose();
+
+        // Navigate to SwapScreen with token as output (user wants to buy this token)
+        // @ts-ignore - navigate to nested tab
+        navigation.navigate('MainTabs', {
+            screen: 'Swap',
+            params: {
+                outputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
+                },
+                shouldInitialize: true,
+                showBackButton: false,
+            },
+        });
+    };
+
+    // Handle sell button press - navigate to swap with token as input (to sell)
+    const handleSellPress = () => {
+        // Close the current modal first
+        onClose();
+
+        // Navigate to SwapScreen with token as input (user wants to sell this token)
+        // @ts-ignore - navigate to nested tab
+        navigation.navigate('MainTabs', {
+            screen: 'Swap',
+            params: {
+                inputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
+                },
+                shouldInitialize: true,
+                showBackButton: false,
+            },
+        });
+    };
+
     // Custom header component for TokenDetailsSheet (memoized)
 
     return (
@@ -976,14 +1020,14 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     <View style={styles.twoButtonContainer}>
                         <TouchableOpacity 
                             style={[styles.sellButton, styles.bottomButton]} 
-                            onPress={() => {/* Handle sell */}}
+                            onPress={handleSellPress}
                             activeOpacity={0.8}
                         >
                             <Text style={styles.sellButtonText}>Sell</Text>
                         </TouchableOpacity>
                         <TouchableOpacity 
                             style={[styles.buyButton, styles.bottomButton]} 
-                            onPress={() => {/* Handle buy */}}
+                            onPress={handleBuyPress}
                             activeOpacity={0.8}
                         >
                             <Text style={styles.buyButtonText}>Buy</Text>
@@ -993,7 +1037,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     // Show single Buy Token button when user doesn't own the token
                     <TouchableOpacity 
                         style={[styles.buyTokenButton, styles.bottomButton]} 
-                        onPress={() => {/* Handle buy token */}}
+                        onPress={handleBuyPress}
                         activeOpacity={0.8}
                     >
                         <Text style={styles.buyTokenButtonText}>Buy Token</Text>
