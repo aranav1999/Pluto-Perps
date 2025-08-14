@@ -74,8 +74,8 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
       avoidKeyboard={true}>
       <KeyboardAvoidingView 
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
+        behavior={Platform.OS === 'ios' ? 'position' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? -50 : 0}
       >
         {/* Amount Input Section */}
         <View style={styles.amountSection}>
@@ -101,7 +101,9 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
                     placeholderTextColor={COLORS.greyMid}
                     textAlign="center"
                     returnKeyType="done"
+                    returnKeyLabel="Confirm"
                     selectTextOnFocus={true}
+                    onSubmitEditing={handleConfirm}
                   />
                   <Text style={styles.solText}>SOL</Text>
                 </View>
@@ -164,9 +166,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingTop: 20,
+    paddingBottom: 10,
+    paddingHorizontal: 20,
   },
   amountSection: {
-    marginBottom: 20,
+    marginBottom: 15,
   },
   amountLabel: {
     fontSize: TYPOGRAPHY.size.xs,
@@ -206,7 +210,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     fontSize: 20,
-    fontWeight: TYPOGRAPHY.weights.bold,
+    fontWeight: TYPOGRAPHY.weights.regular,
     color: COLORS.white,
   },
   inputWrapper: {
@@ -238,7 +242,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 40,
+    marginBottom: 10,
+    marginTop: 10,
   },
   presetButton: {
     flex: 1,
@@ -270,14 +275,15 @@ const styles = StyleSheet.create({
   },
   presetButtonTextActive: {
     color: COLORS.brandPrimary,
+    fontSize: TYPOGRAPHY.size.xs,
   },
   confirmButton: {
     backgroundColor: 'rgba(173, 255, 2, 0.1)',
     borderRadius: 16,
     paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 'auto',
-    marginBottom: 20,
+    marginTop: 10,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
   },
