@@ -12,6 +12,7 @@ import {
     Platform,
     Alert,
     StyleSheet,
+    Linking,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BaseDrawer } from '@/shared/components/drawers';
@@ -466,6 +467,69 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     };
 
     const tokenHoldings = getTokenHoldings();
+
+    // Get social links from metadata
+    const getSocialLinks = () => {
+        const links = {
+            twitter: null as string | null,
+            telegram: null as string | null,
+            website: null as string | null,
+        };
+
+        // Check various possible metadata structures for social links
+        if (metadata) {
+            // Check extensions for social links
+            const ext : any = metadata.extensions || {};
+            links.twitter = ext.twitter || ext.twitterUrl || ext.twitter_url || null;
+            links.telegram = ext.telegram || ext.telegramUrl || ext.telegram_url || null;
+            links.website = ext.website || ext.websiteUrl || ext.website_url || ext.web || null;
+
+            // Also check direct properties
+            links.twitter = links.twitter || metadata.twitter || metadata.twitterUrl || null;
+            links.telegram = links.telegram || metadata.telegram || metadata.telegramUrl || null;
+            links.website = links.website || metadata.website || metadata.websiteUrl || metadata.web || null;
+        }
+
+        return links;
+    };
+
+    const socialLinks = getSocialLinks();
+    const hasSocialLinks = socialLinks.twitter || socialLinks.telegram || socialLinks.website;
+
+    // Get token description from metadata
+    const getTokenDescription = () => {
+        if (!metadata) return null;
+        
+        // Check various possible fields for description
+        return metadata.description || 
+               metadata.extensions?.description || 
+               metadata.info?.description ||
+               metadata.about ||
+               null;
+    };
+
+    const tokenDescription = getTokenDescription();
+
+    // Handle social link press
+    const handleSocialLinkPress = async (url: string) => {
+        try {
+            const supported = await Linking.canOpenURL(url);
+            if (supported) {
+                await Linking.openURL(url);
+            } else {
+                Alert.alert('Error', 'Cannot open this link');
+            }
+        } catch (error) {
+            console.error('Failed to open link:', error);
+            Alert.alert('Error', 'Failed to open link');
+        }
+    };
+
+    // Handle explorer (Solscan) press
+    const handleExplorerPress = () => {
+        const solscanUrl = `https://solscan.io/token/${token.address}`;
+        handleSocialLinkPress(solscanUrl);
+    };
 
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
@@ -1074,6 +1138,69 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
                     <RiskAnalysisSection tokenAddress={token.address} />
                 </View>
+
+                {/* About Token Section - Show if description exists or any social links */}
+                {(tokenDescription || hasSocialLinks || true) && (
+                    <View style={styles.aboutTokenSection}>
+                        <Text style={styles.aboutTokenTitle}>{t('tokenDetails.aboutToken', { defaultValue: 'About Token' })}</Text>
+                        
+                        {/* Token Description */}
+                        {tokenDescription && (
+                            <View style={styles.tokenDescriptionContainer}>
+                                <Text style={styles.tokenDescription}>
+                                    {tokenDescription}
+                                </Text>
+                            </View>
+                        )}
+
+                        {/* Social Links */}
+                        <View style={styles.socialLinksGrid}>
+                            {/* Top row: Twitter, Website, Telegram */}
+                            <View style={styles.socialLinksTopRow}>
+                                {socialLinks.twitter && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.twitter!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.TwitterIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Twitter</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {socialLinks.website && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.website!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.WebsiteIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Website</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {socialLinks.telegram && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.telegram!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.TelegramIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Telegram</Text>
+                                    </TouchableOpacity>
+                                )}
+                            </View>
+                            
+                            {/* Bottom row: Explorer (full width) */}
+                            <TouchableOpacity 
+                                style={styles.explorerButton}
+                                onPress={handleExplorerPress}
+                                activeOpacity={0.8}
+                            >
+                                <Icons.searchIcon width={16} height={16} color={COLORS.white} />
+                                <Text style={styles.explorerText}>Explorer</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                )}
             </ScrollView>
             
             {/* Fixed Bottom Buttons */}
