@@ -315,7 +315,7 @@ export const styles = StyleSheet.create({
         position: 'relative',
     },
     infoSection: {
-        marginBottom: 32,
+        marginBottom: 10,
         backgroundColor: 'transparent',
         borderRadius: 0,
         padding: 0,
@@ -358,7 +358,7 @@ export const styles = StyleSheet.create({
         lineHeight: 22,
     },
     performanceSection: {
-        marginBottom: 60, // Significantly increase bottom margin for better spacing
+        marginBottom: 10, // Significantly increase bottom margin for better spacing
         backgroundColor: 'transparent',
         borderRadius: 0,
         padding: 0,
@@ -554,5 +554,58 @@ export const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '600',
         color: COLORS.background,
+    },
+    // Your Holdings Section styles
+    holdingsSection: {
+        marginBottom: 1,
+        backgroundColor: 'transparent',
+        borderRadius: 0,
+        padding: 0,
+        paddingHorizontal: 0,
+        paddingVertical: 0,
+    },
+    holdingsSectionTitle: {
+        fontSize: TYPOGRAPHY.size.xl + 1,
+        fontWeight: '800',
+        color: COLORS.white,
+        marginBottom: 14,
+        marginTop: 32,
+        letterSpacing: -0.4,
+        paddingHorizontal: 0,
+    },
+    holdingsGrid: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    holdingsCard: {
+        width: 175.5,
+        height: 62,
+        backgroundColor: 'rgba(255, 255, 255, 0.02)',
+        borderRadius: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.06)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        elevation: 2,
+        justifyContent: 'space-between',
+    },
+    holdingsCardLabel: {
+        fontSize: TYPOGRAPHY.size.xs,
+        color: COLORS.greyMid,
+        marginBottom: 4,
+        fontWeight: '500',
+        letterSpacing: 0.3,
+        opacity: 0.9,
+    },
+    holdingsCardValue: {
+        fontSize: TYPOGRAPHY.size.lg,
+        color: COLORS.white,
+        fontWeight: '700',
+        letterSpacing: -0.2,
+        lineHeight: 20,
     },
 }); 

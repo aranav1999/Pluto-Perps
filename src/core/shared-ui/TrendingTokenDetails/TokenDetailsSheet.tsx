@@ -425,6 +425,48 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         );
     })();
 
+    // Get token balance and USD value for holdings section
+    const getTokenHoldings = () => {
+        if (!ownsToken) return { balance: 0, balanceString: '0', usdValue: 0 };
+        
+        // Handle SOL specially
+        if (token.address === 'So11111111111111111111111111111111111111112' || 
+            token.symbol === 'SOL') {
+            const balance = solBalance;
+            const usdValue = balance * (displayPrice || token.price || 0);
+            return {
+                balance,
+                balanceString: balance.toFixed(3), // Show 3 decimals for SOL
+                usdValue
+            };
+        }
+        
+        // Handle other tokens
+        const portfolioItem = portfolioData.items.find((item) => 
+            item.id === token.address && 
+            item.token_info?.balance && 
+            parseFloat(item.token_info.balance) > 0
+        );
+        
+        if (portfolioItem && portfolioItem.token_info) {
+            const rawBalance = parseFloat(portfolioItem.token_info.balance);
+            const decimals = portfolioItem.token_info.decimals || 6;
+            const balance = rawBalance / Math.pow(10, decimals);
+            const price = portfolioItem.token_info.price_info?.price_per_token || displayPrice || token.price || 0;
+            const usdValue = balance * price;
+            
+            return {
+                balance,
+                balanceString: formatNumber(balance),
+                usdValue
+            };
+        }
+        
+        return { balance: 0, balanceString: '0', usdValue: 0 };
+    };
+
+    const tokenHoldings = getTokenHoldings();
+
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
     const [lastLivePrice, setLastLivePrice] = useState<number | null>(null);
@@ -900,11 +942,26 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 </View>
 
-                {/* Risk Analysis Section */}
-                <View style={styles.firstSection}>
-                    <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
-                    <RiskAnalysisSection tokenAddress={token.address} />
-                </View>
+                {/* Your Holdings Section - Only show if user owns this token */}
+                {ownsToken && (
+                    <View style={styles.holdingsSection}>
+                        <Text style={styles.holdingsSectionTitle}>{t('tokenDetails.yourHoldings', { defaultValue: 'Your Holdings' })}</Text>
+                        <View style={styles.holdingsGrid}>
+                            <View style={styles.holdingsCard}>
+                                <Text style={styles.holdingsCardLabel}>Balance</Text>
+                                <Text style={styles.holdingsCardValue}>
+                                    {tokenHoldings.balanceString} {token.symbol}
+                                </Text>
+                            </View>
+                            <View style={styles.holdingsCard}>
+                                <Text style={styles.holdingsCardLabel}>Value</Text>
+                                <Text style={styles.holdingsCardValue}>
+                                    ${formatNumber(tokenHoldings.usdValue)}
+                                </Text>
+                            </View>
+                        </View>
+                    </View>
+                )}
 
                 {/* Info Section */}
                 <View style={styles.infoSection}>
@@ -1010,6 +1067,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             </Text>
                         </View>
                     </View>
+                </View>
+
+                {/* Risk Analysis Section (Security Analysis) */}
+                <View style={styles.firstSection}>
+                    <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                    <RiskAnalysisSection tokenAddress={token.address} />
                 </View>
             </ScrollView>
             
