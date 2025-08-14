@@ -1131,7 +1131,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 </View>
 
-                {/* 24h Performance Section */}
+                {/* 24h Performance Section - COMMENTED OUT */}
+                {/* 
                 <View style={styles.performanceSection}>
                     <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
                     <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
@@ -1180,12 +1181,11 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         </View>
                     </View>
                 </View>
+                */}
 
-                {/* Risk Analysis Section (Security Analysis) */}
-                <View style={styles.firstSection}>
-                    <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
-                    <RiskAnalysisSection tokenAddress={token.address} />
-                </View>
+                {/* Risk Analysis Section (Security Analysis) - Outside container */}
+                <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                <RiskAnalysisSection tokenAddress={token.address} />
 
                 {/* About Token Section - Show if description exists or any social links */}
                 {(tokenDescription || hasSocialLinks || true) && (
