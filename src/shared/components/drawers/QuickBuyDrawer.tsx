@@ -5,6 +5,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { BaseDrawer } from './BaseDrawer';
 import Icons from '@/assets/svgs';
@@ -68,8 +70,13 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
       visible={visible}
       onClose={onClose}
       title="Quick Buy"
-      height={'auto'}>
-      <View style={styles.container}>
+      height={'auto'}
+      avoidKeyboard={true}>
+      <KeyboardAvoidingView 
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
+      >
         {/* Amount Input Section */}
         <View style={styles.amountSection}>
           <View style={styles.inputContainer}>
@@ -83,18 +90,21 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
 
               <View style={styles.inputWrapper}>
                 <Text style={styles.amountLabel}>Amount</Text>
-                <Text style={styles.amountDisplayText}>
-                  {customAmount}
-                  <Text style={styles.solText}> SOL</Text>
-                </Text>
-                <TextInput
-                  style={styles.hiddenInput}
-                  value={customAmount}
-                  onChangeText={handleAmountChange}
-                  keyboardType="decimal-pad"
-                  placeholder="0.1"
-                  placeholderTextColor={COLORS.greyMid}
-                />
+                <View style={styles.inputRow}>
+                  <TextInput
+                    style={styles.amountInput}
+                    value={customAmount}
+                    onChangeText={handleAmountChange}
+                    keyboardType="decimal-pad"
+                    keyboardAppearance="dark"
+                    placeholder="0.1"
+                    placeholderTextColor={COLORS.greyMid}
+                    textAlign="center"
+                    returnKeyType="done"
+                    selectTextOnFocus={true}
+                  />
+                  <Text style={styles.solText}>SOL</Text>
+                </View>
               </View>
 
               <TouchableOpacity
@@ -145,7 +155,7 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
           activeOpacity={0.8}>
           <Text style={styles.confirmButtonText}>Confirm Amount</Text>
         </TouchableOpacity>
-      </View>
+      </KeyboardAvoidingView>
     </BaseDrawer>
   );
 };
@@ -206,19 +216,18 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     position: 'relative',
   },
-  amountDisplayText: {
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  amountInput: {
     fontSize: TYPOGRAPHY.size.xxl,
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
     textAlign: 'center',
-  },
-  hiddenInput: {
-    position: 'absolute',
-    opacity: 0,
-    fontSize: 24,
-    color: 'transparent',
-    textAlign: 'center',
-    width: '100%',
+    minWidth: 60,
+    backgroundColor: 'transparent',
   },
   solText: {
     fontSize: TYPOGRAPHY.size.xl,
