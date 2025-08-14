@@ -1027,42 +1027,61 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 )}
 
-                {/* Info Section */}
-                <View style={styles.infoSection}>
-                    <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
-                    <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
-                            <Text style={styles.infoValue}>
-                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
-                            </Text>
-                        </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.status')}</Text>
-                            <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? t('tokenDetails.listed') : t('tokenDetails.unlisted')}</Text>
-                        </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.mint')}</Text>
-                            <Text style={styles.infoValue} numberOfLines={1}>
+                {/* Token Info Section */}
+                <View style={styles.tokenInfoSection}>
+                    <Text style={styles.sectionTitle}>{t('tokenDetails.tokenInfo', { defaultValue: 'Token Info' })}</Text>
+                    <View style={styles.tokenInfoList}>
+                        {/* Address */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.AddressPin width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Address</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue} numberOfLines={1}>
                                 {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
-                            <Text style={styles.infoValue}>
+
+                        {/* Market Cap */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.MarketCapIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Market Cap</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
                                 ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.circulatingSupply')}</Text>
-                            <Text style={styles.infoValue}>
-                                {formatNumber(tokenOverview?.supply?.circulating ||
-                                    tokenOverview?.circulatingSupply)}
+
+                        {/* Volume */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.VolumeIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Volume (24h)</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
+                                ${formatNumber(tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
-                            <Text style={styles.infoValue}>
+
+                        {/* Liquidity */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.LiquidityIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Liquidity</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
+                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
+                            </Text>
+                        </View>
+
+                        {/* Holders */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.HoldersIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Holders</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
                                 {(() => {
                                     const count = realtimeData?.holderCount ||
                                         riskReport?.totalHolders ||
@@ -1072,14 +1091,18 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 })()}
                             </Text>
                         </View>
-                        {realtimeData?.authorities && (
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Mint Authority</Text>
-                                <Text style={styles.infoValue}>
-                                    {formatAuthorityStatus(realtimeData.authorities.mint)}
-                                </Text>
+
+                        {/* Circulating Supply */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.CirculatingSupplyIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Circulating Supply</Text>
                             </View>
-                        )}
+                            <Text style={styles.tokenInfoValue}>
+                                {formatNumber(tokenOverview?.supply?.circulating ||
+                                    tokenOverview?.circulatingSupply)}
+                            </Text>
+                        </View>
                     </View>
                 </View>
 

@@ -85,6 +85,12 @@ import GlobeBadge from '../../../pluto-notification-dashboard/public/globe.svg';
 import SendshotGlobeBlue from './SendshotGlobeBlue';
 import FlywheelTechIcon from './FlywheelTechIcon';
 import CreatorFeeIcon from './CreatorFeeIcon';
+import AddressPin from './Addredd_pin.svg';
+import MarketCapIcon from './market_Cap.svg';
+import VolumeIcon from './volume.svg';
+import LiquidityIcon from './liquidity.svg';
+import HoldersIcon from './Holders.svg';
+import CirculatingSupplyIcon from './circulationg_supply.svg';
 
 export default {
   Google,
@@ -173,4 +179,10 @@ export default {
   SendshotGlobeBlue,
   FlywheelTechIcon,
   CreatorFeeIcon,
+  AddressPin,
+  MarketCapIcon,
+  VolumeIcon,
+  LiquidityIcon,
+  HoldersIcon,
+  CirculatingSupplyIcon,
 };
