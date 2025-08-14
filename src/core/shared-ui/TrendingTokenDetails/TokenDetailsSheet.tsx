@@ -860,12 +860,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         // Toggle watchlist state
         const action = await toggleWatchlist(token.address, isTokenWatchlisted);
         
-        if (action) {
-            const message = action === 'added' 
-                ? `${token.symbol} added to watchlist` 
-                : `${token.symbol} removed from watchlist`;
-            showToast(message, false, true, token.logoURI);
-        } else {
+        // Only show toast for errors, not for successful add/remove operations
+        if (!action) {
             showToast('Failed to update watchlist', true, false);
         }
     };
