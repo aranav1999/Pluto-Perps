@@ -4,17 +4,17 @@ import TYPOGRAPHY from '@/assets/typography';
 
 const styles = StyleSheet.create({
     container: {
-        backgroundColor: 'rgba(255, 255, 255, 0.02)',
-        borderRadius: 20,
-        padding: 20,
+        backgroundColor: 'transparent',
+        borderRadius: 0,
+        padding: 0,
         marginBottom: 0,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.06)',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
-        elevation: 2,
+        borderWidth: 0,
+        borderColor: 'transparent',
+        shadowColor: 'transparent',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0,
+        shadowRadius: 0,
+        elevation: 0,
     },
     loadingContainer: {
         padding: 32,
@@ -63,10 +63,10 @@ const styles = StyleSheet.create({
     scoreRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 24,
-        paddingBottom: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.04)',
+        marginBottom: 10,
+        // paddingBottom: 20,
+        // borderBottomWidth: 1,
+        // borderBottomColor: 'rgba(255, 255, 255, 0.04)',
     },
     scoreBadge: {
         width: 52,

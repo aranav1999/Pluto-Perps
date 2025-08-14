@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { View, Animated, Dimensions, StyleSheet, Pressable } from 'react-native';
 import { WebView } from 'react-native-webview';
+import LottieView from 'lottie-react-native';
 
 import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
 import { driftWebSocketService } from '@/shared/services/driftWebSocketService';
@@ -8,7 +9,7 @@ import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor'
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import COLORS from '@/assets/colors';
 
-import ChartSkeleton from '@/shared/components/ChartSkeleton';
+import perpsGraphLoadingAnimation from '@/assets/animation/perps_graph_loading.json';
 import { usePerpsPositions } from '../hooks/usePerpsPositions';
 import { Position } from '@/shared/state/perpsPositions/types';
 // ✅ NEW: Import store for direct Redux listening
@@ -140,6 +141,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // Loading animation
     const loadingOpacity = useRef(new Animated.Value(1)).current;
+    // Chart fade-in animation
+    const chartOpacity = useRef(new Animated.Value(0)).current;
 
     // Configuration flags
     const isConfigSentRef = useRef(false);
@@ -1032,13 +1035,21 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         const isReady = isWebViewLoadedRef.current && isChartReady;
 
         if (isReady && isLoading) {
-
-            // Hide loading with smooth animation
-            Animated.timing(loadingOpacity, {
-                toValue: 0,
-                duration: 300,
-                useNativeDriver: true,
-            }).start(() => {
+            // Smooth cross-fade transition from Lottie to real chart
+            Animated.parallel([
+                // Fade out loading animation
+                Animated.timing(loadingOpacity, {
+                    toValue: 0,
+                    duration: 600,
+                    useNativeDriver: true,
+                }),
+                // Fade in chart
+                Animated.timing(chartOpacity, {
+                    toValue: 1,
+                    duration: 600,
+                    useNativeDriver: true,
+                })
+            ]).start(() => {
                 setIsLoading(false);
             });
         }
@@ -1049,11 +1060,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         if (isLoading) {
             const timeout = setTimeout(() => {
                 if (isLoading) {
-                    Animated.timing(loadingOpacity, {
-                        toValue: 0,
-                        duration: 300,
-                        useNativeDriver: true,
-                    }).start(() => {
+                    // Use same cross-fade animation for fallback timeout
+                    Animated.parallel([
+                        Animated.timing(loadingOpacity, {
+                            toValue: 0,
+                            duration: 600,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(chartOpacity, {
+                            toValue: 1,
+                            duration: 600,
+                            useNativeDriver: true,
+                        })
+                    ]).start(() => {
                         setIsLoading(false);
                     });
                 }
@@ -1061,7 +1080,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
             return () => clearTimeout(timeout);
         }
-    }, [isLoading, loadingOpacity]);
+    }, [isLoading, loadingOpacity, chartOpacity]);
 
     // Reset flags when WebView reloads
     const handleWebViewLoadStart = useCallback(() => {
@@ -1564,10 +1583,24 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             {isLoading && (
                 <Animated.View
                     style={[styles.loadingContainer, { opacity: loadingOpacity }]}>
-                    <ChartSkeleton width={screenWidth} height={height} />
+                    <LottieView
+                        source={perpsGraphLoadingAnimation}
+                        style={{ 
+                            width: screenWidth, 
+                            height: height * 1.2,
+                            alignSelf: 'stretch',
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            top: 0
+                        }}
+                        autoPlay={true}
+                        loop={true}
+                        resizeMode="cover"
+                    />
                 </Animated.View>
             )}
-            <View style={styles.webViewContainer}>
+            <Animated.View style={[styles.webViewContainer, { opacity: chartOpacity }]}>
                 <WebView
                     ref={webViewRef}
                     source={{ uri: webViewUrlRef.current }}
@@ -1660,7 +1693,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
                 />
-            </View>
+            </Animated.View>
             {/* Confirm Close Position Drawer */}
             <ConfirmClosePositionDrawer
                 visible={confirmDrawerVisible}
