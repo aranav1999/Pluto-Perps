@@ -34,9 +34,14 @@ export interface BirdEyeHistoryResponse {
 export interface TokenMetadata {
     address: string;
     symbol: string;
+    info : {
+        description : string;
+    }
+    about : string;
     twitter : string;
     telegram : string;
     website : string;
+    description : string;
     twitterUrl : string;
     telegramUrl : string;
     websiteUrl : string;
@@ -48,6 +53,7 @@ export interface TokenMetadata {
         website?: string;
         twitter?: string;
         discord?: string;
+        description?: string;
     };
     logo_uri: string;
 }
