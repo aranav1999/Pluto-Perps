@@ -46,6 +46,8 @@ import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useWatchlist, useIsTokenWatchlisted } from '@/shared/state/watchlist/hooks';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -398,7 +400,15 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
 
     // State for star/favorite functionality
-    const [isStarred, setIsStarred] = useState<boolean>(false);
+    // Get user address for watchlist operations
+    const userAddress = useAppSelector((state) => state.auth.address);
+    
+    // Initialize watchlist hooks
+    const { loadWatchlist, toggleWatchlist, loading: watchlistLoading } = useWatchlist(userAddress || undefined);
+    const isTokenWatchlisted = useIsTokenWatchlisted(token.address);
+    
+    // Global toast context
+    const { showToast } = useToast();
 
     // Check if user owns this token in portfolio
     const portfolioData = useAppSelector((state) => state.portfolio.heliusData);
@@ -719,7 +729,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [visible]);
 
-
+    // Load watchlist when component becomes visible and user is authenticated
+    useEffect(() => {
+        if (visible && userAddress) {
+            loadWatchlist();
+        }
+    }, [visible, userAddress, loadWatchlist]);
 
     // Debug real-time data updates
     useEffect(() => {
@@ -822,7 +837,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     }, [loading, isChartReady]);
 
     // Handle star button press with animation
-    const handleStarPress = () => {
+    const handleStarPress = async () => {
+        if (!userAddress) {
+            showToast('Please log in to use watchlist', true, false);
+            return;
+        }
+
         // Quick button press animation
         Animated.sequence([
             Animated.timing(swapButtonScale, {
@@ -837,8 +857,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             })
         ]).start();
 
-        // Toggle star state
-        setIsStarred(!isStarred);
+        // Toggle watchlist state
+        const action = await toggleWatchlist(token.address, isTokenWatchlisted);
+        
+        if (action) {
+            const message = action === 'added' 
+                ? `${token.symbol} added to watchlist` 
+                : `${token.symbol} removed from watchlist`;
+            showToast(message, false, true, token.logoURI);
+        } else {
+            showToast('Failed to update watchlist', true, false);
+        }
     };
 
     // Handle buy button press - navigate to swap with token as output (to buy)
@@ -910,7 +939,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     metadata={metadata}
                     swapButtonScale={swapButtonScale}
                     onStarPress={handleStarPress}
-                    isStarred={isStarred}
+                    isStarred={isTokenWatchlisted}
                 />
 
                 {/* Price Information */}
