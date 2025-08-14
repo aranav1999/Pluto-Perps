@@ -13,7 +13,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import LottieView from 'lottie-react-native';
 // Gesture handler no longer needed for swipe-to-buy on rows
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -38,8 +38,22 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { FontAwesome } from '@expo/vector-icons';
 import { QuickBuyDrawer } from '@/shared/components/drawers/QuickBuyDrawer';
 import { selectQuickBuyAmount } from '@/shared/state/quickBuy';
+import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
+import { TradeService } from '@/modules/swap/services/tradeService';
+import { useAnalytics } from '@/shared/services/analyticsService';
+import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
+import boltAnimation from '@/assets/animation/bolt.json';
 
 const { width } = Dimensions.get('window');
+
+// SOL token definition for swaps
+const SOL_TOKEN: TokenInfo = {
+  address: 'So11111111111111111111111111111111111111112',
+  symbol: 'SOL',
+  name: 'Solana',
+  decimals: 9,
+  logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+};
 
 type SearchScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'SearchScreen'>;
 
@@ -180,9 +194,10 @@ type TokenItemProps = {
   onQuickBuy: (token: DisplayToken) => void;
   searchQuery: string;
   hasSearched: boolean;
+  isSwapping: boolean;
 };
 
-const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, hasSearched }: TokenItemProps) => {
+const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, hasSearched, isSwapping }: TokenItemProps) => {
   const { t } = useTranslation();
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
@@ -383,8 +398,22 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                   {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(0)}%
                 </Text>
               </View>
-              <TouchableOpacity style={styles.rowActionButton} onPress={() => onQuickBuy(item)} activeOpacity={0.8}>
-                <Icons.Lightning width={16} height={16} color={COLORS.white}/>
+              <TouchableOpacity 
+                style={styles.rowActionButton} 
+                onPress={() => onQuickBuy(item)} 
+                activeOpacity={0.8}
+                disabled={isSwapping}
+              >
+                {isSwapping ? (
+                    <LottieView
+                      source={boltAnimation}
+                      autoPlay
+                      loop
+                      style={styles.buttonBoltAnimation}
+                    />
+                ) : (
+                  <Icons.Lightning width={16} height={16} color={COLORS.white}/>
+                )}
               </TouchableOpacity>
             </TouchableOpacity>
       </View>
@@ -397,6 +426,8 @@ export default function SearchScreen() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<SearchScreenNavigationProp>();
+  const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
+  const analytics = useAnalytics();
   const {
     trendingTokens,
     trendingLoading,
@@ -430,6 +461,7 @@ export default function SearchScreen() {
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
   const [showQuickBuyDrawer, setShowQuickBuyDrawer] = useState(false);
+  const [swappingTokens, setSwappingTokens] = useState<Set<string>>(new Set());
   const quickBuyAmount = useAppSelector(selectQuickBuyAmount);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -570,24 +602,74 @@ export default function SearchScreen() {
     };
   };
 
-  // Token item component
-  const handleQuickBuy = useCallback((token: DisplayToken) => {
-    // Navigate via MainTabs → Swap so bottom nav remains
-    // @ts-ignore - navigate to nested tab
-    navigation.navigate('MainTabs', {
-      screen: 'Swap',
-      params: {
-        outputToken: {
-          address: token.address,
-          symbol: token.symbol,
-          name: token.name,
-          logoURI: token.logoURI,
+  // Direct swap execution for quick buy
+  const handleQuickBuy = useCallback(async (token: DisplayToken) => {
+    if (!userPublicKey || !connected || !signTransaction) {
+      console.error('[SearchScreen] Wallet not connected for quick buy');
+      return;
+    }
+
+    console.log('[SearchScreen] ⚡ Starting quick buy:', token.symbol, 'for', quickBuyAmount, 'SOL');
+    
+    // Add this token to swapping set
+    setSwappingTokens(prev => new Set(prev).add(token.address));
+
+    try {
+      // Convert DisplayToken to TokenInfo format
+      const outputTokenInfo: TokenInfo = {
+        address: token.address,
+        symbol: token.symbol,
+        name: token.name,
+        decimals: 6, // Default to 6 decimals for most SPL tokens
+        logoURI: token.logoURI || '', // Provide fallback for required field
+      };
+
+      console.log('[SearchScreen] ⚡ Quick buy:', quickBuyAmount, 'SOL →', token.symbol);
+
+      const swapResponse = await TradeService.executeSwap(
+        SOL_TOKEN,
+        outputTokenInfo,
+        quickBuyAmount.toString(),
+        userPublicKey,
+        signTransaction,
+        {
+          statusCallback: (status: string) => {
+            console.log('[SearchScreen] Swap status:', status);
+          },
         },
-        shouldInitialize: true,
-        showBackButton: false,
-      },
-    });
-  }, [navigation]);
+        'Jupiter',
+        undefined,
+        analytics
+      );
+
+      if (swapResponse.success && swapResponse.signature) {
+        console.log('[SearchScreen] ✅ Quick buy successful!', swapResponse.signature);
+        
+        // Keep animation for a moment to show success
+        setTimeout(() => {
+          setSwappingTokens(prev => {
+            const newSet = new Set(prev);
+            newSet.delete(token.address);
+            return newSet;
+          });
+        }, 2000);
+      } else {
+        console.error('[SearchScreen] ❌ Quick buy failed:', swapResponse.error);
+        setSwappingTokens(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(token.address);
+          return newSet;
+        });
+      }
+    } catch (error) {
+      console.error('[SearchScreen] ❌ Quick buy error:', error);
+      setSwappingTokens(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(token.address);
+        return newSet;
+      });
+    }
+  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics]);
 
   const renderTokenItem = useCallback(({ item, index }: { item: DisplayToken; index: number }) => (
     <TokenItem
@@ -597,8 +679,9 @@ export default function SearchScreen() {
       onQuickBuy={handleQuickBuy}
       searchQuery={searchQuery}
       hasSearched={hasSearched}
+      isSwapping={swappingTokens.has(item.address)}
     />
-  ), [handleTokenPress, handleQuickBuy, searchQuery, hasSearched]);
+  ), [handleTokenPress, handleQuickBuy, searchQuery, hasSearched, swappingTokens]);
 
   // moved above with useCallback for stability
 
@@ -1292,5 +1375,10 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  // Button Bolt Animation Style
+  buttonBoltAnimation: {
+    width: 24,
+    height: 24,
   },
 }); 
