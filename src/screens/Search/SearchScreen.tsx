@@ -35,6 +35,7 @@ import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebS
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+import { FontAwesome } from '@expo/vector-icons';
 
 const { width } = Dimensions.get('window');
 
@@ -786,15 +787,19 @@ export default function SearchScreen() {
 
   const renderFilters = () => (
     <View style={styles.filtersRow}>
-      <TouchableOpacity style={[styles.chip, styles.chipPrimary]} activeOpacity={0.8}>
-        <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
-        <Text style={styles.chipText}>Trending</Text>
-        <Icons.ArrowDown width={14} height={14} />
+      <TouchableOpacity
+        style={[styles.chip, styles.chipPrimary]}
+        activeOpacity={0.8}>
+        <View style={styles.chipContent}>
+          <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+          <Text style={styles.chipText}>Trending</Text>
+        </View>
+        <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
       </TouchableOpacity>
 
       <TouchableOpacity style={styles.chip} activeOpacity={0.8}>
         <Text style={styles.chipText}>{activeTimeframe}</Text>
-        <Icons.ArrowDown width={14} height={14} />
+        <FontAwesome name="chevron-down" size={10} color={COLORS.white} style={{ marginLeft: 8 }}/>
       </TouchableOpacity>
     </View>
   );
@@ -1123,7 +1128,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bgBlue,
+    backgroundColor: COLORS.bgBlueLight,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
   },
@@ -1168,12 +1173,17 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'space-between',
+    paddingVertical: 16,
     paddingHorizontal: 16,
     borderRadius: 12,
-    backgroundColor: COLORS.lighterBackground,
+    backgroundColor: COLORS.bgBlueLight,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
+  },
+  chipContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   chipPrimary: {
@@ -1181,7 +1191,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.sm,
+    fontSize: TYPOGRAPHY.size.lg,
     fontWeight: TYPOGRAPHY.weights.semiBold,
   },
   skeletonElement: {

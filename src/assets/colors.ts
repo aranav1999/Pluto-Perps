@@ -50,7 +50,7 @@ const COLORS = {
   darkerBackground: '#061017', // Neutral Dark
   slightlyLighterBackground: '#0a1620', // Very slightly lighter than darkerBackground
   accessoryDarkColor: '#B7B7B7', // Neutral Light
-  borderDarkColor: 'rgba(255, 255, 255, 0.04)',
+  borderDarkColor: 'rgba(255, 255, 255, 0.1)',
   textDarkColor: '#061017', // Neutral Dark
 };
 
