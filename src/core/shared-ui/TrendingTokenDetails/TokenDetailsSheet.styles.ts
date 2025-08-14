@@ -78,6 +78,11 @@ export const styles = StyleSheet.create({
         paddingRight: 12,
         justifyContent: 'center',
     },
+    tokenNameContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
     tokenName: {
         fontSize: TYPOGRAPHY.size.lg,
         fontWeight: '800',
@@ -86,13 +91,30 @@ export const styles = StyleSheet.create({
         lineHeight: 20,
         letterSpacing: -0.3,
     },
+    verifiedIcon: {
+        marginBottom: 2,
+    },
+    tokenSymbolContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
     tokenSymbol: {
-        fontSize: TYPOGRAPHY.size.sm,
+        fontSize: TYPOGRAPHY.size.md,
         color: COLORS.greyMid,
         fontWeight: '600',
         textTransform: 'uppercase',
         letterSpacing: 0.8,
         opacity: 0.8,
+    },
+    copyButton: {
+        padding: 4,
+    },
+    copyButtonContainer: {
+        width: 14,
+        height: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     swapButton: {
         flexDirection: 'row',
@@ -114,6 +136,24 @@ export const styles = StyleSheet.create({
         color: COLORS.background,
         letterSpacing: 0.3,
         textTransform: 'uppercase',
+    },
+    starButton: {
+        width: 42,
+        height: 42,
+        borderRadius: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 0.2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
+        transform: [{ scale: 1 }],
+    },
+    starIcon: {
+        fontSize: 20,
+        fontWeight: 'bold',
     },
     priceContainer: {
         marginBottom: 16,

@@ -13,6 +13,7 @@ import {
     Alert,
     StyleSheet,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { BaseDrawer } from '@/shared/components/drawers';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -161,14 +162,98 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
 
 // Header with image fade-in, memoized to prevent image flicker on re-renders
 const TokenHeader: React.FC<{
-    token: { name: string; symbol: string; logoURI?: string };
+    token: { name: string; symbol: string; logoURI?: string; address: string };
     metadata: any;
     swapButtonScale: Animated.Value;
-    onSwapPress: () => void;
-}> = React.memo(({ token, metadata, swapButtonScale, onSwapPress }) => {
+    onStarPress: () => void;
+    isStarred: boolean;
+}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred }) => {
     const { t } = useTranslation();
     const imageOpacity = useRef(new Animated.Value(0)).current;
     const hasLoadedRef = useRef(false);
+
+    // Animation values for copy button
+    const copyIconOpacity = useRef(new Animated.Value(1)).current;
+    const checkIconOpacity = useRef(new Animated.Value(0)).current;
+    const checkIconScale = useRef(new Animated.Value(0)).current;
+    const copyIconScale = useRef(new Animated.Value(1)).current;
+
+    const handleCopyAddress = async () => {
+        try {
+            await Clipboard.setStringAsync(token.address);
+            animateCopyToCheck();
+        } catch (error) {
+            console.error('Failed to copy address:', error);
+        }
+    };
+
+    const animateCopyToCheck = () => {
+        Animated.sequence([
+            Animated.parallel([
+                Animated.spring(copyIconScale, {
+                    toValue: 0.6,
+                    tension: 400,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconOpacity, {
+                    toValue: 0,
+                    duration: 180,
+                    easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(80),
+                    Animated.parallel([
+                        Animated.spring(checkIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconOpacity, {
+                            toValue: 1,
+                            duration: 250,
+                            easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+            Animated.delay(400),
+            Animated.parallel([
+                Animated.spring(checkIconScale, {
+                    toValue: 0,
+                    tension: 200,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(checkIconOpacity, {
+                    toValue: 0,
+                    duration: 150,
+                    easing: Easing.bezier(0.55, 0.06, 0.68, 0.19),
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(50),
+                    Animated.parallel([
+                        Animated.spring(copyIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconOpacity, {
+                            toValue: 1,
+                            duration: 200,
+                            easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+        ]).start();
+    };
 
     const getValidImageUri = (uri?: string) => {
         if (!uri) return undefined as unknown as string;
@@ -218,27 +303,58 @@ const TokenHeader: React.FC<{
                     defaultSource={require('@/assets/images/SENDlogo.png')}
                     {...(Platform.OS === 'android' && { fadeDuration: 0, progressiveRenderingEnabled: true })}
                 />
-                <View style={styles.tokenBadge}>
-                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
-                        {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
-                    </Text>
-                </View>
             </View>
             <View style={styles.tokenInfo}>
-                <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
-                <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+                <View style={styles.tokenNameContainer}>
+                    <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
+                    {metadata?.extensions?.coingecko_id && (
+                        <Icons.shieldBlue width={14} height={16} style={styles.verifiedIcon} />
+                    )}
+                </View>
+                <View style={styles.tokenSymbolContainer}>
+                    <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+                    <TouchableOpacity 
+                        style={styles.copyButton}
+                        onPress={handleCopyAddress}
+                        activeOpacity={0.7}
+                    >
+                        <View style={styles.copyButtonContainer}>
+                            <Animated.View style={{
+                                position: 'absolute',
+                                opacity: copyIconOpacity,
+                                transform: [{ scale: copyIconScale }],
+                            }}>
+                                <Icons.copyIcon width={14} height={14} color={COLORS.greyMid} />
+                            </Animated.View>
+                            <Animated.View style={{
+                                position: 'absolute',
+                                opacity: checkIconOpacity,
+                                transform: [{ scale: checkIconScale }],
+                            }}>
+                                <Icons.CheckIcon width={14} height={14} color={COLORS.successGreen} />
+                            </Animated.View>
+                        </View>
+                    </TouchableOpacity>
+                </View>
             </View>
             <TouchableOpacity
                 style={[
-                    styles.swapButton,
+                    styles.starButton,
                     {
                         transform: [{ scale: swapButtonScale }],
+                        backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
+                        borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
                     }
                 ]}
-                onPress={onSwapPress}
-                activeOpacity={0.9}
+                onPress={onStarPress}
+                activeOpacity={0.7}
             >
-                <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
+                <Text style={[
+                    styles.starIcon, 
+                    { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
+                ]}>
+                    ★
+                </Text>
             </TouchableOpacity>
         </View>
     );
@@ -278,6 +394,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
     const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
+
+    // State for star/favorite functionality
+    const [isStarred, setIsStarred] = useState<boolean>(false);
 
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
@@ -569,8 +688,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [loading, isChartReady]);
 
-    // Handle swap button press with animation
-    const handleSwapPress = () => {
+    // Handle star button press with animation
+    const handleStarPress = () => {
         // Quick button press animation
         Animated.sequence([
             Animated.timing(swapButtonScale, {
@@ -585,43 +704,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             })
         ]).start();
 
-        // Close the current modal first
-        onClose();
-
-        // Navigate to SwapScreen with different token positioning based on source
-        if (sourceScreen === 'HomeScreen') {
-            // From HomeScreen: User wants to sell/swap their existing token → set as input
-            // @ts-ignore - navigate to nested tab
-            navigation.navigate('MainTabs', {
-                screen: 'Swap',
-                params: {
-                    inputToken: {
-                        address: token.address,
-                        symbol: token.symbol,
-                        name: token.name,
-                        logoURI: token.logoURI,
-                    },
-                    shouldInitialize: true,
-                    showBackButton: false,
-                },
-            });
-        } else {
-            // From SearchScreen or default: User wants to buy the token → set as output
-            // @ts-ignore - navigate to nested tab
-            navigation.navigate('MainTabs', {
-                screen: 'Swap',
-                params: {
-                    outputToken: {
-                        address: token.address,
-                        symbol: token.symbol,
-                        name: token.name,
-                        logoURI: token.logoURI,
-                    },
-                    shouldInitialize: true,
-                    showBackButton: false,
-                },
-            });
-        }
+        // Toggle star state
+        setIsStarred(!isStarred);
     };
 
     // Custom header component for TokenDetailsSheet (memoized)
@@ -633,6 +717,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             title={token.symbol}
             allowDragToClose={true}
             allowBackdropClose={true}
+            height="90%"
             contentStyle={{ paddingHorizontal: 16 }}
         >
             <ScrollView
@@ -647,7 +732,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     token={token}
                     metadata={metadata}
                     swapButtonScale={swapButtonScale}
-                    onSwapPress={handleSwapPress}
+                    onStarPress={handleStarPress}
+                    isStarred={isStarred}
                 />
 
                 {/* Price Information */}

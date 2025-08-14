@@ -24,6 +24,7 @@ import ArrowLeft from './arrowLeft.svg';
 import AppLogo from './App_Logo.svg';
 import copyIcon from './CopyIcon'
 import ClipboardAlt from './Clipboard-alt.svg'
+import shieldBlue from './shield_blue.svg'
 import walletIcon from './wallet.svg'
 import searchIcon from './explore.svg'
 import RocketIcon from './RocketIcon';
@@ -112,6 +113,7 @@ export default {
   AppLogo,
   copyIcon,
   ClipboardAlt,
+  shieldBlue,
   walletIcon,
   searchIcon,
   RocketIcon,
