@@ -6,6 +6,12 @@ export const selectWatchlistLoading = (state: RootState) => state.watchlist.load
 export const selectWatchlistError = (state: RootState) => state.watchlist.error;
 export const selectWatchlistLastUpdated = (state: RootState) => state.watchlist.lastUpdated;
 
+// Token data selectors
+export const selectWatchlistTokenData = (state: RootState) => state.watchlist.tokenData;
+export const selectWatchlistDataLoading = (state: RootState) => state.watchlist.dataLoading;
+export const selectWatchlistDataError = (state: RootState) => state.watchlist.dataError;
+export const selectWatchlistLastDataUpdate = (state: RootState) => state.watchlist.lastDataUpdate;
+
 // Computed selectors
 export const selectWatchlistCount = (state: RootState) => state.watchlist.tokens.length;
 
@@ -24,4 +30,36 @@ export const selectWatchlistStatus = (state: RootState) => ({
   hasError: !!state.watchlist.error,
   error: state.watchlist.error,
   lastUpdated: state.watchlist.lastUpdated,
+});
+
+// Combined selectors for watchlist with token data
+export const selectWatchlistWithData = (state: RootState) => {
+  const tokens = state.watchlist.tokens;
+  const tokenData = state.watchlist.tokenData;
+  
+  return tokens.map(address => tokenData[address]).filter(Boolean);
+};
+
+export const selectWatchlistForSearch = (state: RootState) => {
+  const tokenData = state.watchlist.tokenData;
+  
+  return Object.values(tokenData).map(token => ({
+    address: token.address,
+    symbol: token.symbol,
+    name: token.name,
+    decimals: token.decimals,
+    logoURI: token.logoURI,
+    price: token.price,
+    priceChange24h: token.priceChange24h,
+    marketCap: token.marketCap,
+    liquidity: token.liquidity,
+  }));
+};
+
+export const selectWatchlistDataStatus = (state: RootState) => ({
+  hasData: Object.keys(state.watchlist.tokenData).length > 0,
+  isDataLoading: state.watchlist.dataLoading,
+  hasDataError: !!state.watchlist.dataError,
+  dataError: state.watchlist.dataError,
+  lastDataUpdate: state.watchlist.lastDataUpdate,
 });

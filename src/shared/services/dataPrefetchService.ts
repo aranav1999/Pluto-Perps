@@ -8,6 +8,7 @@ import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
+import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import axios from 'axios';
 
 export interface PrefetchedData {
@@ -85,11 +86,12 @@ class DataPrefetchService {
         ...(walletAddress ? [
           this.prefetchPortfolio(walletAddress),
           this.prefetchDriftBalance(walletAddress),
+          this.prefetchWatchlist(walletAddress),
         ] : [])
       ]);
 
       // Log results for debugging
-      const operations = ['markets', 'portfolio', 'drift-balance'];
+      const operations = ['markets', 'portfolio', 'drift-balance', 'watchlist'];
       results.forEach((result, index) => {
         const operation = operations[index] || `operation-${index}`;
         if (result.status === 'fulfilled') {
@@ -313,7 +315,26 @@ class DataPrefetchService {
     }
   }
 
+  private async prefetchWatchlist(walletAddress: string): Promise<void> {
+    if (!this.store) {
+      console.warn('⚠️ Store not available for watchlist prefetch');
+      return;
+    }
 
+    try {
+      console.log('⭐ Prefetching watchlist data...');
+      
+      // Add a delay before watchlist fetch to spread out the network requests
+      await new Promise(resolve => setTimeout(resolve, 800));
+      
+      // Dispatch the watchlist fetch action
+      await this.store.dispatch(fetchWatchlistWithTokenData(walletAddress) as any);
+      console.log('✅ Watchlist data prefetched successfully');
+    } catch (error) {
+      console.error('❌ Failed to prefetch watchlist:', error);
+      // Don't throw error to avoid failing the entire prefetch process
+    }
+  }
 
   public getPrefetchedData(): PrefetchedData {
     return this.prefetchedData;

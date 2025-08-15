@@ -1,15 +1,21 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import { watchlistService } from '../../services/watchlistService';
-import { WatchlistAPIResponse } from './types';
+import { WatchlistAPIResponse, WatchlistTokenData } from './types';
 import { 
   setLoading, 
   setError, 
   setWatchlist, 
   addToken, 
   removeToken, 
-  revertOptimisticUpdate 
+  revertOptimisticUpdate,
+  setDataLoading,
+  setDataError,
+  setTokenData,
+  updateTokenData,
+  removeTokenData
 } from './reducer';
 import { RootState } from '../store';
+import { fetchWatchlistTokenData } from '../../services/birdeyeWatchlistService';
 
 // Async thunk for fetching user's watchlist
 export const fetchWatchlist = createAsyncThunk<
@@ -70,6 +76,18 @@ export const addToWatchlistAsync = createAsyncThunk<
       // Update with server response to ensure consistency
       const watchlist = response.watchlist || [...previousTokens, tokenAddress];
       dispatch(setWatchlist(watchlist));
+      
+      // Fetch token data for the newly added token to ensure immediate display
+      try {
+        const tokenDataArray = await fetchWatchlistTokenData([tokenAddress]);
+        if (tokenDataArray.length > 0) {
+          dispatch(updateTokenData(tokenDataArray[0]));
+        }
+      } catch (dataError) {
+        console.warn('[addToWatchlistAsync] Failed to fetch token data for new token:', dataError);
+        // Don't fail the main operation if token data fetch fails
+      }
+      
       return watchlist;
       
     } catch (error: any) {
@@ -109,6 +127,10 @@ export const removeFromWatchlistAsync = createAsyncThunk<
       // Update with server response to ensure consistency
       const watchlist = response.watchlist || previousTokens.filter(addr => addr !== tokenAddress);
       dispatch(setWatchlist(watchlist));
+      
+      // Remove token data for the removed token
+      dispatch(removeTokenData(tokenAddress));
+      
       return watchlist;
       
     } catch (error: any) {
@@ -136,6 +158,87 @@ export const toggleWatchlistAsync = createAsyncThunk<
       }
     } catch (error: any) {
       const errorMessage = error.message || 'Failed to toggle watchlist status';
+      return rejectWithValue(errorMessage);
+    }
+  }
+);
+
+// Async thunk for fetching token data for watchlist
+export const fetchWatchlistTokenDataAsync = createAsyncThunk<
+  WatchlistTokenData[],
+  string[], // Array of token addresses
+  { state: RootState }
+>(
+  'watchlist/fetchTokenData',
+  async (addresses, { dispatch, rejectWithValue }) => {
+    try {
+      if (addresses.length === 0) {
+        dispatch(setTokenData([]));
+        return [];
+      }
+
+      dispatch(setDataLoading(true));
+      
+      const tokenData = await fetchWatchlistTokenData(addresses);
+      dispatch(setTokenData(tokenData));
+      
+      return tokenData;
+    } catch (error: any) {
+      const errorMessage = error.message || 'Failed to fetch watchlist token data';
+      dispatch(setDataError(errorMessage));
+      return rejectWithValue(errorMessage);
+    }
+  }
+);
+
+// Combined action to fetch watchlist and token data
+export const fetchWatchlistWithTokenData = createAsyncThunk<
+  { watchlist: string[]; tokenData: WatchlistTokenData[] },
+  string, // userId
+  { state: RootState }
+>(
+  'watchlist/fetchWithTokenData',
+  async (userId, { dispatch, rejectWithValue }) => {
+    try {
+      // First fetch the watchlist addresses
+      const watchlist = await dispatch(fetchWatchlist(userId)).unwrap();
+      
+      // Then fetch token data for those addresses
+      const tokenData = await dispatch(fetchWatchlistTokenDataAsync(watchlist)).unwrap();
+      
+      return { watchlist, tokenData };
+    } catch (error: any) {
+      const errorMessage = error.message || 'Failed to fetch watchlist with token data';
+      return rejectWithValue(errorMessage);
+    }
+  }
+);
+
+// Refresh only token data (useful for price updates)
+export const refreshWatchlistTokenData = createAsyncThunk<
+  WatchlistTokenData[],
+  void,
+  { state: RootState }
+>(
+  'watchlist/refreshTokenData',
+  async (_, { dispatch, getState, rejectWithValue }) => {
+    try {
+      const state = getState();
+      const addresses = state.watchlist.tokens;
+      
+      if (addresses.length === 0) {
+        return [];
+      }
+
+      dispatch(setDataLoading(true));
+      
+      const tokenData = await fetchWatchlistTokenData(addresses);
+      dispatch(setTokenData(tokenData));
+      
+      return tokenData;
+    } catch (error: any) {
+      const errorMessage = error.message || 'Failed to refresh watchlist token data';
+      dispatch(setDataError(errorMessage));
       return rejectWithValue(errorMessage);
     }
   }

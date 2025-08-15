@@ -1,11 +1,15 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { WatchlistState } from './types';
+import { WatchlistState, WatchlistTokenData } from './types';
 
 const initialState: WatchlistState = {
   tokens: [],
+  tokenData: {},
   loading: false,
   error: null,
   lastUpdated: null,
+  dataLoading: false,
+  dataError: null,
+  lastDataUpdate: null,
 };
 
 const watchlistSlice = createSlice({
@@ -71,6 +75,49 @@ const watchlistSlice = createSlice({
     resetWatchlist: (state) => {
       Object.assign(state, initialState);
     },
+
+    // Token data management
+    setDataLoading: (state, action: PayloadAction<boolean>) => {
+      state.dataLoading = action.payload;
+      if (action.payload) {
+        state.dataError = null;
+      }
+    },
+
+    setDataError: (state, action: PayloadAction<string | null>) => {
+      state.dataError = action.payload;
+      state.dataLoading = false;
+    },
+
+    setTokenData: (state, action: PayloadAction<WatchlistTokenData[]>) => {
+      const newTokenData: Record<string, WatchlistTokenData> = {};
+      action.payload.forEach(token => {
+        newTokenData[token.address] = token;
+      });
+      state.tokenData = newTokenData;
+      state.dataLoading = false;
+      state.dataError = null;
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    updateTokenData: (state, action: PayloadAction<WatchlistTokenData>) => {
+      const token = action.payload;
+      state.tokenData[token.address] = token;
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    removeTokenData: (state, action: PayloadAction<string>) => {
+      const address = action.payload;
+      delete state.tokenData[address];
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    clearTokenData: (state) => {
+      state.tokenData = {};
+      state.dataError = null;
+      state.dataLoading = false;
+      state.lastDataUpdate = new Date().toISOString();
+    },
   },
 });
 
@@ -83,6 +130,12 @@ export const {
   revertOptimisticUpdate,
   clearWatchlist,
   resetWatchlist,
+  setDataLoading,
+  setDataError,
+  setTokenData,
+  updateTokenData,
+  removeTokenData,
+  clearTokenData,
 } = watchlistSlice.actions;
 
 export default watchlistSlice.reducer;

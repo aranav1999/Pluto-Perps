@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,14 @@ import {
   clearSearch,
   TrendingToken
 } from '@/shared/state/searchTokens/reducer';
+import {
+  selectWatchlistForSearch,
+  selectWatchlistDataLoading,
+  selectWatchlistDataError,
+  selectIsWatchlistEmpty,
+  selectWatchlistDataStatus
+} from '@/shared/state/watchlist/selectors';
+import { fetchWatchlistWithTokenData, refreshWatchlistTokenData } from '@/shared/state/watchlist/actions';
 import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
@@ -429,6 +437,7 @@ export default function SearchScreen() {
   const navigation = useNavigation<SearchScreenNavigationProp>();
   const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
   const analytics = useAnalytics();
+
   const {
     trendingTokens,
     trendingLoading,
@@ -444,6 +453,31 @@ export default function SearchScreen() {
     isUsingWebSocket,
     lastWebSocketUpdate
   } = useAppSelector((state) => state.searchTokens);
+
+  // Watchlist data
+  const watchlistTokens = useAppSelector(selectWatchlistForSearch);
+  const watchlistDataLoading = useAppSelector(selectWatchlistDataLoading);
+  const watchlistDataError = useAppSelector(selectWatchlistDataError);
+  const isWatchlistEmpty = useAppSelector(selectIsWatchlistEmpty);
+  const watchlistDataStatus = useAppSelector(selectWatchlistDataStatus);
+
+  // State for filter selection
+  const [selectedFilter, setSelectedFilter] = useState<'trending' | 'watchlist'>('trending');
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+
+  // Computed tokens based on selected filter
+  const displayTokens = useMemo(() => {
+    if (searchQuery.trim()) {
+      // When searching, always show search results regardless of filter
+      return filteredTokens;
+    }
+    
+    if (selectedFilter === 'watchlist') {
+      return watchlistTokens;
+    }
+    
+    return filteredTokens; // trending tokens
+  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery]);
 
   // Initialize WebSocket connection for real-time trending tokens
   const {
@@ -697,7 +731,18 @@ export default function SearchScreen() {
   // moved above with useCallback for stability
 
   const renderEmptyState = () => {
-    if (trendingLoading) {
+    // Loading states
+    if (selectedFilter === 'trending' && trendingLoading) {
+      return (
+        <View style={styles.skeletonContainer}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <TokenSkeleton key={index} index={index} />
+          ))}
+        </View>
+      );
+    }
+
+    if (selectedFilter === 'watchlist' && watchlistDataLoading) {
       return (
         <View style={styles.skeletonContainer}>
           {Array.from({ length: 6 }, (_, index) => (
@@ -717,52 +762,108 @@ export default function SearchScreen() {
       );
     }
 
-    if (trendingError || searchError) {
+    // Error states
+    if (selectedFilter === 'trending' && trendingError) {
       return (
         <View style={styles.emptyContainer}>
           <Icons.MagnifyingGlass width={48} height={48} color={COLORS.greyMid} />
-          <Text style={styles.emptyStateTitle}>
-            {trendingError ? t('search.failedToLoadTrending') : t('search.searchFailed')}
-          </Text>
-          <Text style={styles.emptyStateSubtitle}>
-            {trendingError || searchError}
-          </Text>
+          <Text style={styles.emptyStateTitle}>Failed to load trending tokens</Text>
+          <Text style={styles.emptyStateSubtitle}>{trendingError}</Text>
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={async () => {
-              if (trendingError) {
-                // If we're using WebSocket, try reconnecting first, otherwise use REST API
-                if (isUsingWebSocket) {
-                  forceReconnect();
-                } else {
-                  dispatch(fetchTrendingTokens());
-                }
-              } else if (searchQuery.trim()) {
-                // Try Birdeye API first, then Jupiter Ultra as fallback
-                const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
-                if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
-                  console.log('🔍 Retry: Birdeye API returned empty results, trying Jupiter Ultra as fallback');
-                  dispatch(searchTokensJupiterUltraApi(searchQuery));
-                }
+            onPress={() => {
+              if (isUsingWebSocket) {
+                forceReconnect();
+              } else {
+                dispatch(fetchTrendingTokens());
               }
             }}
           >
-            <Text style={styles.retryButtonText}>{t('common.tryAgain')}</Text>
+            <Text style={styles.retryButtonText}>Try Again</Text>
           </TouchableOpacity>
         </View>
       );
     }
 
+    if (selectedFilter === 'watchlist' && watchlistDataError) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Text style={styles.emptyStateTitle}>Failed to load watchlist</Text>
+          <Text style={styles.emptyStateSubtitle}>{watchlistDataError}</Text>
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={() => {
+              if (userPublicKey) {
+                dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+              }
+            }}
+          >
+            <Text style={styles.retryButtonText}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    if (searchError) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Icons.MagnifyingGlass width={48} height={48} color={COLORS.greyMid} />
+          <Text style={styles.emptyStateTitle}>Search failed</Text>
+          <Text style={styles.emptyStateSubtitle}>{searchError}</Text>
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={async () => {
+              if (searchQuery.trim()) {
+                const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
+                if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
+                  dispatch(searchTokensJupiterUltraApi(searchQuery));
+                }
+              }
+            }}
+          >
+            <Text style={styles.retryButtonText}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    // Empty states
+    if (selectedFilter === 'watchlist' && isWatchlistEmpty) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Text style={styles.emptyStateTitle}>Your watchlist is empty</Text>
+          <Text style={styles.emptyStateSubtitle}>
+            Add tokens to your watchlist to track their performance
+          </Text>
+        </View>
+      );
+    }
+
+    if (selectedFilter === 'watchlist' && !watchlistDataStatus.hasData) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Text style={styles.emptyStateTitle}>No watchlist data</Text>
+          <Text style={styles.emptyStateSubtitle}>
+            Unable to load your watchlist tokens
+          </Text>
+        </View>
+      );
+    }
+
+    // Default states
     return (
       <View style={styles.emptyContainer}>
         <Icons.MagnifyingGlass width={48} height={48} color={COLORS.greyMid} />
         <Text style={styles.emptyStateTitle}>
-          {searchQuery.length > 0 ? t('search.noTokensFound') : t('search.searchSolanaTokens')}
+          {searchQuery.length > 0 ? 'No tokens found' : 'Search Solana tokens'}
         </Text>
         <Text style={styles.emptyStateSubtitle}>
           {searchQuery.length > 0
-            ? t('search.noTokensDescription')
-            : t('search.searchSolanaDescription')
+            ? 'Try searching with a different keyword'
+            : 'Find and track your favorite tokens'
           }
         </Text>
       </View>
@@ -845,55 +946,138 @@ export default function SearchScreen() {
   };
 
   const renderSearchStatus = () => {
-    if (!hasSearched || !searchQuery.trim()) return null;
+    if (searchQuery.trim()) {
+      // Show search status
+      if (isSearchingApi && searchLoading) {
+        return (
+          <Text style={styles.searchStatusText}>
+            Searching all tokens...
+          </Text>
+        );
+      }
 
-    const localResults = filteredTokens.filter(token => !isSearchingApi);
-    const hasLocalResults = localResults.length > 0 && !isSearchingApi;
-
-    if (hasLocalResults) {
-      const plural = filteredTokens.length === 1 ? '' : 's';
-      return (
-        <Text style={styles.searchStatusText}>
-          {t('search.foundTrendingTokens', { count: filteredTokens.length, plural })}
-        </Text>
-      );
-    }
-
-    if (isSearchingApi && searchLoading) {
-      return (
-        <Text style={styles.searchStatusText}>
-          {t('search.searchingAllTokens')}
-        </Text>
-      );
-    }
-
-    if (isSearchingApi && !searchLoading && searchResults.length > 0) {
-      const plural = searchResults.length === 1 ? '' : 's';
-      return (
-        <Text style={styles.searchStatusText}>
-          {t('search.foundSearchResults', { count: searchResults.length, plural })}
-        </Text>
-      );
+      if (displayTokens.length > 0) {
+        const plural = displayTokens.length === 1 ? '' : 's';
+        return (
+          <Text style={styles.searchStatusText}>
+            Found {displayTokens.length} token{plural}
+          </Text>
+        );
+      }
+    } else {
+      // Show filter status
+      if (selectedFilter === 'watchlist') {
+        if (watchlistDataLoading) {
+          return (
+            <Text style={styles.searchStatusText}>
+              Loading watchlist...
+            </Text>
+          );
+        }
+        
+        if (displayTokens.length > 0) {
+          const plural = displayTokens.length === 1 ? '' : 's';
+          return (
+            <Text style={styles.searchStatusText}>
+              {displayTokens.length} token{plural} in watchlist
+            </Text>
+          );
+        }
+      } else if (selectedFilter === 'trending') {
+        if (displayTokens.length > 0) {
+          const plural = displayTokens.length === 1 ? '' : 's';
+          return (
+            <Text style={styles.searchStatusText}>
+              {displayTokens.length} trending token{plural}
+            </Text>
+          );
+        }
+      }
     }
 
     return null;
   };
 
-  // Filters row (Trending, timeframe, min SOL)
+  // Filters row (Trending/Watchlist, timeframe)
   const [activeTimeframe] = useState<'24h' | '7d' | '1h'>('24h');
-  const [minSol] = useState('0.1 SOL');
+
+  const handleFilterPress = () => {
+    setShowFilterDropdown(!showFilterDropdown);
+  };
+
+  const handleFilterSelect = (filter: 'trending' | 'watchlist') => {
+    setSelectedFilter(filter);
+    setShowFilterDropdown(false);
+    
+    // If switching to watchlist and user is authenticated, fetch watchlist data
+    if (filter === 'watchlist' && userPublicKey) {
+      // Always fetch to ensure we have the latest data
+      dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+    }
+  };
+
 
   const renderFilters = () => (
     <View style={styles.filtersRow}>
-      <TouchableOpacity
-        style={[styles.chip, styles.chipPrimary]}
-        activeOpacity={0.8}>
-        <View style={styles.chipContent}>
-          <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
-          <Text style={styles.chipText}>Trending</Text>
-        </View>
-        <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
-      </TouchableOpacity>
+      <View style={styles.filterDropdownContainer}>
+        <TouchableOpacity
+          style={[styles.chip, styles.chipPrimary]}
+          activeOpacity={0.8}
+          onPress={handleFilterPress}>
+          <View style={styles.chipContent}>
+            {selectedFilter === 'trending' ? (
+              <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+            ) : (
+              <Icons.Star width={14} height={14} color={COLORS.white} />
+            )}
+            <Text style={styles.chipText}>
+              {selectedFilter === 'trending' ? 'Trending' : 'Watchlist'}
+            </Text>
+          </View>
+          <FontAwesome 
+            name={showFilterDropdown ? "chevron-up" : "chevron-down"} 
+            size={10} 
+            color={COLORS.white} 
+          />
+        </TouchableOpacity>
+        
+        {showFilterDropdown && (
+          <>
+            <TouchableOpacity 
+              style={styles.dropdownBackdrop}
+              activeOpacity={1}
+              onPress={() => setShowFilterDropdown(false)}
+            />
+            <View style={styles.filterDropdown}>
+              <TouchableOpacity
+                style={[styles.filterOption, selectedFilter === 'trending' && styles.filterOptionSelected]}
+                onPress={() => handleFilterSelect('trending')}
+                activeOpacity={0.8}>
+                <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+                <Text style={styles.filterOptionText}>Trending</Text>
+                {selectedFilter === 'trending' && (
+                  <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />
+                )}
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={[
+                  styles.filterOption, 
+                  selectedFilter === 'watchlist' && styles.filterOptionSelected,
+                  { borderBottomWidth: 0 } // Remove border from last option
+                ]}
+                onPress={() => handleFilterSelect('watchlist')}
+                activeOpacity={0.8}>
+                <Icons.Star width={14} height={14} color={COLORS.white} />
+                <Text style={styles.filterOptionText}>Watchlist</Text>
+                {selectedFilter === 'watchlist' && (
+                  <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+      </View>
 
       <TouchableOpacity style={styles.chip} activeOpacity={0.8}>
         <Text style={styles.chipText}>{activeTimeframe}</Text>
@@ -920,7 +1104,7 @@ export default function SearchScreen() {
         {/* Trending banner removed for updated design */}
 
         {/* Table Header - matches row structure exactly */}
-        {filteredTokens.length > 0 && (
+        {displayTokens.length > 0 && (
           <View style={styles.headerRow}>
             {/* Hash Column - matches hashColumn */}
             <View style={styles.headerHashColumn}>
@@ -955,10 +1139,10 @@ export default function SearchScreen() {
         )}
 
         {/* Token List */}
-        {filteredTokens.length > 0 ? (
+        {displayTokens.length > 0 ? (
           <View style={styles.tableContainer}>
             <FlatList
-              data={filteredTokens}
+              data={displayTokens}
               renderItem={renderTokenItem}
               keyExtractor={(item) => item.address}
               contentContainerStyle={styles.listContainer}
@@ -1005,6 +1189,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 16,
     paddingTop: 70, // Increased padding to prevent overlap with header/trending section
+    overflow: 'visible',
   },
 
   resultsHeader: {
@@ -1277,6 +1462,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
     gap: 12,
+    zIndex: 100,
   },
   chip: {
     flexDirection: 'row',
@@ -1391,5 +1577,59 @@ const styles = StyleSheet.create({
   buttonBoltAnimation: {
     width: 24,
     height: 24,
+  },
+
+  // Filter dropdown styles
+  filterDropdownContainer: {
+    position: 'relative',
+    flex: 1,
+    zIndex: 1000,
+  },
+  filterDropdown: {
+    position: 'absolute',
+    top: 54, // Below the chip
+    left: 0,
+    right: 0,
+    backgroundColor: COLORS.backgroundSearchScreen,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    zIndex: 1001,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 10,
+    marginTop: 2,
+  },
+  filterOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  filterOptionSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  filterOptionText: {
+    flex: 1,
+    color: COLORS.white,
+    fontSize: TYPOGRAPHY.size.lg,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+  },
+  dropdownBackdrop: {
+    position: 'absolute',
+    top: -1000,
+    left: -1000,
+    right: -1000,
+    bottom: -1000,
+    zIndex: 999,
+    backgroundColor: 'transparent',
   },
 }); 

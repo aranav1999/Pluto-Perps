@@ -91,6 +91,8 @@ import VolumeIcon from './volume.svg';
 import LiquidityIcon from './liquidity.svg';
 import HoldersIcon from './Holders.svg';
 import CirculatingSupplyIcon from './circulationg_supply.svg';
+import Star from './star.svg';
+import StarFilled from './star-filled.svg';
 
 export default {
   Google,
@@ -185,4 +187,6 @@ export default {
   LiquidityIcon,
   HoldersIcon,
   CirculatingSupplyIcon,
+  Star,
+  StarFilled,
 };
