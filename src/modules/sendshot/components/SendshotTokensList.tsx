@@ -10,6 +10,7 @@ import Icons from '@/assets/svgs';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useSendshot } from '../hooks/useSendshot';
 import ClaimFeesDrawer from './ClaimFeesDrawer';
+import TokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/TokenDetailsDrawer';
 
 type ApiToken = {
   tokenAddress: string;
@@ -71,6 +72,8 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   const [showClaim, setShowClaim] = useState(false);
   const [claimSnapshot, setClaimSnapshot] = useState<{ totalEarned: number; claimed: number; unclaimed: number } | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showTokenDetails, setShowTokenDetails] = useState(false);
+  const [selectedTokenMint, setSelectedTokenMint] = useState<string | null>(null);
 
   const { solanaWallet } = useAuth();
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
@@ -211,7 +214,8 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
       item={item}
       onPress={() => {
         setSelected(item);
-        setShowDetails(true);
+        setSelectedTokenMint(item.tokenAddress);
+        setShowTokenDetails(true);
       }}
       onClaimPress={() => openClaimFor(item)}
       onInfoPress={() => setShowInfo(true)}
@@ -307,6 +311,23 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
               await claimTokenFees(selected.tokenAddress, myAddress);
               await openClaimFor(selected); // refresh numbers
             } catch { }
+          }}
+        />
+      )}
+
+      {/* Token Details Drawer */}
+      {selectedTokenMint && (
+        <TokenDetailsDrawer
+          visible={showTokenDetails}
+          onClose={() => {
+            setShowTokenDetails(false);
+            setTimeout(() => setSelectedTokenMint(null), 250);
+          }}
+          tokenMint={selectedTokenMint}
+          initialData={{
+            symbol: selected?.tokenTicker,
+            name: selected?.tokenName,
+            logoURI: selected?.imageUrl || undefined,
           }}
         />
       )}
