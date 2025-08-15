@@ -464,6 +464,11 @@ export default function SearchScreen() {
   // State for filter selection
   const [selectedFilter, setSelectedFilter] = useState<'trending' | 'watchlist'>('trending');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  
+  // Animation values for dropdown
+  const dropdownScale = useRef(new Animated.Value(0)).current;
+  const dropdownOpacity = useRef(new Animated.Value(0)).current;
+  const chevronRotation = useRef(new Animated.Value(0)).current;
 
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
@@ -512,6 +517,13 @@ export default function SearchScreen() {
       useNativeDriver: true,
     }).start();
   }, [fadeAnim]);
+
+  // Initialize dropdown animations
+  useEffect(() => {
+    dropdownScale.setValue(0);
+    dropdownOpacity.setValue(0);
+    chevronRotation.setValue(0);
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
 
   // Trending section animations
   useEffect(() => {
@@ -1002,12 +1014,81 @@ export default function SearchScreen() {
   const [activeTimeframe] = useState<'24h' | '7d' | '1h'>('24h');
 
   const handleFilterPress = () => {
-    setShowFilterDropdown(!showFilterDropdown);
+    const isOpening = !showFilterDropdown;
+    
+    if (isOpening) {
+      // Show dropdown immediately then animate in
+      setShowFilterDropdown(true);
+      
+      // Animate dropdown appearance with spring effect
+      Animated.parallel([
+        Animated.spring(dropdownScale, {
+          toValue: 1,
+          useNativeDriver: true,
+          tension: 100,
+          friction: 8,
+        }),
+        Animated.timing(dropdownOpacity, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(chevronRotation, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      // Animate dropdown disappearance
+      Animated.parallel([
+        Animated.spring(dropdownScale, {
+          toValue: 0,
+          useNativeDriver: true,
+          tension: 100,
+          friction: 8,
+        }),
+        Animated.timing(dropdownOpacity, {
+          toValue: 0,
+          duration: 150,
+          useNativeDriver: true,
+        }),
+        Animated.timing(chevronRotation, {
+          toValue: 0,
+          duration: 150,
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        // Hide dropdown after animation completes
+        setShowFilterDropdown(false);
+      });
+    }
   };
 
   const handleFilterSelect = (filter: 'trending' | 'watchlist') => {
     setSelectedFilter(filter);
-    setShowFilterDropdown(false);
+    
+    // Animate dropdown close with smooth transition
+    Animated.parallel([
+      Animated.spring(dropdownScale, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 100,
+        friction: 8,
+      }),
+      Animated.timing(dropdownOpacity, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(chevronRotation, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setShowFilterDropdown(false);
+    });
     
     // If switching to watchlist and user is authenticated, fetch watchlist data
     if (filter === 'watchlist' && userPublicKey) {
@@ -1034,11 +1115,20 @@ export default function SearchScreen() {
               {selectedFilter === 'trending' ? 'Trending' : 'Watchlist'}
             </Text>
           </View>
-          <FontAwesome 
-            name={showFilterDropdown ? "chevron-up" : "chevron-down"} 
-            size={10} 
-            color={COLORS.white} 
-          />
+          <Animated.View style={{
+            transform: [{
+              rotate: chevronRotation.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['0deg', '180deg'],
+              }),
+            }],
+          }}>
+            <FontAwesome 
+              name="chevron-down"
+              size={10} 
+              color={COLORS.white} 
+            />
+          </Animated.View>
         </TouchableOpacity>
         
         {showFilterDropdown && (
@@ -1046,9 +1136,30 @@ export default function SearchScreen() {
             <TouchableOpacity 
               style={styles.dropdownBackdrop}
               activeOpacity={1}
-              onPress={() => setShowFilterDropdown(false)}
+              onPress={handleFilterPress}
             />
-            <View style={styles.filterDropdown}>
+            <Animated.View 
+              style={[
+                styles.filterDropdown,
+                {
+                  opacity: dropdownOpacity,
+                  transform: [
+                    { 
+                      scale: dropdownScale.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.95, 1],
+                      })
+                    },
+                    {
+                      translateY: dropdownScale.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [-10, 0],
+                      })
+                    }
+                  ],
+                }
+              ]}
+            >
               <TouchableOpacity
                 style={[styles.filterOption, selectedFilter === 'trending' && styles.filterOptionSelected]}
                 onPress={() => handleFilterSelect('trending')}
@@ -1074,7 +1185,7 @@ export default function SearchScreen() {
                   <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />
                 )}
               </TouchableOpacity>
-            </View>
+            </Animated.View>
           </>
         )}
       </View>
