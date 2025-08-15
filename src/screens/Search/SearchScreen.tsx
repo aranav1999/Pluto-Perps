@@ -123,11 +123,6 @@ const TokenSkeleton = ({ index }: { index: number }) => {
       <View style={styles.priceColumn}>
         <SkeletonElement style={styles.skeletonPrice} />
       </View>
-
-      {/* Market Cap Column */}
-      <View style={styles.marketCapColumn}>
-        <SkeletonElement style={styles.skeletonPrice} />
-      </View>
     </Animated.View>
   );
 };
@@ -384,7 +379,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                     </Text>
                     <Icons.BlueCheck width={14} height={14} />
                   </View>
-                  <Text style={styles.tokenAgeText}>9mo</Text>
+                  <Text style={styles.tokenAgeText}>{formattedMarketCap}</Text>
                 </View>
               </View>
 
@@ -394,17 +389,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                   {formattedPrice}
                 </Text>
                 <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
-                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(0)}%
-                </Text>
-              </View>
-
-              {/* Market Cap Column */}
-              <View style={styles.marketCapColumn}>
-                <Text style={styles.marketCapText}>
-                  {formattedMarketCap}
-                </Text>
-                <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
-                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(0)}%
+                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(2)}%
                 </Text>
               </View>
               <TouchableOpacity 
@@ -421,7 +406,10 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                       style={styles.buttonBoltAnimation}
                     />
                 ) : (
-                  <Icons.Lightning width={16} height={16} color={COLORS.white}/>
+                  <View style={styles.buyButtonContent}>
+                    <Icons.Lightning width={14} height={14} color={COLORS.white}/>
+                    <Text style={styles.buyButtonText}>Buy</Text>
+                  </View>
                 )}
               </TouchableOpacity>
             </TouchableOpacity>
@@ -957,59 +945,6 @@ export default function SearchScreen() {
     );
   };
 
-  const renderSearchStatus = () => {
-    if (searchQuery.trim()) {
-      // Show search status
-      if (isSearchingApi && searchLoading) {
-        return (
-          <Text style={styles.searchStatusText}>
-            Searching all tokens...
-          </Text>
-        );
-      }
-
-      if (displayTokens.length > 0) {
-        const plural = displayTokens.length === 1 ? '' : 's';
-        return (
-          <Text style={styles.searchStatusText}>
-            Found {displayTokens.length} token{plural}
-          </Text>
-        );
-      }
-    } else {
-      // Show filter status
-      if (selectedFilter === 'watchlist') {
-        if (watchlistDataLoading) {
-          return (
-            <Text style={styles.searchStatusText}>
-              Loading watchlist...
-            </Text>
-          );
-        }
-        
-        if (displayTokens.length > 0) {
-          const plural = displayTokens.length === 1 ? '' : 's';
-          return (
-            <Text style={styles.searchStatusText}>
-              {displayTokens.length} token{plural} in watchlist
-            </Text>
-          );
-        }
-      } else if (selectedFilter === 'trending') {
-        if (displayTokens.length > 0) {
-          const plural = displayTokens.length === 1 ? '' : 's';
-          return (
-            <Text style={styles.searchStatusText}>
-              {displayTokens.length} trending token{plural}
-            </Text>
-          );
-        }
-      }
-    }
-
-    return null;
-  };
-
   // Filters row (Trending/Watchlist, timeframe)
   const [activeTimeframe] = useState<'24h' | '7d' | '1h'>('24h');
 
@@ -1208,9 +1143,6 @@ export default function SearchScreen() {
 
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
         {renderFilters()}
-        
-        {/* Search Status */}
-        {renderSearchStatus()}
 
         {/* Trending banner removed for updated design */}
 
@@ -1230,11 +1162,6 @@ export default function SearchScreen() {
             {/* Price Column - matches priceColumn */}
             <View style={styles.headerPriceColumn}>
               <Text style={[styles.headerCell, styles.headerRightAlign]} numberOfLines={1}>PRC/%Δ</Text>
-            </View>
-            
-            {/* Market Cap Column - matches marketCapColumn */}
-            <View style={styles.headerMktColumn}>
-              <Text style={[styles.headerCell, styles.headerRightAlign]} numberOfLines={1}>MKT/%Δ</Text>
             </View>
             
             {/* SOL Column - matches action button area */}
@@ -1378,35 +1305,31 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   headerHashColumn: {
-    flex: 0.3,
+    flex: 0.4,
     alignItems: 'center',
     paddingRight: 4,
-    minWidth: 25,
+    minWidth: 32,
   },
   headerTickerColumn: {
-    flex: 2.9,
+    flex: 2.6,
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
     paddingLeft: 12,
   },
   headerPriceColumn: {
-    flex: 0.95,
+    flex: 1,
     alignItems: 'flex-end',
     paddingRight: 8,
     minWidth: 90,
   },
-  headerMktColumn: {
-    flex: 0.9,
-    alignItems: 'flex-end',
-    minWidth: 60,
-  },
+
   headerSolColumn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 24,
-    width: 56,
+    marginLeft: 16,
+    width: 64,
     gap: 4,
   },
   headerRightAlign: {
@@ -1435,14 +1358,14 @@ const styles = StyleSheet.create({
 
   // Hash/Index Column
   hashColumn: {
-    flex: 0.3,
+    flex: 0.4,
     alignItems: 'center',
     paddingRight: 4,
-    minWidth: 25,
+    minWidth: 32,
   },
 
   tokenInfoColumn: {
-    flex: 2.9,
+    flex: 2.6,
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
@@ -1499,7 +1422,7 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   priceColumn: {
-    flex: 0.95,
+    flex: 1,
     alignItems: 'flex-end',
     paddingRight: 8,
     minWidth: 90,
@@ -1509,16 +1432,7 @@ const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.bold,
     color: COLORS.white,
   },
-  marketCapColumn: {
-    flex: 0.9,
-    alignItems: 'flex-end',
-    minWidth: 60,
-  },
-  marketCapText: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
+
   percentText: {
     marginTop: 2,
     fontSize: TYPOGRAPHY.size.sm,
@@ -1527,7 +1441,7 @@ const styles = StyleSheet.create({
   rowActionButton: {
     marginLeft: 16,
     marginRight: -8,
-    width: 48,
+    width: 64,
     height: 40,
     borderRadius: 8,
     alignItems: 'center',
@@ -1535,6 +1449,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgBlueLight,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
+  },
+  buyButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  buyButtonText: {
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: TYPOGRAPHY.weights.bold,
+    color: COLORS.white,
   },
   searchStatusInline: {
     flexDirection: 'row',

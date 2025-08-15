@@ -167,7 +167,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingTop: 20,
     paddingBottom: 10,
-    paddingHorizontal: 20,
   },
   amountSection: {
     marginBottom: 15,
@@ -242,7 +241,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: 50,
     marginTop: 10,
   },
   presetButton: {

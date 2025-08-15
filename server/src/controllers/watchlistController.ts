@@ -199,7 +199,7 @@ export async function removeFromWatchlist(req: Request, res: Response) {
     }
 
     // Remove token from watchlist
-    const updatedWatchlist = currentWatchlist.filter(addr => addr !== tokenAddress);
+    const updatedWatchlist = currentWatchlist.filter((addr:any) => addr !== tokenAddress);
 
     const { data: updatedUser, error: updateError } = await supabase
       .from('users')
