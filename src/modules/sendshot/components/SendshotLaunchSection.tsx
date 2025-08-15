@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Switch,
-  Alert,
   Image,
   Platform,
   ScrollView,
@@ -21,6 +20,7 @@ import { SERVER_URL } from '@env';
 import { useSendshot } from '../hooks/useSendshot';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { useToast } from '@/shared/contexts/ToastContext';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 // Removed pinata-expo-hooks import - now using sendshot.ag direct upload
@@ -30,6 +30,7 @@ import Icons from '@/assets/svgs';
 import SwipeableButton from './SwipeableButton';
 import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 import { useLaunchedTokens } from '@/shared/hooks';
+import FlywheelInfoModal from './FlywheelInfoModal';
 
 export interface SendshotLaunchSectionProps {
   containerStyle?: any;
@@ -60,6 +61,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const { solanaWallet } = useAuth();
   const analytics = useAnalytics();
   const { launchTokenFrontendSigned } = useSendshot();
+  const { showToast } = useToast();
   const launchInProgressRef = useRef(false);
   const { handleTokenLaunched } = useLaunchedTokens();
 
@@ -73,6 +75,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [useFlywheel, setUseFlywheel] = useState(true);
+  const [showFlywheelInfoModal, setShowFlywheelInfoModal] = useState(false);
   // Remove solAmount state
   // const [solAmount, setSolAmount] = useState('1');
 
@@ -104,14 +107,11 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       if (Platform.OS !== 'web') {
         const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (status !== 'granted') {
-          Alert.alert(
-            'Permission Required',
-            'Please grant permission to access photos to upload token images.',
-          );
+          showToast('Permission required to access photos for token images', true);
         }
       }
     })();
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     const launch = async () => {
@@ -157,34 +157,28 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
             console.warn('[SendshotLaunchSection] Failed to persist launched token:', persistError);
           }
 
-          Alert.alert(
-            'Success!',
-            `Token launched successfully!\n\nMint: ${result.mintAddress}\nTransaction: ${result.transactionId}`,
-            [
-              {
-                text: 'OK',
-                onPress: () => {
-                  // Reset form
-                  setTokenName('');
-                  setTokenSymbol('');
-                  setDescription('');
-                  setTwitter('');
-                  setTelegram('');
-                  setWebsite('');
-                  setImageUri(null);
-                  setImageUrlInput('');
-                  // setSolAmount('1'); // Remove this line
-                  setStatus(null);
-                },
-              },
-            ],
+          showToast(
+            `Token launched successfully! Mint: ${result.mintAddress}`,
+            false,
+            true
           );
+          
+          // Reset form
+          setTokenName('');
+          setTokenSymbol('');
+          setDescription('');
+          setTwitter('');
+          setTelegram('');
+          setWebsite('');
+          setImageUri(null);
+          setImageUrlInput('');
+          setStatus(null);
         } else {
-          Alert.alert('Launch Failed', result?.error || 'Unknown error occurred');
+          showToast(result?.error || 'Unknown error occurred', true);
         }
       } catch (error: any) {
         console.error('[SendshotLaunchSection] Launch error:', error);
-        Alert.alert('Error', error.message || 'Failed to launch token');
+        showToast(error.message || 'Failed to launch token', true);
       } finally {
         setIsLaunching(false);
         setLaunchPayload(null);
@@ -215,7 +209,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       }
     } catch (error) {
       console.error('[SendshotLaunchSection] Error picking image:', error);
-      Alert.alert('Error', 'Failed to select image. Please try again.');
+      showToast('Failed to select image. Please try again.', true);
     }
   };
 
@@ -223,12 +217,12 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
 
   const handleLaunch = async () => {
     if (!tokenName.trim() || !tokenSymbol.trim() || !description.trim() || !effectiveImageUri) {
-      Alert.alert('Error', 'Please fill in all required fields and provide an image.');
+      showToast('Please fill in all required fields and provide an image.', true);
       return;
     }
 
     if (!solanaWallet?.wallets?.[0]) {
-      Alert.alert('Error', 'Please connect your wallet first.');
+      showToast('Please connect your wallet first.', true);
       return;
     }
 
@@ -325,7 +319,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
       console.error('[SendshotLaunchSection] Launch preparation error:', error);
       setLoading(false);
       setError(error.message || 'Failed to prepare for launch');
-      Alert.alert('Error', error.message || 'Failed to prepare for launch');
+      showToast(error.message || 'Failed to prepare for launch', true);
       setIsLaunching(false);
     }
   };
@@ -492,7 +486,11 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
             <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <Icons.FlywheelTechIcon width={15} height={20} />
               <Text style={{ color: COLORS.white, marginLeft: 8 }}>Flywheel Tech</Text>
-              <TouchableOpacity activeOpacity={0.7}>
+              <TouchableOpacity 
+                activeOpacity={0.7}
+                onPress={() => setShowFlywheelInfoModal(true)}
+                style={{ marginLeft: 8, padding: 4 }}
+              >
                 <Icons.infoIcon width={16} height={16} color={COLORS.textHint} />
               </TouchableOpacity>
             </View>
@@ -522,6 +520,9 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
             text="Swipe to Launch"
             completedText="Launching..."
             style={{ marginTop: 0 }}
+            showLaunchText={true}
+            launchBottomText={status || "Launching token..."}
+            resultMsg={status || undefined}
           />
         ) : (
           <SwipeableButton
@@ -535,13 +536,19 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
             <Icons.arrowRIght width={28} height={28} color={COLORS.brandPrimary} />
           </SwipeableButton>
         )}
-        {/* Status */}
-        {status && (
+        {/* Status - only show for SwipeableButton, not for SwipeToConfirmSlider */}
+        {!useSwipeToConfirmSlider && status && (
           <View style={{ marginTop: 24, alignItems: 'center' }}>
             <Text style={{ color: COLORS.textHint }}>{status}</Text>
           </View>
         )}
       </ScrollView>
+      
+      {/* Flywheel Info Modal */}
+      <FlywheelInfoModal
+        visible={showFlywheelInfoModal}
+        onClose={() => setShowFlywheelInfoModal(false)}
+      />
     </View>
   );
 };

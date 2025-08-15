@@ -1,6 +1,9 @@
 import { useCallback } from 'react';
 import { Alert } from 'react-native';
-import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
+import { PublicKey, Transaction, VersionedTransaction, Connection, clusterApiUrl, Cluster } from '@solana/web3.js';
+import { CLUSTER, HELIUS_STAKED_URL } from '@env';
+import { ENDPOINTS } from '@/shared/config/constants';
+import { useToast } from '@/shared/contexts';
 
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
@@ -18,8 +21,9 @@ import {
 
 export function useSendshot() {
   const { solanaWallet } = useAuth();
-  const { wallet, address, signTransaction } = useWallet();
+  const { wallet, address, signTransaction, sendBase64Transaction } = useWallet();
   const analytics = useAnalytics();
+  const { showToast } = useToast();
 
   // Helper to safely get wallet provider
   const getWalletProvider = () => (wallet as any)?.provider || 'privy';
@@ -574,17 +578,49 @@ export function useSendshot() {
 
         const result = await claimCreatorFees({ tokenMint, claimer });
 
-        if (result.success && result.data) {
+        if (result.success && result.data && result.data.transaction) {
+          // Normalize tx to base64 string in case API returns various shapes
+          let base64Tx: string | null = null as any;
+          const txField: any = (result.data as any).transaction;
+          if (typeof txField === 'string') {
+            base64Tx = txField;
+          } else if (txField && typeof txField.tx === 'string') {
+            base64Tx = txField.tx;
+          } else if (Array.isArray(txField)) {
+            // Array of numbers → Uint8Array → base64
+            base64Tx = Buffer.from(new Uint8Array(txField)).toString('base64');
+          } else if (txField && Array.isArray(txField.data)) {
+            base64Tx = Buffer.from(new Uint8Array(txField.data)).toString('base64');
+          } else if (txField && typeof txField.data === 'string') {
+            base64Tx = txField.data;
+          }
+
+          if (!base64Tx || typeof base64Tx !== 'string') {
+            throw new Error('Invalid transaction payload received from API');
+          }
+
+          // Build a connection for submitting the transaction
+          const rpcUrl =
+            HELIUS_STAKED_URL || ENDPOINTS.helius || clusterApiUrl(CLUSTER as Cluster);
+          const connection = new Connection(rpcUrl, 'confirmed');
+
+          // Send the base64 transaction using the wallet's transaction service
+          const signature = await sendBase64Transaction(base64Tx, connection, {
+            confirmTransaction: false,
+          });
+
           analytics.trackEvent('sendshot_claim_fees_success', {
             token_mint: tokenMint,
             claimer: claimer,
             user_wallet: address,
+            signature,
           });
 
-          Alert.alert('Success', 'Creator fees claimed successfully!');
-          return { 
-            success: true, 
-            transaction: result.data.transaction 
+          // Show success toast
+          showToast(`Fees claimed. Tx: ${signature.slice(0, 8)}...`, false, true);
+          return {
+            success: true,
+            signature,
           };
         } else {
           analytics.trackEvent('sendshot_claim_fees_error', {
@@ -611,7 +647,7 @@ export function useSendshot() {
         return { success: false, error: error.message };
       }
     },
-    [address, analytics],
+    [address, analytics, sendBase64Transaction, showToast],
   );
 
   return {

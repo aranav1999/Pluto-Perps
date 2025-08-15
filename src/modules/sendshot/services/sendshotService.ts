@@ -448,7 +448,8 @@ export async function claimCreatorFees(params: SendshotFeeParams): Promise<Sends
     return {
       success: true,
       data: {
-        transaction: result.transaction,
+        // Support both possible keys from API
+        transaction: result.transaction || result.tx,
       },
     };
   } catch (error: any) {

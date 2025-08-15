@@ -1,7 +1,7 @@
 // src/modules/sendshot/components/SendshotTokensList.tsx
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TouchableOpacity, View, Dimensions } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TouchableOpacity, View, Dimensions, Animated } from 'react-native';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import BaseDrawer from '@/shared/components/drawers/BaseDrawer';
@@ -34,6 +34,34 @@ interface Props {
   onlyMine?: boolean;
 }
 
+const ShimmerPlaceholder = ({ style }: { style: any }) => {
+  const shimmerValue = new Animated.Value(0);
+
+  Animated.loop(
+    Animated.sequence([
+      Animated.timing(shimmerValue, {
+        toValue: 1,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      Animated.timing(shimmerValue, {
+        toValue: 0,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+    ])
+  ).start();
+
+  const shimmerStyle = {
+    opacity: shimmerValue.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.3, 1],
+    }),
+  };
+
+  return <Animated.View style={[style, shimmerStyle]} />;
+};
+
 export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyMine = false }: Props) {
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -42,6 +70,7 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   const [showDetails, setShowDetails] = useState(false);
   const [showClaim, setShowClaim] = useState(false);
   const [claimSnapshot, setClaimSnapshot] = useState<{ totalEarned: number; claimed: number; unclaimed: number } | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
 
   const { solanaWallet } = useAuth();
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
@@ -100,8 +129,25 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={COLORS.brandPrimary} />
+      <View style={styles.wrapper}>
+        {[...Array(3)].map((_, index) => (
+          <View key={index} style={styles.cardPlaceholder}>
+            <View style={styles.row}>
+              <View style={styles.avatarWrap}>
+                <ShimmerPlaceholder style={[styles.avatar, styles.avatarPlaceholder]} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <ShimmerPlaceholder style={styles.placeholderLine} />
+                <ShimmerPlaceholder style={styles.placeholderLine} />
+              </View>
+            </View>
+            <View style={styles.cardDivider} />
+            <View style={styles.bottomRow}>
+              <ShimmerPlaceholder style={styles.placeholderButton} />
+              <ShimmerPlaceholder style={styles.placeholderIcon} />
+            </View>
+          </View>
+        ))}
       </View>
     );
   }
@@ -117,18 +163,46 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   const openClaimFor = async (item: ApiToken) => {
     try {
       setSelected(item);
-      setShowClaim(true);
+
+      // Fetch pending fees first
       const res: any = await getPendingTokenFees(item.tokenAddress, myAddress);
       console.log('[SendshotTokensList] getPendingTokenFees response:', res);
-      const data = res?.data || res; // tolerate different wrappers
-      const claimedLamports = data?.lp?.claimedFee?.quoteToken ?? 0;
-      const unclaimedLamports = data?.lp?.unclaimedFee?.quoteToken ?? data?.lp?.quoteToken ?? 0;
+      const data = res?.data || res; // tolerate different wrappers / shapes
+
+      // Support multiple response shapes
+      // Shape A (current): data.curve.quoteToken, data.lp.unclaimedFee.quoteToken, data.lp.claimedFee.quoteToken
+      // Shape B (alt): data.curveFee, data.lpFee.unclaimedFee, data.lpFee.claimedFee
+      const curveLamports =
+        (typeof data?.curveFee === 'number' ? data.curveFee : undefined) ??
+        (typeof data?.curve?.quoteToken === 'number' ? data.curve.quoteToken : undefined) ??
+        0;
+
+      const claimedLamports =
+        (typeof data?.lpFee?.claimedFee === 'number' ? data.lpFee.claimedFee : undefined) ??
+        (typeof data?.lp?.claimedFee?.quoteToken === 'number' ? data.lp.claimedFee.quoteToken : undefined) ??
+        0;
+
+      const unclaimedLamports =
+        (typeof data?.lpFee?.unclaimedFee === 'number' ? data.lpFee.unclaimedFee : undefined) ??
+        (typeof data?.lp?.unclaimedFee?.quoteToken === 'number' ? data.lp.unclaimedFee.quoteToken : undefined) ??
+        (typeof data?.lp?.quoteToken === 'number' ? data.lp.quoteToken : undefined) ??
+        0;
+
+      const anyPositive = (curveLamports || 0) > 0 || (claimedLamports || 0) > 0 || (unclaimedLamports || 0) > 0;
+
+      // Convert lamports -> SOL for snapshot display
       const toSol = (x: number) => (typeof x === 'number' ? x / 1e9 : 0);
       const claimed = toSol(claimedLamports);
       const unclaimed = toSol(unclaimedLamports);
+
       setClaimSnapshot({ totalEarned: claimed + unclaimed, claimed, unclaimed });
+
+      // Always open the claim drawer - it will handle both claimable and non-claimable states
+      setShowClaim(true);
     } catch (e) {
       setClaimSnapshot({ totalEarned: 0, claimed: 0, unclaimed: 0 });
+      // Still open the drawer even if there's an error fetching fees
+      setShowClaim(true);
     }
   };
 
@@ -140,6 +214,7 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
         setShowDetails(true);
       }}
       onClaimPress={() => openClaimFor(item)}
+      onInfoPress={() => setShowInfo(true)}
     />
   );
 
@@ -153,6 +228,14 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
         scrollEnabled={false}
         removeClippedSubviews
       />
+
+      {showInfo && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>
+            You'll earn ~ 0.32% of lifetime trading volume, which you can claim anytime from the profile section.
+          </Text>
+        </View>
+      )}
 
       {selected && (
         <BaseDrawer
@@ -231,11 +314,12 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   );
 }
 
-function TokenRow({ item, onPress, onClaimPress }: { item: ApiToken; onPress: () => void; onClaimPress: () => void }) {
+function TokenRow({ item, onPress, onClaimPress, onInfoPress }: { item: ApiToken; onPress: () => void; onClaimPress: () => void; onInfoPress: () => void }) {
   const { tokenData } = useTokenWebSocketData(item.tokenAddress, true);
   const { solanaWallet } = useAuth();
   const { getPendingTokenFees, claimTokenFees } = useSendshot();
   const [claiming, setClaiming] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const logo = item.imageUrl || tokenData?.icon || undefined;
   const mcap = tokenData?.mcap ?? tokenData?.fdv ?? 0;
   const change = tokenData?.stats24h?.priceChange ?? 0;
@@ -254,6 +338,12 @@ function TokenRow({ item, onPress, onClaimPress }: { item: ApiToken; onPress: ()
       setClaiming(false);
     }
   };
+
+  const handleInfoPress = () => {
+    setShowInfo(true);
+    setTimeout(() => setShowInfo(false), 3000); // Auto-hide after 3 seconds
+  };
+
   return (
     <View style={styles.card}>
       {/* Top Row */}
@@ -317,10 +407,18 @@ function TokenRow({ item, onPress, onClaimPress }: { item: ApiToken; onPress: ()
             <Text style={styles.claimBtnText}>{claiming ? 'Claiming…' : 'Claim Creator Fees'}</Text>
           </View>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.infoPill} activeOpacity={0.8} onPress={() => Alert.alert('Info', 'Creator fee details coming soon')}>
+        <TouchableOpacity style={styles.infoPill} activeOpacity={0.8} onPress={handleInfoPress}>
           <Icons.infoIcon width={18} height={18} color={COLORS.textHint} />
         </TouchableOpacity>
       </View>
+
+      {showInfo && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>
+            You'll earn ~ 0.32% of lifetime trading volume, which you can claim anytime from the profile section.
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -494,5 +592,45 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  infoBox: {
+    backgroundColor: '#00131DE5',
+    padding: 16,
+    borderRadius: 12,
+    position: 'absolute',
+    bottom: 20,
+    left: 20,
+    right: 20,
+  },
+  infoText: {
+    color: '#FFFFFF99',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  cardPlaceholder: {
+    backgroundColor: '#00B3FF1F',
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 12,
+    marginBottom: 12,
+  },
+  placeholderLine: {
+    height: 10,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 5,
+    marginVertical: 4,
+  },
+  placeholderButton: {
+    width: 120,
+    height: 34,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+  },
+  placeholderIcon: {
+    width: 34,
+    height: 34,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 17,
   },
 });
