@@ -14,7 +14,7 @@ export const DRAWER_CONFIG = {
   
   // Consistent styling
   BORDER_RADIUS: 28,                    // Matches TokenDetailsSheet
-  BACKDROP_OPACITY: 0.08,               // Subtle backdrop
+  BACKDROP_OPACITY: 0.4,               // Subtle backdrop
   
   // Gesture handling thresholds
   DRAG_THRESHOLD: 80,                   // Distance to drag before closing

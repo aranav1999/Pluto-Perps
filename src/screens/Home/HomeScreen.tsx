@@ -1,7 +1,7 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, CommonActions, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, CommonActions, useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +38,7 @@ import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
+type HomeScreenRouteProp = RouteProp<RootStackParamList, 'HomeScreen'>;
 
 // Token image mapping - same as used in other components
 const getTokenImageUrl = (tokenSymbol: string): string => {
@@ -61,6 +62,7 @@ export default function HomeScreen() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<HomeScreenNavigationProp>();
+  const route = useRoute<HomeScreenRouteProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { refreshAllData } = useBalanceRefresh(); // Add comprehensive refresh hook
 
@@ -74,6 +76,9 @@ export default function HomeScreen() {
   // New state for the token selection flow
   const [isTokenSelectionVisible, setIsTokenSelectionVisible] = useState(false);
   const [preselectedToken, setPreselectedToken] = useState<any>(null);
+  
+  // State for scanned recipient address from QR code
+  const [scannedRecipientAddress, setScannedRecipientAddress] = useState<string>('');
 
   // Ref to track pending operations and prevent race conditions
   const pendingOperationRef = useRef<NodeJS.Timeout | null>(null);
@@ -118,6 +123,25 @@ export default function HomeScreen() {
 
   // Get SOL balance from Redux
   const solBalance = useAppSelector(state => state.portfolio.solBalance) || 0;
+
+  // Handle route parameters from QR scanner navigation
+  useEffect(() => {
+    const params = route.params as any;
+    if (params?.openSendModal && params?.recipientAddress) {
+      console.log('📱 HomeScreen: Received QR scan result, opening send modal with address:', params.recipientAddress);
+      
+      // Set the scanned address
+      setScannedRecipientAddress(params.recipientAddress);
+      
+      // Open the send modal with a slight delay to ensure proper state initialization
+      setTimeout(() => {
+        setIsSendModalVisible(true);
+      }, 100);
+      
+      // Clear the route parameters to prevent the modal from reopening on re-renders
+      navigation.setParams({ openSendModal: undefined, recipientAddress: undefined } as any);
+    }
+  }, [route.params, navigation]);
 
   // Toast functions to pass down to components
   const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
@@ -906,6 +930,7 @@ export default function HomeScreen() {
           showBackButton={false}
           showWalletCircle={true}
           showDefaultRightIcons={false}
+          showQrScanner={true}
         />
 
         <ScrollView
@@ -1087,11 +1112,13 @@ export default function HomeScreen() {
           // Clear preselected token and reset all states when modal closes
           if (!visible) {
             setPreselectedToken(null);
+            setScannedRecipientAddress('');
             // Also ensure token selection modal is closed
             setIsTokenSelectionVisible(false);
           }
         }}
         preselectedToken={preselectedToken}
+        recipientAddress={scannedRecipientAddress}
       />
 
       {/* Token Selection Modal for Send Flow */}

@@ -149,9 +149,9 @@ const CustomToast: React.FC<CustomToastProps> = ({
     if (marketLogo) {
       const isSvg = typeof marketLogo === 'string' && marketLogo.toLowerCase().endsWith('.svg');
       return (
-        <View style={styles.iconContainer}>
+        <View style={[styles.iconContainer, styles.tokenLogoContainer]}>
           {isSvg ? (
-            <SvgUri uri={marketLogo} width={24} height={24} />
+            <SvgUri uri={marketLogo} width={28} height={28} />
           ) : (
             <Image
               source={{ uri: marketLogo }}
@@ -166,7 +166,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
     if (isError) {
       return (
         <View style={[styles.iconContainer, styles.errorIcon]}>
-          <Text style={styles.iconText}>✕</Text>
+          <Text style={[styles.iconText, { color: COLORS.errorRed }]}>✕</Text>
         </View>
       );
     }
@@ -174,7 +174,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
     if (isSuccess) {
       return (
         <View style={[styles.iconContainer, styles.successIcon]}>
-          <Text style={styles.iconText}>✓</Text>
+          <Text style={[styles.iconText, { color: COLORS.neonGreen }]}>✓</Text>
         </View>
       );
     }
@@ -182,22 +182,22 @@ const CustomToast: React.FC<CustomToastProps> = ({
     // Default success icon
     return (
       <View style={[styles.iconContainer, styles.successIcon]}>
-        <Text style={styles.iconText}>✓</Text>
+        <Text style={[styles.iconText, { color: COLORS.neonGreen }]}>✓</Text>
       </View>
     );
   };
 
   if (!isRendered) return null;
 
-  // Gradient colors based on state
-  const getGradientColors = (): [string, string, ...string[]] => {
+  // Background colors based on state
+  const getBackgroundColor = (): string => {
     if (isError) {
-      return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.errorRed + '60'];
+      return COLORS.errorRed;
     }
     if (isSuccess) {
-      return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.successGreen + '60'];
+      return COLORS.neonGreen;
     }
-    return [COLORS.lighterBackground, COLORS.brandPurpleBg, COLORS.brandPrimary + '40'];
+    return COLORS.neonGreen; // Default to neon green
   };
 
   return (
@@ -212,49 +212,24 @@ const CustomToast: React.FC<CustomToastProps> = ({
       ]}
       pointerEvents="box-none"
     >
-      {/* Blur background */}
+      {/* Simple solid background */}
       <TouchableOpacity
-        style={styles.touchableContainer}
+        style={[styles.touchableContainer, { backgroundColor: getBackgroundColor() }]}
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           onHide?.();
         }}
         activeOpacity={0.9}
       >
-        <BlurView intensity={15} style={styles.blurContainer}>
-          {/* Main gradient background */}
-          <LinearGradient
-            colors={getGradientColors()}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.gradientContainer}
-          >
-            {/* Content */}
-            <View style={styles.content}>
-              {renderIcon()}
-              <View style={styles.textContainer}>
-                <Text style={styles.message}>
-                  {message}
-                </Text>
-              </View>
-
-              {/* Close button */}
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  onHide?.();
-                }}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Text style={styles.closeButtonText}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Subtle border */}
-            <View style={styles.border} />
-          </LinearGradient>
-        </BlurView>
+        {/* Content */}
+        <View style={styles.content}>
+          {renderIcon()}
+          <View style={styles.textContainer}>
+            <Text style={[styles.message, { color: isError ? COLORS.white : COLORS.background }]}>
+              {message}
+            </Text>
+          </View>
+        </View>
       </TouchableOpacity>
     </Animated.View>
   );
@@ -269,50 +244,43 @@ const styles = StyleSheet.create({
     zIndex: Z_INDEX_LAYERS.TAB_BAR_MAX + 1,
   },
   touchableContainer: {
-    flex: 1,
-  },
-  blurContainer: {
-    borderRadius: 16,
-    overflow: 'hidden',
+    borderRadius: 24, // More rounded corners like the image
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    minHeight: 56,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.3,
-        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
       },
       android: {
         elevation: 12,
       },
     }),
   },
-  gradientContainer: {
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    minHeight: 64,
-  },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.background, // Dark circle for contrast
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 12,
   },
   successIcon: {
-    backgroundColor: COLORS.successGreen + '30',
+    backgroundColor: COLORS.background,
   },
   errorIcon: {
-    backgroundColor: COLORS.errorRed + '30',
+    backgroundColor: COLORS.white,
   },
   iconText: {
-    color: COLORS.white,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: 'bold',
   },
   textContainer: {
@@ -320,41 +288,19 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   message: {
-    color: COLORS.white,
     fontSize: 14,
     fontWeight: '600',
     lineHeight: 20,
   },
+  tokenLogoContainer: {
+    backgroundColor: 'transparent', // No background for token logos
+    borderWidth: 0,
+  },
   marketLogo: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-  },
-  border: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: COLORS.brandPrimary + '30',
-    pointerEvents: 'none',
-  },
-  closeButton: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 16,
-  },
-  closeButtonText: {
-    color: COLORS.white,
-    fontSize: 14,
-    fontWeight: 'bold',
-    lineHeight: 14,
+    backgroundColor: COLORS.background, // Fallback background
   },
 });
 

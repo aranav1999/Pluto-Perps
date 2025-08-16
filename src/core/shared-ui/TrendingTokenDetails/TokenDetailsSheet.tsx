@@ -12,7 +12,9 @@ import {
     Platform,
     Alert,
     StyleSheet,
+    Linking,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { BaseDrawer } from '@/shared/components/drawers';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -43,6 +45,9 @@ import AnimatedPrice from './AnimatedPrice';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useWatchlist, useIsTokenWatchlisted } from '@/shared/state/watchlist/hooks';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -161,14 +166,101 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
 
 // Header with image fade-in, memoized to prevent image flicker on re-renders
 const TokenHeader: React.FC<{
-    token: { name: string; symbol: string; logoURI?: string };
+    token: { name: string; symbol: string; logoURI?: string; address: string };
     metadata: any;
     swapButtonScale: Animated.Value;
-    onSwapPress: () => void;
-}> = React.memo(({ token, metadata, swapButtonScale, onSwapPress }) => {
+    onStarPress: () => void;
+    isStarred: boolean;
+    headerCondensed: Animated.Value;
+    displayPrice: number;
+    priceChangeData: { amount: string; percentage: string; isPositive: boolean };
+}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred, headerCondensed, displayPrice, priceChangeData }) => {
     const { t } = useTranslation();
     const imageOpacity = useRef(new Animated.Value(0)).current;
     const hasLoadedRef = useRef(false);
+
+    // Animation values for copy button
+    const copyIconOpacity = useRef(new Animated.Value(1)).current;
+    const checkIconOpacity = useRef(new Animated.Value(0)).current;
+    const checkIconScale = useRef(new Animated.Value(0)).current;
+    const copyIconScale = useRef(new Animated.Value(1)).current;
+
+    const handleCopyAddress = async () => {
+        try {
+            await Clipboard.setStringAsync(token.address);
+            animateCopyToCheck();
+        } catch (error) {
+            console.error('Failed to copy address:', error);
+        }
+    };
+
+    const animateCopyToCheck = () => {
+        Animated.sequence([
+            Animated.parallel([
+                Animated.spring(copyIconScale, {
+                    toValue: 0.6,
+                    tension: 400,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(copyIconOpacity, {
+                    toValue: 0,
+                    duration: 180,
+                    easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(80),
+                    Animated.parallel([
+                        Animated.spring(checkIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(checkIconOpacity, {
+                            toValue: 1,
+                            duration: 250,
+                            easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+            Animated.delay(400),
+            Animated.parallel([
+                Animated.spring(checkIconScale, {
+                    toValue: 0,
+                    tension: 200,
+                    friction: 10,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(checkIconOpacity, {
+                    toValue: 0,
+                    duration: 150,
+                    easing: Easing.bezier(0.55, 0.06, 0.68, 0.19),
+                    useNativeDriver: true,
+                }),
+                Animated.sequence([
+                    Animated.delay(50),
+                    Animated.parallel([
+                        Animated.spring(copyIconScale, {
+                            toValue: 1,
+                            tension: 200,
+                            friction: 8,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(copyIconOpacity, {
+                            toValue: 1,
+                            duration: 200,
+                            easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+                            useNativeDriver: true,
+                        }),
+                    ]),
+                ]),
+            ]),
+        ]).start();
+    };
 
     const getValidImageUri = (uri?: string) => {
         if (!uri) return undefined as unknown as string;
@@ -194,6 +286,22 @@ const TokenHeader: React.FC<{
         }
     };
 
+    // Animated values for condensed state
+    const starOpacity = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0],
+    });
+
+    const priceOpacity = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 1],
+    });
+
+    const priceScale = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0.8, 1],
+    });
+
     return (
         <View style={styles.header}>
             <View style={styles.tokenImageContainer}>
@@ -218,28 +326,97 @@ const TokenHeader: React.FC<{
                     defaultSource={require('@/assets/images/SENDlogo.png')}
                     {...(Platform.OS === 'android' && { fadeDuration: 0, progressiveRenderingEnabled: true })}
                 />
-                <View style={styles.tokenBadge}>
-                    <Text style={styles.tokenBadgeText} numberOfLines={1}>
-                        {metadata?.extensions?.coingecko_id ? t('tokenDetails.verified') : t('tokenDetails.new')}
-                    </Text>
+            </View>
+            <View style={[styles.tokenInfo, { flex: 1, marginRight: 130 }]}>
+                <View style={styles.tokenNameContainer}>
+                    <Text style={styles.tokenName} numberOfLines={1} ellipsizeMode="tail">{token.name}</Text>
+                    {metadata?.extensions?.coingecko_id && (
+                        <Icons.shieldBlue width={14} height={16} style={styles.verifiedIcon} />
+                    )}
+                </View>
+                <View style={styles.tokenSymbolContainer}>
+                    <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+                    <TouchableOpacity 
+                        style={styles.copyButton}
+                        onPress={handleCopyAddress}
+                        activeOpacity={0.7}
+                    >
+                        <View style={styles.copyButtonContainer}>
+                            <Animated.View style={{
+                                position: 'absolute',
+                                opacity: copyIconOpacity,
+                                transform: [{ scale: copyIconScale }],
+                            }}>
+                                <Icons.copyIcon width={14} height={14} color={COLORS.greyMid} />
+                            </Animated.View>
+                            <Animated.View style={{
+                                position: 'absolute',
+                                opacity: checkIconOpacity,
+                                transform: [{ scale: checkIconScale }],
+                            }}>
+                                <Icons.CheckIcon width={14} height={14} color={COLORS.successGreen} />
+                            </Animated.View>
+                        </View>
+                    </TouchableOpacity>
                 </View>
             </View>
-            <View style={styles.tokenInfo}>
-                <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
-                <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+            
+            {/* Right side content - Star button (normal state) and Price (condensed state) */}
+            <View style={styles.starButton}>
+                {/* Price info - visible in condensed state */}
+                <Animated.View style={{
+                    opacity: priceOpacity,
+                    transform: [{ scale: priceScale }],
+                    position: 'absolute',
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'center',
+                    alignItems: 'flex-end',
+                    width: 150,
+                }}>
+                    <Text style={styles.condensedPrice}>
+                        ${displayPrice?.toFixed(Math.min(5, displayPrice < 1 ? 5 : 2)) || '0.00'}
+                    </Text>
+                    <Text style={[
+                        styles.condensedPriceChange,
+                        { color: priceChangeData.isPositive ? COLORS.brandPrimary : '#FF5252' }
+                    ]} numberOfLines={1} ellipsizeMode="tail">
+                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.amount} ({priceChangeData.percentage})
+                    </Text>
+                </Animated.View>
+
+                {/* Star button - visible in normal state */}
+                <Animated.View style={{
+                    opacity: starOpacity,
+                    position: 'absolute',
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'center',
+                }}>
+                    <TouchableOpacity
+                        style={[
+                            styles.starButtonInner,
+                            {
+                                transform: [{ scale: swapButtonScale }],
+                                backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
+                                borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
+                            }
+                        ]}
+                        onPress={onStarPress}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+                    >
+                        <Text style={[
+                            styles.starIcon, 
+                            { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
+                        ]}>
+                            ★
+                        </Text>
+                    </TouchableOpacity>
+                </Animated.View>
             </View>
-            <TouchableOpacity
-                style={[
-                    styles.swapButton,
-                    {
-                        transform: [{ scale: swapButtonScale }],
-                    }
-                ]}
-                onPress={onSwapPress}
-                activeOpacity={0.9}
-            >
-                <Text style={styles.swapButtonText}>{t('swap.swap')}</Text>
-            </TouchableOpacity>
         </View>
     );
 });
@@ -267,7 +444,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         realtimeData
     } = useTokenDetails({
         tokenAddress: token.address,
-        visible
+        visible,
+        tokenSymbol: token.symbol,
     });
 
     // Performance optimization: Lazy chart loading state (moved up for proper scoping)
@@ -278,6 +456,148 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
     const [hoveredTimestamp, setHoveredTimestamp] = useState<number | null>(null);
     const [isGraphInteracting, setIsGraphInteracting] = useState<boolean>(false);
+
+    // State for star/favorite functionality
+    // Get user address for watchlist operations
+    const userAddress = useAppSelector((state) => state.auth.address);
+    
+    // Initialize watchlist hooks
+    const { loadWatchlist, toggleWatchlist, loading: watchlistLoading } = useWatchlist(userAddress || undefined);
+    const isTokenWatchlisted = useIsTokenWatchlisted(token.address);
+    
+    // Global toast context
+    const { showToast } = useToast();
+
+    // Check if user owns this token in portfolio
+    const portfolioData = useAppSelector((state) => state.portfolio.heliusData);
+    const solBalance = useAppSelector((state) => state.portfolio.solBalance);
+    
+    const ownsToken = (() => {
+        // Check if it's SOL (wrapped SOL address or native SOL)
+        if (token.address === 'So11111111111111111111111111111111111111112' || 
+            token.symbol === 'SOL') {
+            // For SOL, check both native balance and portfolio items
+            return solBalance > 0 || 
+                   (portfolioData.nativeBalance && portfolioData.nativeBalance.lamports > 0) ||
+                   portfolioData.items.some((item) => 
+                       (item.id === token.address || item.symbol === 'SOL') && 
+                       item.token_info?.balance && 
+                       parseFloat(item.token_info.balance) > 0
+                   );
+        }
+        
+        // For other tokens, check portfolio items
+        return portfolioData.items.some((item) => 
+            item.id === token.address && 
+            item.token_info?.balance && 
+            parseFloat(item.token_info.balance) > 0
+        );
+    })();
+
+    // Get token balance and USD value for holdings section
+    const getTokenHoldings = () => {
+        if (!ownsToken) return { balance: 0, balanceString: '0', usdValue: 0 };
+        
+        // Handle SOL specially
+        if (token.address === 'So11111111111111111111111111111111111111112' || 
+            token.symbol === 'SOL') {
+            const balance = solBalance;
+            const usdValue = balance * (displayPrice || token.price || 0);
+            return {
+                balance,
+                balanceString: balance.toFixed(3), // Show 3 decimals for SOL
+                usdValue
+            };
+        }
+        
+        // Handle other tokens
+        const portfolioItem = portfolioData.items.find((item) => 
+            item.id === token.address && 
+            item.token_info?.balance && 
+            parseFloat(item.token_info.balance) > 0
+        );
+        
+        if (portfolioItem && portfolioItem.token_info) {
+            const rawBalance = parseFloat(portfolioItem.token_info.balance);
+            const decimals = portfolioItem.token_info.decimals || 6;
+            const balance = rawBalance / Math.pow(10, decimals);
+            const price = portfolioItem.token_info.price_info?.price_per_token || displayPrice || token.price || 0;
+            const usdValue = balance * price;
+            
+            return {
+                balance,
+                balanceString: formatNumber(balance),
+                usdValue
+            };
+        }
+        
+        return { balance: 0, balanceString: '0', usdValue: 0 };
+    };
+
+    const tokenHoldings = getTokenHoldings();
+
+    // Get social links from metadata
+    const getSocialLinks = () => {
+        const links = {
+            twitter: null as string | null,
+            telegram: null as string | null,
+            website: null as string | null,
+        };
+
+        // Check various possible metadata structures for social links
+        if (metadata) {
+            // Check extensions for social links
+            const ext : any = metadata.extensions || {};
+            links.twitter = ext.twitter || ext.twitterUrl || ext.twitter_url || null;
+            links.telegram = ext.telegram || ext.telegramUrl || ext.telegram_url || null;
+            links.website = ext.website || ext.websiteUrl || ext.website_url || ext.web || null;
+
+            // Also check direct properties
+            links.twitter = links.twitter || metadata.twitter || metadata.twitterUrl || null;
+            links.telegram = links.telegram || metadata.telegram || metadata.telegramUrl || null;
+            links.website = links.website || metadata.website || metadata.websiteUrl || metadata.web || null;
+        }
+
+        return links;
+    };
+
+    const socialLinks = getSocialLinks();
+    const hasSocialLinks = socialLinks.twitter || socialLinks.telegram || socialLinks.website;
+
+    // Get token description from metadata
+    const getTokenDescription = () => {
+        if (!metadata) return null;
+        
+        // Check various possible fields for description
+        return metadata.description || 
+               metadata.extensions?.description || 
+               metadata.info?.description ||
+               metadata.about ||
+               null;
+    };
+
+    const tokenDescription = getTokenDescription();
+
+    // Handle social link press
+    const handleSocialLinkPress = async (url: string) => {
+        try {
+            const supported = await Linking.canOpenURL(url);
+            if (supported) {
+                await Linking.openURL(url);
+            } else {
+                Alert.alert('Error', 'Cannot open this link');
+            }
+        } catch (error) {
+            console.error('Failed to open link:', error);
+            Alert.alert('Error', 'Failed to open link');
+        }
+    };
+
+    // Handle explorer (Solscan) press
+    const handleExplorerPress = () => {
+        const solscanUrl = `https://solscan.io/token/${token.address}`;
+        handleSocialLinkPress(solscanUrl);
+    };
 
     // State for live chart data management
     const [mergedChartData, setMergedChartData] = useState<ChartDataPoint[]>([]);
@@ -467,7 +787,12 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [visible]);
 
-
+    // Load watchlist when component becomes visible and user is authenticated
+    useEffect(() => {
+        if (visible && userAddress) {
+            loadWatchlist();
+        }
+    }, [visible, userAddress, loadWatchlist]);
 
     // Debug real-time data updates
     useEffect(() => {
@@ -487,12 +812,36 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Animation values for content transitions (BaseDrawer handles modal animations)
     const chartFadeAnim = useRef(new Animated.Value(0)).current;
     const swapButtonScale = useRef(new Animated.Value(1)).current;
+    
+    // Animation values for scroll-based header condensing
+    const scrollY = useRef(new Animated.Value(0)).current;
+    const headerCondensed = useRef(new Animated.Value(0)).current;
+
+    // Handle scroll-based header condensing animation
+    const handleScroll = Animated.event(
+        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+        { 
+            useNativeDriver: false,
+            listener: (event: any) => {
+                const offsetY = event.nativeEvent.contentOffset.y;
+                const shouldCondense = offsetY > 50; // Start condensing after 50px scroll
+                
+                Animated.timing(headerCondensed, {
+                    toValue: shouldCondense ? 1 : 0,
+                    duration: 60,
+                    useNativeDriver: false,
+                }).start();
+            }
+        }
+    );
 
     // Reset animations when modal closes
     useEffect(() => {
         if (!visible) {
             chartFadeAnim.setValue(0);
             swapButtonScale.setValue(1);
+            scrollY.setValue(0);
+            headerCondensed.setValue(0);
             setIsChartReady(false);
             setShowSimpleSkeleton(true);
         }
@@ -510,6 +859,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const displayPrice = hoveredPrice !== null
         ? hoveredPrice
         : (realtimeData?.currentPrice || token.price);
+
+    // Prepare price change data for condensed header
+    const priceChangeData = useMemo(() => {
+        const change24h = realtimeData?.priceChange24h ?? token.priceChange24h ?? 0;
+        const changeAmount = Math.abs(displayPrice * (change24h / 100));
+        return {
+            amount: `$${changeAmount.toFixed(Math.min(5, changeAmount < 1 ? 5 : 2))}`,
+            percentage: formatPriceChange(change24h),
+            isPositive: change24h >= 0
+        };
+    }, [displayPrice, realtimeData?.priceChange24h, token.priceChange24h]);
 
     // Format timestamp for display
     const formatTimestamp = (ts: number) => {
@@ -569,8 +929,13 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     }, [loading, isChartReady]);
 
-    // Handle swap button press with animation
-    const handleSwapPress = () => {
+    // Handle star button press with animation
+    const handleStarPress = async () => {
+        if (!userAddress) {
+            showToast('Please log in to use watchlist', true, false);
+            return;
+        }
+
         // Quick button press animation
         Animated.sequence([
             Animated.timing(swapButtonScale, {
@@ -585,43 +950,57 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             })
         ]).start();
 
+        // Toggle watchlist state
+        const action = await toggleWatchlist(token.address, isTokenWatchlisted);
+        
+        // Only show toast for errors, not for successful add/remove operations
+        if (!action) {
+            showToast('Failed to update watchlist', true, false);
+        }
+    };
+
+    // Handle buy button press - navigate to swap with token as output (to buy)
+    const handleBuyPress = () => {
         // Close the current modal first
         onClose();
 
-        // Navigate to SwapScreen with different token positioning based on source
-        if (sourceScreen === 'HomeScreen') {
-            // From HomeScreen: User wants to sell/swap their existing token → set as input
-            // @ts-ignore - navigate to nested tab
-            navigation.navigate('MainTabs', {
-                screen: 'Swap',
-                params: {
-                    inputToken: {
-                        address: token.address,
-                        symbol: token.symbol,
-                        name: token.name,
-                        logoURI: token.logoURI,
-                    },
-                    shouldInitialize: true,
-                    showBackButton: false,
+        // Navigate to SwapScreen with token as output (user wants to buy this token)
+        // @ts-ignore - navigate to nested tab
+        navigation.navigate('MainTabs', {
+            screen: 'Swap',
+            params: {
+                outputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
                 },
-            });
-        } else {
-            // From SearchScreen or default: User wants to buy the token → set as output
-            // @ts-ignore - navigate to nested tab
-            navigation.navigate('MainTabs', {
-                screen: 'Swap',
-                params: {
-                    outputToken: {
-                        address: token.address,
-                        symbol: token.symbol,
-                        name: token.name,
-                        logoURI: token.logoURI,
-                    },
-                    shouldInitialize: true,
-                    showBackButton: false,
+                shouldInitialize: true,
+                showBackButton: false,
+            },
+        });
+    };
+
+    // Handle sell button press - navigate to swap with token as input (to sell)
+    const handleSellPress = () => {
+        // Close the current modal first
+        onClose();
+
+        // Navigate to SwapScreen with token as input (user wants to sell this token)
+        // @ts-ignore - navigate to nested tab
+        navigation.navigate('MainTabs', {
+            screen: 'Swap',
+            params: {
+                inputToken: {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    logoURI: token.logoURI,
                 },
-            });
-        }
+                shouldInitialize: true,
+                showBackButton: false,
+            },
+        });
     };
 
     // Custom header component for TokenDetailsSheet (memoized)
@@ -630,28 +1009,63 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         <BaseDrawer
             visible={visible}
             onClose={onClose}
-            title={token.symbol}
             allowDragToClose={true}
             allowBackdropClose={true}
+            height="90%"
+            header={<View />}
             contentStyle={{ paddingHorizontal: 16 }}
         >
-            <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 20 }}
-                showsVerticalScrollIndicator={false}
-                bounces={true}
-                scrollEnabled={!isGraphInteracting}
-            >
-                {/* Token Header */}
+            {/* Sticky Token Header */}
+            <View style={{
+                position: 'absolute',
+                top: 0,
+                left: 16,
+                right: 16,
+                zIndex: 10,
+                backgroundColor: COLORS.drawerBg,
+                paddingTop: 8,
+                paddingBottom: 8,
+            }}>
                 <TokenHeader
                     token={token}
                     metadata={metadata}
                     swapButtonScale={swapButtonScale}
-                    onSwapPress={handleSwapPress}
+                    onStarPress={handleStarPress}
+                    isStarred={isTokenWatchlisted}
+                    headerCondensed={headerCondensed}
+                    displayPrice={displayPrice}
+                    priceChangeData={priceChangeData}
                 />
+            </View>
 
-                {/* Price Information */}
-                <View style={styles.priceContainer}>
+            <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ 
+                    paddingTop: 80, // Space for sticky header
+                    paddingBottom: 100 // Extra padding for fixed buttons
+                }}
+                showsVerticalScrollIndicator={false}
+                bounces={true}
+                scrollEnabled={!isGraphInteracting}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+            >
+                {/* Price Information - Hidden when header is condensed */}
+                <Animated.View style={[
+                    styles.priceContainer,
+                    {
+                        opacity: headerCondensed.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [1, 0],
+                        }),
+                        transform: [{
+                            translateY: headerCondensed.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0, -20],
+                            })
+                        }]
+                    }
+                ]}>
                     <AnimatedPrice
                         value={displayPrice}
                         style={styles.price}
@@ -668,17 +1082,11 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 styles.priceChangeAmount,
                                 { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252' }
                             ]}>
-                                {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)}
-                            </Text>
-                            <Text style={[
-                                styles.percentageText,
-                                { color: (realtimeData?.priceChange24h ?? token.priceChange24h ?? 0) >= 0 ? COLORS.brandPrimary : '#FF5252', marginLeft: 8 }
-                            ]}>
-                                {formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)}
+                                {formatDollarChange(displayPrice, realtimeData?.priceChange24h ?? token.priceChange24h)} ({formatPriceChange(realtimeData?.priceChange24h ?? token.priceChange24h)})
                             </Text>
                         </View>
                     )}
-                </View>
+                </Animated.View>
 
                 {/* Chart Section */}
                 <View style={styles.chartSection}>
@@ -749,48 +1157,82 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 </View>
 
-                {/* Risk Analysis Section */}
-                <View style={styles.firstSection}>
-                    <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
-                    <RiskAnalysisSection tokenAddress={token.address} />
-                </View>
+                {/* Your Holdings Section - Only show if user owns this token */}
+                {ownsToken && (
+                    <View style={styles.holdingsSection}>
+                        <Text style={styles.holdingsSectionTitle}>{t('tokenDetails.yourHoldings', { defaultValue: 'Your Holdings' })}</Text>
+                        <View style={styles.holdingsGrid}>
+                            <View style={styles.holdingsCard}>
+                                <Text style={styles.holdingsCardLabel}>Balance</Text>
+                                <Text style={styles.holdingsCardValue}>
+                                    {tokenHoldings.balanceString} {token.symbol}
+                                </Text>
+                            </View>
+                            <View style={styles.holdingsCard}>
+                                <Text style={styles.holdingsCardLabel}>Value</Text>
+                                <Text style={styles.holdingsCardValue}>
+                                    ${formatNumber(tokenHoldings.usdValue)}
+                                </Text>
+                            </View>
+                        </View>
+                    </View>
+                )}
 
-                {/* Info Section */}
-                <View style={styles.infoSection}>
-                    <Text style={styles.sectionTitle}>{t('tokenDetails.info')}</Text>
-                    <View style={[styles.infoGrid, { flexDirection: 'row', flexWrap: 'wrap' }]}>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.liquidity')}</Text>
-                            <Text style={styles.infoValue}>
-                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
-                            </Text>
-                        </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.status')}</Text>
-                            <Text style={styles.infoValue}>{metadata?.extensions?.coingecko_id ? t('tokenDetails.listed') : t('tokenDetails.unlisted')}</Text>
-                        </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.mint')}</Text>
-                            <Text style={styles.infoValue} numberOfLines={1}>
+                {/* Token Info Section */}
+                <View style={styles.tokenInfoSection}>
+                    <Text style={styles.sectionTitle}>{t('tokenDetails.tokenInfo', { defaultValue: 'Token Info' })}</Text>
+                    <View style={styles.tokenInfoList}>
+                        {/* Address */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.AddressPin width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Address</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue} numberOfLines={1}>
                                 {token.address.substring(0, 4)}...{token.address.substring(token.address.length - 4)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.marketCap')}</Text>
-                            <Text style={styles.infoValue}>
+
+                        {/* Market Cap */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.MarketCapIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Market Cap</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
                                 ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.circulatingSupply')}</Text>
-                            <Text style={styles.infoValue}>
-                                {formatNumber(tokenOverview?.supply?.circulating ||
-                                    tokenOverview?.circulatingSupply)}
+
+                        {/* Volume */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.VolumeIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Volume (24h)</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
+                                ${formatNumber(tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h)}
                             </Text>
                         </View>
-                        <View style={styles.infoItem}>
-                            <Text style={styles.infoLabel}>{t('tokenDetails.holders')}</Text>
-                            <Text style={styles.infoValue}>
+
+                        {/* Liquidity */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.LiquidityIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Liquidity</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
+                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
+                            </Text>
+                        </View>
+
+                        {/* Holders */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.HoldersIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Holders</Text>
+                            </View>
+                            <Text style={styles.tokenInfoValue}>
                                 {(() => {
                                     const count = realtimeData?.holderCount ||
                                         riskReport?.totalHolders ||
@@ -800,18 +1242,23 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 })()}
                             </Text>
                         </View>
-                        {realtimeData?.authorities && (
-                            <View style={styles.infoItem}>
-                                <Text style={styles.infoLabel}>Mint Authority</Text>
-                                <Text style={styles.infoValue}>
-                                    {formatAuthorityStatus(realtimeData.authorities.mint)}
-                                </Text>
+
+                        {/* Circulating Supply */}
+                        <View style={styles.tokenInfoItem}>
+                            <View style={styles.tokenInfoLeft}>
+                                <Icons.CirculatingSupplyIcon width={20} height={20} color={COLORS.greyMid} />
+                                <Text style={styles.tokenInfoLabel}>Circulating Supply</Text>
                             </View>
-                        )}
+                            <Text style={styles.tokenInfoValue}>
+                                {formatNumber(tokenOverview?.supply?.circulating ||
+                                    tokenOverview?.circulatingSupply)}
+                            </Text>
+                        </View>
                     </View>
                 </View>
 
-                {/* 24h Performance Section */}
+                {/* 24h Performance Section - COMMENTED OUT */}
+                {/* 
                 <View style={styles.performanceSection}>
                     <Text style={styles.sectionTitle}>{t('tokenDetails.performance24h')}</Text>
                     <View style={[styles.performanceGrid, { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }]}>
@@ -860,7 +1307,107 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                         </View>
                     </View>
                 </View>
+                */}
+
+                {/* Risk Analysis Section (Security Analysis) - Outside container */}
+                <Text style={styles.firstSectionTitle}>{t('tokenDetails.securityAnalysis')}</Text>
+                <RiskAnalysisSection tokenAddress={token.address} />
+
+                {/* About Token Section - Show if description exists or any social links */}
+                {(tokenDescription || hasSocialLinks || true) && (
+                    <View style={styles.aboutTokenSection}>
+                        <Text style={styles.aboutTokenTitle}>{t('tokenDetails.aboutToken', { defaultValue: 'About Token' })}</Text>
+                        
+                        {/* Token Description */}
+                        {tokenDescription && (
+                            <View style={styles.tokenDescriptionContainer}>
+                                <Text style={styles.tokenDescription}>
+                                    {tokenDescription}
+                                </Text>
+                            </View>
+                        )}
+
+                        {/* Social Links */}
+                        <View style={styles.socialLinksGrid}>
+                            {/* Top row: Twitter, Website, Telegram */}
+                            <View style={styles.socialLinksTopRow}>
+                                {socialLinks.twitter && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.twitter!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.TwitterIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Twitter</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {socialLinks.website && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.website!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.WebsiteIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Website</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {socialLinks.telegram && (
+                                    <TouchableOpacity 
+                                        style={styles.socialLinkButton}
+                                        onPress={() => handleSocialLinkPress(socialLinks.telegram!)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.TelegramIcon width={16} height={16} color={COLORS.white} />
+                                        <Text style={styles.socialLinkText}>Telegram</Text>
+                                    </TouchableOpacity>
+                                )}
+                            </View>
+                            
+                            {/* Bottom row: Explorer (full width) */}
+                            <TouchableOpacity 
+                                style={styles.explorerButton}
+                                onPress={handleExplorerPress}
+                                activeOpacity={0.8}
+                            >
+                                <Icons.searchIcon width={16} height={16} color={COLORS.white} />
+                                <Text style={styles.explorerText}>Explorer</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                )}
             </ScrollView>
+            
+            {/* Fixed Bottom Buttons */}
+            <View style={styles.fixedBottomSection}>
+                {ownsToken ? (
+                    // Show both Sell and Buy buttons when user owns the token
+                    <View style={styles.twoButtonContainer}>
+                        <TouchableOpacity 
+                            style={[styles.sellButton, styles.bottomButton]} 
+                            onPress={handleSellPress}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.sellButtonText}>Sell</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity 
+                            style={[styles.buyButton, styles.bottomButton]} 
+                            onPress={handleBuyPress}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.buyButtonText}>Buy</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    // Show single Buy Token button when user doesn't own the token
+                    <TouchableOpacity 
+                        style={[styles.buyTokenButton, styles.bottomButton]} 
+                        onPress={handleBuyPress}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.buyTokenButtonText}>Buy Token</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
         </BaseDrawer>
     );
 };

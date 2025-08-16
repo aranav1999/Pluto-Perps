@@ -1,0 +1,287 @@
+import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { WatchlistState, WatchlistTokenData, EnhancedWatchlistTokenData } from './types';
+
+const initialState: WatchlistState = {
+  tokens: [],
+  tokenData: {},
+  loading: false,
+  error: null,
+  lastUpdated: null,
+  dataLoading: false,
+  dataError: null,
+  lastDataUpdate: null,
+  // NEW: Real-time state
+  liveTokens: [],
+  webSocketConnected: false,
+  lastWebSocketUpdate: null,
+};
+
+const watchlistSlice = createSlice({
+  name: 'watchlist',
+  initialState,
+  reducers: {
+    // Set loading state
+    setLoading: (state, action: PayloadAction<boolean>) => {
+      state.loading = action.payload;
+      if (action.payload) {
+        state.error = null;
+      }
+    },
+
+    // Set error state
+    setError: (state, action: PayloadAction<string | null>) => {
+      state.error = action.payload;
+      state.loading = false;
+    },
+
+    // Set the entire watchlist
+    setWatchlist: (state, action: PayloadAction<string[]>) => {
+      state.tokens = action.payload;
+      state.loading = false;
+      state.error = null;
+      state.lastUpdated = new Date().toISOString();
+      // Ensure liveTokens is always initialized
+      if (!state.liveTokens) {
+        state.liveTokens = [];
+      }
+    },
+
+    // Add token to watchlist (optimistic update)
+    addToken: (state, action: PayloadAction<string>) => {
+      const tokenAddress = action.payload;
+      if (!state.tokens.includes(tokenAddress)) {
+        state.tokens.push(tokenAddress);
+        state.lastUpdated = new Date().toISOString();
+        state.error = null;
+      }
+    },
+
+    // Remove token from watchlist (optimistic update)
+    removeToken: (state, action: PayloadAction<string>) => {
+      const tokenAddress = action.payload;
+      state.tokens = state.tokens.filter(addr => addr !== tokenAddress);
+      state.lastUpdated = new Date().toISOString();
+      state.error = null;
+    },
+
+    // Revert optimistic update on API failure
+    revertOptimisticUpdate: (state, action: PayloadAction<{ tokens: string[]; error: string }>) => {
+      state.tokens = action.payload.tokens;
+      state.error = action.payload.error;
+      state.loading = false;
+    },
+
+    // Clear watchlist
+    clearWatchlist: (state) => {
+      state.tokens = [];
+      state.error = null;
+      state.loading = false;
+      state.lastUpdated = new Date().toISOString();
+    },
+
+    // Reset state
+    resetWatchlist: (state) => {
+      Object.assign(state, initialState);
+    },
+
+    // Token data management
+    setDataLoading: (state, action: PayloadAction<boolean>) => {
+      state.dataLoading = action.payload;
+      if (action.payload) {
+        state.dataError = null;
+      }
+    },
+
+    setDataError: (state, action: PayloadAction<string | null>) => {
+      state.dataError = action.payload;
+      state.dataLoading = false;
+    },
+
+    // Enhanced setTokenData with real-time preparation
+    setTokenData: (state, action: PayloadAction<WatchlistTokenData[]>) => {
+      const now = Date.now();
+      const newTokenData: Record<string, EnhancedWatchlistTokenData> = {};
+      
+      // Ensure liveTokens is always initialized
+      if (!state.liveTokens) {
+        state.liveTokens = [];
+      }
+      
+      action.payload.forEach(token => {
+        newTokenData[token.address] = {
+          ...token,
+          dataSource: 'api',
+          lastUpdated: now,
+          isLive: state.webSocketConnected && state.liveTokens && state.liveTokens.includes(token.address),
+        };
+      });
+      
+      state.tokenData = newTokenData;
+      state.dataLoading = false;
+      state.dataError = null;
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    updateTokenData: (state, action: PayloadAction<EnhancedWatchlistTokenData>) => {
+      const token = action.payload;
+      state.tokenData[token.address] = token;
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    removeTokenData: (state, action: PayloadAction<string>) => {
+      const address = action.payload;
+      delete state.tokenData[address];
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    clearTokenData: (state) => {
+      state.tokenData = {};
+      state.dataError = null;
+      state.dataLoading = false;
+      state.lastDataUpdate = new Date().toISOString();
+    },
+
+    // NEW: Update token data from WebSocket
+    updateTokenDataFromWebSocket: (state, action: PayloadAction<{
+      address: string;
+      updates: Partial<EnhancedWatchlistTokenData>;
+    }>) => {
+      const { address, updates } = action.payload;
+      const now = Date.now();
+      
+      if (state.tokenData[address]) {
+        const currentToken = state.tokenData[address] as EnhancedWatchlistTokenData;
+        
+        // Always accept WebSocket data (highest priority)
+        state.tokenData[address] = {
+          ...currentToken,
+          ...updates,
+          dataSource: 'websocket',
+          lastUpdated: now,
+          isLive: true,
+        } as EnhancedWatchlistTokenData;
+        
+        state.lastWebSocketUpdate = now;
+        state.lastDataUpdate = new Date().toISOString();
+        
+        console.log(`🔄 Updated watchlist token ${address} from WebSocket`);
+      }
+    },
+
+    // NEW: Batch update multiple tokens from WebSocket
+    batchUpdateTokenDataFromWebSocket: (state, action: PayloadAction<
+      Array<{ address: string; updates: Partial<EnhancedWatchlistTokenData> }>
+    >) => {
+      const now = Date.now();
+      const updates = action.payload;
+      
+      updates.forEach(({ address, updates: tokenUpdates }) => {
+        if (state.tokenData[address]) {
+          const currentToken = state.tokenData[address] as EnhancedWatchlistTokenData;
+          
+          state.tokenData[address] = {
+            ...currentToken,
+            ...tokenUpdates,
+            dataSource: 'websocket',
+            lastUpdated: now,
+            isLive: true,
+          } as EnhancedWatchlistTokenData;
+        }
+      });
+      
+      state.lastWebSocketUpdate = now;
+      state.lastDataUpdate = new Date().toISOString();
+      
+      console.log(`🔄 Batch updated ${updates.length} watchlist tokens from WebSocket`);
+    },
+
+    // NEW: Set WebSocket connection status
+    setWebSocketConnected: (state, action: PayloadAction<boolean>) => {
+      state.webSocketConnected = action.payload;
+      
+      if (!action.payload) {
+        // Mark all tokens as not live when WebSocket disconnects
+        Object.keys(state.tokenData).forEach(address => {
+          const token = state.tokenData[address] as EnhancedWatchlistTokenData;
+          if (token.isLive) {
+            state.tokenData[address] = {
+              ...token,
+              isLive: false,
+            } as EnhancedWatchlistTokenData;
+          }
+        });
+      }
+    },
+
+    // NEW: Mark tokens as live/not live
+    setTokensLiveStatus: (state, action: PayloadAction<{
+      addresses: string[];
+      isLive: boolean;
+    }>) => {
+      const { addresses, isLive } = action.payload;
+      
+      addresses.forEach(address => {
+        if (state.tokenData[address]) {
+          const token = state.tokenData[address] as EnhancedWatchlistTokenData;
+          state.tokenData[address] = {
+            ...token,
+            isLive,
+          } as EnhancedWatchlistTokenData;
+        }
+      });
+      
+      // Ensure liveTokens is initialized
+      if (!state.liveTokens) {
+        state.liveTokens = [];
+      }
+      
+      if (isLive) {
+        addresses.forEach(addr => {
+          if (!state.liveTokens.includes(addr)) {
+            state.liveTokens.push(addr);
+          }
+        });
+      } else {
+        state.liveTokens = state.liveTokens.filter(addr => !addresses.includes(addr));
+      }
+    },
+  },
+  extraReducers: (builder) => {
+    // Handle state rehydration to ensure liveTokens is always initialized
+    builder.addMatcher(
+      (action) => action.type === 'persist/REHYDRATE',
+      (state: any, action: any) => {
+        if (action.payload?.watchlist) {
+          // Ensure liveTokens is always an array after rehydration
+          if (!action.payload.watchlist.liveTokens || !Array.isArray(action.payload.watchlist.liveTokens)) {
+            state.liveTokens = [];
+          }
+        }
+      }
+    );
+  },
+});
+
+export const {
+  setLoading,
+  setError,
+  setWatchlist,
+  addToken,
+  removeToken,
+  revertOptimisticUpdate,
+  clearWatchlist,
+  resetWatchlist,
+  setDataLoading,
+  setDataError,
+  setTokenData,
+  updateTokenData,
+  removeTokenData,
+  clearTokenData,
+  // NEW: Real-time actions
+  updateTokenDataFromWebSocket,
+  batchUpdateTokenDataFromWebSocket,
+  setWebSocketConnected,
+  setTokensLiveStatus,
+} = watchlistSlice.actions;
+
+export default watchlistSlice.reducer;

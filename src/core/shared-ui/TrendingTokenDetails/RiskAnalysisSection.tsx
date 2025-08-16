@@ -87,7 +87,8 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                 </View>
             </View>
 
-            {/* Risk Factors - Minimal List */}
+            {/* Risk Factors - COMMENTED OUT */}
+            {/* 
             {riskReport.risks && riskReport.risks.length > 0 && (
                 <View style={styles.factorsSection}>
                     <Text style={styles.sectionTitle}>{t('tokenDetails.riskAnalysis.riskFactors')}</Text>
@@ -107,8 +108,10 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                     ))}
                 </View>
             )}
+            */}
 
-            {/* Top Holders - Simplified */}
+            {/* Top Holders - COMMENTED OUT */}
+            {/* 
             {riskReport.topHolders && riskReport.topHolders.length > 0 && (
                 <View style={styles.holdersSection}>
                     <Text style={styles.sectionTitle}>
@@ -138,6 +141,7 @@ const RiskAnalysisSection: React.FC<RiskAnalysisSectionProps> = ({ tokenAddress 
                     ))}
                 </View>
             )}
+            */}
         </View>
     );
 };

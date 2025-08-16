@@ -23,6 +23,7 @@ import { useTokenDetailsWebSocket } from '@/shared/hooks/useTokenDetailsWebSocke
 interface UseTokenDetailsProps {
     tokenAddress: string;
     visible: boolean;
+    tokenSymbol?: string;
 }
 
 interface UseTokenDetailsReturn extends TokenDetailData {
@@ -61,7 +62,7 @@ interface UseTokenDetailsReturn extends TokenDetailData {
     wsLastUpdate: number | null;
 }
 
-export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps): UseTokenDetailsReturn {
+export function useTokenDetails({ tokenAddress, visible, tokenSymbol }: UseTokenDetailsProps): UseTokenDetailsReturn {
     const [priceHistory, setPriceHistory] = useState<PriceHistoryItem[]>([]);
     const [metadata, setMetadata] = useState<TokenMetadata | null>(null);
     const [tokenOverview, setTokenOverview] = useState<TokenOverview | null>(null);
@@ -74,8 +75,9 @@ export function useTokenDetails({ tokenAddress, visible }: UseTokenDetailsProps)
 
     // Real-time WebSocket data integration (only when visible)
     const { tokenData: wsTokenData, isConnected: isLive, lastUpdate } = useTokenDetailsWebSocket({
-        tokenAddress, 
-        enabled: visible // Only connect when token details are visible
+        tokenAddress,
+        enabled: visible, // Only connect when token details are visible
+        expectedSymbol: tokenSymbol,
     });
 
     const fetchTokenData = useCallback(async () => {

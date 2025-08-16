@@ -25,6 +25,7 @@ import socialShareRoutes from './routes/socialShareRoutes';
 import notificationRoutes from './routes/notificationRoutes';
 import walletCustomizationRoutes from './routes/walletCustomizationRoutes';
 import inviteCodeRoutes from './routes/inviteCodeRoutes';
+import watchlistRoutes from './routes/watchlistRoutes';
 // Drift and Perps routes
 import driftAccountRoutes from './routes/driftAccountRoutes';
 import positionHistoryRoutes from './routes/positionHistoryRoutes';
@@ -64,6 +65,7 @@ app.use('/api/social-share', socialShareRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/wallet', walletCustomizationRoutes);
 app.use('/api/invite', inviteCodeRoutes);
+app.use('/api/watchlist', watchlistRoutes);
 // Drift and Perps routes
 app.use('/api/drift', driftAccountRoutes);
 app.use('/api/perps', positionHistoryRoutes);
