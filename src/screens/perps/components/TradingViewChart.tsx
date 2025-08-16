@@ -1585,14 +1585,14 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     style={[styles.loadingContainer, { opacity: loadingOpacity }]}>
                     <LottieView
                         source={perpsGraphLoadingAnimation}
-                        style={{ 
-                            width: screenWidth, 
+                        style={{
+                            width: screenWidth,
                             height: height * 1.2,
                             alignSelf: 'stretch',
                             position: 'absolute',
                             left: 0,
                             right: 0,
-                            top: 0
+                            top: -15
                         }}
                         autoPlay={true}
                         loop={true}

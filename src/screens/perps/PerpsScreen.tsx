@@ -11,9 +11,8 @@ import {
   Modal,
   Text,
   TouchableOpacity,
-  Keyboard,
+
 } from 'react-native';
-import { Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -43,7 +42,7 @@ import TokenSelectionModal from './components/TokenSelectionModal';
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
-import TradeControls, { FixedTradeSlider } from './components/TradeControls';
+import { FixedTradeSlider } from './components/TradeControls';
 import PerpsChart from './components/PerpsChart';
 import LeverageDrawer from './components/LeverageDrawer';
 
@@ -120,17 +119,12 @@ const PerpsScreen = () => {
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
 
-  // ✅ NEW: Ref for TradeControls to handle keyboard interactions
-  const tradeControlsRef = useRef<View>(null);
+
 
   // ✅ NEW: Ref for Chart to enable immediate position removal
   const chartRef = useRef<any>(null);
 
-  // ✅ NEW: Keyboard handling state
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-  // Shared animated bottom to synchronize slider with keyboard frames on iOS
-  const animatedKeyboardBottom = useRef(new Animated.Value(0)).current;
+
 
   // Get wallet address from Redux
   const walletAddress = useAppSelector((state) => state.auth.address);
@@ -205,15 +199,15 @@ const PerpsScreen = () => {
     isTokenSelectionModalVisible, setTokenSelectionModalVisible,
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
     depositAmount, withdrawAmount, selectedToken, setSelectedToken,
-    searchQuery, chartTimeframe, currentPrice, currentPriceChange, value, amount,
-    handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady, onValueChange, onAmountChange, onMaxPress,
+    searchQuery, chartTimeframe, currentPrice, currentPriceChange,
+    handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady,
     handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
 
   const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
-  } = usePerpsOrders(selectedMarket, hasUserAccount, amount, currentPrice || undefined);
+  } = usePerpsOrders(selectedMarket, hasUserAccount, freeCollateral.toString(), currentPrice || undefined);
 
   const {
     positions,
@@ -283,56 +277,7 @@ const PerpsScreen = () => {
     return '';
   };
 
-  // ✅ NEW: Keyboard event listeners for smooth UX
-  useEffect(() => {
-    const keyboardWillShowListener = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (event) => {
-        setKeyboardHeight(event.endCoordinates.height);
-        setIsKeyboardVisible(true);
-        if (Platform.OS === 'ios') {
-          Animated.timing(animatedKeyboardBottom, {
-            toValue: event.endCoordinates.height,
-            duration: event.duration || 250,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: false,
-          }).start();
-        } else {
-          animatedKeyboardBottom.setValue(event.endCoordinates.height);
-        }
 
-        // Smooth scroll to keep input visible - optimized timing to reduce white flash
-        setTimeout(() => {
-          handleKeyboardAwareScroll(event.endCoordinates.height);
-        }, Platform.OS === 'ios' ? 50 : 100); // Slightly delayed on iOS to sync with keyboard animation
-      }
-    );
-
-    const keyboardWillHideListener = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        // Set state synchronously and provide an animated value to children
-        setKeyboardHeight(0);
-        setIsKeyboardVisible(false);
-        if (Platform.OS === 'ios') {
-          Animated.timing(animatedKeyboardBottom, {
-            toValue: 0,
-            duration: 0,
-            useNativeDriver: false,
-          }).start(() => {
-            animatedKeyboardBottom.setValue(0);
-          });
-        } else {
-          animatedKeyboardBottom.setValue(0);
-        }
-      }
-    );
-
-    return () => {
-      keyboardWillShowListener.remove();
-      keyboardWillHideListener.remove();
-    };
-  }, []);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -819,7 +764,7 @@ const PerpsScreen = () => {
       });
 
       // ✅ NEW: Create optimistic position immediately for ALL orders (including opposite direction)
-      const orderAmount = parseFloat(amount) || 15;
+      const orderAmount = freeCollateral;
       const positionSize = orderAmount * leverage;
       const price = currentPrice || 154.54;
       const fallbackEstimatedLiq = leverageDrawerIsLong
@@ -945,17 +890,8 @@ const PerpsScreen = () => {
     }
   };
 
-  const amountValue = parseFloat(amount) || 0;
-  const tolerance = 0.01;
-
-  // Enhanced insufficient balance logic - don't show error during loading or if no amount entered
-  const hasInsufficientBalance = !isLoadingBalance && // Don't show error while loading
-    amountValue > 0 && // Only check if user entered an amount
-    (
-      !hasUserAccount ||
-      freeCollateral <= 0 ||
-      amountValue > (freeCollateral + tolerance)
-    );
+  // Since we're using full balance, insufficient balance is simpler
+  const hasInsufficientBalance = !isLoadingBalance && (!hasUserAccount || freeCollateral <= 0);
 
   // ✅ OPTIMIZED: Smart navigation function with measurement and fallbacks
   const scrollToPositions = useCallback(async () => {
@@ -1019,58 +955,7 @@ const PerpsScreen = () => {
     }
   }, [scrollToPositions]);
 
-  // ✅ NEW: Keyboard-aware scroll handler for optimal UX
-  const handleKeyboardAwareScroll = useCallback((keyboardHeight: number) => {
-    if (!scrollRef.current || !tradeControlsRef.current) {
-      console.warn('⚠️ Refs not available for keyboard scroll adjustment');
-      return;
-    }
 
-    try {
-      // Measure TradeControls position relative to ScrollView
-      tradeControlsRef.current.measureLayout(
-        scrollRef.current.getScrollableNode(),
-        (x, y, width, height) => {
-          const screenHeight = Dimensions.get('window').height;
-
-          // Calculate available space above keyboard
-          // Account for: keyboard height + bottom slider (~80px) + tab bar (~83px) + padding
-          const bottomElementsHeight = Platform.OS === 'ios' ? 80 + 83 : 80 + 56; // Different tab bar heights
-          const availableHeight = screenHeight - keyboardHeight - bottomElementsHeight;
-
-          // Input field position (approximate middle of TradeControls)
-          const inputFieldY = y + (height * 0.4); // Input is roughly 40% down in TradeControls
-
-          // Check if input will be obscured
-          if (inputFieldY > availableHeight - 60) { // 60px buffer for comfortable viewing
-            // Calculate how much to scroll up
-            const scrollOffset = inputFieldY - availableHeight + 120; // Extra 120px for comfortable padding
-
-            // Get current scroll position
-            scrollRef.current?.scrollTo({
-              y: Math.max(0, scrollOffset),
-              animated: true,
-            });
-
-            console.log('✅ Keyboard-aware scroll applied:', {
-              inputFieldY,
-              availableHeight,
-              scrollOffset: Math.max(0, scrollOffset),
-              keyboardHeight,
-              bottomElementsHeight
-            });
-          } else {
-            console.log('📍 Input field already visible, no scroll needed');
-          }
-        },
-        () => {
-          console.warn('⚠️ Failed to measure TradeControls position');
-        }
-      );
-    } catch (error) {
-      console.error('❌ Error in keyboard-aware scroll:', error);
-    }
-  }, []);
 
   return (
     <View style={styles.container}>
@@ -1407,7 +1292,7 @@ const PerpsScreen = () => {
         onReopen={() => handleOpenLeverageDrawer(leverageDrawerIsLong)}
         isLong={leverageDrawerIsLong}
         selectedMarketSymbol={selectedMarket?.base_currency || 'SOL'}
-        orderAmount={parseFloat(amount) || 15}
+        orderAmount={freeCollateral}
         onPlaceOrder={handlePlaceOrderFromDrawer}
         isProcessingOrder={isProcessingOrder}
         currentPrice={currentPrice || undefined}
@@ -1431,7 +1316,7 @@ const PerpsScreen = () => {
                 backgroundColor: COLORS.backgroundHomeScreen,
                 // Ensure enough space at the bottom so content can scroll fully above the fixed slider/tab bar
                 // No extra space at the top – only below
-                paddingBottom: isKeyboardVisible ? 60 : 220,
+                paddingBottom: 220,
                 paddingTop: 0,
               },
             ]}
@@ -1441,12 +1326,7 @@ const PerpsScreen = () => {
             contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
             ref={scrollRef}
-            onScrollBeginDrag={() => {
-              // Dismiss keyboard when user starts scrolling for better UX
-              if (isKeyboardVisible) {
-                Keyboard.dismiss();
-              }
-            }}
+
             onScroll={Animated.event(
               [{ nativeEvent: { contentOffset: { y: scrollY } } }],
               {
@@ -1471,21 +1351,6 @@ const PerpsScreen = () => {
               onReady={handleChartReady}
               onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
             />
-
-            <View ref={tradeControlsRef}>
-              <TradeControls
-                amount={amount}
-                value={value}
-                balance={balance}
-                freeCollateral={freeCollateral} // Pass freeCollateral to TradeControls
-                isLoadingBalance={isLoadingBalance}
-                hasInsufficientBalance={hasInsufficientBalance}
-                hasUserAccount={hasUserAccount} // Pass drift user account status
-                onValueChange={val => onValueChange(val, freeCollateral)} // Use freeCollateral instead of balance
-                onAmountChange={text => onAmountChange(text, freeCollateral)} // Use freeCollateral instead of balance
-                onOpenCrossMarginModal={openCrossMarginModal}
-              />
-            </View>
 
             <View ref={positionsRef}>
               <Positions
@@ -1523,14 +1388,14 @@ const PerpsScreen = () => {
 
       {/* Fixed Trade Slider - positioned outside scroll view */}
       <FixedTradeSlider
-        amount={amount}
+        amount={freeCollateral.toFixed(2)}
         isLoadingBalance={isLoadingBalance}
         disabled={hasInsufficientBalance}
         onLongPress={handleOpenLongOrder}
         onShortPress={handleOpenShortOrder}
-        bottomOffset={isKeyboardVisible ? keyboardHeight : 0}
+        bottomOffset={0}
         animationDurationMs={250}
-        isKeyboardOpen={isKeyboardVisible}
+        isKeyboardOpen={false}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}

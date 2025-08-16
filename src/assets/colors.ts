@@ -34,6 +34,7 @@ const COLORS = {
   bgBlueLight: 'rgba(0, 179, 255, 0.03)',
   neonRed: 'rgba(255, 52, 31, 1)',
   drawerBg: 'rgba(7, 11, 20, 1)',
+  brandBlueBg : 'rgba(0, 179, 255, 0.03)',
   // Other usage
   textDark: '#061017', // Neutral Dark - primary text
   textHint: '#ADADAD',

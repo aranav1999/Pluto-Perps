@@ -7,6 +7,7 @@ import {
     Dimensions,
     FlatList,
     Easing,
+    Image,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import TokenImage from '@/shared/components/TokenImage';
@@ -19,14 +20,17 @@ import ReanimatedAnimated, {
 } from 'react-native-reanimated';
 import COLORS from '../../../../assets/colors';
 import Icons from '../../../../assets/svgs';
+import EstFees from '../../../../assets/svgs/est_fees.svg';
+import MinOrder from '../../../../assets/svgs/min_order.svg';
+import { SwipeToConfirmSlider } from '../../../../modules/swap/components/SwipeToConfirmSlider';
+import driftLogo from '../../../../assets/images/drift_logo.png';
 import styles from './styles';
 import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
 import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
 import { calculateLiquidationPrice } from '../../../../shared/config/markets';
-import { UnifiedButton } from '@/shared/components/UnifiedButton';
-import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
+
 // Removed SmartLiquidationService - using custom liquidation calculation
 
 // Token image mapping - same as PerpPositionCard
@@ -47,25 +51,17 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
     return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
 };
 
-// Custom Header Component
+// Custom Header Component - Centered with arrows
 const LeverageDrawerHeader: React.FC<{
     isLong: boolean;
     selectedMarketSymbol: string;
-    freeCollateral: number;
-}> = ({ isLong, selectedMarketSymbol, freeCollateral }) => (
-    <View style={styles.header}>
-        <View style={styles.headerLeft}>
-            <View style={styles.tokenAvatarContainer}>
-                <TokenImage symbol={selectedMarketSymbol} size={30} style={{ borderRadius: 15 }} />
-                <View style={[styles.tokenAvatarBorder, { borderColor: isLong ? '#34C759' : '#FF3B30' }]} />
-            </View>
-            <Text style={styles.headerTitle}>
-                {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}
+}> = ({ isLong, selectedMarketSymbol }) => (
+    <View style={[styles.header, { justifyContent: 'center' }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+            {isLong ? <Icons.LongArrow /> : <Icons.ShortArrow />}
+            <Text style={[styles.headerTitle, { marginLeft: 8 }]}>
+                {isLong ? 'Long' : 'Short'} {selectedMarketSymbol}-PERP
             </Text>
-        </View>
-        <View style={styles.headerRight}>
-            <Text style={styles.availableLabel}>Available</Text>
-            <Text style={styles.availableValue}>${freeCollateral.toFixed(2)}</Text>
         </View>
     </View>
 );
@@ -394,7 +390,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 });
             }
 
-            // Calculate order value (position size)
+            // Calculate order value (position size) - now using full available balance
             const orderValue = orderAmount * leverage;
 
             // Use the custom liquidation price calculation from markets.ts
@@ -540,7 +536,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Calculate order details
     const price = currentPrice || 154.54; // Use current price from chart or recent fallback
 
-    // Position size is the total notional value (order amount * leverage)
+    // Position size is the total notional value (available balance * leverage)
     const positionSize = orderAmount * leverage;
 
     // Base asset amount is how much of the underlying asset we're trading
@@ -681,29 +677,33 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
     };
 
+    const renderPositionSizeSection = () => {
+        return (
+            <View style={{ alignItems: 'center', marginBottom: 24 }}>
+                <Text style={[styles.leverageTitle, { marginBottom: 8 }]}>Position Size</Text>
+                <Text style={[styles.leverageValue, { fontSize: 48, fontWeight: 'bold', color: '#FFFFFF', marginBottom: 8 }]}>
+                    ${positionSize.toFixed(0)}
+                </Text>
+                <View style={{
+                    backgroundColor: COLORS.brandBlueBg,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: COLORS.brandBlueBg
+                }}>
+                    <Text style={{ color: COLORS.brandBlue, fontSize: 14, fontWeight: '500' }}>
+                        ${freeCollateral.toFixed(2)} at {leverage === 1.1 ? '1.1' : leverage}x leverage
+                    </Text>
+                </View>
+            </View>
+        );
+    };
+
     const renderLeverageSlider = () => {
         return (
-            <View style={styles.leverageSliderContainer}>
-                <Text style={styles.leverageTitle}>Leverage</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 10, position: 'relative' }}>
-                    <Text style={[
-                        styles.leverageValue,
-                        {
-                            color: getLeverageColor(leverage)
-                        }
-                    ]}>
-                        {leverage === 1.1 ? '1.1x' : `${leverage}x`}
-                    </Text>
-                    {/* <Text style={{
-                        fontSize: 16,
-                        color: 'rgba(255, 255, 255, 0.6)',
-                        position: 'absolute',
-                        right: 90,
-                        lineHeight: 20,
-                    }}>
-                        / {maxLeverage.toFixed(1)}x
-                    </Text> */}
-                </View>
+            <View style={[styles.leverageSliderContainer, { marginBottom: 24, marginTop: 36 }]}>
+                {/* Remove the leverage display - we'll show it in the position size section above */}
                 <View style={[styles.rulerContainer, { marginBottom: 10 }]}>
                     <FlatList
                         ref={flatListRef}
@@ -741,7 +741,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         style={[
                             styles.centerMarker,
                             {
-                                backgroundColor: isLong ? '#34C759' : '#FF3B30',
+                                backgroundColor: isLong ? COLORS.neonGreen : COLORS.neonRed, // Always neon green
                                 position: 'absolute',
                                 left: (RULER_WIDTH / 2) - (ITEM_WIDTH / 2) - 1, // Perfectly align with ruler tick to the left
                                 bottom: 13,
@@ -752,6 +752,27 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         ]}
                         pointerEvents="none"
                     />
+                    {/* Leverage display above center line */}
+                    <View
+                        style={{
+                            position: 'absolute',
+                            left: (RULER_WIDTH / 2) - 30, // Center the text above the line
+                            bottom: 70, // Reduced gap from center line
+                            alignItems: 'center',
+                        }}
+                        pointerEvents="none"
+                    >
+                        <Text style={[
+                            styles.leverageValue,
+                            {
+                                color: isLong ? COLORS.neonGreen : COLORS.neonRed, // Always neon green to match center line
+                                fontSize: 24,
+                                fontWeight: 'bold'
+                            }
+                        ]}>
+                            {leverage === 1.1 ? '1.1x' : `${leverage}x`}
+                        </Text>
+                    </View>
                 </View>
             </View>
         );
@@ -835,48 +856,82 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 <LeverageDrawerHeader
                     isLong={isLong}
                     selectedMarketSymbol={selectedMarketSymbol}
-                    freeCollateral={freeCollateral}
                 />
             }
         >
+            {/* Position Size Section */}
+            {renderPositionSizeSection()}
+
             {/* Leverage Slider */}
             {renderLeverageSlider()}
 
-            {/* Order Summary */}
-            <View style={styles.orderSummary}>
-                <View style={styles.orderSummaryHeader}>
-                    <Text style={styles.orderSummaryTitle}>Order summary</Text>
-                </View>
-
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Order Amount</Text>
-                    <Text style={styles.summaryValue}>${orderAmount.toFixed(2)}</Text>
-                </View>
-
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Position Size</Text>
-                    <Text style={styles.summaryValue}>${positionSize.toFixed(2)}</Text>
-                </View>
-
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Est. Liquidation Price</Text>
-                    <Text style={styles.summaryValue}>
-                        {liquidationDisplayText}
+            {/* Price Information Boxes */}
+            <View style={{ flexDirection: 'row', marginBottom: 16 }}>
+                <View style={{
+                    flex: 1,
+                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                    borderRadius: 12,
+                    padding: 16,
+                    alignItems: 'center',
+                    marginRight: 6
+                }}>
+                    <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
+                        {selectedMarketSymbol} Price
+                    </Text>
+                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
+                        ${price.toFixed(2)} USD
                     </Text>
                 </View>
-
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Est. Fees</Text>
-                    <Text style={styles.summaryValue}>0.1% (${(positionSize * 0.001).toFixed(2)})</Text>
+                <View style={{
+                    flex: 1,
+                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                    borderRadius: 12,
+                    padding: 16,
+                    alignItems: 'center',
+                    marginLeft: 6
+                }}>
+                    <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
+                        Liquidation Price
+                    </Text>
+                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
+                        ${displayLiquidationPrice} USD
+                    </Text>
                 </View>
+            </View>
 
-                {/* Minimum order size validation info */}
+            {/* Fees and Min Order Size Info */}
+            <View style={{ marginBottom: 16, paddingHorizontal: 4 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <EstFees style={{ marginRight: 8 }} />
+                        <Text style={[styles.summaryLabel, { fontSize: 16, color: 'rgba(255, 255, 255, 0.6)' }]}>
+                            Est. Fees
+                        </Text>
+                    </View>
+                    <Text style={[styles.summaryValue, { fontSize: 16, color: 'rgba(255, 255, 255, 0.6)' }]}>
+                        0.1% (${(positionSize * 0.001).toFixed(2)})
+                    </Text>
+                </View>
                 {minOrderSize !== null && (
-                    <View style={styles.summaryRow}>
-                        <Text style={styles.summaryLabel}>Min Order Size</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <MinOrder style={{ marginRight: 8 }} />
+                            <Text style={[
+                                styles.summaryLabel,
+                                {
+                                    fontSize: 16,
+                                    color: isOrderSizeTooSmall ? '#FF3B30' : 'rgba(255, 255, 255, 0.6)'
+                                }
+                            ]}>
+                                Min Order Size
+                            </Text>
+                        </View>
                         <Text style={[
                             styles.summaryValue,
-                            { color: isOrderSizeTooSmall ? '#FF3B30' : '#34C759' }
+                            {
+                                fontSize: 16,
+                                color: isOrderSizeTooSmall ? '#FF3B30' : 'rgba(255, 255, 255, 0.6)'
+                            }
                         ]}>
                             {formatMinOrderSize(minOrderSize)} {selectedMarketSymbol} (${minOrderSizeUsd?.toFixed(2)})
                         </Text>
@@ -884,27 +939,39 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                 )}
             </View>
 
-            {/* Place Order Button */}
-            <View style={styles.buttonContainer}>
-                <UnifiedButton
-                    variant={ButtonVariant.TRADING}
-                    title={`Place ${isLong ? 'Long' : 'Short'} Order`}
-                        onPress={() => {
-                            handlePlaceOrder();
-                        }}
+            {/* Swipe to Confirm Slider */}
+            <View style={{ marginBottom: 2 }}>
+                <SwipeToConfirmSlider
+                    onSwipeComplete={() => {
+                        handlePlaceOrder();
+                    }}
                     disabled={isOrderSizeTooSmall}
                     loading={isProcessingOrder}
-                    isLong={isLong}
-                    isProcessingOrder={isProcessingOrder}
-                    stateMachine={true}
-                    animationConfig={{
-                        enableStateMachine: true,
-                        textTransitions: true,
-                        buttonPulse: true,
-                        scaleOnPress: true
+                    text={`Slide to ${isLong ? 'Long' : 'Short'}`}
+                    completedText={`Placing ${isLong ? 'Long' : 'Short'} Order...`}
+                />
+            </View>
+
+            {/* Powered by Drift */}
+            <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 8
+            }}>
+                <Text style={{
+                    fontSize: 12,
+                    color: 'rgba(255, 255, 255, 0.6)',
+                }}>
+                    Powered by
+                </Text>
+                <Image
+                    source={driftLogo}
+                    style={{
+                        width: 60,
+                        height: 16
                     }}
-                    hapticFeedback={true}
-                    loadingText={isOrderSizeTooSmall && minOrderSizeText ? minOrderSizeText : undefined}
+                    resizeMode="contain"
                 />
             </View>
         </BaseDrawer>

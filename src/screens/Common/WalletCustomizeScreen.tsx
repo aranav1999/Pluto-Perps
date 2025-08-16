@@ -9,12 +9,15 @@ import {
     ActivityIndicator,
     SafeAreaView,
 } from 'react-native';
+
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWalletCustomizationRedux } from '@/shared/hooks';
+import { useToast } from '@/shared/contexts/ToastContext';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -36,19 +39,23 @@ const WalletCustomizeScreen: React.FC = () => {
     const navigation = useNavigation<WalletCustomizeScreenNavigationProp>();
     const walletAddress = useAppSelector((state) => state.auth.address);
     const { walletCustomization, loading, saveCustomization } = useWalletCustomizationRedux(walletAddress);
+    const { showToast } = useToast();
 
     // State
     const [walletName, setWalletName] = useState('My Wallet');
     const [selectedEmoji, setSelectedEmoji] = useState('😀');
     const [activeCategory, setActiveCategory] = useState('Smileys & Emotion');
     const [saving, setSaving] = useState(false);
-    const [showSuccess, setShowSuccess] = useState(false);
+    const [hasInitiallyLoaded, setHasInitiallyLoaded] = useState(false);
 
     // Update local state when wallet customization data loads
     useEffect(() => {
         setWalletName(walletCustomization.walletName);
         setSelectedEmoji(walletCustomization.walletEmoji);
-    }, [walletCustomization]);
+        if (!hasInitiallyLoaded && !loading) {
+            setHasInitiallyLoaded(true);
+        }
+    }, [walletCustomization, loading, hasInitiallyLoaded]);
 
     const saveWalletCustomization = async () => {
         if (!walletAddress) {
@@ -65,14 +72,11 @@ const WalletCustomizeScreen: React.FC = () => {
         try {
             await saveCustomization(walletName.trim(), selectedEmoji);
 
-            // Show custom success message
-            setShowSuccess(true);
-
-            // Auto-close after 2 seconds
+            // Show global toast and navigate back
+            showToast('Profile updated successfully!', false, true);
             setTimeout(() => {
-                setShowSuccess(false);
                 navigation.goBack();
-            }, 2000);
+            }, 1500);
         } catch (error) {
             console.error('Failed to save wallet customization:', error);
             Alert.alert('Error', 'Failed to save wallet customization. Please try again.');
@@ -87,7 +91,7 @@ const WalletCustomizeScreen: React.FC = () => {
 
     const filteredEmojis = EMOJI_CATEGORIES[activeCategory as keyof typeof EMOJI_CATEGORIES] || [];
 
-    if (loading) {
+    if (loading && !hasInitiallyLoaded) {
         return (
             <SafeAreaView style={styles.container}>
                 <AppHeader
@@ -111,12 +115,40 @@ const WalletCustomizeScreen: React.FC = () => {
                 showDefaultRightIcons={false}
             />
 
-            <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+            <View style={styles.content}>
                 {/* Preview Section */}
                 <View style={styles.previewSection}>
                     <Text style={styles.sectionTitle}>Preview</Text>
                     <View style={styles.previewCard}>
                         <View style={styles.walletCircle}>
+                            {/* Inner subtle dark layer */}
+                            <View style={styles.walletCircleInner} />
+
+                            {/* Bottom gradient: 180deg, transparent to rgba(148,148,148,0.4) */}
+                            <LinearGradient
+                                colors={['rgba(102,102,102,0)', 'rgba(148,148,148,0.4)']}
+                                start={{ x: 0.5, y: 0.0 }}
+                                end={{ x: 0.5, y: 1.0 }}
+                                style={styles.walletBgGradientBottom}
+                            />
+
+                            {/* Top feather gradient: 180deg, rgba(102,102,102,0.2) to transparent at ~33% */}
+                            <LinearGradient
+                                colors={['rgba(102,102,102,0.2)', 'rgba(102,102,102,0)']}
+                                locations={[0, 0.3269]}
+                                start={{ x: 0.5, y: 0.0 }}
+                                end={{ x: 0.5, y: 1.0 }}
+                                style={styles.walletBgGradientTop}
+                            />
+
+                            {/* Diagonal shine border using gradient overlay */}
+                            <LinearGradient
+                                colors={['rgba(255,255,255,0.35)', 'rgba(255,255,255,0)']}
+                                start={{ x: 0.0, y: 0.0 }}
+                                end={{ x: 0.9, y: 0.6 }}
+                                style={styles.walletShineDiagonal}
+                            />
+
                             <Text style={styles.walletEmoji}>{selectedEmoji}</Text>
                         </View>
                         <Text style={styles.walletNamePreview}>{walletName || 'Wallet Name'}</Text>
@@ -140,7 +172,7 @@ const WalletCustomizeScreen: React.FC = () => {
                 </View>
 
                 {/* Emoji Section */}
-                <View style={styles.section}>
+                <View style={styles.emojiSection}>
                     <Text style={styles.sectionTitle}>Emoji</Text>
 
                     {/* Categories */}
@@ -184,35 +216,23 @@ const WalletCustomizeScreen: React.FC = () => {
                         ))}
                     </View>
                 </View>
-            </ScrollView>
 
-            {/* Fixed Save Button */}
-            <TouchableOpacity
-                style={[styles.saveButton, saving && styles.saveButtonDisabled]}
-                onPress={saveWalletCustomization}
-                disabled={saving}
-            >
-                {saving ? (
-                    <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                    <Text style={styles.saveButtonText}>Save</Text>
-                )}
-            </TouchableOpacity>
+            </View>
 
-            {/* Custom Success Overlay */}
-            {showSuccess && (
-                <View style={styles.successOverlay}>
-                    <View style={styles.successCard}>
-                        <View style={styles.successIcon}>
-                            <Text style={styles.successIconText}>✓</Text>
-                        </View>
-                        <Text style={styles.successTitle}>Success!</Text>
-                        <Text style={styles.successMessage}>
-                            Your wallet customization has been saved successfully.
-                        </Text>
-                    </View>
-                </View>
-            )}
+            {/* Fixed Save Button - Always Visible */}
+            <View style={styles.saveButtonContainer}>
+                <TouchableOpacity
+                    style={[styles.saveButton, saving && styles.saveButtonDisabled]}
+                    onPress={saveWalletCustomization}
+                    disabled={saving}
+                >
+                    <Text style={styles.saveButtonText}>
+                        {saving ? 'Saving...' : 'Save'}
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+
         </SafeAreaView>
     );
 };

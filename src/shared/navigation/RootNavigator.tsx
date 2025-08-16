@@ -58,7 +58,10 @@ export type RootStackParamList = {
   WebViewScreen: { uri: string; title: string };
   BrowserScreen: { uri?: string };
   DeleteAccountConfirmationScreen: undefined;
-  HomeScreen: undefined;
+  HomeScreen: {
+    openSendModal?: boolean;
+    recipientAddress?: string;
+  };
   HistoryScreen: undefined;
   SearchScreen: undefined;
   SwapScreen: {
