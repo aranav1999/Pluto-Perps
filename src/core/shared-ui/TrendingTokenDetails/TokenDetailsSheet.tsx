@@ -327,9 +327,9 @@ const TokenHeader: React.FC<{
                     {...(Platform.OS === 'android' && { fadeDuration: 0, progressiveRenderingEnabled: true })}
                 />
             </View>
-            <View style={styles.tokenInfo}>
+            <View style={[styles.tokenInfo, { flex: 1, marginRight: 130 }]}>
                 <View style={styles.tokenNameContainer}>
-                    <Text style={styles.tokenName} numberOfLines={1}>{token.name}</Text>
+                    <Text style={styles.tokenName} numberOfLines={1} ellipsizeMode="tail">{token.name}</Text>
                     {metadata?.extensions?.coingecko_id && (
                         <Icons.shieldBlue width={14} height={16} style={styles.verifiedIcon} />
                     )}
@@ -398,13 +398,12 @@ const TokenHeader: React.FC<{
                     opacity: priceOpacity,
                     transform: [{ scale: priceScale }],
                     position: 'absolute',
-                    right: -10,
+                    right: 0,
                     top: 0,
                     bottom: 0,
                     justifyContent: 'center',
                     alignItems: 'flex-end',
-                    minWidth: 140,
-                    maxWidth: 180,
+                    width: 150,
                 }}>
                     <Text style={styles.condensedPrice}>
                         ${displayPrice?.toFixed(Math.min(5, displayPrice < 1 ? 5 : 2)) || '0.00'}
