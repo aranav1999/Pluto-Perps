@@ -130,7 +130,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   showWalletCircle = false,
   showBottomGradient = true,
   showDefaultRightIcons = true,
-  showQrScanner = true,
+  showQrScanner = false,
   showBrowser = true,
   showReferral = true,
   leftComponent,

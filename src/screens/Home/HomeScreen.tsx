@@ -906,6 +906,7 @@ export default function HomeScreen() {
           showBackButton={false}
           showWalletCircle={true}
           showDefaultRightIcons={false}
+          showQrScanner={true}
         />
 
         <ScrollView
