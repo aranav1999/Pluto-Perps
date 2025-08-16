@@ -18,7 +18,7 @@ import * as Clipboard from 'expo-clipboard';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
-import meanPlutoLogo from '@/assets/images/mean_pluto.png';
+import plutoLogo from '@/assets/images/pluto.png';
 
 
 
@@ -228,7 +228,7 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                         />
                         {/* Custom logo overlay */}
                         <View style={styles.logoOverlay}>
-                            <Image source={meanPlutoLogo} style={styles.logoImage} resizeMode="contain" />
+                            <Image source={plutoLogo} style={styles.logoImage} resizeMode="contain" />
                         </View>
                     </View>
                 </Animated.View>
@@ -441,8 +441,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     logoImage: {
-        width: 48,
-        height: 48,
+        width: 54,
+        height: 54,
     },
 });
 
