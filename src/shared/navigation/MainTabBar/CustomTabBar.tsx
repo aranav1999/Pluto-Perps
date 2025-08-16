@@ -462,6 +462,48 @@ const CustomTabBar = ({ state, navigation }: any) => {
     }
   };
 
+  // Render tab icon for collapsed state - removes custom positioning
+  const renderCollapsedTabIcon = (routeName: string, size: number = 24) => {
+    switch (routeName) {
+      case 'Home':
+        return (
+          <AnimatedTabIcon
+            focused={false}
+            size={size * 1.1}
+            style={iconStyle}
+            lottieSource={homeAnimation}
+            useLottie={true}
+          />
+        );
+      case 'Swap':
+        return <AnimatedSwapIcon focused={false} size={size} trigger={swapTrigger} />;
+      case 'History':
+        return (
+          <AnimatedTabIcon
+            focused={false}
+            size={size * 1.8}
+            style={iconStyle}
+            lottieSource={historyAnimation}
+            useLottie={true}
+          />
+        );
+      case 'Perps':
+        return (
+          <AnimatedTabIcon
+            focused={false}
+            size={size * 2.0}
+            style={iconStyle}
+            lottieSource={perpsAnimation}
+            useLottie={true}
+          />
+        );
+      case 'Search':
+        return <AnimatedSearchIcon focused={false} size={size * 0.9} trigger={searchTrigger} />;
+      default:
+        return null;
+    }
+  };
+
   // Separate main tabs (Home, Swap, History, Perps) from Search
   const mainTabs = state.routes.filter((route: any) => route.name !== 'Search');
   const searchTab = state.routes.find((route: any) => route.name === 'Search');
@@ -570,12 +612,20 @@ const CustomTabBar = ({ state, navigation }: any) => {
           {/* Inner glow border effect */}
           <View style={styles.innerGlow} />
           {isSearchExpanded ? (
-            // Collapsed state - show back/menu button
+            // Collapsed state - show previous tab's icon
             <TouchableOpacity
               onPress={handleBackPress}
               style={styles.collapsedDockContent}
               activeOpacity={0.7}>
-              <Icons.GridIcon width={24} height={24} color={COLORS.greyMid} />
+              <View style={styles.collapsedIconContainer}>
+                {(() => {
+                  const previousRoute = state.routes[previousTabIndex];
+                  if (previousRoute && previousRoute.name !== 'Search') {
+                    return renderCollapsedTabIcon(previousRoute.name, 24);
+                  }
+                  return renderCollapsedTabIcon('Home', 24); // Fallback to Home icon
+                })()}
+              </View>
             </TouchableOpacity>
           ) : (
             // Expanded state - show all 3 icons
@@ -952,6 +1002,12 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  collapsedIconContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 24,
+    height: 24,
   },
   searchButton: {
     width: 48,
