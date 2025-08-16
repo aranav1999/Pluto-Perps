@@ -56,6 +56,7 @@ import { TransactionService } from '@/modules/wallet-providers/services/transact
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import boltAnimation from '@/assets/animation/bolt.json';
 import { tokenDetailsWebSocketService } from '@/shared/services/tokenDetailsWebSocketService';
+import * as Haptics from 'expo-haptics';
 
 const { width } = Dimensions.get('window');
 
@@ -428,6 +429,7 @@ export default function SearchScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<SearchScreenNavigationProp>();
   const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
+  const userPublicKeyString = userPublicKey ? userPublicKey.toString() : null;
   const analytics = useAnalytics();
 
   const {
@@ -484,6 +486,7 @@ export default function SearchScreen() {
     liquidity?: number;
   }>>({});
   const subscribedWatchlistRef = useRef<Set<string>>(new Set());
+  const fetchedWatchlistForUserRef = useRef<string | null>(null);
 
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
@@ -541,11 +544,10 @@ export default function SearchScreen() {
     batchInterval: 1000,
   });
 
-  // Token details WebSocket: subscribe to all watchlist tokens while watchlist is active
+  // Token details WebSocket: subscribe to all watchlist tokens while watchlist is active (deferred to avoid blocking UI)
   useEffect(() => {
     const shouldSubscribe = selectedFilter === 'watchlist' && !isWatchlistEmpty;
     if (!shouldSubscribe) {
-      // Clear subscriptions when leaving watchlist view
       const prev = subscribedWatchlistRef.current;
       if (prev.size > 0) {
         prev.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
@@ -555,77 +557,82 @@ export default function SearchScreen() {
       return;
     }
 
-    // Build address set and also include common alias mints by symbol to handle canonical blue-chip assets (e.g., WBTC)
-    const addresses = new Set<string>();
-    const symbolToAddresses: Record<string, string[]> = {};
-    watchlistTokens.forEach(t => {
-      if (t.address) addresses.add(t.address);
-      const key = (t.symbol || '').toUpperCase();
-      if (!symbolToAddresses[key]) symbolToAddresses[key] = [];
-      symbolToAddresses[key].push(t.address);
-    });
+    let didCancel = false;
+    let removeListener: (() => void) | null = null;
 
-    // Known alias map: add canonical mints that the stream uses for these symbols
-    const aliasBySymbol: Record<string, string[]> = {
-      // Example aliases; add more if needed
-      WBTC: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'],
-      WETH: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'] // keep example; replace with correct if different
-    };
+    const schedule = InteractionManager.runAfterInteractions(() => {
+      if (didCancel) return;
 
-    Object.keys(symbolToAddresses).forEach(sym => {
-      const aliases = aliasBySymbol[sym];
-      if (aliases && aliases.length) {
-        aliases.forEach(addr => addresses.add(addr));
-      }
-    });
+      // Build address set and also include common alias mints by symbol to handle canonical blue-chip assets (e.g., WBTC)
+      const addresses = new Set<string>();
+      const symbolToAddresses: Record<string, string[]> = {};
+      watchlistTokens.forEach(t => {
+        if (t.address) addresses.add(t.address);
+        const key = (t.symbol || '').toUpperCase();
+        if (!symbolToAddresses[key]) symbolToAddresses[key] = [];
+        symbolToAddresses[key].push(t.address);
+      });
 
-    // Connect if not connected
-    tokenDetailsWebSocketService.connect();
+      const aliasBySymbol: Record<string, string[]> = {
+        WBTC: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'],
+        WETH: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs']
+      };
 
-    // Diff subscriptions
-    const prev = subscribedWatchlistRef.current;
-    const toSubscribe: string[] = [];
-    const toUnsubscribe: string[] = [];
+      Object.keys(symbolToAddresses).forEach(sym => {
+        const aliases = aliasBySymbol[sym];
+        if (aliases && aliases.length) {
+          aliases.forEach(addr => addresses.add(addr));
+        }
+      });
 
-    addresses.forEach(addr => { if (!prev.has(addr)) toSubscribe.push(addr); });
-    prev.forEach(addr => { if (!addresses.has(addr)) toUnsubscribe.push(addr); });
+      tokenDetailsWebSocketService.connect();
 
-    toUnsubscribe.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
-    toSubscribe.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
+      // Diff subscriptions
+      const prev = subscribedWatchlistRef.current;
+      const toSubscribe: string[] = [];
+      const toUnsubscribe: string[] = [];
 
-    subscribedWatchlistRef.current = new Set(addresses);
+      addresses.forEach(addr => { if (!prev.has(addr)) toSubscribe.push(addr); });
+      prev.forEach(addr => { if (!addresses.has(addr)) toUnsubscribe.push(addr); });
 
-    // Listener for token updates (batched)
-    const handleTokenUpdate = (data: any) => {
-      const address: string | undefined = data?.address;
-      if (!address) return;
-      setWatchlistLiveMap(prevMap => ({
-        ...prevMap,
-        [address]: {
-          price: data.usdPrice,
-          priceChange24h: data.stats24h?.priceChange,
-          marketCap: data.mcap,
-          liquidity: data.liquidity,
-        },
-      }));
-      const symbol = (data?.symbol || '').toUpperCase();
-      if (symbol) {
-        setWatchlistLiveBySymbol(prev => ({
-          ...prev,
-          [symbol]: {
+      toUnsubscribe.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
+      toSubscribe.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
+
+      subscribedWatchlistRef.current = new Set(addresses);
+
+      const handleTokenUpdate = (data: any) => {
+        const address: string | undefined = data?.address;
+        if (!address) return;
+        setWatchlistLiveMap(prevMap => ({
+          ...prevMap,
+          [address]: {
             price: data.usdPrice,
             priceChange24h: data.stats24h?.priceChange,
             marketCap: data.mcap,
             liquidity: data.liquidity,
-          }
+          },
         }));
-      }
-    };
+        const symbol = (data?.symbol || '').toUpperCase();
+        if (symbol) {
+          setWatchlistLiveBySymbol(prev => ({
+            ...prev,
+            [symbol]: {
+              price: data.usdPrice,
+              priceChange24h: data.stats24h?.priceChange,
+              marketCap: data.mcap,
+              liquidity: data.liquidity,
+            }
+          }));
+        }
+      };
 
-    tokenDetailsWebSocketService.addEventListener('token_update', handleTokenUpdate);
+      tokenDetailsWebSocketService.addEventListener('token_update', handleTokenUpdate);
+      removeListener = () => tokenDetailsWebSocketService.removeEventListener('token_update', handleTokenUpdate);
+    });
 
     return () => {
-      tokenDetailsWebSocketService.removeEventListener('token_update', handleTokenUpdate);
+      didCancel = true;
+      if (removeListener) removeListener();
     };
   }, [selectedFilter, isWatchlistEmpty, watchlistTokens]);
 
@@ -639,6 +646,13 @@ export default function SearchScreen() {
   const shimmerAnim = useRef(new Animated.Value(0)).current;
   const bgShimmerAnim = useRef(new Animated.Value(0)).current;
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Light haptic helper
+  const doLightHaptic = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+  }, []);
 
   // Fade in animation on component mount
   useEffect(() => {
@@ -666,6 +680,14 @@ export default function SearchScreen() {
     dropdownOpacity.setValue(0);
     chevronRotation.setValue(0);
   }, [dropdownScale, dropdownOpacity, chevronRotation]);
+
+  // Proactively fetch watchlist data when wallet is available (ensure no loops)
+  useEffect(() => {
+    if (userPublicKeyString && fetchedWatchlistForUserRef.current !== userPublicKeyString) {
+      fetchedWatchlistForUserRef.current = userPublicKeyString;
+      dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
+    }
+  }, [userPublicKeyString, dispatch]);
 
   // Trending section animations
   useEffect(() => {
@@ -792,16 +814,19 @@ export default function SearchScreen() {
   }, [dispatch]);
 
   const handleClearSearch = useCallback(() => {
+    doLightHaptic();
     dispatch(clearSearch());
-  }, [dispatch]);
+  }, [dispatch, doLightHaptic]);
 
   const handleTokenPress = useCallback((token: DisplayToken) => {
+    doLightHaptic();
     console.log('Token pressed:', token.symbol);
     setSelectedToken(token);
     setShowTokenDetails(true);
-  }, []);
+  }, [doLightHaptic]);
 
   const handleCloseTokenDetails = useCallback(() => {
+    doLightHaptic();
     setShowTokenDetails(false);
     // Clear selected token after animation completes
     setTimeout(() => {
@@ -828,6 +853,7 @@ export default function SearchScreen() {
 
   // Direct swap execution for quick buy
   const handleQuickBuy = useCallback(async (token: DisplayToken) => {
+    doLightHaptic();
     // If amount is 0, open drawer instead of attempting a swap
     if (quickBuyAmount === 0) {
       setShowQuickBuyDrawer(true);
@@ -906,7 +932,7 @@ export default function SearchScreen() {
         return newSet;
       });
     }
-  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData]);
+  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData, doLightHaptic]);
 
   const renderTokenItem = useCallback(({ item, index }: { item: DisplayToken; index: number }) => (
     <TokenItem
@@ -985,6 +1011,7 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() => {
+              doLightHaptic();
               // Use hybrid approach for retry: fetch API + reconnect WebSocket
               console.log('🔄 Retrying trending data with hybrid approach');
               dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true }));
@@ -999,7 +1026,21 @@ export default function SearchScreen() {
       );
     }
 
-    if (selectedFilter === 'watchlist' && watchlistDataError) {
+    // Watchlist empty should take precedence over errors (e.g., no user or no tokens)
+    if (selectedFilter === 'watchlist' && (isWatchlistEmpty || !userPublicKey)) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
+          <Text style={styles.emptyStateTitle}>Your watchlist is empty</Text>
+          <Text style={styles.emptyStateSubtitle}>
+            Add tokens to your watchlist to track their performance
+          </Text>
+        </View>
+      );
+    }
+
+    // Show watchlist data error only when user has a key and watchlist isn't empty
+    if (selectedFilter === 'watchlist' && userPublicKey && !isWatchlistEmpty && watchlistDataError) {
       return (
         <View style={styles.emptyContainer}>
           <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
@@ -1008,6 +1049,7 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() => {
+              doLightHaptic();
               if (userPublicKey) {
                 dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
               }
@@ -1028,6 +1070,7 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={async () => {
+              doLightHaptic();
               if (searchQuery.trim()) {
                 const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
                 if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
@@ -1149,7 +1192,7 @@ export default function SearchScreen() {
         {webSocketStatus === 'failed' && (
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={forceReconnectTrending}
+            onPress={() => { doLightHaptic(); forceReconnectTrending(); }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
@@ -1161,30 +1204,45 @@ export default function SearchScreen() {
 
   // Filters row (Trending/Watchlist only)
 
-  const toggleFilterDropdown = useCallback(() => {
-    setShowFilterDropdown(prev => {
-      const next = !prev;
-      if (next) {
-        dropdownScale.setValue(1);
-        dropdownOpacity.setValue(1);
-        chevronRotation.setValue(1);
-      } else {
-        dropdownScale.setValue(0);
-        dropdownOpacity.setValue(0);
-        chevronRotation.setValue(0);
-      }
-      return next;
-    });
-  }, [dropdownScale, dropdownOpacity, chevronRotation]);
-
-  const closeFilterDropdown = useCallback(() => {
+  const openFilterDropdown = useCallback(() => {
+    setShowFilterDropdown(true);
     dropdownScale.setValue(0);
     dropdownOpacity.setValue(0);
     chevronRotation.setValue(0);
-    setShowFilterDropdown(false);
+    Animated.parallel([
+      Animated.timing(dropdownScale, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.timing(dropdownOpacity, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.timing(chevronRotation, { toValue: 1, duration: 160, useNativeDriver: true }),
+    ]).start();
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
+
+  const toggleFilterDropdown = useCallback(() => {
+    doLightHaptic();
+    if (showFilterDropdown) {
+      Animated.parallel([
+        Animated.timing(dropdownScale, { toValue: 0, duration: 140, useNativeDriver: true }),
+        Animated.timing(dropdownOpacity, { toValue: 0, duration: 140, useNativeDriver: true }),
+        Animated.timing(chevronRotation, { toValue: 0, duration: 140, useNativeDriver: true }),
+      ]).start(({ finished }) => {
+        if (finished) setShowFilterDropdown(false);
+      });
+    } else {
+      openFilterDropdown();
+    }
+  }, [showFilterDropdown, dropdownScale, dropdownOpacity, chevronRotation, openFilterDropdown, doLightHaptic]);
+
+  const closeFilterDropdown = useCallback(() => {
+    Animated.parallel([
+      Animated.timing(dropdownScale, { toValue: 0, duration: 140, useNativeDriver: true }),
+      Animated.timing(dropdownOpacity, { toValue: 0, duration: 140, useNativeDriver: true }),
+      Animated.timing(chevronRotation, { toValue: 0, duration: 140, useNativeDriver: true }),
+    ]).start(({ finished }) => {
+      if (finished) setShowFilterDropdown(false);
+    });
   }, [dropdownScale, dropdownOpacity, chevronRotation]);
 
   const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
+    doLightHaptic();
     // If user had an active search, clear it so dropdown results take over immediately
     if (searchQuery.trim()) {
       dispatch(clearSearch());
@@ -1213,8 +1271,11 @@ export default function SearchScreen() {
           disconnectWatchlistWebSocket();
         }
       } else if (filter === 'watchlist') {
-        if (userPublicKey) {
-          dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+        // Switch UI immediately; fetch in background to avoid blocking
+        if (userPublicKeyString && !watchlistDataLoading && !watchlistDataStatus.hasData) {
+          setTimeout(() => {
+            dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
+          }, 0);
         }
         if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
           connectWatchlistWebSocket();
@@ -1225,7 +1286,7 @@ export default function SearchScreen() {
       }
     });
   }, [
-    userPublicKey,
+    userPublicKeyString,
     dispatch,
     isTrendingWebSocketConnected,
     isWatchlistWebSocketConnected,
@@ -1236,6 +1297,9 @@ export default function SearchScreen() {
     subscribeToAllWatchlistTokens,
     closeFilterDropdown,
     searchQuery,
+    watchlistDataLoading,
+    watchlistDataStatus,
+    doLightHaptic,
   ]);
 
 
@@ -1279,7 +1343,7 @@ export default function SearchScreen() {
             <TouchableOpacity 
               style={styles.dropdownBackdrop}
               activeOpacity={1}
-              onPress={closeFilterDropdown}
+              onPress={() => { doLightHaptic(); closeFilterDropdown(); }}
             />
             <Animated.View 
               style={[
@@ -1372,7 +1436,7 @@ export default function SearchScreen() {
             {/* SOL Column - matches action button area */}
             <TouchableOpacity 
               style={styles.headerSolColumn}
-              onPress={() => setShowQuickBuyDrawer(true)}
+              onPress={() => { doLightHaptic(); setShowQuickBuyDrawer(true); }}
               activeOpacity={0.7}
             >
               <Icons.Lightning width={12} height={12} color={COLORS.brandPrimary} />
@@ -1422,7 +1486,7 @@ export default function SearchScreen() {
       {/* Quick Buy Drawer */}
       <QuickBuyDrawer
         visible={showQuickBuyDrawer}
-        onClose={() => setShowQuickBuyDrawer(false)}
+        onClose={() => { doLightHaptic(); setShowQuickBuyDrawer(false); }}
       />
     </SafeAreaView>
   );
