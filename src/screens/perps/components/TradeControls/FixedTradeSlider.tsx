@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import styles from './styles';
 import SVGS from '@/assets/svgs';
+import TokenImage from '@/shared/components/TokenImage';
 
 interface FixedTradeSliderProps {
   amount: string;
@@ -24,6 +25,8 @@ interface FixedTradeSliderProps {
   animationDurationMs?: number; // animate movement to sync with keyboard
   isKeyboardOpen?: boolean; // explicit keyboard state to snap instantly on close
   animatedBottom?: Animated.Value; // external animated bottom value to sync with global keyboard animation
+  marketSymbol?: string; // symbol for perp market image in center
+  marketTokenAddress?: string; // optional token address to help resolve image
 }
 
 const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
@@ -36,6 +39,8 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   animationDurationMs,
   isKeyboardOpen,
   animatedBottom,
+  marketSymbol,
+  marketTokenAddress,
 }) => {
   // Smoothly animate bottom offset to sync with keyboard
   const bottomAnim = useRef(new Animated.Value(0)).current;
@@ -359,6 +364,13 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
     outputRange: ['#FF3B30', COLORS.brandPrimaryBorder, COLORS.successGreen],
   });
 
+  // Rotate the center token image based on swipe direction
+  const tokenRotation = sliderAnimation.interpolate({
+    inputRange: [-sliderWidth / 2, 0, sliderWidth / 2],
+    outputRange: ['-60deg', '0deg', '60deg'],
+    extrapolate: 'clamp',
+  });
+
   // Arrow opacity interpolations for shimmer effect
   const leftArrowOpacity = leftArrowShimmer.interpolate({
     inputRange: [0, 0.5, 1],
@@ -631,6 +643,50 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                   />
                 </View>
               </View>
+
+              {/* Center Token Badge with rings */}
+              {marketSymbol ? (
+                <View pointerEvents="none" style={(styles as any).centerTokenWrapper}>
+                  <View style={(styles as any).centerTokenBg}>
+                    {/* Background gradient overlays to match figma */}
+                    <LinearGradient
+                      colors={[
+                        'rgba(102,102,102,0)',
+                        'rgba(148,148,148,0.4)'
+                      ]}
+                      start={{ x: 0.5, y: 0 }}
+                      end={{ x: 0.5, y: 1 }}
+                      style={(styles as any).centerTokenGradient}
+                    />
+                    <LinearGradient
+                      colors={[
+                        'rgba(102,102,102,0.2)',
+                        'rgba(102,102,102,0)'
+                      ]}
+                      locations={[0, 0.3269]}
+                      start={{ x: 0.5, y: 0 }}
+                      end={{ x: 0.5, y: 1 }}
+                      style={(styles as any).centerTokenGradient}
+                    />
+                    {/* Approximate top-left gradient border */}
+                    <LinearGradient
+                      colors={[
+                        'rgba(255,255,255,0.65)',
+                        'rgba(255,255,255,0)'
+                      ]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 0.8, y: 0.8 }}
+                      style={(styles as any).centerTokenBorderGradient}
+                    />
+                    <View style={(styles as any).centerTokenBorderMask} />
+                  </View>
+                  <View style={(styles as any).centerTokenInnerRing}>
+                    <Animated.View style={{ transform: [{ rotate: tokenRotation }] }}>
+                      <TokenImage symbol={marketSymbol} tokenAddress={marketTokenAddress} size={42} />
+                    </Animated.View>
+                  </View>
+                </View>
+              ) : null}
             </LinearGradient>
           </Animated.View>
 

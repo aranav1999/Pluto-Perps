@@ -26,12 +26,12 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const currentAmount = useAppSelector(selectQuickBuyAmount);
-  const [customAmount, setCustomAmount] = useState(currentAmount === 0 ? '0.1' : currentAmount.toString());
+  const [customAmount, setCustomAmount] = useState(currentAmount === 0 ? '0' : currentAmount.toString());
 
   // Reset customAmount when drawer opens and currentAmount is 0
   useEffect(() => {
     if (visible && currentAmount === 0) {
-      setCustomAmount('0.1');
+      setCustomAmount('0');
     } else if (visible && currentAmount > 0) {
       setCustomAmount(currentAmount.toString());
     }
@@ -59,13 +59,15 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
   };
 
   const handleDecrement = () => {
-    const current = parseFloat(customAmount) || 0;
-    const newAmount = Math.max(0.1, Math.round((current - 0.1) * 10) / 10);
+    const current = parseFloat(customAmount);
+    const safeCurrent = isNaN(current) ? 0 : current;
+    const newAmount = Math.max(0, Math.round((safeCurrent - 0.1) * 10) / 10);
     setCustomAmount(newAmount.toString());
   };
 
   const handleConfirm = () => {
-    const amount = parseFloat(customAmount) || 0.1;
+    const parsed = parseFloat(customAmount);
+    const amount = isNaN(parsed) || parsed < 0 ? 0 : parsed;
     dispatch(setQuickBuyAmount(amount));
     onClose();
   };

@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   listContainer: {
-    paddingBottom: 20,
+    paddingBottom: 80,
   },
   loaderContainer: {
     flex: 1,

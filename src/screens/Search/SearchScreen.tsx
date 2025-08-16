@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   Platform,
   Animated,
   Dimensions,
+  InteractionManager,
 } from 'react-native';
 import { styles } from './SearchScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -648,17 +649,7 @@ export default function SearchScreen() {
     }).start();
   }, [fadeAnim]);
 
-  // Auto-show QuickBuyDrawer when amount is 0
-  useEffect(() => {
-    if (quickBuyAmount === 0 && !showQuickBuyDrawer) {
-      // Small delay to ensure screen is fully loaded
-      const timer = setTimeout(() => {
-        setShowQuickBuyDrawer(true);
-      }, 800);
-      
-      return () => clearTimeout(timer);
-    }
-  }, [quickBuyAmount, showQuickBuyDrawer]);
+  // Removed auto-show for QuickBuyDrawer when amount is 0
 
   // Initialize trending data on component mount
   useEffect(() => {
@@ -837,6 +828,12 @@ export default function SearchScreen() {
 
   // Direct swap execution for quick buy
   const handleQuickBuy = useCallback(async (token: DisplayToken) => {
+    // If amount is 0, open drawer instead of attempting a swap
+    if (quickBuyAmount === 0) {
+      setShowQuickBuyDrawer(true);
+      return;
+    }
+
     if (!userPublicKey || !connected || !signTransaction) {
       console.error('[SearchScreen] Wallet not connected for quick buy');
       return;
@@ -1164,23 +1161,28 @@ export default function SearchScreen() {
 
   // Filters row (Trending/Watchlist only)
 
-  const handleFilterPress = () => {
-    const isOpening = !showFilterDropdown;
-    
-    if (isOpening) {
-      // Open instantly with no animation or delay for responsiveness
-      setShowFilterDropdown(true);
-      dropdownScale.setValue(1);
-      dropdownOpacity.setValue(1);
-      chevronRotation.setValue(1);
-    } else {
-      // Close instantly as well for a snappy feel
-      dropdownScale.setValue(0);
-      dropdownOpacity.setValue(0);
-      chevronRotation.setValue(0);
-      setShowFilterDropdown(false);
-    }
-  };
+  const toggleFilterDropdown = useCallback(() => {
+    setShowFilterDropdown(prev => {
+      const next = !prev;
+      if (next) {
+        dropdownScale.setValue(1);
+        dropdownOpacity.setValue(1);
+        chevronRotation.setValue(1);
+      } else {
+        dropdownScale.setValue(0);
+        dropdownOpacity.setValue(0);
+        chevronRotation.setValue(0);
+      }
+      return next;
+    });
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
+
+  const closeFilterDropdown = useCallback(() => {
+    dropdownScale.setValue(0);
+    dropdownOpacity.setValue(0);
+    chevronRotation.setValue(0);
+    setShowFilterDropdown(false);
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
 
   const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
     // If user had an active search, clear it so dropdown results take over immediately
@@ -1188,65 +1190,40 @@ export default function SearchScreen() {
       dispatch(clearSearch());
     }
 
-    setSelectedFilter(filter);
-    
-    // Close dropdown with animation
-    Animated.parallel([
-      Animated.spring(dropdownScale, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 100,
-        friction: 8,
-      }),
-      Animated.timing(dropdownOpacity, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-      Animated.timing(chevronRotation, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setShowFilterDropdown(false);
+    startTransition(() => {
+      setSelectedFilter(filter);
     });
     
-    if (filter === 'trending') {
-      // Hybrid approach: fetch API data immediately + connect WebSocket for updates
-      console.log('🔄 Switching to trending - applying hybrid data strategy');
-      
-      // Step 1: Immediately fetch fresh API data if needed
-      if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
-        console.log('📡 Fetching fresh trending data from API...');
-        dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+    // Close dropdown instantly for responsiveness
+    closeFilterDropdown();
+    
+    // Defer heavy work until after interactions to keep UI snappy
+    InteractionManager.runAfterInteractions(() => {
+      if (filter === 'trending') {
+        console.log('🔄 Switching to trending - applying hybrid data strategy');
+        if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
+          console.log('📡 Fetching fresh trending data from API...');
+          dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+        }
+        if (!isTrendingWebSocketConnected) {
+          console.log('🔌 Connecting WebSocket for real-time updates...');
+          connectTrendingWebSocket();
+        }
+        if (isWatchlistWebSocketConnected) {
+          disconnectWatchlistWebSocket();
+        }
+      } else if (filter === 'watchlist') {
+        if (userPublicKey) {
+          dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+        }
+        if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
+          connectWatchlistWebSocket();
+          setTimeout(() => {
+            subscribeToAllWatchlistTokens();
+          }, 300);
+        }
       }
-      
-      // Step 2: Ensure WebSocket is connected for real-time updates
-      if (!isTrendingWebSocketConnected) {
-        console.log('🔌 Connecting WebSocket for real-time updates...');
-        connectTrendingWebSocket();
-      }
-      
-      // Disconnect watchlist WebSocket to save resources
-      if (isWatchlistWebSocketConnected) {
-        disconnectWatchlistWebSocket();
-      }
-    } else if (filter === 'watchlist') {
-      // Fetch watchlist data if needed
-      if (userPublicKey) {
-        dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
-      }
-      
-      // Connect watchlist WebSocket for live updates
-      if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
-        connectWatchlistWebSocket();
-        // Small delay to ensure connection before subscribing
-        setTimeout(() => {
-          subscribeToAllWatchlistTokens();
-        }, 1000);
-      }
-    }
+    });
   }, [
     userPublicKey,
     dispatch,
@@ -1257,9 +1234,7 @@ export default function SearchScreen() {
     disconnectWatchlistWebSocket,
     connectWatchlistWebSocket,
     subscribeToAllWatchlistTokens,
-    dropdownScale,
-    dropdownOpacity,
-    chevronRotation,
+    closeFilterDropdown,
     searchQuery,
   ]);
 
@@ -1272,10 +1247,7 @@ export default function SearchScreen() {
           activeOpacity={0.8}
           delayPressIn={0}
           hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-          // Open immediately on press-in for instant feedback
-          onPressIn={() => { if (!showFilterDropdown) handleFilterPress(); }}
-          // Keep onPress from toggling it closed immediately after opening
-          onPress={() => { if (!showFilterDropdown) handleFilterPress(); }}>
+          onPress={toggleFilterDropdown}>
           <View style={styles.chipContent}>
             {selectedFilter === 'trending' ? (
               <Icons.Trending width={14} height={14} color={COLORS.white} />
@@ -1307,7 +1279,7 @@ export default function SearchScreen() {
             <TouchableOpacity 
               style={styles.dropdownBackdrop}
               activeOpacity={1}
-              onPress={handleFilterPress}
+              onPress={closeFilterDropdown}
             />
             <Animated.View 
               style={[
@@ -1425,6 +1397,11 @@ export default function SearchScreen() {
               windowSize={21}
               ItemSeparatorComponent={null}
               style={styles.tableList}
+              disableVirtualization={false}
+              onScrollBeginDrag={() => {
+                // Ensure dropdown is closed when user starts scrolling for fewer overlaps
+                if (showFilterDropdown) closeFilterDropdown();
+              }}
             />
           </View>
         ) : (

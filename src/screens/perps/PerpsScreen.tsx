@@ -1396,6 +1396,8 @@ const PerpsScreen = () => {
         bottomOffset={0}
         animationDurationMs={250}
         isKeyboardOpen={false}
+        marketSymbol={selectedMarket?.base_currency}
+        marketTokenAddress={selectedMarket ? tokenAddresses[selectedMarket.base_currency] : undefined}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}
