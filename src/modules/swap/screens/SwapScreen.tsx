@@ -530,11 +530,13 @@ export default function SwapScreen() {
                       setShowSelectTokenModal(true);
                     }}
                     isLoading={
+                      !outputToken
+                    }
+                    isCalculatingOutput={
+                      isCalculatingOutput || 
                       pendingTokenOps.output ||
-                      !outputToken ||
                       (parseFloat(inputValue) > 0 && !estimatedOutputAmount)
                     }
-                    isCalculatingOutput={isCalculatingOutput}
                     showCooldown={isInCooldown}
                     onCooldownComplete={handleCooldownComplete}
                     hasInsufficientBalance={hasInsufficientBalance}
