@@ -217,12 +217,6 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                             pieceSize={8}
                             pieceBorderRadius={4}
                             color={COLORS.white}
-                            logo={{
-                                hidePieces: true,
-                                padding: 10,
-                                scale: 0.25,
-                                uri: Image.resolveAssetSource(meanPlutoLogo).uri,
-                            }}
                             outerEyesOptions={{
                                 borderRadius: 18,
                                 color: COLORS.white,
@@ -232,6 +226,10 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
                                 color: COLORS.white,
                             }}
                         />
+                        {/* Custom logo overlay */}
+                        <View style={styles.logoOverlay}>
+                            <Image source={meanPlutoLogo} style={styles.logoImage} resizeMode="contain" />
+                        </View>
                     </View>
                 </Animated.View>
 
@@ -428,6 +426,23 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.size.md,
         fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.semiBold),
         color: COLORS.white,
+    },
+    logoOverlay: {
+        position: 'absolute',
+        top: '50%',
+        left: '50%',
+        width: 72,
+        height: 72,
+        marginTop: -36,
+        marginLeft: -36,
+        backgroundColor: COLORS.drawerBg,
+        borderRadius: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    logoImage: {
+        width: 48,
+        height: 48,
     },
 });
 
