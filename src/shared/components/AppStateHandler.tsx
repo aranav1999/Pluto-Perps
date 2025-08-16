@@ -121,49 +121,21 @@ const AppStateHandler: React.FC = () => {
 
           console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
 
-          // ✅ NEW: If any biometric authentication is already in progress (e.g., enabling Face ID from SideDrawer),
-          // skip app-resume authentication to prevent double prompts
-          if (
-            biometricAuthService.isAuthenticationInProgress() ||
-            authenticationOrchestrator.isAuthenticationInProgress()
-          ) {
-            console.log('[AppStateHandler] Biometric/authentication already in progress - skipping app-resume auth');
-            // Do not hide the privacy overlay here; let the orchestrator manage it.
-            backgroundTime.current = null;
-            return;
-          }
+          // ✅ MODIFIED: Skip biometric authentication on app resume
+          // Only handle privacy blur removal - no Face ID required
+          console.log('[AppStateHandler] App resumed - removing privacy blur without biometric auth');
 
-          // ✅ NEW: Use AuthenticationOrchestrator for coordinated auth
-          // If a recent explicit biometric prompt occurred (enable flow), suppress one resume auth
-          if (biometricAuthService.shouldSuppressNextResumeAuth()) {
-            console.log('[AppStateHandler] Suppressing this app-resume authentication (post-enable flow)');
-            biometricAuthService.consumeResumeAuthSuppression();
-            // Ensure no overlay remains from preparation and exit early
-            privacyBlurOverlayController.hide();
-            backgroundTime.current = null;
-            return;
-          }
+          // Simply hide the privacy overlay without authentication
+          privacyBlurOverlayController.hide();
 
-          const authResult = await authenticationOrchestrator.authenticate('app_resume');
-
-          if (authResult.success) {
-            console.log('[AppStateHandler] Authentication successful:', {
-              navigationRestored: authResult.navigationRestored,
-              biometricType: authResult.biometricType,
-            });
-
-            // ✅ SCHEDULE CLEANUP: Only for longer background periods (30+ seconds)
-            if (timeSinceBackground > 30000) {
-              // Schedule cleanup after authentication completes
-              setTimeout(async () => {
-                if (walletAddress) {
-                  await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
-                }
-              }, 2000); // Reduced delay since auth is already complete
-            }
-          } else {
-            console.log('[AppStateHandler] Authentication failed:', authResult.error);
-            // Privacy blur remains visible on auth failure
+          // ✅ SCHEDULE CLEANUP: Only for longer background periods (30+ seconds)
+          if (timeSinceBackground > 30000) {
+            // Schedule cleanup after brief delay
+            setTimeout(async () => {
+              if (walletAddress) {
+                await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+              }
+            }, 2000);
           }
         } catch (error) {
           console.error('[AppStateHandler] Error during app resume authentication:', error);
@@ -182,24 +154,14 @@ const AppStateHandler: React.FC = () => {
       // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
 
-      // ✅ IMMEDIATE: Show overlay immediately when backgrounding for security
+      // ✅ IMMEDIATE: Show privacy blur overlay when backgrounding for security
       if (isLoggedIn && walletAddress) {
         // Show overlay immediately - no delays or conditions
         privacyBlurOverlayController.show();
-        console.log('[AppStateHandler] Privacy overlay shown immediately on background');
+        console.log('[AppStateHandler] Privacy blur overlay shown immediately on background');
 
-        // Then handle state capture async (don't await to avoid delays)
-        if (
-          !biometricAuthService.isAuthenticationInProgress() &&
-          !authenticationOrchestrator.isAuthenticationInProgress()
-        ) {
-          // Async state capture without blocking overlay display
-          authenticationOrchestrator.prepareForAuthentication().catch((error) => {
-            console.error('[AppStateHandler] Error during state preparation:', error);
-          });
-        } else {
-          console.log('[AppStateHandler] Authentication in progress - skipping state capture');
-        }
+        // ✅ MODIFIED: No authentication preparation needed since we won't require auth on resume
+        // Just show the privacy blur - no state capture or auth preparation
       }
     }
 
@@ -208,7 +170,7 @@ const AppStateHandler: React.FC = () => {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', handleAppStateChange);
-    
+
     // Initialize update manager
     updateManager.initialize().catch(error => {
       console.error('[AppStateHandler] Failed to initialize update manager:', error);

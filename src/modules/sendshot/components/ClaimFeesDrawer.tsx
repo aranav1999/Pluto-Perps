@@ -44,7 +44,13 @@ export const ClaimFeesDrawer: React.FC<ClaimFeesDrawerProps> = ({
 }) => {
     const logo = token.imageUrl || undefined;
     const unclaimed = snapshot?.unclaimed ?? 0;
-    const isClaimable = unclaimed > 0;
+    const claimed = snapshot?.claimed ?? 0;
+    const totalEarned = snapshot?.totalEarned ?? 0;
+    
+    // Determine the drawer state
+    const hasNeitherClaimedNorUnclaimed = claimed === 0 && unclaimed === 0;
+    const hasUnclaimedFees = unclaimed > 0;
+    const hasOnlyClaimedFees = claimed > 0 && unclaimed === 0;
     return (
         <BaseDrawer
             visible={visible}
@@ -71,37 +77,9 @@ export const ClaimFeesDrawer: React.FC<ClaimFeesDrawerProps> = ({
                 <Text style={styles.mcapText}>{formatLargeNumber(token.marketCap)}</Text>
             </View>
 
-            {isClaimable ? (
+            {hasNeitherClaimedNorUnclaimed ? (
+                /* State 1: No claimed or unclaimed fees - show basic message */
                 <>
-                    {/* Metrics when claimable */}
-                    <View style={styles.metricsRow}>
-                        <View style={styles.metricBox}>
-                            <Text style={styles.metricLabel}>Total Earned</Text>
-                            <Text style={styles.metricValue}>{(snapshot?.totalEarned ?? 0).toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
-                        </View>
-                        <View style={styles.metricBox}>
-                            <Text style={styles.metricLabel}>Claimed</Text>
-                            <Text style={styles.metricValue}>{(snapshot?.claimed ?? 0).toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
-                        </View>
-                        <View style={styles.metricBox}>
-                            <Text style={styles.metricLabel}>Unclaimed</Text>
-                            <Text style={styles.metricValue}>{(snapshot?.unclaimed ?? 0).toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
-                        </View>
-                    </View>
-
-                    {/* Claim button */}
-                    <TouchableOpacity style={styles.claimCta} activeOpacity={0.9} onPress={onClaim} disabled={!!claiming}>
-                        <View style={styles.claimCtaContent}>
-                            <Icons.ClaimDiamond width={22} height={22} />
-                            <Text style={styles.claimCtaText}>{claiming ? 'Claiming…' : 'Claim Fees'}</Text>
-                        </View>
-                    </TouchableOpacity>
-
-                    <Text style={styles.disclaimer}>All rewards are generated from claimable trading fees, while LP is locked forever.</Text>
-                </>
-            ) : (
-                <>
-                    {/* Not claimable message */}
                     <View style={styles.noticeCard}>
                         <Text style={styles.noticeText}>
                             This token is still in the bonding curve phase. Fees become claimable after it crosses the migration market cap of 169 SOL.
@@ -111,7 +89,42 @@ export const ClaimFeesDrawer: React.FC<ClaimFeesDrawerProps> = ({
                         <Text style={styles.claimCtaDisabledText}>Not Claimable Yet</Text>
                     </View>
                 </>
-            )}
+            ) : (hasUnclaimedFees || hasOnlyClaimedFees) ? (
+                /* State 2 & 3: Show metrics and appropriate button */
+                <>
+                    <View style={styles.metricsRow}>
+                        <View style={styles.metricBox}>
+                            <Text style={styles.metricLabel}>Total Earned</Text>
+                            <Text style={styles.metricValue}>{totalEarned.toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
+                        </View>
+                        <View style={styles.metricBox}>
+                            <Text style={styles.metricLabel}>Claimed</Text>
+                            <Text style={styles.metricValue}>{claimed.toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
+                        </View>
+                        <View style={styles.metricBox}>
+                            <Text style={styles.metricLabel}>Unclaimed</Text>
+                            <Text style={styles.metricValue}>{unclaimed.toFixed(2)} <Text style={styles.metricUnit}>SOL</Text></Text>
+                        </View>
+                    </View>
+
+                    {hasUnclaimedFees ? (
+                        /* State 2: Has unclaimed fees - green claimable button */
+                        <TouchableOpacity style={styles.claimCta} activeOpacity={0.9} onPress={onClaim} disabled={!!claiming}>
+                            <View style={styles.claimCtaContent}>
+                                <Icons.ClaimDiamond width={22} height={22} />
+                                <Text style={styles.claimCtaText}>{claiming ? 'Claiming…' : 'Claim Fees'}</Text>
+                            </View>
+                        </TouchableOpacity>
+                    ) : (
+                        /* State 3: Only claimed fees - grey disabled button */
+                        <View style={[styles.claimCta, styles.claimCtaDisabled]}>
+                            <Text style={styles.claimCtaDisabledText}>Fees has been claimed</Text>
+                        </View>
+                    )}
+
+                    <Text style={styles.disclaimer}>All rewards are generated from claimable trading fees, while LP is locked forever.</Text>
+                </>
+            ) : null}
         </BaseDrawer>
     );
 };

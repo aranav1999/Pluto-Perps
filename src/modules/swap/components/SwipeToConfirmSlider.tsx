@@ -36,6 +36,8 @@ interface SwipeToConfirmSliderProps {
     resetTrigger?: number; // Add a trigger to reset the component
     resultMsg?: string; // Status message for swap progress
     errorMsg?: string; // Error message if swap fails
+    showLaunchText?: boolean; // Show text below slider for launch tokens
+    launchBottomText?: string; // Custom text to show below slider for launch
 }
 
 export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
@@ -48,6 +50,8 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     resetTrigger = 0,
     resultMsg = '',
     errorMsg = '',
+    showLaunchText = false,
+    launchBottomText = 'Launching token...',
 }) => {
     const { t } = useTranslation();
     const translateX = useRef(new Animated.Value(0)).current;
@@ -569,12 +573,18 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 {/* Text or Status */}
                 {loading || isCompleted ? (
                     <View style={styles.statusContainer}>
-                        {/* Simplified Status Text - Centered */}
+                        {/* Show launch-specific text for launch tokens, otherwise show swap text */}
                         {errorMsg ? (
                             <Text style={styles.errorText} numberOfLines={1}>
                                 {errorMsg}
                             </Text>
+                        ) : showLaunchText ? (
+                            /* Launch token status */
+                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                                {loading ? launchBottomText : 'Launched successfully'}
+                            </Text>
                         ) : (
+                            /* Swap status */
                             <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
                                 {loading ? 'Getting best rate...' : 'Sent successfully'}
                             </Text>
