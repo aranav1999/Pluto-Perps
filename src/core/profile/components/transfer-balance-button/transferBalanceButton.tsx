@@ -183,6 +183,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       if (!showCustomWalletInput) {
         setCustomWalletAddress(recipientAddress);
+      } else if (!customWalletAddress && recipientAddress) {
+        // If we have a recipient address (like from QR scan), use it for custom input
+        setCustomWalletAddress(recipientAddress);
       } else if (!customWalletAddress) {
         setCustomWalletAddress('');
       }
@@ -263,6 +266,15 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       }
     }
   }, [sendModalVisible, recipientAddress, showCustomWalletInput, preselectedToken, getCurrentTokenPrice]);
+
+  // Update custom wallet address when recipientAddress prop changes (e.g., from QR scan)
+  useEffect(() => {
+    if (recipientAddress && showCustomWalletInput && sendModalVisible) {
+      console.log('🔄 [TransferBalanceButton] Updating custom wallet address from prop:', recipientAddress);
+      setCustomWalletAddress(recipientAddress);
+      setWalletAddressError(''); // Clear any validation errors
+    }
+  }, [recipientAddress, showCustomWalletInput, sendModalVisible]);
 
   let followLabel = t('transfer.follow');
   if (amIFollowing) {
@@ -953,9 +965,34 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                       setSendModalVisible(false);
                       // @ts-ignore
                       navigation.navigate('QrScannerScreen', {
-                        onScanComplete: (scannedAddress: string) => {
-                          setCustomWalletAddress(scannedAddress);
-                          setSendModalVisible(true);
+                        onScanComplete: (scannedData: string) => {
+                          // Validate if it's a Solana address
+                          const isValidSolanaAddress = (address: string): boolean => {
+                            try {
+                              if (address.length < 32 || address.length > 44) return false;
+                              const base58Regex = /^[1-9A-HJ-NP-Za-km-z]+$/;
+                              return base58Regex.test(address);
+                            } catch {
+                              return false;
+                            }
+                          };
+
+                          if (isValidSolanaAddress(scannedData.trim())) {
+                            // Navigate to HomeScreen with send modal open and address filled
+                            // @ts-ignore
+                            navigation.navigate('MainTabs', {
+                              screen: 'Home',
+                              params: {
+                                openSendModal: true,
+                                recipientAddress: scannedData.trim()
+                              }
+                            });
+                          } else {
+                            // Show error for invalid address
+                            Alert.alert('Invalid QR Code', 'Please scan a valid Solana wallet address.');
+                            // Go back to the transfer modal
+                            setSendModalVisible(true);
+                          }
                         }
                       });
                     }}

@@ -71,20 +71,24 @@ const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onScanComplete }) => 
             Vibration.vibrate();
         }
 
-        // Check if custom handler is provided
-        if (onScanComplete) {
-            onScanComplete(data);
-            return;
-        }
-
         // Handle different types of QR codes
         const trimmedData = data.trim();
 
-        // Check if it's a Solana wallet address - Auto navigate to send screen
+        // Check if custom handler is provided - ALWAYS prioritize this
+        if (onScanComplete) {
+            onScanComplete(trimmedData);
+            return;
+        }
+
+        // Check if it's a Solana wallet address - Auto navigate to HomeScreen with send modal
         if (isValidSolanaAddress(trimmedData)) {
             // @ts-ignore
-            navigation.navigate('SendFundsScreen', {
-                recipientAddress: trimmedData,
+            navigation.navigate('MainTabs', {
+                screen: 'Home',
+                params: {
+                    openSendModal: true,
+                    recipientAddress: trimmedData
+                }
             });
             return;
         }
