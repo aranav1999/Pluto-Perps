@@ -5,6 +5,7 @@ export interface UseTokenDetailsWebSocketOptions {
   tokenAddress?: string;
   enabled?: boolean;
   autoConnect?: boolean;
+  expectedSymbol?: string;
 }
 
 export interface TokenDataWithAddress extends WebSocketTokenDetails {
@@ -28,6 +29,7 @@ export const useTokenDetailsWebSocket = ({
   tokenAddress,
   enabled = true,
   autoConnect = true,
+  expectedSymbol,
 }: UseTokenDetailsWebSocketOptions = {}): UseTokenDetailsWebSocketReturn => {
   
   // State management
@@ -58,6 +60,19 @@ export const useTokenDetailsWebSocket = ({
     }
   }, []);
 
+  // Global update listener: handle cases where the stream uses a canonical alias mint but symbol matches
+  const handleGlobalTokenUpdate = useCallback((wsTokenData: TokenDataWithAddress) => {
+    if (!isMountedRef.current) return;
+    if (!wsTokenData) return;
+
+    const byAddress = tokenAddress && (wsTokenData.address === tokenAddress || wsTokenData.id === tokenAddress);
+    const bySymbol = expectedSymbol && wsTokenData.symbol && wsTokenData.symbol.toUpperCase() === expectedSymbol.toUpperCase();
+
+    if (byAddress || bySymbol) {
+      handleTokenUpdate(wsTokenData);
+    }
+  }, [expectedSymbol, tokenAddress, handleTokenUpdate]);
+
   /**
    * Handle WebSocket connection status changes
    */
@@ -68,8 +83,24 @@ export const useTokenDetailsWebSocket = ({
     console.log('🔌 WebSocket connection status changed in hook:', status);
     
     setConnectionStatus(status);
-    setIsConnected(status === 'connected');
-  }, []);
+    const nowConnected = status === 'connected';
+    setIsConnected(nowConnected);
+    
+    // Auto-resubscribe on reconnect (in case another consumer disconnected the shared service)
+    if (nowConnected && enabled && tokenAddress) {
+      try {
+        tokenDetailsWebSocketService.subscribeToToken(tokenAddress);
+        console.log('📡 Re-subscribed to token after reconnect:', tokenAddress);
+      } catch (e) {
+        console.warn('⚠️ Failed to re-subscribe after reconnect:', e);
+      }
+    }
+    
+    // If we unexpectedly became disconnected while enabled, try to reconnect
+    if (!nowConnected && enabled && tokenAddress) {
+      connectWebSocket();
+    }
+  }, [enabled, tokenAddress, connectWebSocket]);
 
   /**
    * Connect to WebSocket and subscribe to token
@@ -133,6 +164,7 @@ export const useTokenDetailsWebSocket = ({
     // Set up event listeners
     const tokenSpecificEvent = `token_update_${tokenAddress}`;
     tokenDetailsWebSocketService.addEventListener(tokenSpecificEvent, handleTokenUpdate);
+    tokenDetailsWebSocketService.addEventListener('token_update', handleGlobalTokenUpdate);
     tokenDetailsWebSocketService.addEventListener('connection', handleConnectionStatusChange);
     
     // Auto-connect if enabled
@@ -146,6 +178,7 @@ export const useTokenDetailsWebSocket = ({
        
        // Remove event listeners
        tokenDetailsWebSocketService.removeEventListener(tokenSpecificEvent, handleTokenUpdate);
+       tokenDetailsWebSocketService.removeEventListener('token_update', handleGlobalTokenUpdate);
        tokenDetailsWebSocketService.removeEventListener('connection', handleConnectionStatusChange);
        
        // Unsubscribe from token

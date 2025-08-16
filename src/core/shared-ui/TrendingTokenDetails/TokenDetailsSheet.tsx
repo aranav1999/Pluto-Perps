@@ -363,36 +363,6 @@ const TokenHeader: React.FC<{
             
             {/* Right side content - Star button (normal state) and Price (condensed state) */}
             <View style={styles.starButton}>
-                {/* Star button - visible in normal state */}
-                <Animated.View style={{
-                    opacity: starOpacity,
-                    position: 'absolute',
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                    justifyContent: 'center',
-                }}>
-                    <TouchableOpacity
-                        style={[
-                            styles.starButtonInner,
-                            {
-                                transform: [{ scale: swapButtonScale }],
-                                backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
-                                borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
-                            }
-                        ]}
-                        onPress={onStarPress}
-                        activeOpacity={0.7}
-                    >
-                        <Text style={[
-                            styles.starIcon, 
-                            { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
-                        ]}>
-                            ★
-                        </Text>
-                    </TouchableOpacity>
-                </Animated.View>
-
                 {/* Price info - visible in condensed state */}
                 <Animated.View style={{
                     opacity: priceOpacity,
@@ -414,6 +384,37 @@ const TokenHeader: React.FC<{
                     ]} numberOfLines={1} ellipsizeMode="tail">
                         {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.amount} ({priceChangeData.percentage})
                     </Text>
+                </Animated.View>
+
+                {/* Star button - visible in normal state */}
+                <Animated.View style={{
+                    opacity: starOpacity,
+                    position: 'absolute',
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'center',
+                }}>
+                    <TouchableOpacity
+                        style={[
+                            styles.starButtonInner,
+                            {
+                                transform: [{ scale: swapButtonScale }],
+                                backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
+                                borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
+                            }
+                        ]}
+                        onPress={onStarPress}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+                    >
+                        <Text style={[
+                            styles.starIcon, 
+                            { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
+                        ]}>
+                            ★
+                        </Text>
+                    </TouchableOpacity>
                 </Animated.View>
             </View>
         </View>
@@ -443,7 +444,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         realtimeData
     } = useTokenDetails({
         tokenAddress: token.address,
-        visible
+        visible,
+        tokenSymbol: token.symbol,
     });
 
     // Performance optimization: Lazy chart loading state (moved up for proper scoping)

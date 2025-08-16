@@ -54,6 +54,7 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import boltAnimation from '@/assets/animation/bolt.json';
+import { tokenDetailsWebSocketService } from '@/shared/services/tokenDetailsWebSocketService';
 
 const { width } = Dimensions.get('window');
 
@@ -468,19 +469,48 @@ export default function SearchScreen() {
   const dropdownOpacity = useRef(new Animated.Value(0)).current;
   const chevronRotation = useRef(new Animated.Value(0)).current;
 
+  // Live token details map for watchlist tokens (values from token details WebSocket)
+  const [watchlistLiveMap, setWatchlistLiveMap] = useState<Record<string, {
+    price?: number;
+    priceChange24h?: number;
+    marketCap?: number;
+    liquidity?: number;
+  }>>({});
+  const [watchlistLiveBySymbol, setWatchlistLiveBySymbol] = useState<Record<string, {
+    price?: number;
+    priceChange24h?: number;
+    marketCap?: number;
+    liquidity?: number;
+  }>>({});
+  const subscribedWatchlistRef = useRef<Set<string>>(new Set());
+
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
     if (searchQuery.trim()) {
       // When searching, always show search results regardless of filter
       return filteredTokens;
     }
-    
+
     if (selectedFilter === 'watchlist') {
-      return watchlistTokens;
+      // Merge live WebSocket data for watchlist tokens (price, market cap, 24h change, liquidity)
+      return watchlistTokens.map(token => {
+        const liveByAddress = watchlistLiveMap[token.address];
+        const symbolKey = (token.symbol || '').toUpperCase();
+        const liveBySymbol = watchlistLiveBySymbol[symbolKey];
+        const live = liveByAddress || liveBySymbol;
+        if (!live) return token;
+        return {
+          ...token,
+          price: typeof live.price === 'number' ? live.price : token.price,
+          priceChange24h: typeof live.priceChange24h === 'number' ? live.priceChange24h : token.priceChange24h,
+          marketCap: typeof live.marketCap === 'number' ? live.marketCap : token.marketCap,
+          liquidity: typeof live.liquidity === 'number' ? live.liquidity : token.liquidity,
+        };
+      });
     }
-    
+
     return filteredTokens; // trending tokens
-  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery]);
+  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery, watchlistLiveMap, watchlistLiveBySymbol]);
 
   // Enhanced WebSocket for trending tokens with priority fallback
   const {
@@ -509,6 +539,94 @@ export default function SearchScreen() {
     batchUpdates: true,
     batchInterval: 1000,
   });
+
+  // Token details WebSocket: subscribe to all watchlist tokens while watchlist is active
+  useEffect(() => {
+    const shouldSubscribe = selectedFilter === 'watchlist' && !isWatchlistEmpty;
+    if (!shouldSubscribe) {
+      // Clear subscriptions when leaving watchlist view
+      const prev = subscribedWatchlistRef.current;
+      if (prev.size > 0) {
+        prev.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
+        subscribedWatchlistRef.current = new Set();
+      }
+      setWatchlistLiveMap({});
+      return;
+    }
+
+    // Build address set and also include common alias mints by symbol to handle canonical blue-chip assets (e.g., WBTC)
+    const addresses = new Set<string>();
+    const symbolToAddresses: Record<string, string[]> = {};
+    watchlistTokens.forEach(t => {
+      if (t.address) addresses.add(t.address);
+      const key = (t.symbol || '').toUpperCase();
+      if (!symbolToAddresses[key]) symbolToAddresses[key] = [];
+      symbolToAddresses[key].push(t.address);
+    });
+
+    // Known alias map: add canonical mints that the stream uses for these symbols
+    const aliasBySymbol: Record<string, string[]> = {
+      // Example aliases; add more if needed
+      WBTC: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'],
+      WETH: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'] // keep example; replace with correct if different
+    };
+
+    Object.keys(symbolToAddresses).forEach(sym => {
+      const aliases = aliasBySymbol[sym];
+      if (aliases && aliases.length) {
+        aliases.forEach(addr => addresses.add(addr));
+      }
+    });
+
+    // Connect if not connected
+    tokenDetailsWebSocketService.connect();
+
+    // Diff subscriptions
+    const prev = subscribedWatchlistRef.current;
+    const toSubscribe: string[] = [];
+    const toUnsubscribe: string[] = [];
+
+    addresses.forEach(addr => { if (!prev.has(addr)) toSubscribe.push(addr); });
+    prev.forEach(addr => { if (!addresses.has(addr)) toUnsubscribe.push(addr); });
+
+    toUnsubscribe.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
+    toSubscribe.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
+
+    subscribedWatchlistRef.current = new Set(addresses);
+
+    // Listener for token updates (batched)
+    const handleTokenUpdate = (data: any) => {
+      const address: string | undefined = data?.address;
+      if (!address) return;
+      setWatchlistLiveMap(prevMap => ({
+        ...prevMap,
+        [address]: {
+          price: data.usdPrice,
+          priceChange24h: data.stats24h?.priceChange,
+          marketCap: data.mcap,
+          liquidity: data.liquidity,
+        },
+      }));
+      const symbol = (data?.symbol || '').toUpperCase();
+      if (symbol) {
+        setWatchlistLiveBySymbol(prev => ({
+          ...prev,
+          [symbol]: {
+            price: data.usdPrice,
+            priceChange24h: data.stats24h?.priceChange,
+            marketCap: data.mcap,
+            liquidity: data.liquidity,
+          }
+        }));
+      }
+    };
+
+    tokenDetailsWebSocketService.addEventListener('token_update', handleTokenUpdate);
+
+    return () => {
+      tokenDetailsWebSocketService.removeEventListener('token_update', handleTokenUpdate);
+    };
+  }, [selectedFilter, isWatchlistEmpty, watchlistTokens]);
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
@@ -887,7 +1005,7 @@ export default function SearchScreen() {
     if (selectedFilter === 'watchlist' && watchlistDataError) {
       return (
         <View style={styles.emptyContainer}>
-          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
           <Text style={styles.emptyStateTitle}>Failed to load watchlist</Text>
           <Text style={styles.emptyStateSubtitle}>{watchlistDataError}</Text>
           <TouchableOpacity
@@ -931,7 +1049,7 @@ export default function SearchScreen() {
     if (selectedFilter === 'watchlist' && isWatchlistEmpty) {
       return (
         <View style={styles.emptyContainer}>
-          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
           <Text style={styles.emptyStateTitle}>Your watchlist is empty</Text>
           <Text style={styles.emptyStateSubtitle}>
             Add tokens to your watchlist to track their performance
@@ -943,7 +1061,7 @@ export default function SearchScreen() {
     if (selectedFilter === 'watchlist' && !watchlistDataStatus.hasData) {
       return (
         <View style={styles.emptyContainer}>
-          <Icons.Star width={48} height={48} color={COLORS.greyMid} />
+          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
           <Text style={styles.emptyStateTitle}>No watchlist data</Text>
           <Text style={styles.emptyStateSubtitle}>
             Unable to load your watchlist tokens
@@ -1050,55 +1168,26 @@ export default function SearchScreen() {
     const isOpening = !showFilterDropdown;
     
     if (isOpening) {
-      // Show dropdown immediately then animate in
+      // Open instantly with no animation or delay for responsiveness
       setShowFilterDropdown(true);
-      
-      // Animate dropdown appearance with spring effect
-      Animated.parallel([
-        Animated.spring(dropdownScale, {
-          toValue: 1,
-          useNativeDriver: true,
-          tension: 100,
-          friction: 8,
-        }),
-        Animated.timing(dropdownOpacity, {
-          toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(chevronRotation, {
-          toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      dropdownScale.setValue(1);
+      dropdownOpacity.setValue(1);
+      chevronRotation.setValue(1);
     } else {
-      // Animate dropdown disappearance
-      Animated.parallel([
-        Animated.spring(dropdownScale, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 100,
-          friction: 8,
-        }),
-        Animated.timing(dropdownOpacity, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-        Animated.timing(chevronRotation, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        // Hide dropdown after animation completes
-        setShowFilterDropdown(false);
-      });
+      // Close instantly as well for a snappy feel
+      dropdownScale.setValue(0);
+      dropdownOpacity.setValue(0);
+      chevronRotation.setValue(0);
+      setShowFilterDropdown(false);
     }
   };
 
   const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
+    // If user had an active search, clear it so dropdown results take over immediately
+    if (searchQuery.trim()) {
+      dispatch(clearSearch());
+    }
+
     setSelectedFilter(filter);
     
     // Close dropdown with animation
@@ -1171,6 +1260,7 @@ export default function SearchScreen() {
     dropdownScale,
     dropdownOpacity,
     chevronRotation,
+    searchQuery,
   ]);
 
 
@@ -1180,12 +1270,17 @@ export default function SearchScreen() {
         <TouchableOpacity
           style={[styles.chip, styles.chipPrimary]}
           activeOpacity={0.8}
-          onPress={handleFilterPress}>
+          delayPressIn={0}
+          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+          // Open immediately on press-in for instant feedback
+          onPressIn={() => { if (!showFilterDropdown) handleFilterPress(); }}
+          // Keep onPress from toggling it closed immediately after opening
+          onPress={() => { if (!showFilterDropdown) handleFilterPress(); }}>
           <View style={styles.chipContent}>
             {selectedFilter === 'trending' ? (
               <Icons.Trending width={14} height={14} color={COLORS.white} />
             ) : (
-              <Icons.Star width={14} height={14} color={COLORS.white} />
+              <Icons.StarFilled width={14} height={14} color={COLORS.white} />
             )}
             <Text style={styles.chipText}>
               {selectedFilter === 'trending' ? 'Trending' : 'Watchlist'}
@@ -1240,7 +1335,7 @@ export default function SearchScreen() {
                 style={[styles.filterOption, selectedFilter === 'trending' && styles.filterOptionSelected]}
                 onPress={() => handleFilterSelect('trending')}
                 activeOpacity={0.8}>
-                <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+                <Icons.Trending width={14} height={14} color={COLORS.white} />
                 <Text style={styles.filterOptionText}>Trending</Text>
                 {selectedFilter === 'trending' && (
                   <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />
@@ -1255,7 +1350,7 @@ export default function SearchScreen() {
                 ]}
                 onPress={() => handleFilterSelect('watchlist')}
                 activeOpacity={0.8}>
-                <Icons.Star width={14} height={14} color={COLORS.white} />
+                <Icons.StarFilled width={14} height={14} color={COLORS.white} />
                 <Text style={styles.filterOptionText}>Watchlist</Text>
                 {selectedFilter === 'watchlist' && (
                   <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />

@@ -127,9 +127,13 @@ export const useWatchlistWebSocket = ({
    * Disconnect from WebSocket
    */
   const disconnect = useCallback(() => {
-    console.log('🔌 Disconnecting watchlist WebSocket...');
-    tokenDetailsWebSocketService.disconnect();
+    console.log('🔌 Disconnecting watchlist WebSocket (scoped)...');
+    // Unsubscribe only the tokens this hook subscribed to, do not tear down the shared WS service
+    subscribedTokensRef.current.forEach((address) => {
+      tokenDetailsWebSocketService.unsubscribeFromToken(address);
+    });
     subscribedTokensRef.current.clear();
+    // Do not call tokenDetailsWebSocketService.disconnect() here to avoid killing WS for TokenDetailsSheet
   }, []);
 
   /**
