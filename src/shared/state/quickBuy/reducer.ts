@@ -2,7 +2,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { QuickBuyState } from './types';
 
 const initialState: QuickBuyState = {
-  amount: 0.1, // Default to 0.1 SOL
+  amount: 0, // Default to 0 SOL to prompt user setup
 };
 
 const quickBuySlice = createSlice({

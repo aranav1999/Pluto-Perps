@@ -14,12 +14,16 @@ export interface TokenInfo {
   volume24h?: number;
   priceChange24h?: number;
   liquidity?: number;
+  // NEW: Real-time data tracking (optional for backward compatibility)
+  dataSource?: 'websocket' | 'api' | 'cache';
+  lastUpdated?: number;
+  isLive?: boolean;
 }
 
 export interface TokenPriceInfo {
   price: number;
   lastUpdated?: number;
-  source?: string;
+  source?: 'websocket' | 'api' | 'cache'; // Standardized data source types
 }
 
 export type TokenEntry = {

@@ -54,12 +54,14 @@ export const useTrendingTokensWebSocket = ({
   const handleTrendingUpdate = useCallback((tokens: TrendingToken[]) => {
     if (!isMountedRef.current) return;
     
-    console.log('🔄 Updating trending tokens from WebSocket:', tokens.length, 'tokens');
+    console.log('🔄 Hook received trending update:', tokens.length, 'tokens', 'first token:', tokens[0]);
+    console.log('📤 Dispatching updateTrendingTokensFromWebSocket...');
     dispatch(updateTrendingTokensFromWebSocket(tokens));
 
     // Subscribe token details WS to these addresses for live liquidity/mcap/price
     const addresses = tokens.map(t => t.address).filter(Boolean);
     if (addresses.length > 0) {
+      console.log('📺 Subscribing to token details for:', addresses.length, 'tokens');
       // Ensure details WS is connected
       tokenDetailsWebSocketService.connect();
       addresses.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));

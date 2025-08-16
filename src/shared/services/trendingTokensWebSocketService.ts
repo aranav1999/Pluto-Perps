@@ -5,11 +5,15 @@ export interface WebSocketTrendingToken {
   address: string;
   symbol: string;
   name: string;
+  decimals: number;
   logoURI: string;
-  mc: number; // marketcap
+  marketcap: number;
+  liquidity: number;
+  fdv: number;
   price: number;
   price24hChangePercent: number;
-  volume24h: number;
+  volume24hUSD: number;
+  volume24hChangePercent: number;
   rank: number;
 }
 
@@ -43,20 +47,27 @@ export class TrendingTokensWebSocketService {
    * Transform WebSocket data to match existing TrendingToken interface
    */
   private transformWebSocketData(wsToken: WebSocketTrendingToken): TrendingToken {
+    console.log('🔄 Transforming WebSocket token data:', wsToken.symbol, {
+      marketcap: wsToken.marketcap,
+      liquidity: wsToken.liquidity,
+      fdv: wsToken.fdv,
+      volume24hUSD: wsToken.volume24hUSD
+    });
+    
     return {
       address: wsToken.address,
       name: wsToken.name,
       symbol: wsToken.symbol,
-      decimals: 9, // Default for most Solana tokens
+      decimals: wsToken.decimals || 9, // Use provided decimals or default
       logoURI: wsToken.logoURI,
       price: wsToken.price,
       priceChange24h: wsToken.price24hChangePercent,
       rank: wsToken.rank,
-      liquidity: undefined, // Not provided by WebSocket
-      volume24hUSD: wsToken.volume24h,
-      volume24hChangePercent: undefined,
-      fdv: undefined,
-      marketcap: wsToken.mc,
+      liquidity: wsToken.liquidity, // Now available from WebSocket
+      volume24hUSD: wsToken.volume24hUSD,
+      volume24hChangePercent: wsToken.volume24hChangePercent,
+      fdv: wsToken.fdv, // Now available from WebSocket
+      marketcap: wsToken.marketcap, // Fixed: use 'marketcap' not 'mc'
     };
   }
 
@@ -160,30 +171,53 @@ export class TrendingTokensWebSocketService {
   }
 
   private handleMessage(message: TrendingTokensWebSocketMessage) {
-    // Check if this message is for our service (trending tokens have 'action' field)
-    if (!message || typeof message !== 'object' || !('action' in message)) {
-      // This might be a token details message or other format, ignore silently
+    
+    // Check if this message is for trending service
+    // Format 1: {"action": "trending_update", "data": [...]}
+    // Format 2: {"stream": "trending", "data": [...], "timestamp": "..."}
+    if (!message || typeof message !== 'object') {
+      console.log('⏭️ Invalid message format');
       return;
     }
     
-    console.log('📨 Received trending WebSocket message:', message.action);
-    
-    // Handle subscription confirmation
-    if (message.action === 'subscribed') {
-      console.log('✅ Successfully subscribed to trending stream');
-      return;
-    }
-    
-    // Handle trending data updates
-    if (message.action === 'trending_update' && message.data) {
-      console.log(`📊 Received trending update with ${message.data.length} tokens`);
+    // Handle new stream format (current WebSocket format)
+    if ('stream' in message && message.stream === 'trending' && message.data) {
+      console.log(`📊 Received trending stream update with ${message.data.length} tokens`);
       
       // Transform WebSocket data to TrendingToken format
-      const transformedTokens = message.data.map(token => this.transformWebSocketData(token));
-      
+      const transformedTokens = message.data.map((token: any) => this.transformWebSocketData(token));
       // Notify listeners with transformed data
       this.notifyListeners('trending_update', transformedTokens);
+      return;
     }
+    
+    // Handle legacy action format
+    if ('action' in message) {
+      console.log('📨 Received trending WebSocket message:', message.action);
+      
+      // Handle subscription confirmation
+      if (message.action === 'subscribed') {
+        console.log('✅ Successfully subscribed to trending stream');
+        return;
+      }
+      
+      // Handle trending data updates
+      if (message.action === 'trending_update' && message.data) {
+        console.log(`📊 Received trending update with ${message.data.length} tokens`);
+        
+        // Transform WebSocket data to TrendingToken format
+        const transformedTokens = message.data.map((token: any) => this.transformWebSocketData(token));
+        // Notify listeners with transformed data
+        this.notifyListeners('trending_update', transformedTokens);
+        return;
+      }
+      
+      console.log('⚠️ Unknown trending action:', message.action, 'data:', message.data);
+      return;
+    }
+    
+    // Not a trending message - might be token details or other
+    console.log('⏭️ Message not for trending service, might be token details');
   }
 
   private startHealthCheck() {

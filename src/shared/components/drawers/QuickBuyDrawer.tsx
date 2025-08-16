@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -26,7 +26,16 @@ export const QuickBuyDrawer: React.FC<QuickBuyDrawerProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const currentAmount = useAppSelector(selectQuickBuyAmount);
-  const [customAmount, setCustomAmount] = useState(currentAmount.toString());
+  const [customAmount, setCustomAmount] = useState(currentAmount === 0 ? '0.1' : currentAmount.toString());
+
+  // Reset customAmount when drawer opens and currentAmount is 0
+  useEffect(() => {
+    if (visible && currentAmount === 0) {
+      setCustomAmount('0.1');
+    } else if (visible && currentAmount > 0) {
+      setCustomAmount(currentAmount.toString());
+    }
+  }, [visible, currentAmount]);
 
   const handlePresetSelect = (amount: QuickBuyPresetAmount) => {
     setCustomAmount(amount.toString());

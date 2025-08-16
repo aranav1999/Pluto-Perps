@@ -12,6 +12,7 @@ import {
   Animated,
   Dimensions,
 } from 'react-native';
+import { styles } from './SearchScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import LottieView from 'lottie-react-native';
 // Gesture handler no longer needed for swipe-to-buy on rows
@@ -40,6 +41,7 @@ import {
 } from '@/shared/state/watchlist/selectors';
 import { fetchWatchlistWithTokenData, refreshWatchlistTokenData } from '@/shared/state/watchlist/actions';
 import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
+import { useWatchlistWebSocket } from '@/shared/hooks/useWatchlistWebSocket';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -439,15 +441,23 @@ export default function SearchScreen() {
     hasSearched,
     webSocketStatus,
     isUsingWebSocket,
-    lastWebSocketUpdate
+    lastWebSocketUpdate,
+    // NEW: Enhanced state
+    trendingDataSource,
+    webSocketHealthy,
+    fallbackInProgress,
+    fallbackReason,
+    cacheValid,
+    trendingLastUpdate,
   } = useAppSelector((state) => state.searchTokens);
 
-  // Watchlist data
+  // Watchlist data with real-time support
   const watchlistTokens = useAppSelector(selectWatchlistForSearch);
   const watchlistDataLoading = useAppSelector(selectWatchlistDataLoading);
   const watchlistDataError = useAppSelector(selectWatchlistDataError);
   const isWatchlistEmpty = useAppSelector(selectIsWatchlistEmpty);
   const watchlistDataStatus = useAppSelector(selectWatchlistDataStatus);
+  const watchlistWebSocketConnected = useAppSelector(state => state.watchlist.webSocketConnected);
 
   // State for filter selection
   const [selectedFilter, setSelectedFilter] = useState<'trending' | 'watchlist'>('trending');
@@ -472,18 +482,32 @@ export default function SearchScreen() {
     return filteredTokens; // trending tokens
   }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery]);
 
-  // Initialize WebSocket connection for real-time trending tokens
+  // Enhanced WebSocket for trending tokens with priority fallback
   const {
-    isConnected: isWebSocketConnected,
-    connectionStatus,
-    connect: connectWebSocket,
-    disconnect: disconnectWebSocket,
-    forceReconnect,
-    fallbackToRest
+    isConnected: isTrendingWebSocketConnected,
+    connectionStatus: trendingConnectionStatus,
+    connect: connectTrendingWebSocket,
+    disconnect: disconnectTrendingWebSocket,
+    forceReconnect: forceReconnectTrending,
+    fallbackToRest: fallbackTrendingToRest
   } = useTrendingTokensWebSocket({
     autoConnect: true,
     enableFallbackToRest: true,
-    fallbackDelay: 8000 // 8 seconds before falling back to REST API
+    fallbackDelay: 8000
+  });
+
+  // NEW: WebSocket for watchlist tokens
+  const {
+    isConnected: isWatchlistWebSocketConnected,
+    liveTokenCount,
+    connect: connectWatchlistWebSocket,
+    disconnect: disconnectWatchlistWebSocket,
+    subscribeToAllWatchlistTokens,
+  } = useWatchlistWebSocket({
+    enabled: selectedFilter === 'watchlist' && !isWatchlistEmpty,
+    autoConnect: true,
+    batchUpdates: true,
+    batchInterval: 1000,
   });
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
@@ -505,6 +529,27 @@ export default function SearchScreen() {
       useNativeDriver: true,
     }).start();
   }, [fadeAnim]);
+
+  // Auto-show QuickBuyDrawer when amount is 0
+  useEffect(() => {
+    if (quickBuyAmount === 0 && !showQuickBuyDrawer) {
+      // Small delay to ensure screen is fully loaded
+      const timer = setTimeout(() => {
+        setShowQuickBuyDrawer(true);
+      }, 800);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [quickBuyAmount, showQuickBuyDrawer]);
+
+  // Initialize trending data on component mount
+  useEffect(() => {
+    console.log('🚀 SearchScreen mounted - initializing trending data');
+    // This will trigger the hybrid data loading effect above
+    if (selectedFilter === 'trending') {
+      // The hybrid loading effect will handle the actual data fetching
+    }
+  }, []); // Run only on mount
 
   // Initialize dropdown animations
   useEffect(() => {
@@ -562,14 +607,46 @@ export default function SearchScreen() {
     }
   }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
-  // Fetch trending tokens on component mount (fallback for when WebSocket is not used)
+  // Hybrid data loading: API first, then WebSocket updates
   useEffect(() => {
-    // Only fetch via REST API if not using WebSocket and no tokens available
-    if (!isUsingWebSocket && trendingTokens.length === 0 && !trendingLoading) {
-      console.log('🔍 Fetching trending tokens from REST API (WebSocket not in use)...');
-      dispatch(fetchTrendingTokens());
-    }
-  }, [dispatch, trendingTokens.length, isUsingWebSocket, trendingLoading]);
+    const initializeTrendingData = async () => {
+      if (selectedFilter !== 'trending') return;
+      
+      console.log('🚀 Initializing trending data with hybrid approach');
+      
+      // Step 1: Immediately fetch from API for instant data
+      if (trendingTokens.length === 0 && !trendingLoading) {
+        console.log('📡 Fetching initial data from Birdeye API...');
+        try {
+          await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false })).unwrap();
+          console.log('✅ Initial API data loaded successfully');
+        } catch (apiError) {
+          console.error('❌ Initial API fetch failed:', apiError);
+          // Try cache as fallback
+          if (cacheValid) {
+            console.log('📦 Falling back to cached data');
+            await dispatch(fetchTrendingTokens({ source: 'cache' })).unwrap();
+          }
+        }
+      }
+      
+      // Step 2: Ensure WebSocket is connected for real-time updates
+      if (!isTrendingWebSocketConnected) {
+        console.log('🔌 Connecting WebSocket for real-time updates...');
+        connectTrendingWebSocket();
+      }
+    };
+
+    initializeTrendingData();
+  }, [
+    dispatch, 
+    selectedFilter, 
+    trendingTokens.length, 
+    trendingLoading,
+    isTrendingWebSocketConnected,
+    connectTrendingWebSocket,
+    cacheValid
+  ]);
 
   // Handle API search when no local results are found
   useEffect(() => {
@@ -730,32 +807,53 @@ export default function SearchScreen() {
 
   // moved above with useCallback for stability
 
+  // Helper function to determine when to show skeletons
+  const shouldShowSkeletons = useCallback(() => {
+    // Search loading conditions (check first to prioritize search)
+    if (searchQuery.trim()) {
+      return (
+        searchLoading ||  // Only show during actual API loading
+        (isSearchingApi && displayTokens.length === 0) // Only when API search is needed AND no results
+      );
+    }
+
+    // Trending tokens loading conditions
+    if (selectedFilter === 'trending') {
+      return (
+        trendingLoading || 
+        (isTrendingWebSocketConnected && !lastWebSocketUpdate) ||
+        (!isTrendingWebSocketConnected && trendingTokens.length === 0) ||
+        fallbackInProgress
+      );
+    }
+
+    // Watchlist loading conditions
+    if (selectedFilter === 'watchlist') {
+      return watchlistDataLoading;
+    }
+
+    return false;
+  }, [
+    searchQuery,
+    searchLoading,
+    isSearchingApi,
+    displayTokens.length,
+    selectedFilter, 
+    trendingLoading, 
+    isTrendingWebSocketConnected, 
+    lastWebSocketUpdate, 
+    trendingTokens.length, 
+    fallbackInProgress,
+    watchlistDataLoading
+  ]);
+
   const renderEmptyState = () => {
-    // Loading states
-    if (selectedFilter === 'trending' && trendingLoading) {
+    // Show skeletons during loading states
+    if (shouldShowSkeletons()) {
+      const skeletonCount = searchQuery.trim() ? 15 : 12; // More skeletons for search results
       return (
         <View style={styles.skeletonContainer}>
-          {Array.from({ length: 6 }, (_, index) => (
-            <TokenSkeleton key={index} index={index} />
-          ))}
-        </View>
-      );
-    }
-
-    if (selectedFilter === 'watchlist' && watchlistDataLoading) {
-      return (
-        <View style={styles.skeletonContainer}>
-          {Array.from({ length: 6 }, (_, index) => (
-            <TokenSkeleton key={index} index={index} />
-          ))}
-        </View>
-      );
-    }
-
-    if (searchLoading) {
-      return (
-        <View style={styles.skeletonContainer}>
-          {Array.from({ length: 8 }, (_, index) => (
+          {Array.from({ length: skeletonCount }, (_, index) => (
             <TokenSkeleton key={index} index={index} />
           ))}
         </View>
@@ -772,10 +870,11 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() => {
-              if (isUsingWebSocket) {
-                forceReconnect();
-              } else {
-                dispatch(fetchTrendingTokens());
+              // Use hybrid approach for retry: fetch API + reconnect WebSocket
+              console.log('🔄 Retrying trending data with hybrid approach');
+              dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true }));
+              if (!isTrendingWebSocketConnected) {
+                forceReconnectTrending();
               }
             }}
           >
@@ -935,7 +1034,7 @@ export default function SearchScreen() {
         {webSocketStatus === 'failed' && (
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={forceReconnect}
+            onPress={forceReconnectTrending}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
@@ -945,8 +1044,7 @@ export default function SearchScreen() {
     );
   };
 
-  // Filters row (Trending/Watchlist, timeframe)
-  const [activeTimeframe] = useState<'24h' | '7d' | '1h'>('24h');
+  // Filters row (Trending/Watchlist only)
 
   const handleFilterPress = () => {
     const isOpening = !showFilterDropdown;
@@ -1000,10 +1098,10 @@ export default function SearchScreen() {
     }
   };
 
-  const handleFilterSelect = (filter: 'trending' | 'watchlist') => {
+  const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
     setSelectedFilter(filter);
     
-    // Animate dropdown close with smooth transition
+    // Close dropdown with animation
     Animated.parallel([
       Animated.spring(dropdownScale, {
         toValue: 0,
@@ -1025,12 +1123,55 @@ export default function SearchScreen() {
       setShowFilterDropdown(false);
     });
     
-    // If switching to watchlist and user is authenticated, fetch watchlist data
-    if (filter === 'watchlist' && userPublicKey) {
-      // Always fetch to ensure we have the latest data
-      dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+    if (filter === 'trending') {
+      // Hybrid approach: fetch API data immediately + connect WebSocket for updates
+      console.log('🔄 Switching to trending - applying hybrid data strategy');
+      
+      // Step 1: Immediately fetch fresh API data if needed
+      if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
+        console.log('📡 Fetching fresh trending data from API...');
+        dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+      }
+      
+      // Step 2: Ensure WebSocket is connected for real-time updates
+      if (!isTrendingWebSocketConnected) {
+        console.log('🔌 Connecting WebSocket for real-time updates...');
+        connectTrendingWebSocket();
+      }
+      
+      // Disconnect watchlist WebSocket to save resources
+      if (isWatchlistWebSocketConnected) {
+        disconnectWatchlistWebSocket();
+      }
+    } else if (filter === 'watchlist') {
+      // Fetch watchlist data if needed
+      if (userPublicKey) {
+        dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+      }
+      
+      // Connect watchlist WebSocket for live updates
+      if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
+        connectWatchlistWebSocket();
+        // Small delay to ensure connection before subscribing
+        setTimeout(() => {
+          subscribeToAllWatchlistTokens();
+        }, 1000);
+      }
     }
-  };
+  }, [
+    userPublicKey,
+    dispatch,
+    isTrendingWebSocketConnected,
+    isWatchlistWebSocketConnected,
+    isWatchlistEmpty,
+    connectTrendingWebSocket,
+    disconnectWatchlistWebSocket,
+    connectWatchlistWebSocket,
+    subscribeToAllWatchlistTokens,
+    dropdownScale,
+    dropdownOpacity,
+    chevronRotation,
+  ]);
 
 
   const renderFilters = () => (
@@ -1042,7 +1183,7 @@ export default function SearchScreen() {
           onPress={handleFilterPress}>
           <View style={styles.chipContent}>
             {selectedFilter === 'trending' ? (
-              <Icons.RocketIcon width={14} height={14} color={COLORS.white} />
+              <Icons.Trending width={14} height={14} color={COLORS.white} />
             ) : (
               <Icons.Star width={14} height={14} color={COLORS.white} />
             )}
@@ -1125,10 +1266,7 @@ export default function SearchScreen() {
         )}
       </View>
 
-      <TouchableOpacity style={styles.chip} activeOpacity={0.8}>
-        <Text style={styles.chipText}>{activeTimeframe}</Text>
-        <FontAwesome name="chevron-down" size={10} color={COLORS.white} style={{ marginLeft: 8 }}/>
-      </TouchableOpacity>
+
     </View>
   );
 
@@ -1177,7 +1315,7 @@ export default function SearchScreen() {
         )}
 
         {/* Token List */}
-        {displayTokens.length > 0 ? (
+        {displayTokens.length > 0 && !shouldShowSkeletons() ? (
           <View style={styles.tableContainer}>
             <FlatList
               data={displayTokens}
@@ -1218,454 +1356,4 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.backgroundSearchScreen,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 70, // Increased padding to prevent overlap with header/trending section
-    overflow: 'visible',
-  },
-
-  resultsHeader: {
-    paddingBottom: 8,
-  },
-  resultsCount: {
-    color: COLORS.greyMid,
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  listContainer: {
-    paddingBottom: 20,
-  },
-  loaderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 60,
-  },
-  loader: {
-    marginBottom: 10,
-  },
-  loaderText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    textAlign: 'center',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 80,
-    paddingHorizontal: 30,
-  },
-  emptyStateTitle: {
-    color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    marginTop: 16,
-    textAlign: 'center',
-  },
-  emptyStateSubtitle: {
-    color: COLORS.greyMid,
-    fontSize: TYPOGRAPHY.size.md,
-    textAlign: 'center',
-    marginTop: 8,
-    lineHeight: 22,
-  },
-  emptyText: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.white,
-    textAlign: 'center',
-  },
-  emptySubText: {
-    marginTop: 8,
-    fontSize: TYPOGRAPHY.size.sm,
-    color: COLORS.greyMid,
-    textAlign: 'center',
-  },
-  // Header row (blends with background, no container)
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: 2,
-    paddingRight: 2,
-    marginBottom: 2,
-  },
-  headerCell: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.greyMid,
-    // width: '100%',
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  headerHashColumn: {
-    flex: 0.4,
-    alignItems: 'center',
-    paddingRight: 4,
-    minWidth: 32,
-  },
-  headerTickerColumn: {
-    flex: 2.6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minWidth: 0,
-    paddingLeft: 12,
-  },
-  headerPriceColumn: {
-    flex: 1,
-    alignItems: 'flex-end',
-    paddingRight: 8,
-    minWidth: 90,
-  },
-
-  headerSolColumn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 16,
-    width: 64,
-    gap: 4,
-  },
-  headerRightAlign: {
-    textAlign: 'right',
-  },
-  headerSolText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.brandPrimary,
-  },
-  // Token Row Styles
-  tokenRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 18,
-    paddingLeft: 2,
-    paddingRight: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
-    borderRadius: 8,
-    marginBottom: 2,
-    position: 'relative',
-    backgroundColor: COLORS.backgroundSearchScreen,
-    zIndex: 1,
-  },
-
-  // Hash/Index Column
-  hashColumn: {
-    flex: 0.4,
-    alignItems: 'center',
-    paddingRight: 4,
-    minWidth: 32,
-  },
-
-  tokenInfoColumn: {
-    flex: 2.6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minWidth: 0,
-  },
-  tokenLogoContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.darkerBackground,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  tokenLogo: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
-  tokenLogoPlaceholder: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.darkerBackground,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  tokenLogoText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.greyMid,
-  },
-  tokenDetails: {
-    flex: 1,
-    minWidth: 0,
-    marginLeft: 12,
-  },
-  tokenSymbolRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
-    width: '120%',
-  },
-  tokenSymbol: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
-
-  tokenAgeText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    color: COLORS.greyMid,
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  priceColumn: {
-    flex: 1,
-    alignItems: 'flex-end',
-    paddingRight: 8,
-    minWidth: 90,
-  },
-  priceText: {
-    fontSize: TYPOGRAPHY.size.md,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
-
-  percentText: {
-    marginTop: 2,
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.bold,
-  },
-  rowActionButton: {
-    marginLeft: 16,
-    marginRight: -8,
-    width: 64,
-    height: 40,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.bgBlueLight,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-  },
-  buyButtonContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  buyButtonText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.white,
-  },
-  searchStatusInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  searchStatusText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    color: COLORS.greyMid,
-    marginBottom: 8,
-  },
-  retryButton: {
-    padding: 12,
-    backgroundColor: COLORS.brandPrimary,
-    borderRadius: 8,
-    marginTop: 16,
-  },
-  retryButtonText: {
-    fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    color: COLORS.white,
-    textAlign: 'center',
-  },
-
-  tableContainer: {
-    flex: 1,
-  },
-  tableList: {
-    flex: 1,
-  },
-
-  // Filters
-  filtersRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-    gap: 12,
-    zIndex: 100,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: COLORS.bgBlueLight,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-  },
-  chipContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  chipPrimary: {
-    flex: 1,
-  },
-  chipText: {
-    color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-  },
-  skeletonElement: {
-    backgroundColor: COLORS.lighterBackground,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  shimmer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-  },
-  tokenSkeletonRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 16,
-    paddingLeft: 2,
-    paddingRight: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDarkColor,
-    borderRadius: 8,
-    marginBottom: 2,
-  },
-  skeletonRanking: {
-    width: 20,
-    height: 16,
-  },
-  skeletonLogo: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
-  skeletonSymbol: {
-    width: 60,
-    height: 16,
-    marginBottom: 4,
-  },
-  skeletonName: {
-    width: 80,
-    height: 12,
-  },
-  skeletonPrice: {
-    width: 50,
-    height: 16,
-  },
-  skeletonContainer: {
-    flex: 1,
-    paddingTop: 20,
-  },
-  tokenRowContainer: {
-    position: 'relative',
-  },
-
-  tokenImageSkeleton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.lighterBackground,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
-  },
-  tokenImageShimmer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 16,
-  },
-  // Connection status styles
-  connectionIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 4,
-  },
-  statusText: {
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.medium,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  // Button Bolt Animation Style
-  buttonBoltAnimation: {
-    width: 24,
-    height: 24,
-  },
-
-  // Filter dropdown styles
-  filterDropdownContainer: {
-    position: 'relative',
-    flex: 1,
-    zIndex: 1000,
-  },
-  filterDropdown: {
-    position: 'absolute',
-    top: 54, // Below the chip
-    left: 0,
-    right: 0,
-    backgroundColor: COLORS.backgroundSearchScreen,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
-    zIndex: 1001,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 10,
-    marginTop: 2,
-  },
-  filterOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  filterOptionSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  filterOptionText: {
-    flex: 1,
-    color: COLORS.white,
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-  },
-  dropdownBackdrop: {
-    position: 'absolute',
-    top: -1000,
-    left: -1000,
-    right: -1000,
-    bottom: -1000,
-    zIndex: 999,
-    backgroundColor: 'transparent',
-  },
-}); 
+ 

@@ -2,8 +2,9 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { BIRDEYE_API_KEY } from '@env';
 import { searchTokens as apiSearchTokens, searchTokensJupiterUltra, TokenSearchParams } from '@/modules/data-module/services/tokenService';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { DataSource, DATA_SOURCE_PRIORITY, shouldReplaceData } from '@/shared/types/dataSource';
 
-// Token type for trending tokens (simplified from BirdEye API)
+// Enhanced TrendingToken with data source tracking
 export interface TrendingToken {
   address: string;
   name: string;
@@ -18,13 +19,23 @@ export interface TrendingToken {
   volume24hChangePercent?: number;
   fdv?: number;
   marketcap?: number;
+  // NEW: Data source tracking
+  dataSource?: DataSource;
+  lastUpdated?: number;
+  dataQuality?: 'realtime' | 'recent' | 'stale';
 }
 
+// Using shared data source priority levels from @/shared/types/dataSource
+
 export interface SearchTokensState {
-  // Trending tokens from BirdEye API
+  // Trending tokens from multiple sources
   trendingTokens: TrendingToken[];
   trendingLoading: boolean;
   trendingError: string | null;
+  
+  // NEW: Data source tracking
+  trendingDataSource: DataSource | null;
+  trendingLastUpdate: number | null;
   
   // Search results from API
   searchResults: TokenInfo[];
@@ -36,20 +47,33 @@ export interface SearchTokensState {
   filteredTokens: (TrendingToken | TokenInfo)[];
   
   // Search state
-  isSearchingApi: boolean; // True when searching via API
-  hasSearched: boolean; // True when user has started searching
+  isSearchingApi: boolean;
+  hasSearched: boolean;
   
-  // WebSocket state
+  // Enhanced WebSocket state
   webSocketStatus: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale';
   isUsingWebSocket: boolean;
   connectionRetryCount: number;
   lastWebSocketUpdate: number | null;
+  webSocketHealthy: boolean;
+  
+  // NEW: Fallback mechanism state
+  fallbackInProgress: boolean;
+  fallbackReason: string | null;
+  lastApiAttempt: number | null;
+  
+  // NEW: Cache management
+  cachedTrendingTokens: TrendingToken[];
+  cacheLastUpdate: number | null;
+  cacheValid: boolean;
 }
 
 const initialState: SearchTokensState = {
   trendingTokens: [],
   trendingLoading: false,
   trendingError: null,
+  trendingDataSource: null,
+  trendingLastUpdate: null,
   
   searchResults: [],
   searchLoading: false,
@@ -57,25 +81,68 @@ const initialState: SearchTokensState = {
   searchQuery: '',
   
   filteredTokens: [],
+  
   isSearchingApi: false,
   hasSearched: false,
   
-  // WebSocket state
   webSocketStatus: 'disconnected',
   isUsingWebSocket: false,
   connectionRetryCount: 0,
   lastWebSocketUpdate: null,
+  webSocketHealthy: false,
+  
+  fallbackInProgress: false,
+  fallbackReason: null,
+  lastApiAttempt: null,
+  
+  cachedTrendingTokens: [],
+  cacheLastUpdate: null,
+  cacheValid: false,
 };
 
-// Async thunk for fetching trending tokens
+// Using shared shouldReplaceData function from @/shared/types/dataSource
+
+// Enhanced async thunk for fetching trending tokens with proper priority
 export const fetchTrendingTokens = createAsyncThunk(
   'searchTokens/fetchTrending',
-  async (_, { rejectWithValue }) => {
+  async (params: { source?: DataSource; forceUpdate?: boolean } = {}, { getState, rejectWithValue }) => {
+    const { source = 'api', forceUpdate = false } = params;
+    const state = getState() as any;
+    const currentState = state.searchTokens;
+    
+    const now = Date.now();
+    
+    // Check if we should skip this request based on data priority
+    if (!forceUpdate && !shouldReplaceData(
+      currentState.trendingDataSource,
+      source,
+      currentState.trendingLastUpdate,
+      now
+    )) {
+      console.log(`⏭️ Skipping ${source} trending tokens fetch - higher priority data exists`);
+      return { tokens: currentState.trendingTokens, source, timestamp: now, skipped: true };
+    }
     try {
+      console.log(`🔄 Fetching trending tokens from ${source}...`);
+      
+      if (source === 'cache') {
+        // Return cached data if valid
+        if (currentState.cacheValid && currentState.cachedTrendingTokens.length > 0) {
+          return {
+            tokens: currentState.cachedTrendingTokens,
+            source: 'cache' as const,
+            timestamp: currentState.cacheLastUpdate || now
+          };
+        } else {
+          throw new Error('No valid cache available');
+        }
+      }
+      
       if (!BIRDEYE_API_KEY) {
         throw new Error('BIRDEYE_API_KEY not configured');
       }
       
+      // Fetch from BirdEye API
       const response = await fetch(
         'https://public-api.birdeye.so/defi/token_trending?sort_by=rank&sort_type=asc&offset=0&limit=20',
         {
@@ -97,28 +164,36 @@ export const fetchTrendingTokens = createAsyncThunk(
       const data = await response.json();
       
       if (data.success && data.data?.tokens) {
-        const formattedTokens: TrendingToken[] = data.data.tokens.map((token: any) => ({
+        const tokens: TrendingToken[] = data.data.tokens.map((token: any, index: number) => ({
           address: token.address,
-          name: token.name,
-          symbol: token.symbol,
-          decimals: token.decimals,
+          name: token.name || 'Unknown Token',
+          symbol: token.symbol || '???',
+          decimals: token.decimals || 9,
           logoURI: token.logoURI,
-          price: token.price,
+          price: token.price || 0,
           priceChange24h: token.price24hChangePercent,
-          rank: token.rank,
+          rank: index + 1,
           liquidity: token.liquidity,
           volume24hUSD: token.volume24hUSD,
           volume24hChangePercent: token.volume24hChangePercent,
           fdv: token.fdv,
           marketcap: token.marketcap,
+          dataSource: source,
+          lastUpdated: now,
+          dataQuality: source === 'websocket' ? 'realtime' : 'recent',
         }));
-        
-        return formattedTokens;
+
+        return { tokens, source, timestamp: now };
       } else {
         throw new Error('Invalid API response format');
       }
     } catch (error: any) {
-      return rejectWithValue(error.message || 'Failed to fetch trending tokens');
+      console.error(`❌ Failed to fetch trending tokens from ${source}:`, error);
+      return rejectWithValue({
+        message: error.message || `Failed to fetch from ${source}`,
+        source,
+        timestamp: now
+      });
     }
   }
 );
@@ -232,68 +307,161 @@ const searchTokensSlice = createSlice({
       state.hasSearched = false;
     },
     
-    // WebSocket actions
-    setWebSocketStatus: (state, action: PayloadAction<'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stale'>) => {
+    // Enhanced WebSocket status management
+    setWebSocketStatus: (state, action: PayloadAction<typeof state.webSocketStatus>) => {
+      const oldStatus = state.webSocketStatus;
       state.webSocketStatus = action.payload;
       
-      // Update retry count
-      if (action.payload === 'reconnecting') {
-        state.connectionRetryCount += 1;
-      } else if (action.payload === 'connected') {
+      // Update health status
+      state.webSocketHealthy = action.payload === 'connected';
+      
+      // Reset retry count on successful connection
+      if (action.payload === 'connected') {
         state.connectionRetryCount = 0;
+        state.fallbackInProgress = false;
+        state.fallbackReason = null;
       }
+      
+      // Increment retry count on failed connections
+      if (action.payload === 'failed' || action.payload === 'stale') {
+        state.connectionRetryCount += 1;
+      }
+      
+      console.log(`🔌 WebSocket status: ${oldStatus} → ${action.payload}`);
     },
-    
+
     setIsUsingWebSocket: (state, action: PayloadAction<boolean>) => {
       state.isUsingWebSocket = action.payload;
+      
+      if (!action.payload) {
+        // If WebSocket is disabled, mark as unhealthy
+        state.webSocketHealthy = false;
+      }
+    },
+
+    // NEW: Initiate fallback mechanism
+    initiateFallback: (state, action: PayloadAction<{ reason: string }>) => {
+      state.fallbackInProgress = true;
+      state.fallbackReason = action.payload.reason;
+      state.webSocketHealthy = false;
+      
+      console.log(`🔄 Initiating fallback to API: ${action.payload.reason}`);
+    },
+
+    // NEW: Clear fallback state
+    clearFallback: (state) => {
+      state.fallbackInProgress = false;
+      state.fallbackReason = null;
+    },
+
+    // NEW: Cache management
+    invalidateCache: (state) => {
+      state.cacheValid = false;
+      state.cachedTrendingTokens = [];
+      state.cacheLastUpdate = null;
+    },
+
+    updateCache: (state, action: PayloadAction<TrendingToken[]>) => {
+      state.cachedTrendingTokens = action.payload;
+      state.cacheLastUpdate = Date.now();
+      state.cacheValid = true;
     },
     
+    // Enhanced WebSocket update with priority checking
     updateTrendingTokensFromWebSocket: (state, action: PayloadAction<TrendingToken[]>) => {
-      state.trendingTokens = action.payload;
-      state.lastWebSocketUpdate = Date.now();
+      const now = Date.now();
+      console.log('🔄 Redux reducer: updateTrendingTokensFromWebSocket called with', action.payload.length, 'tokens');
+      
+      const newTokens = action.payload.map(token => ({
+        ...token,
+        dataSource: 'websocket' as const,
+        lastUpdated: now,
+        dataQuality: 'realtime' as const,
+      }));
+      
+      // Always accept WebSocket data (highest priority)
+      state.trendingTokens = newTokens;
+      state.trendingDataSource = 'websocket';
+      state.trendingLastUpdate = now;
+      state.lastWebSocketUpdate = now;
+      state.webSocketHealthy = true;
+      state.trendingError = null;
+      
+      // Update cache with fresh WebSocket data
+      state.cachedTrendingTokens = newTokens;
+      state.cacheLastUpdate = now;
+      state.cacheValid = true;
       
       // Update filtered tokens if no search query
       if (!state.hasSearched) {
-        state.filteredTokens = action.payload;
+        state.filteredTokens = newTokens;
       } else {
-        // Re-apply local search filter with new data
+        // Re-apply search filter with new data
         const query = state.searchQuery.toLowerCase();
-        const filtered = action.payload.filter(token =>
+        const filtered = newTokens.filter(token =>
           token.name.toLowerCase().includes(query) ||
           token.symbol.toLowerCase().includes(query)
         );
         
-        // Only update filtered tokens if we're not currently searching API
+        // Only update if not currently searching API
         if (!state.isSearchingApi) {
           state.filteredTokens = filtered;
         }
       }
+      
+      console.log(`✅ Updated trending tokens from WebSocket: ${newTokens.length} tokens`);
     },
     
-    // Merge per-token updates (from token details WS) into trending tokens
-    mergeTokenDetailsFromWebSocket: (
-      state,
-      action: PayloadAction<{ address: string; liquidity?: number; marketcap?: number; price?: number }>
-    ) => {
-      const { address, liquidity, marketcap, price } = action.payload;
-      const updateArray = (arr: (TrendingToken | TokenInfo)[]) =>
-        arr.map((token) => {
-          // Only update items that have an address and match
-          // Works for both TrendingToken and TokenInfo where applicable
-          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-          // @ts-ignore
-          if (token && 'address' in token && token.address === address) {
-            const updated: any = { ...token };
-            if (typeof liquidity === 'number') updated.liquidity = liquidity;
-            if (typeof marketcap === 'number') updated.marketcap = marketcap;
-            if (typeof price === 'number') updated.price = price;
-            return updated;
+    // Enhanced token details merge with priority checking
+    mergeTokenDetailsFromWebSocket: (state, action: PayloadAction<{ 
+      address: string; 
+      updates: Partial<TrendingToken> 
+    }>) => {
+      const { address, updates } = action.payload;
+      const now = Date.now();
+      
+      // Update trending tokens
+      state.trendingTokens = state.trendingTokens.map(token => {
+        if (token.address === address) {
+          // Only update if current data is not more recent WebSocket data
+          const shouldUpdate = !token.lastUpdated || 
+            token.dataSource !== 'websocket' || 
+            (now - token.lastUpdated) > 5000; // 5 seconds threshold
+          
+          if (shouldUpdate) {
+            return {
+              ...token,
+              ...updates,
+              lastUpdated: now,
+              dataSource: 'websocket' as const,
+              dataQuality: 'realtime' as const,
+            };
           }
-          return token;
-        });
-
-      state.trendingTokens = updateArray(state.trendingTokens) as TrendingToken[];
-      state.filteredTokens = updateArray(state.filteredTokens);
+        }
+        return token;
+      });
+      
+      // Update filtered tokens
+      state.filteredTokens = state.filteredTokens.map(token => {
+        if ('address' in token && token.address === address) {
+          const trendingToken = token as TrendingToken;
+          const shouldUpdate = !trendingToken.lastUpdated || 
+            trendingToken.dataSource !== 'websocket' || 
+            (now - trendingToken.lastUpdated) > 5000;
+          
+          if (shouldUpdate) {
+            return {
+              ...trendingToken,
+              ...updates,
+              lastUpdated: now,
+              dataSource: 'websocket' as const,
+              dataQuality: 'realtime' as const,
+            };
+          }
+        }
+        return token;
+      });
+      
     },
     
     clearWebSocketState: (state) => {
@@ -301,26 +469,80 @@ const searchTokensSlice = createSlice({
       state.isUsingWebSocket = false;
       state.connectionRetryCount = 0;
       state.lastWebSocketUpdate = null;
+      state.webSocketHealthy = false;
+      state.fallbackInProgress = false;
+      state.fallbackReason = null;
     },
   },
   extraReducers: (builder) => {
-    // Trending tokens
+    // Enhanced trending tokens fetch handling
     builder
-      .addCase(fetchTrendingTokens.pending, (state) => {
-        state.trendingLoading = true;
-        state.trendingError = null;
-      })
-      .addCase(fetchTrendingTokens.fulfilled, (state, action) => {
-        state.trendingLoading = false;
-        state.trendingTokens = action.payload;
-        // If no search query, show trending tokens
-        if (!state.hasSearched) {
-          state.filteredTokens = action.payload;
+      .addCase(fetchTrendingTokens.pending, (state, action) => {
+        const source = action.meta.arg?.source || 'api';
+        
+        // Only show loading for API requests (WebSocket updates are silent)
+        if (source === 'api') {
+          state.trendingLoading = true;
+          state.trendingError = null;
+          state.lastApiAttempt = Date.now();
         }
       })
-      .addCase(fetchTrendingTokens.rejected, (state, action) => {
+      .addCase(fetchTrendingTokens.fulfilled, (state, action) => {
+        const { tokens, source, timestamp, skipped } = action.payload;
+        
+        if (skipped) {
+          console.log(`⏭️ Skipped ${source} update due to priority`);
+          return;
+        }
+        
+        // Check if we should accept this data
+        if (shouldReplaceData(state.trendingDataSource, source, state.trendingLastUpdate, timestamp)) {
+          state.trendingTokens = tokens;
+          state.trendingDataSource = source;
+          state.trendingLastUpdate = timestamp;
+          state.trendingError = null;
+          
+          // Update cache if this is fresh data
+          if (source !== 'cache') {
+            state.cachedTrendingTokens = tokens;
+            state.cacheLastUpdate = timestamp;
+            state.cacheValid = true;
+          }
+          
+          // Update filtered tokens if no search
+          if (!state.hasSearched) {
+            state.filteredTokens = tokens;
+          }
+          
+          console.log(`✅ Updated trending tokens from ${source}: ${tokens.length} tokens`);
+        } else {
+          console.log(`⏭️ Rejected ${source} update - lower priority than current data`);
+        }
+        
         state.trendingLoading = false;
-        state.trendingError = action.payload as string;
+        state.fallbackInProgress = false;
+      })
+      .addCase(fetchTrendingTokens.rejected, (state, action) => {
+        const error = action.payload as any;
+        const source = error?.source || 'api';
+        
+        state.trendingLoading = false;
+        
+        // Only set error for API failures (WebSocket failures are handled separately)
+        if (source === 'api') {
+          state.trendingError = error?.message || 'Failed to fetch trending tokens';
+          
+          // If API fails and we have valid cache, use it
+          if (state.cacheValid && state.cachedTrendingTokens.length > 0) {
+            console.log('📦 Falling back to cached data after API failure');
+            state.trendingTokens = state.cachedTrendingTokens;
+            state.trendingDataSource = 'cache';
+            state.trendingLastUpdate = state.cacheLastUpdate;
+            state.filteredTokens = state.cachedTrendingTokens;
+          }
+        }
+        
+        state.fallbackInProgress = false;
       })
       
       // API search
@@ -373,14 +595,18 @@ const searchTokensSlice = createSlice({
   },
 });
 
-export const { 
-  setSearchQuery, 
-  clearSearch, 
+export const {
+  setSearchQuery,
+  clearSearch,
   resetSearchState,
   setWebSocketStatus,
   setIsUsingWebSocket,
+  initiateFallback,
+  clearFallback,
+  invalidateCache,
+  updateCache,
   updateTrendingTokensFromWebSocket,
   mergeTokenDetailsFromWebSocket,
-  clearWebSocketState
+  clearWebSocketState,
 } = searchTokensSlice.actions;
 export default searchTokensSlice.reducer; 

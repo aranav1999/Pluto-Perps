@@ -90,13 +90,6 @@ export class TokenDetailsWebSocketService {
    * Transform WebSocket data to our application format
    */
   private transformWebSocketData(address: string, wsToken: WebSocketTokenDetails): WebSocketTokenDetails {
-    // Add debug logging to track data transformation
-    console.log(`🔄 Transforming WebSocket data for token ${address}:`, {
-      symbol: wsToken.symbol,
-      price: wsToken.usdPrice,
-      volume24h: wsToken.stats24h ? wsToken.stats24h.buyVolume + wsToken.stats24h.sellVolume : 0,
-      authorities: wsToken.audit
-    });
     
     // Return the token data as is, since it already matches our new interface
     return wsToken;
@@ -270,7 +263,6 @@ export class TokenDetailsWebSocketService {
       Object.entries(message.data).forEach(([address, tokenData]: [string, any]) => {
         // Only process if this token is in our subscribed list
         if (this.subscribedTokens.has(address)) {
-          console.log(`📊 Processing update for subscribed token: ${address}`);
           
           // Transform WebSocket data
           const transformedToken = this.transformWebSocketData(address, tokenData);
@@ -282,8 +274,6 @@ export class TokenDetailsWebSocketService {
           const dataWithAddress = { address, ...transformedToken };
           this.notifyListeners('token_update', dataWithAddress);
           this.notifyListeners(`token_update_${address}`, dataWithAddress);
-          
-          console.log(`✅ Notified listeners for token ${address}`);
         } else {
           console.log(`⏭️ Skipping unsubscribed token: ${address}`);
         }
