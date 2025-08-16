@@ -436,13 +436,13 @@ const styles = StyleSheet.create({
         marginTop: -36,
         marginLeft: -36,
         backgroundColor: COLORS.drawerBg,
-        borderRadius: 16,
+        borderRadius: 10,
         justifyContent: 'center',
         alignItems: 'center',
     },
     logoImage: {
-        width: 54,
-        height: 54,
+        width: 62,
+        height: 62,
     },
 });
 
