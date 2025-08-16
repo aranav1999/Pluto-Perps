@@ -916,10 +916,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         <BaseDrawer
             visible={visible}
             onClose={onClose}
-            title={token.symbol}
             allowDragToClose={true}
             allowBackdropClose={true}
             height="90%"
+            header={<View />}
             contentStyle={{ paddingHorizontal: 16 }}
         >
             <ScrollView
