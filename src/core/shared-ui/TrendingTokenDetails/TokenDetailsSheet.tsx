@@ -171,7 +171,10 @@ const TokenHeader: React.FC<{
     swapButtonScale: Animated.Value;
     onStarPress: () => void;
     isStarred: boolean;
-}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred }) => {
+    headerCondensed: Animated.Value;
+    displayPrice: number;
+    priceChangeData: { amount: string; percentage: string; isPositive: boolean };
+}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred, headerCondensed, displayPrice, priceChangeData }) => {
     const { t } = useTranslation();
     const imageOpacity = useRef(new Animated.Value(0)).current;
     const hasLoadedRef = useRef(false);
@@ -283,6 +286,22 @@ const TokenHeader: React.FC<{
         }
     };
 
+    // Animated values for condensed state
+    const starOpacity = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0],
+    });
+
+    const priceOpacity = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 1],
+    });
+
+    const priceScale = headerCondensed.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0.8, 1],
+    });
+
     return (
         <View style={styles.header}>
             <View style={styles.tokenImageContainer}>
@@ -341,25 +360,63 @@ const TokenHeader: React.FC<{
                     </TouchableOpacity>
                 </View>
             </View>
-            <TouchableOpacity
-                style={[
-                    styles.starButton,
-                    {
-                        transform: [{ scale: swapButtonScale }],
-                        backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
-                        borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
-                    }
-                ]}
-                onPress={onStarPress}
-                activeOpacity={0.7}
-            >
-                <Text style={[
-                    styles.starIcon, 
-                    { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
-                ]}>
-                    ★
-                </Text>
-            </TouchableOpacity>
+            
+            {/* Right side content - Star button (normal state) and Price (condensed state) */}
+            <View style={styles.starButton}>
+                {/* Star button - visible in normal state */}
+                <Animated.View style={{
+                    opacity: starOpacity,
+                    position: 'absolute',
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'center',
+                }}>
+                    <TouchableOpacity
+                        style={[
+                            styles.starButtonInner,
+                            {
+                                transform: [{ scale: swapButtonScale }],
+                                backgroundColor: isStarred ? COLORS.neonGreenBg : 'rgba(255, 255, 255, 0.05)',
+                                borderColor: isStarred ? COLORS.neonGreen : COLORS.greyMid,
+                            }
+                        ]}
+                        onPress={onStarPress}
+                        activeOpacity={0.7}
+                    >
+                        <Text style={[
+                            styles.starIcon, 
+                            { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
+                        ]}>
+                            ★
+                        </Text>
+                    </TouchableOpacity>
+                </Animated.View>
+
+                {/* Price info - visible in condensed state */}
+                <Animated.View style={{
+                    opacity: priceOpacity,
+                    transform: [{ scale: priceScale }],
+                    position: 'absolute',
+                    right: -10,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'center',
+                    alignItems: 'flex-end',
+                    minWidth: 140,
+                    maxWidth: 180,
+                }}>
+                    <Text style={styles.condensedPrice}>
+                        ${displayPrice?.toFixed(Math.min(5, displayPrice < 1 ? 5 : 2)) || '0.00'}
+                    </Text>
+                    <Text style={[
+                        styles.condensedPriceChange,
+                        { color: priceChangeData.isPositive ? COLORS.brandPrimary : '#FF5252' }
+                    ]} numberOfLines={1} ellipsizeMode="tail">
+                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.amount} ({priceChangeData.percentage})
+                    </Text>
+                </Animated.View>
+            </View>
         </View>
     );
 });
@@ -754,12 +811,36 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Animation values for content transitions (BaseDrawer handles modal animations)
     const chartFadeAnim = useRef(new Animated.Value(0)).current;
     const swapButtonScale = useRef(new Animated.Value(1)).current;
+    
+    // Animation values for scroll-based header condensing
+    const scrollY = useRef(new Animated.Value(0)).current;
+    const headerCondensed = useRef(new Animated.Value(0)).current;
+
+    // Handle scroll-based header condensing animation
+    const handleScroll = Animated.event(
+        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+        { 
+            useNativeDriver: false,
+            listener: (event: any) => {
+                const offsetY = event.nativeEvent.contentOffset.y;
+                const shouldCondense = offsetY > 50; // Start condensing after 50px scroll
+                
+                Animated.timing(headerCondensed, {
+                    toValue: shouldCondense ? 1 : 0,
+                    duration: 60,
+                    useNativeDriver: false,
+                }).start();
+            }
+        }
+    );
 
     // Reset animations when modal closes
     useEffect(() => {
         if (!visible) {
             chartFadeAnim.setValue(0);
             swapButtonScale.setValue(1);
+            scrollY.setValue(0);
+            headerCondensed.setValue(0);
             setIsChartReady(false);
             setShowSimpleSkeleton(true);
         }
@@ -777,6 +858,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     const displayPrice = hoveredPrice !== null
         ? hoveredPrice
         : (realtimeData?.currentPrice || token.price);
+
+    // Prepare price change data for condensed header
+    const priceChangeData = useMemo(() => {
+        const change24h = realtimeData?.priceChange24h ?? token.priceChange24h ?? 0;
+        const changeAmount = Math.abs(displayPrice * (change24h / 100));
+        return {
+            amount: `$${changeAmount.toFixed(Math.min(5, changeAmount < 1 ? 5 : 2))}`,
+            percentage: formatPriceChange(change24h),
+            isPositive: change24h >= 0
+        };
+    }, [displayPrice, realtimeData?.priceChange24h, token.priceChange24h]);
 
     // Format timestamp for display
     const formatTimestamp = (ts: number) => {
@@ -922,24 +1014,57 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
             header={<View />}
             contentStyle={{ paddingHorizontal: 16 }}
         >
-            <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 100 }} // Extra padding for fixed buttons
-                showsVerticalScrollIndicator={false}
-                bounces={true}
-                scrollEnabled={!isGraphInteracting}
-            >
-                {/* Token Header */}
+            {/* Sticky Token Header */}
+            <View style={{
+                position: 'absolute',
+                top: 0,
+                left: 16,
+                right: 16,
+                zIndex: 10,
+                backgroundColor: COLORS.drawerBg,
+                paddingTop: 8,
+                paddingBottom: 8,
+            }}>
                 <TokenHeader
                     token={token}
                     metadata={metadata}
                     swapButtonScale={swapButtonScale}
                     onStarPress={handleStarPress}
                     isStarred={isTokenWatchlisted}
+                    headerCondensed={headerCondensed}
+                    displayPrice={displayPrice}
+                    priceChangeData={priceChangeData}
                 />
+            </View>
 
-                {/* Price Information */}
-                <View style={styles.priceContainer}>
+            <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ 
+                    paddingTop: 80, // Space for sticky header
+                    paddingBottom: 100 // Extra padding for fixed buttons
+                }}
+                showsVerticalScrollIndicator={false}
+                bounces={true}
+                scrollEnabled={!isGraphInteracting}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+            >
+                {/* Price Information - Hidden when header is condensed */}
+                <Animated.View style={[
+                    styles.priceContainer,
+                    {
+                        opacity: headerCondensed.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [1, 0],
+                        }),
+                        transform: [{
+                            translateY: headerCondensed.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0, -20],
+                            })
+                        }]
+                    }
+                ]}>
                     <AnimatedPrice
                         value={displayPrice}
                         style={styles.price}
@@ -960,7 +1085,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             </Text>
                         </View>
                     )}
-                </View>
+                </Animated.View>
 
                 {/* Chart Section */}
                 <View style={styles.chartSection}>

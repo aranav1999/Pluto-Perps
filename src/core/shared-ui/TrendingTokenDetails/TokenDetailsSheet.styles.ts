@@ -738,4 +738,31 @@ export const styles = StyleSheet.create({
         fontWeight: '600',
         letterSpacing: 0.2,
     },
+    // Condensed header styles
+    starButtonInner: {
+        width: 42,
+        height: 42,
+        borderRadius: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 0.2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    condensedPrice: {
+        fontSize: TYPOGRAPHY.size.lg,
+        fontWeight: '700',
+        color: COLORS.white,
+        textAlign: 'right',
+        letterSpacing: -0.2,
+    },
+    condensedPriceChange: {
+        fontSize: TYPOGRAPHY.size.md,
+        fontWeight: '600',
+        textAlign: 'right',
+        letterSpacing: 0.1,
+    },
 }); 
