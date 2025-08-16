@@ -556,7 +556,7 @@ export const styles = StyleSheet.create({
         bottom: 0,
         left: 0,
         right: 0,
-        backgroundColor: COLORS.backgroundHomeScreen,
+        backgroundColor: COLORS.drawerBg,
         borderTopWidth: 1,
         borderTopColor: 'rgba(255, 255, 255, 0.05)',
         borderTopLeftRadius: 16,

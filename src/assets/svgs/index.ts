@@ -93,6 +93,8 @@ import HoldersIcon from './Holders.svg';
 import CirculatingSupplyIcon from './circulationg_supply.svg';
 import Star from './star.svg';
 import StarFilled from './star-filled.svg';
+import EstFees from './est_fees.svg';
+import MinOrder from './min_order.svg';
 
 export default {
   Google,
@@ -189,4 +191,6 @@ export default {
   CirculatingSupplyIcon,
   Star,
   StarFilled,
+  EstFees,
+  MinOrder,
 };
