@@ -118,16 +118,16 @@ const CustomTabBar = ({ state, navigation }: any) => {
     setIsCollapsing(false);
 
     Animated.parallel([
-      Animated.timing(mainDockWidth, {
+      Animated.spring(mainDockWidth, {
         toValue: searchDockInitialWidth,
-        duration: 200,
-        easing: Easing.out(Easing.ease),
+        tension: 180,
+        friction: 12,
         useNativeDriver: false,
       }),
-      Animated.timing(searchDockWidth, {
+      Animated.spring(searchDockWidth, {
         toValue: mainDockInitialWidth,
-        duration: 200,
-        easing: Easing.out(Easing.ease),
+        tension: 180,
+        friction: 12,
         useNativeDriver: false,
       }),
       Animated.timing(searchInputOpacity, {
@@ -181,18 +181,18 @@ const CustomTabBar = ({ state, navigation }: any) => {
       useNativeDriver: false,
     }).start();
 
-    // Animate the dock widths
+    // Animate the dock widths with bounce effect
     Animated.parallel([
-      Animated.timing(mainDockWidth, {
+      Animated.spring(mainDockWidth, {
         toValue: mainDockInitialWidth,
-        duration: 200,
-        easing: Easing.out(Easing.ease),
+        tension: 180,
+        friction: 12,
         useNativeDriver: false,
       }),
-      Animated.timing(searchDockWidth, {
+      Animated.spring(searchDockWidth, {
         toValue: searchDockInitialWidth,
-        duration: 200,
-        easing: Easing.out(Easing.ease),
+        tension: 180,
+        friction: 12,
         useNativeDriver: false,
       }),
     ]).start(() => {
