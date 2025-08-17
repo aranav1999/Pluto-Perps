@@ -584,17 +584,27 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         hideToast();
         safeSetTimeout(() => {
           if (isMountedRef.current) {
-            console.log('🏠 Closing modal immediately and navigating home');
+            console.log('🏠 Closing modal immediately');
             handleClose();
-            // Navigate back to wallet screen after successful withdrawal
-            navigation.dispatch(
-              CommonActions.navigate({
-                name: 'MainTabs',
-                params: {
-                  screen: 'Home',
-                },
-              })
-            );
+            // Only navigate if we're not already on Home screen
+            const currentState = navigation.getState();
+            const currentRoute = currentState?.routes?.[currentState?.index || 0];
+            const isOnHomeScreen = currentRoute?.name === 'MainTabs' && 
+              (currentRoute?.params as any)?.screen === 'Home';
+            
+            if (!isOnHomeScreen) {
+              console.log('🏠 Navigating back to Home screen after successful withdrawal');
+              navigation.dispatch(
+                CommonActions.navigate({
+                  name: 'MainTabs',
+                  params: {
+                    screen: 'Home',
+                  },
+                })
+              );
+            } else {
+              console.log('🏠 Already on Home screen, no navigation needed');
+            }
           }
         }, 200);
 

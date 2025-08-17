@@ -35,6 +35,7 @@ import { useDispatch } from 'react-redux';
 import { clearNotification, enableTransactionNotifications, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { FontAwesome } from '@expo/vector-icons';
+import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 
 
 interface DepositModalProps {
@@ -48,7 +49,6 @@ interface DepositModalProps {
   selectedToken: TokenInfo;
   onSelectToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
-  walletBalances: Record<string, { balance: string; usdValue: number }>;
   tokenImages: Record<string, any>;
   tokenPrices: Record<string, number>;
 }
@@ -65,6 +65,7 @@ const TokenIcon = ({
   style?: any;
   tokenImages: Record<string, any>;
 }) => {
+  const [imageError, setImageError] = useState(false);
   const imageSource = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
@@ -73,7 +74,7 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageSource) {
+  if (imageSource && !imageError) {
     // Determine if it's a local image (object) or remote URL (string)
     const source = typeof imageSource === 'string'
       ? { uri: imageSource }
@@ -85,6 +86,10 @@ const TokenIcon = ({
           source={source}
           style={{ width: 40, height: 40 }}
           resizeMode="cover"
+          onError={() => {
+            console.warn(`Failed to load image for token ${tokenName}:`, imageSource);
+            setImageError(true);
+          }}
         />
       </View>
     );
@@ -116,13 +121,42 @@ const DepositModal: React.FC<DepositModalProps> = ({
   clearDepositState,
   selectedToken,
   onOpenTokenSelection,
-  walletBalances,
   tokenImages,
   tokenPrices,
 }) => {
   const dispatch = useDispatch();
   const { showToast: showGlobalToast } = useToast();
   const [depositAmount, setDepositAmount] = useState('');
+
+  // ✅ NEW: Get balance data from Redux portfolio state (same as Holdings component)
+  const portfolioState = useAppSelector(state => state.portfolio);
+  const { birdeyeData, solBalance: portfolioSolBalance, solPrice } = portfolioState;
+
+  // ✅ NEW: Helper function to get token balance from Redux state (replaces walletBalances prop)
+  const getTokenBalance = useCallback((tokenSymbol: string): { balance: string; usdValue: number } => {
+    if (tokenSymbol === 'SOL' || tokenSymbol === 'Solana') {
+      return {
+        balance: portfolioSolBalance?.toString() || '0',
+        usdValue: (portfolioSolBalance || 0) * (solPrice || 0)
+      };
+    }
+
+    // Find token in birdeyeData.tokens array
+    const token = birdeyeData.tokens?.find((t: BirdeyeToken) => 
+      t.symbol === tokenSymbol || 
+      (tokenSymbol === 'USDC' && t.symbol === 'USDC') ||
+      (tokenSymbol === 'SEND' && t.symbol === 'SEND')
+    );
+
+    if (token) {
+      return {
+        balance: token.balance || '0',
+        usdValue: token.balanceInUSD || 0
+      };
+    }
+
+    return { balance: '0', usdValue: 0 };
+  }, [portfolioSolBalance, solPrice, birdeyeData.tokens]);
 
   // ✅ NEW: Track precise BN amount for USDC and other tokens
   const [depositAmountBN, setDepositAmountBN] = useState<BN>(new BN(0));
@@ -166,17 +200,18 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // Reset mounted ref when modal opens
       isMountedRef.current = true;
 
-      // ✅ NEW: Debug wallet balances when modal opens
-      const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-      const parsedBalance = parseFloat(balanceStr);
-      console.log('🔍 DepositModal opened - Debug walletBalances:', {
-        allBalances: walletBalances,
+      // ✅ NEW: Debug token balances when modal opens using Redux state
+      const tokenBalance = getTokenBalance(selectedToken.symbol);
+      const parsedBalance = parseFloat(tokenBalance.balance);
+      console.log('🔍 DepositModal opened - Debug Redux portfolio balances:', {
         selectedToken: selectedToken.symbol,
-        selectedTokenBalance: walletBalances[selectedToken.symbol],
+        tokenBalance: tokenBalance,
+        portfolioSolBalance,
+        birdeyeTokensCount: birdeyeData.tokens?.length || 0,
         currentBalance: parsedBalance
       });
     }
-  }, [visible, walletBalances, selectedToken]);
+  }, [visible, selectedToken, getTokenBalance, portfolioSolBalance, birdeyeData.tokens]);
 
   // Safe setTimeout that checks if component is mounted
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -330,7 +365,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     console.log('🔍 MAX button debug:', {
       token: selectedToken.symbol,
-      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      tokenBalance: getTokenBalance(selectedToken.symbol),
       parsedBalance: balance,
       hasPositiveBalance: balance > 0
     });
@@ -427,7 +462,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     console.log('🔍 Percentage button debug:', {
       percentage,
       token: selectedToken.symbol,
-      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      tokenBalance: getTokenBalance(selectedToken.symbol),
       parsedBalance: balance,
       isUSDC
     });
@@ -604,24 +639,24 @@ const DepositModal: React.FC<DepositModalProps> = ({
     return 15;
   };
 
-  // ✅ NEW: Check if user has sufficient balance using precise BN comparison
+  // ✅ UPDATED: Check if user has sufficient balance using precise BN comparison with Redux state
   const hasSufficientBalance = () => {
     if (depositAmountBN.isZero()) return true;
 
-    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-    const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(balanceStr, selectedToken.decimals);
+    const tokenBalance = getTokenBalance(selectedToken.symbol);
+    const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(tokenBalance.balance, selectedToken.decimals);
 
     return depositAmountBN.lte(balanceBN);
   };
 
-  // Get the current wallet balance for selected token
+  // ✅ UPDATED: Get the current wallet balance for selected token from Redux state
   const getCurrentBalance = () => {
-    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-    const parsedBalance = parseFloat(balanceStr);
+    const tokenBalance = getTokenBalance(selectedToken.symbol);
+    const parsedBalance = parseFloat(tokenBalance.balance);
 
     console.log('🔍 getCurrentBalance debug:', {
       token: selectedToken.symbol,
-      rawBalanceStr: balanceStr,
+      tokenBalance: tokenBalance,
       parsedBalance: parsedBalance,
       isNaN: isNaN(parsedBalance)
     });
@@ -726,17 +761,27 @@ const DepositModal: React.FC<DepositModalProps> = ({
         hideToast();
         safeSetTimeout(() => {
           if (isMountedRef.current) {
-            console.log('🏠 Closing modal immediately and navigating home');
+            console.log('🏠 Closing modal immediately');
             handleClose();
-            // Navigate back to wallet screen after successful deposit
-            navigation.dispatch(
-              CommonActions.navigate({
-                name: 'MainTabs',
-                params: {
-                  screen: 'Home',
-                },
-              })
-            );
+            // Only navigate if we're not already on Home screen
+            const currentState = navigation.getState();
+            const currentRoute = currentState?.routes?.[currentState?.index || 0];
+            const isOnHomeScreen = currentRoute?.name === 'MainTabs' && 
+              (currentRoute?.params as any)?.screen === 'Home';
+            
+            if (!isOnHomeScreen) {
+              console.log('🏠 Navigating back to Home screen after successful deposit');
+              navigation.dispatch(
+                CommonActions.navigate({
+                  name: 'MainTabs',
+                  params: {
+                    screen: 'Home',
+                  },
+                })
+              );
+            } else {
+              console.log('🏠 Already on Home screen, no navigation needed');
+            }
           }
         }, 200);
 
@@ -850,7 +895,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Balance: {walletBalances[selectedToken.symbol]?.balance || '0.00 ' + selectedToken.symbol}
+              Balance: {getTokenBalance(selectedToken.symbol).balance || '0.00'} {selectedToken.symbol}
             </Text>
 
             {/* Token Selector */}

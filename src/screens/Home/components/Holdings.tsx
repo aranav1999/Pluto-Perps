@@ -1279,7 +1279,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
           onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
           style={[
-            driftAvailableCollateral === 0 && { marginTop: 8 }
+            driftAvailableCollateral === 0 && { marginTop: 8, width: '100%'}
           ]}
           hapticFeedback={true}
         />

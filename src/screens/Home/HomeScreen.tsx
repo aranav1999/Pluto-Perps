@@ -5,8 +5,10 @@ import { useNavigation, CommonActions, useFocusEffect, useRoute, RouteProp } fro
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
+import BN from 'bn.js';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { store } from '@/shared/state/store';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
@@ -25,17 +27,47 @@ import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
 import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
+import DepositModal from '@/screens/perps/components/DepositModal';
+import WithdrawModal from '@/screens/perps/components/WithdrawModal';
+import TokenSelectionModal from '@/screens/perps/components/TokenSelectionModal';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import CustomToast from '@/shared/components/CustomToast';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
+import { usePerpsBalances } from '@/screens/perps/hooks/usePerpsBalances';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
+import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// Deposit tokens for modal
+const DEPOSIT_TOKENS: TokenInfo[] = [
+  {
+    symbol: 'SOL',
+    name: 'Solana',
+    address: 'So11111111111111111111111111111111111111112',
+    decimals: 9,
+    logoURI: '',
+  },
+  {
+    symbol: 'USDC',
+    name: 'USDC',
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    logoURI: '',
+  },
+  {
+    symbol: 'SEND',
+    name: 'Send',
+    address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
+    decimals: 6,
+    logoURI: '',
+  },
+];
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 type HomeScreenRouteProp = RouteProp<RootStackParamList, 'HomeScreen'>;
@@ -94,6 +126,10 @@ export default function HomeScreen() {
 
   // State for cash details drawer
   const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
+
+  // State for deposit and withdraw modals from BalanceSection
+  const [isDepositModalVisible, setIsDepositModalVisible] = useState(false);
+  const [isWithdrawModalVisible, setIsWithdrawModalVisible] = useState(false);
 
   // Account creation state (removed - now handled in Holdings component)
 
@@ -203,6 +239,36 @@ export default function HomeScreen() {
     positionCount,
     realPositionCount
   } = usePerpsPositions();
+
+  // Perps balances hook for deposit/withdraw modals
+  const {
+    perpBalance: perpBalanceFromHook,
+    perpBalanceRaw,
+    isProcessingDeposit,
+    isProcessingWithdraw,
+    handleDeposit: handleDriftDepositFromHook,
+    handleWithdraw: handleWithdrawFromHook,
+    actualSolBalance,
+    actualUsdcBalance,
+    actualSendBalance,
+    solPrice: solPriceFromHook,
+    usdcPrice,
+    sendPrice,
+    depositStateDescription,
+    clearDepositState,
+    withdrawStateDescription,
+    clearWithdrawState
+  } = usePerpsBalances();
+
+  // State for token selection in deposit modal
+  const [selectedDepositToken, setSelectedDepositToken] = useState<TokenInfo>({
+    symbol: 'USDC',
+    name: 'USDC',
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    logoURI: '',
+  });
+  const [isTokenSelectionModalVisible, setIsTokenSelectionModalVisible] = useState(false);
 
   // ✅ Monitor position changes to clear closing status when position is truly closed
   useEffect(() => {
@@ -655,49 +721,15 @@ export default function HomeScreen() {
   };
 
   const handleDriftDeposit = () => {
-    // Navigate to MainTabs and then to Perps tab with openDeposit parameter
-    console.log('Navigating to Perps tab with deposit modal...');
-
-    try {
-      // Navigate to MainTabs with Perps as the target screen and openDeposit parameter
-      navigation.dispatch(
-        CommonActions.navigate({
-          name: 'MainTabs',
-          params: {
-            screen: 'Perps',
-            params: {
-              openDeposit: true,
-            },
-          },
-        })
-      );
-    } catch (error) {
-      console.error('Navigation error:', error);
-      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the deposit screen');
-    }
+    // Open deposit modal directly on HomeScreen instead of navigating
+    console.log('Opening deposit modal on HomeScreen...');
+    setIsDepositModalVisible(true);
   };
 
   const handleTransferToSpot = () => {
-    // Navigate to MainTabs and then to Perps tab with openWithdraw parameter
-    console.log('Navigating to Perps tab with withdraw modal...');
-
-    try {
-      // Navigate to MainTabs with Perps as the target screen and openWithdraw parameter
-      navigation.dispatch(
-        CommonActions.navigate({
-          name: 'MainTabs',
-          params: {
-            screen: 'Perps',
-            params: {
-              openWithdraw: true,
-            },
-          },
-        })
-      );
-    } catch (error) {
-      console.error('Navigation error:', error);
-      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the withdraw screen');
-    }
+    // Open withdraw modal directly on HomeScreen instead of navigating
+    console.log('Opening withdraw modal on HomeScreen...');
+    setIsWithdrawModalVisible(true);
   };
 
   // Account creation handlers (removed - now handled in Holdings component)
@@ -923,6 +955,21 @@ export default function HomeScreen() {
     prevDriftServiceReadyHome.current = driftServiceReady;
     prevIsDriftInitializingHome.current = isDriftInitializing;
   }, [driftServiceReady, isDriftInitializing, walletAddress, activeHoldingsTab, hasDriftUserAccountFromService, dispatch]);
+
+  // Modal close handlers
+  const handleCloseDepositModal = () => {
+    setIsDepositModalVisible(false);
+    if (clearDepositState) {
+      clearDepositState();
+    }
+  };
+
+  const handleCloseWithdrawModal = () => {
+    setIsWithdrawModalVisible(false);
+    if (clearWithdrawState) {
+      clearWithdrawState();
+    }
+  };
 
   // Cleanup effect to clear polling timeout when component unmounts
   useEffect(() => {
@@ -1160,6 +1207,136 @@ export default function HomeScreen() {
         formatUsd={formatUsd}
         getProfitColor={getProfitColor}
         getProfitPrefix={getProfitPrefix}
+      />
+
+      {/* Deposit Modal */}
+      <DepositModal
+        visible={isDepositModalVisible}
+        onClose={handleCloseDepositModal}
+        hasUserAccount={hasPerpUserAccount}
+        onDeposit={async (amount: string | BN, token: TokenInfo) => {
+          console.log('🎯 HomeScreen onDeposit called with:', {
+            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount,
+            token: token.symbol,
+          });
+
+          // Handle both BN and string amounts
+          let numericAmount: number;
+
+          if (BN.isBN(amount)) {
+            // For USDC: Convert BN lamports to decimal amount
+            const { lamportsToUsdc } = require('@/shared/utils/precisionMath');
+            numericAmount = parseFloat(lamportsToUsdc(amount));
+            console.log('✅ BN amount converted to decimal:', {
+              lamports: amount.toString(),
+              decimal: numericAmount,
+              token: token.symbol,
+            });
+          } else {
+            // For other tokens: Parse string amount
+            numericAmount = parseFloat(amount);
+            if (isNaN(numericAmount)) {
+              console.error('❌ Invalid string amount entered:', amount);
+              throw new Error('Invalid amount entered.');
+            }
+            console.log('✅ String amount validated:', numericAmount);
+          }
+
+          console.log('🔄 Calling handleDriftDepositFromHook...');
+
+          try {
+            const result = await handleDriftDepositFromHook(numericAmount, token);
+            console.log('📤 handleDriftDepositFromHook completed with result:', result);
+            return result;
+          } catch (error) {
+            console.error('❌ HomeScreen onDeposit caught error:', error);
+            throw error;
+          }
+        }}
+        isProcessingDeposit={isProcessingDeposit}
+        depositStateDescription={depositStateDescription}
+        clearDepositState={clearDepositState}
+        selectedToken={selectedDepositToken}
+        onSelectToken={setSelectedDepositToken}
+        onOpenTokenSelection={() => setIsTokenSelectionModalVisible(true)}
+        tokenImages={TOKEN_IMAGES}
+        tokenPrices={{
+          SOL: solPriceFromHook || solPrice,
+          USDC: usdcPrice,
+          SEND: sendPrice,
+        }}
+      />
+
+      {/* Token Selection Modal for Deposit */}
+      <TokenSelectionModal
+        visible={isTokenSelectionModalVisible}
+        onClose={() => setIsTokenSelectionModalVisible(false)}
+        onSelectToken={(token: TokenInfo) => {
+          setSelectedDepositToken(token);
+          setIsTokenSelectionModalVisible(false);
+        }}
+        walletBalances={{
+          SOL: {
+            balance: actualSolBalance.toString(),
+            usdValue: actualSolBalance * (solPriceFromHook || solPrice),
+          },
+          USDC: {
+            balance: actualUsdcBalance,
+            usdValue: parseFloat(actualUsdcBalance) || 0,
+          },
+          SEND: {
+            balance: actualSendBalance,
+            usdValue: parseFloat(actualSendBalance) * sendPrice,
+          },
+        }}
+        tokenImages={TOKEN_IMAGES}
+        title="Choose Preferred Token"
+        isWithdraw={false}
+        tokenOptions={DEPOSIT_TOKENS}
+      />
+
+      {/* Withdraw Modal */}
+      <WithdrawModal
+        visible={isWithdrawModalVisible}
+        onClose={handleCloseWithdrawModal}
+        onWithdraw={async (amountLamports: BN) => {
+          console.log(
+            '🎯 HomeScreen onWithdraw called with precise lamports amount:',
+            amountLamports.toString(),
+          );
+
+          const { lamportsToUsdc } = require('@/shared/utils/precisionMath');
+          const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
+          console.log('📊 Equivalent USDC amount:', decimalAmount);
+
+          if (amountLamports.isZero()) {
+            console.error('❌ Invalid amount: zero lamports');
+            throw new Error('Invalid amount entered.');
+          }
+
+          console.log('🔄 Calling handleWithdrawFromHook for USDC...');
+
+          try {
+            const usdcToken: TokenInfo = {
+              address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+              symbol: 'USDC',
+              name: 'USDC',
+              decimals: 6,
+              logoURI: '',
+            };
+            const result = await handleWithdrawFromHook(amountLamports, usdcToken);
+            console.log('📤 handleWithdrawFromHook completed with result:', result);
+            return result;
+          } catch (error) {
+            console.error('❌ HomeScreen onWithdraw caught error:', error);
+            throw error;
+          }
+        }}
+        isProcessingWithdraw={isProcessingWithdraw}
+        balance={perpBalanceFromHook || stablePerpBalance}
+        balanceRaw={perpBalanceRaw}
+        withdrawStateDescription={withdrawStateDescription}
+        clearWithdrawState={clearWithdrawState}
       />
 
       {/* Custom Toast */}

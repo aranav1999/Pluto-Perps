@@ -36,9 +36,7 @@ import { store } from '@/shared/state/store';
 import PerpsHeader, { AnimatedHeaderBlur } from './components/PerpsHeader';
 import PriceInfoCard from './components/PriceInfoModal';
 import MarketSelectModal from './components/MarketSelectModal';
-import DepositModal from './components/DepositModal';
-import WithdrawModal from './components/WithdrawModal';
-import TokenSelectionModal from './components/TokenSelectionModal';
+// Removed: DepositModal, WithdrawModal, TokenSelectionModal - now handled on HomeScreen
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
@@ -53,7 +51,7 @@ import { usePerpsOrders } from './hooks/usePerpsOrders';
 import { usePerpsPositions } from './hooks/usePerpsPositions';
 import { usePerpsModals } from './hooks/usePerpsModals';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+// Removed: TokenInfo import - no longer needed for deposit/withdraw functionality
 
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
@@ -64,29 +62,7 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 // Import max leverage caching service
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 
-const DEPOSIT_TOKENS: TokenInfo[] = [
-  {
-    symbol: 'SOL',
-    name: 'Solana',
-    address: 'So11111111111111111111111111111111111111112',
-    decimals: 9,
-    logoURI: '',
-  },
-  {
-    symbol: 'USDC',
-    name: 'USDC',
-    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-    decimals: 6,
-    logoURI: '',
-  },
-  {
-    symbol: 'SEND',
-    name: 'Send',
-    address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
-    decimals: 6,
-    logoURI: '',
-  },
-];
+// Removed: DEPOSIT_TOKENS - deposit functionality moved to HomeScreen
 
 // Token image mapping - same as used in other components
 const getTokenImageUrl = (tokenSymbol: string): string => {
@@ -183,34 +159,22 @@ const PerpsScreen = () => {
     perpBalanceRaw: balanceRaw, // ✅ NEW: Get raw BN balance
     perpBalanceLoading: isLoadingBalance,
     hasPerpUserAccount: hasUserAccount,
-    isProcessingDeposit,
-    isProcessingWithdraw,
-    walletBalances,
-    freeCollateral,
-    handleDeposit: handleDriftDeposit,
-    handleWithdraw,
-    actualSolBalance,
-    actualUsdcBalance,
-    actualSendBalance,
-    solPrice,
-    usdcPrice,
-    sendPrice,
-    // ✅ NEW: Enhanced deposit flow state
-    depositStateDescription,
-    clearDepositState,
-    // ✅ NEW: Enhanced withdrawal flow state
-    withdrawStateDescription,
-    clearWithdrawState
+    // Removed: isProcessingDeposit, isProcessingWithdraw - handled on HomeScreen
+    // Removed: walletBalances, handleDeposit, handleWithdraw - handled on HomeScreen
+    // Removed: actualSolBalance, actualUsdcBalance, actualSendBalance - handled on HomeScreen
+    // Removed: solPrice, usdcPrice, sendPrice - handled on HomeScreen
+    // Removed: depositStateDescription, clearDepositState - handled on HomeScreen
+    // Removed: withdrawStateDescription, clearWithdrawState - handled on HomeScreen
+    freeCollateral
   } = usePerpsBalances();
   const {
     isMarketModalVisible, setMarketModalVisible,
-    isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
-    isTokenSelectionModalVisible, setTokenSelectionModalVisible,
+    // Removed: deposit/withdraw modal states - now handled on HomeScreen
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
-    depositAmount, withdrawAmount, selectedToken, setSelectedToken,
+    // Removed: deposit/withdraw amounts and token selection - now handled on HomeScreen
     searchQuery, chartTimeframe, currentPrice, currentPriceChange,
     handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady,
-    handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
+    handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
 
   const {
@@ -665,20 +629,7 @@ const PerpsScreen = () => {
     handleOpenLeverageDrawer(false);
   };
 
-  const handleDeposit = () => {
-    console.log('💳 handleDeposit called - opening deposit modal');
-
-    // ✅ ANALYTICS: Track feature usage (re-render safe - only fires on button press)
-    analytics.trackPerpsScreenInteraction({
-      action: 'feature_opened',
-      feature: 'deposit_modal',
-      trigger: 'user_initiated',
-      user_has_positions: positions.length > 0,
-      portfolio_value: balance,
-    });
-
-    setDepositModalVisible(true);
-  };
+  // Removed: handleDeposit function - deposit functionality moved to HomeScreen
 
   // ✅ FIXED: Throttled price updates to prevent excessive position refreshes
   const lastPriceUpdateRef = useRef<number>(0);
@@ -1205,169 +1156,11 @@ const PerpsScreen = () => {
         onSelectMarket={market => handleSelectMarket(market, resetPriceState)}
       />
 
-      <DepositModal
-        visible={isDepositModalVisible}
-        onClose={handleCloseDepositModal}
-        hasUserAccount={hasUserAccount}
-        onDeposit={async (amount: string | BN, token: TokenInfo) => {
-          console.log('🎯 PerpsScreen onDeposit called with:', {
-            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount,
-            token: token.symbol,
-          });
+      {/* Removed: DepositModal - deposit functionality moved to HomeScreen */}
 
-          // ✅ NEW: Handle both BN and string amounts
-          let numericAmount: number;
+      {/* Removed: TokenSelectionModal - token selection functionality moved to HomeScreen */}
 
-          if (BN.isBN(amount)) {
-            // For USDC: Convert BN lamports to decimal amount for handleDriftDeposit
-            numericAmount = parseFloat(lamportsToUsdc(amount));
-            console.log('✅ BN amount converted to decimal:', {
-              lamports: amount.toString(),
-              decimal: numericAmount,
-              token: token.symbol,
-            });
-          } else {
-            // For other tokens: Parse string amount
-            numericAmount = parseFloat(amount);
-            if (isNaN(numericAmount)) {
-              console.error('❌ Invalid string amount entered:', amount);
-              throw new Error('Invalid amount entered.');
-            }
-            console.log('✅ String amount validated:', numericAmount);
-          }
-
-          console.log('🔄 Calling handleDriftDeposit...');
-
-          try {
-            // Let the error bubble up to DepositModal for proper error parsing
-            const result = await handleDriftDeposit(numericAmount, token);
-            console.log('📤 handleDriftDeposit completed with result:', result);
-            console.log('🎉 PerpsScreen onDeposit returning:', result);
-            return result; // Return the actual result, not always true
-          } catch (error) {
-            console.error('❌ PerpsScreen onDeposit caught error:', error);
-            console.log('🔍 Error details in PerpsScreen:', {
-              errorType: typeof error,
-              errorConstructor: error?.constructor?.name,
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-            // Re-throw to let DepositModal handle it
-            throw error;
-          }
-        }}
-        isProcessingDeposit={isProcessingDeposit}
-        depositStateDescription={depositStateDescription}
-        clearDepositState={clearDepositState}
-        selectedToken={selectedToken}
-        onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
-        onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
-        walletBalances={{
-          SOL: {
-            balance: actualSolBalance.toString(),
-            usdValue: actualSolBalance * 163,
-          },
-          USDC: {
-            balance: actualUsdcBalance,
-            usdValue: parseFloat(actualUsdcBalance) || 0,
-          },
-          SEND: {
-            balance: actualSendBalance,
-            usdValue: parseFloat(actualSendBalance) * sendPrice,
-          },
-        }}
-        tokenImages={tokenImages}
-        tokenPrices={{
-          SOL: solPrice,
-          USDC: usdcPrice,
-          SEND: sendPrice,
-        }}
-      />
-
-      <TokenSelectionModal
-        visible={isTokenSelectionModalVisible}
-        onClose={() => setTokenSelectionModalVisible(false)}
-        onSelectToken={(token: TokenInfo) => {
-          setSelectedToken(token);
-          setTokenSelectionModalVisible(false);
-        }}
-        walletBalances={{
-          SOL: {
-            balance: walletBalances.sol.toString(),
-            usdValue: walletBalances.sol * 163,
-          },
-          USDC: {
-            balance: walletBalances.usdc.toString(),
-            usdValue: walletBalances.usdc,
-          },
-          SEND: {
-            balance: actualSendBalance,
-            usdValue: parseFloat(actualSendBalance) * sendPrice,
-          },
-        }}
-        tokenImages={tokenImages}
-        title="Choose Preferred Token"
-        isWithdraw={false}
-        tokenOptions={DEPOSIT_TOKENS}
-      />
-
-      <WithdrawModal
-        visible={isWithdrawModalVisible}
-        onClose={handleCloseWithdrawModal}
-        onWithdraw={async (amountLamports: BN) => {
-          console.log(
-            '🎯 PerpsScreen onWithdraw called with precise lamports amount:',
-            amountLamports.toString(),
-          );
-
-          // Convert to decimal for display and logging
-          const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
-          console.log('📊 Equivalent USDC amount:', decimalAmount);
-
-          if (amountLamports.isZero()) {
-            console.error('❌ Invalid amount: zero lamports');
-            throw new Error('Invalid amount entered.');
-          }
-
-          console.log('✅ Amount validation passed:', {
-            lamports: amountLamports.toString(),
-            usdcDecimal: decimalAmount,
-          });
-          console.log('🔄 Calling handleWithdraw for USDC...');
-
-          try {
-            // Always pass USDC token for withdrawal
-            const usdcToken: TokenInfo = {
-              address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-              symbol: 'USDC',
-              name: 'USDC',
-              decimals: 6,
-              logoURI: '',
-            };
-            // ✅ NEW: Pass precise BN amount to handleWithdraw
-            const result = await handleWithdraw(amountLamports, usdcToken);
-            console.log('📤 handleWithdraw completed with result:', result);
-            console.log('🎉 PerpsScreen USDC withdrawal returning:', result);
-            return result;
-          } catch (error) {
-            console.error('❌ PerpsScreen onWithdraw caught error:', error);
-            console.log('🔍 Error details in PerpsScreen:', {
-              errorType: typeof error,
-              errorConstructor: error?.constructor?.name,
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-            // Re-throw to let WithdrawModal handle it
-            throw error;
-          }
-        }}
-        isProcessingWithdraw={isProcessingWithdraw}
-        balance={balance}
-        balanceRaw={balanceRaw} // ✅ NEW: Pass raw BN balance for precise calculations
-        // ✅ NEW: Enhanced withdrawal flow state
-        withdrawStateDescription={withdrawStateDescription}
-        clearWithdrawState={clearWithdrawState}
-      />
+      {/* Removed: WithdrawModal - withdraw functionality moved to HomeScreen */}
 
       <OrderConfirmationModal
         visible={isOrderConfirmationVisible}

@@ -594,7 +594,6 @@ export default function SwapScreen() {
             visible={showPortfolioTokenModal}
             onClose={() => setShowPortfolioTokenModal(false)}
             onTokenSelected={handleTokenSelectionWrapper}
-            portfolioTokens={portfolio.tokens}
             disabledToken={
               selectingWhichSide === 'output' ? inputToken : outputToken
             }

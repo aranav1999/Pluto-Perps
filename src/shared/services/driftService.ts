@@ -23,6 +23,7 @@ import {
   MarginCategory,
   OrderParamsBitFlag,
   QUOTE_SPOT_MARKET_INDEX,
+  ReferrerInfo,
 } from '@drift-labs/sdk';
 import {
   getAssociatedTokenAddress,
@@ -60,6 +61,12 @@ import {
 const SWIFT_API_URL = 'https://swift.drift.trade/orders';
 const DATA_API_URL = 'https://data.api.drift.trade';
 const AUCTION_PARAMS_API_URL = 'https://dlob.drift.trade/auctionParams';
+
+// ✅ PLUTO REFERRAL INFO - Always applied for new accounts
+const PLUTO_REFERRAL_INFO: ReferrerInfo = {
+  referrer: new PublicKey('C37g2vuJ9wdtTQZWDdWNpCtdp9VBZBrbiUEXgFdNsi4f'),
+  referrerStats: new PublicKey('D8BvhQ5Spqkb447FoKaj8XCcNXq4uPzAJ6gqccFaTng1'),
+};
 
 interface DriftWallet extends IWallet {
   signMessage(message: Uint8Array): Promise<string>;
@@ -305,7 +312,7 @@ export class DriftService {
         return;
       }
 
-      const isHighLevMode = user.isHighLeverageMode();
+      const isHighLevMode = user.isHighLeverageMode('Initial');
       
       if (!isHighLevMode) {
         console.log('🚀 Enabling high leverage mode for user account...');
@@ -1285,8 +1292,12 @@ export class DriftService {
       console.log(`✅ Switched to subAccountId ${nextSubAccountId} for account creation`);
     }
 
-    // Get the instructions for initializing user account with the correct subAccountId
-    const [instructions] = await this.driftClient.getInitializeUserAccountIxs(nextSubAccountId);
+    // Get the instructions for initializing user account with the correct subAccountId and referral info
+    const [instructions] = await this.driftClient.getInitializeUserAccountIxs(
+      nextSubAccountId,
+      undefined, // name - let drift auto-generate
+      PLUTO_REFERRAL_INFO // Always apply Pluto referral
+    );
 
     // Use TransactionService to sign and send
     const userAccountTxSig = await this.signAndSendTransaction(instructions);

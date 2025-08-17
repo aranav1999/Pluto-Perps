@@ -1009,8 +1009,13 @@ export class JupiterService {
       
       const amountStr = Math.floor(numAmount).toString();
       
-      // ✅ ULTRA-FAST: Build URL with pre-validated referral
+      // ✅ ULTRA-FAST: Build URL with pre-validated referral and enhanced slippage
       let orderUrl = `${ENDPOINTS.jupiter.ultra.order}?inputMint=${options.inputMint}&outputMint=${options.outputMint}&amount=${amountStr}`;
+      
+      // ✅ ENHANCED: Add slippage tolerance for better swap success rates
+      const slippageBps = JUPITER_CONFIG.depositSlippageBps || 300; // Default 3% for deposits
+      orderUrl += `&slippageBps=${slippageBps}`;
+      console.log('[JupiterService] 🎯 Adding enhanced slippage tolerance:', slippageBps, 'bps (3%) for better success rates');
       
       if (options.taker) {
         orderUrl += `&taker=${options.taker}`;
@@ -1093,6 +1098,11 @@ export class JupiterService {
         outputMint: options.outputMint,
         amount: amountStr,
       });
+      
+      // ✅ ENHANCED: Add slippage tolerance for better swap success rates
+      const slippageBps = JUPITER_CONFIG.depositSlippageBps || 300; // Default 3% for deposits
+      params.append('slippageBps', slippageBps.toString());
+      console.log('[JupiterService] 🎯 Adding enhanced slippage tolerance:', slippageBps, 'bps (3%) for better success rates');
       
       // Add taker if provided (required for getting the transaction field)
       if (options.taker) {

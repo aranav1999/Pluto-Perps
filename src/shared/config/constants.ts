@@ -63,16 +63,19 @@ export const JUPITER_CONFIG = {
   // 0.5% referral fee in basis points (50 bps)
   referralFeeBps: 50,
   apiKey: JUPITER_API_KEY,
+  // Enhanced slippage tolerance for deposits (3% instead of Jupiter's 0.5% default)
+  depositSlippageBps: 300, // 3% slippage for deposit swaps
+  swapSlippageBps: 150,    // 1.5% slippage for regular swaps
 };
 
 // Jupiter Ultra API reliability configuration
 export const JUPITER_RELIABILITY_CONFIG = {
   retry: {
-    maxRetries: 1,        // ✅ OPTIMIZED: Reduced from 3 to 1 (saves ~3s on failures)
-    baseDelay: 500,       // ✅ OPTIMIZED: Reduced from 1000ms to 500ms (saves 0.5s per retry)
-    maxDelay: 2000,       // ✅ OPTIMIZED: Reduced from 15000ms to 2000ms (caps max delay)
-    backoffMultiplier: 1.2, // ✅ OPTIMIZED: Reduced from 1.5 for faster retries
-    jitter: false         // ✅ OPTIMIZED: Disabled for consistent timing
+    maxRetries: 2,        // ✅ ENHANCED: Increased to 2 for execution failures (4615026)
+    baseDelay: 1000,      // ✅ ENHANCED: Increased to 1000ms for network congestion
+    maxDelay: 3000,       // ✅ ENHANCED: Increased to 3000ms for better success rates
+    backoffMultiplier: 1.5, // ✅ ENHANCED: Increased for execution failures
+    jitter: true          // ✅ ENHANCED: Enabled to avoid thundering herd
   },
   slippage: {
     dynamicSlippage: true,

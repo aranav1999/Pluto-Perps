@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,7 @@ const TokenIcon = ({
   style?: any;
   tokenImages: Record<string, any>;
 }) => {
+  const [imageError, setImageError] = useState(false);
   const imageSource = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
@@ -41,7 +42,7 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageSource) {
+  if (imageSource && !imageError) {
     // Determine if it's a local image (object) or remote URL (string)
     const source = typeof imageSource === 'string'
       ? { uri: imageSource }
@@ -53,6 +54,10 @@ const TokenIcon = ({
           source={source}
           style={{ width: size, height: size }}
           resizeMode="cover"
+          onError={() => {
+            console.warn(`Failed to load image for token ${tokenName}:`, imageSource);
+            setImageError(true);
+          }}
         />
       </View>
     );
