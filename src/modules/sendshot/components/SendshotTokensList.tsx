@@ -1,6 +1,6 @@
 // src/modules/sendshot/components/SendshotTokensList.tsx
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TouchableOpacity, View, Dimensions, Animated } from 'react-native';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -11,6 +11,10 @@ import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useSendshot } from '../hooks/useSendshot';
 import ClaimFeesDrawer from './ClaimFeesDrawer';
 import TokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/TokenDetailsDrawer';
+import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
+import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
+import { trendingTokensWebSocketService } from '@/shared/services/trendingTokensWebSocketService';
+import { TrendingToken } from '@/shared/state/searchTokens/reducer';
 
 type ApiToken = {
   tokenAddress: string;
@@ -27,6 +31,7 @@ type ApiToken = {
   flywheel?: boolean | null;
   creatorWalletAddress?: string | null;
   platform?: string | null;
+  price?: number; // Added for WebSocket updates
 };
 
 interface Props {
@@ -74,10 +79,38 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   const [showInfo, setShowInfo] = useState(false);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
   const [selectedTokenMint, setSelectedTokenMint] = useState<string | null>(null);
+  const [showTokenDetailsSheet, setShowTokenDetailsSheet] = useState(false);
 
   const { solanaWallet } = useAuth();
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
   const { getPendingTokenFees, claimTokenFees } = useSendshot();
+
+  const { connect, disconnect, isConnected } = useTrendingTokensWebSocket();
+
+  useEffect(() => {
+    connect();
+    return () => disconnect();
+  }, [connect, disconnect]);
+
+  // Update token prices from WebSocket
+  const handleTrendingUpdate = useCallback((tokens: TrendingToken[]) => {
+    setTokens(prevTokens =>
+      prevTokens.map(token => {
+        const updatedToken = tokens.find(t => t.address === token.tokenAddress);
+        return updatedToken ? { ...token, price: updatedToken.price } : token;
+      })
+    );
+  }, []);
+
+  // Subscribe to WebSocket updates
+  useEffect(() => {
+    if (isConnected) {
+      trendingTokensWebSocketService.addEventListener('trending_update', handleTrendingUpdate);
+    }
+    return () => {
+      trendingTokensWebSocketService.removeEventListener('trending_update', handleTrendingUpdate);
+    };
+  }, [isConnected, handleTrendingUpdate]);
 
   useEffect(() => {
     let isMounted = true;
@@ -214,8 +247,7 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
       item={item}
       onPress={() => {
         setSelected(item);
-        setSelectedTokenMint(item.tokenAddress);
-        setShowTokenDetails(true);
+        setShowTokenDetailsSheet(true);
       }}
       onClaimPress={() => openClaimFor(item)}
       onInfoPress={() => setShowInfo(true)}
@@ -331,6 +363,21 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
           }}
         />
       )}
+
+      {selected && (
+        <TokenDetailsSheet
+          visible={showTokenDetailsSheet}
+          onClose={() => setShowTokenDetailsSheet(false)}
+          token={{
+            address: selected.tokenAddress,
+            symbol: selected.tokenTicker,
+            name: selected.tokenName,
+            logoURI: selected.imageUrl || undefined,
+            price: selected.price || 0, // Use price from WebSocket or default
+          }}
+          sourceScreen="HomeScreen"
+        />
+      )}
     </View>
   );
 }
@@ -346,6 +393,20 @@ function TokenRow({ item, onPress, onClaimPress, onInfoPress }: { item: ApiToken
   const change = tokenData?.stats24h?.priceChange ?? 0;
   const isUp = (change || 0) >= 0;
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = (address: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(address);
+      } else {
+        const RNClipboard = require('react-native').Clipboard;
+        RNClipboard.setString(address);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000); // Reset after 2 seconds
+    } catch {}
+  };
 
   const handleClaim = async () => {
     try {
@@ -385,35 +446,20 @@ function TokenRow({ item, onPress, onClaimPress, onInfoPress }: { item: ApiToken
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <Text numberOfLines={1} style={styles.addressText}>{shorten(item.tokenAddress, 4)}</Text>
               <TouchableOpacity
-                onPress={() => {
-                  try {
-                    // RN: Clipboard moved; prefer expo-clipboard if available, fallback to deprecated API
-                    // @ts-ignore
-                    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                      // Web fallback
-                      navigator.clipboard.writeText(item.tokenAddress);
-                    } else {
-                      // @ts-ignore
-                      const RNClipboard = require('react-native').Clipboard;
-                      RNClipboard.setString(item.tokenAddress);
-                    }
-                  } catch { }
-                }}
+                onPress={() => handleCopy(item.tokenAddress)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Icons.copyIcon width={14} height={14} color={COLORS.textHint} />
+                {copied ? (
+                  <Icons.CheckIcon width={14} height={14} color={COLORS.successGreen} />
+                ) : (
+                  <Icons.copyIcon width={14} height={14} color={COLORS.textHint} />
+                )}
               </TouchableOpacity>
             </View>
           </View>
         </View>
         <View style={styles.right}>
           <Text style={styles.mcapText}>{formatLargeNumber(mcap)}</Text>
-          <View style={styles.percentRow}>
-            <View style={[styles.triangle, isUp ? styles.triangleUp : styles.triangleDown]} />
-            <Text style={[styles.changeText, { color: isUp ? '#28d26f' : '#ff6b6b' }]}>
-              {isFinite(change as number) ? `${Math.abs(change as number).toFixed(0)}%` : '—'}
-            </Text>
-          </View>
         </View>
       </TouchableOpacity>
 
