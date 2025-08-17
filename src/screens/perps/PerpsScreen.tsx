@@ -1080,6 +1080,7 @@ const PerpsScreen = () => {
         tokenAddresses={tokenAddresses}
         currentPrice={currentPrice}
         currentPriceChange={currentPriceChange}
+        isPriceInfoModalOpen={isPriceInfoCardVisible}
         onMarketPress={() => setMarketModalVisible(true)}
         onPricePress={() => setIsPriceInfoCardVisible(!isPriceInfoCardVisible)}
       />

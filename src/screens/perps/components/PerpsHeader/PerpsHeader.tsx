@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
 import TokenImage from '@/shared/components/TokenImage';
@@ -15,6 +15,7 @@ interface PerpsHeaderProps {
   tokenAddresses: Record<string, string>;
   currentPrice: number | null;
   currentPriceChange: number | null;
+  isPriceInfoModalOpen?: boolean;
   onMarketPress: () => void;
   onPricePress: () => void;
 }
@@ -34,6 +35,7 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   tokenAddresses,
   currentPrice,
   currentPriceChange,
+  isPriceInfoModalOpen = false,
   onMarketPress,
   onPricePress,
 }) => {
@@ -41,6 +43,18 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   const initial24hPercentageRef = useRef<number>(0);
   const walletAddress = useAppSelector((state) => state.auth.address);
   const [maxLeverage, setMaxLeverage] = useState<number | null>(null);
+  
+  // Animation for chevron rotation
+  const chevronRotationAnim = useRef(new Animated.Value(0)).current;
+
+  // Animate chevron rotation when modal state changes
+  useEffect(() => {
+    Animated.timing(chevronRotationAnim, {
+      toValue: isPriceInfoModalOpen ? 1 : 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [isPriceInfoModalOpen, chevronRotationAnim]);
 
   // Update initial 24h percentage when market changes
   useEffect(() => {
@@ -145,7 +159,22 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
           <View style={styles.priceRow}>
             <Text style={styles.headerPrice}>${displayPrice}</Text>
             <View style={styles.priceChevron}>
-              <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
+              <Animated.View
+                style={{
+                  transform: [{
+                    rotate: chevronRotationAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', '180deg'],
+                    }),
+                  }],
+                }}
+              >
+                <FontAwesome 
+                  name="chevron-down" 
+                  size={10} 
+                  color={COLORS.white} 
+                />
+              </Animated.View>
             </View>
           </View>
           <View style={styles.changeRow}>

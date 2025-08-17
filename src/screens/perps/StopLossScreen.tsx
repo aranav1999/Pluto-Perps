@@ -49,6 +49,9 @@ const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
 const DEFAULT_PRICE_RANGE_FACTOR = 0.04; // 4% above and below current price
 const PRICE_SCALE_WIDTH = 80;
+// Ensure sliders remain visible above bottom section
+const BOTTOM_MARGIN = 40; // Space to keep sliders visible above bottom section
+const MAX_SLIDER_Y = CHART_HEIGHT - BOTTOM_MARGIN;
 
 interface StopLossScreenParams {
   marketIndex: number;
@@ -165,10 +168,10 @@ export default function StopLossScreen() {
   );
 
   const stopLossY = useSharedValue(
-    priceToY(existingStopLoss || defaultStopLossPrice),
+    Math.min(MAX_SLIDER_Y, priceToY(existingStopLoss || defaultStopLossPrice)),
   );
   const takeProfitY = useSharedValue(
-    priceToY(existingTakeProfit || defaultTakeProfitPrice),
+    Math.min(MAX_SLIDER_Y, priceToY(existingTakeProfit || defaultTakeProfitPrice)),
   );
 
   const entryPriceY = useMemo(
@@ -188,8 +191,8 @@ export default function StopLossScreen() {
 
   // Update shared values when zoom changes
   useEffect(() => {
-    stopLossY.value = withTiming(priceToY(stopLossPrice || defaultStopLossPrice));
-    takeProfitY.value = withTiming(priceToY(takeProfitPrice || defaultTakeProfitPrice));
+    stopLossY.value = withTiming(Math.min(MAX_SLIDER_Y, priceToY(stopLossPrice || defaultStopLossPrice)));
+    takeProfitY.value = withTiming(Math.min(MAX_SLIDER_Y, priceToY(takeProfitPrice || defaultTakeProfitPrice)));
   }, [priceRangeFactor, stopLossPrice, takeProfitPrice, defaultStopLossPrice, defaultTakeProfitPrice, priceToY]);
 
   const updateStopLoss = (price: number) => {
@@ -202,7 +205,7 @@ export default function StopLossScreen() {
   };
 
   const zoomIn = () => {
-    setPriceRangeFactor(prev => Math.max(0.01, prev * 0.7)); // Zoom in by 30%
+    setPriceRangeFactor(prev => Math.max(0.002, prev * 0.7)); // Zoom in by 30%, allow up to 0.2% range
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
@@ -245,13 +248,13 @@ export default function StopLossScreen() {
   const clearStopLoss = () => {
     setStopLossPrice(null);
     // Reset to default position based on current price
-    stopLossY.value = withTiming(priceToY(defaultStopLossPrice));
+    stopLossY.value = withTiming(Math.min(MAX_SLIDER_Y, priceToY(defaultStopLossPrice)));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
   const clearTakeProfit = () => {
     setTakeProfitPrice(null);
-    takeProfitY.value = withTiming(priceToY(defaultTakeProfitPrice));
+    takeProfitY.value = withTiming(Math.min(MAX_SLIDER_Y, priceToY(defaultTakeProfitPrice)));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
@@ -261,12 +264,14 @@ export default function StopLossScreen() {
     if (isLong) {
       // For LONG positions: SL can go below entry price but can't go above current price
       const minY = currentPriceY; // Can't go above current price (higher Y = lower price)
-      const maxY = liquidationPriceY !== null ? Math.min(CHART_HEIGHT, liquidationPriceY) : CHART_HEIGHT; // Can't go below liquidation price
+      const maxY = liquidationPriceY !== null 
+        ? Math.min(MAX_SLIDER_Y, liquidationPriceY) 
+        : MAX_SLIDER_Y; // Can't go below liquidation price or bottom section
       return { minY, maxY };
     } else {
       // For SHORT positions: SL can go above entry price but can't go below current price
       const minY = liquidationPriceY !== null ? Math.max(0, liquidationPriceY) : 0; // Can't go above liquidation price  
-      const maxY = currentPriceY; // Can't go below current price (lower Y = higher price)
+      const maxY = Math.min(MAX_SLIDER_Y, currentPriceY); // Can't go below current price or bottom section
       return { minY, maxY };
     }
   };
@@ -283,7 +288,7 @@ export default function StopLossScreen() {
         currentPriceY, // Can't go above current price
         liquidationPriceY !== null ? liquidationPriceY : entryPriceY // Can't go above liquidation price
       );
-      const maxY = CHART_HEIGHT; // Can go to bottom of chart
+      const maxY = MAX_SLIDER_Y; // Can't go below bottom section
       return { minY, maxY };
     }
   };
@@ -505,6 +510,16 @@ export default function StopLossScreen() {
 
 
 
+  interface DraggableLineProps {
+    y: Animated.SharedValue<number>;
+    gestureHandler: any;
+    color: string;
+    label: string;
+    derivedPrice: Animated.DerivedValue<number>;
+    onClear: () => void;
+    isSet: boolean;
+  }
+
   const DraggableLine = ({
     y,
     gestureHandler,
@@ -512,19 +527,20 @@ export default function StopLossScreen() {
     label,
     derivedPrice,
     onClear,
-  }: any) => {
+    isSet,
+  }: DraggableLineProps) => {
     const animatedStyle = useAnimatedStyle(() => ({
       transform: [{ translateY: y.value }],
     }));
 
     const animatedPriceText = useDerivedValue(() => {
       'worklet';
-      return `$${derivedPrice.value.toFixed(4)}`;
+      return isSet ? `$${derivedPrice.value.toFixed(4)}` : 'Set Value';
     });
 
     const animatedPercentageText = useDerivedValue(() => {
       'worklet';
-      return getPercentageFromEntry_worklet(derivedPrice.value);
+      return isSet ? getPercentageFromEntry_worklet(derivedPrice.value) : '';
     });
 
     return (
@@ -673,6 +689,7 @@ export default function StopLossScreen() {
             label="Take Profit"
             derivedPrice={derivedTakeProfitPrice}
             onClear={clearTakeProfit}
+            isSet={takeProfitPrice !== null}
           />
           <DraggableLine
             y={stopLossY}
@@ -681,6 +698,7 @@ export default function StopLossScreen() {
             label="Stop Loss"
             derivedPrice={derivedStopLossPrice}
             onClear={clearStopLoss}
+            isSet={stopLossPrice !== null}
           />
         </View>
       </View>

@@ -515,7 +515,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   onPress={handleEditPrices}
                   disabled={isPositionClosing}
                 >
-                  <Icons.EditIcon width={12} height={12} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
+                  <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -532,7 +532,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   onPress={handleEditPrices}
                   disabled={isPositionClosing}
                 >
-                  <Icons.EditIcon width={12} height={12} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
+                  <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
