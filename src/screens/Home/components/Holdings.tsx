@@ -152,7 +152,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ FIXED: Use proper drift service state selectors
   const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
   const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
-  
+
   // ✅ NEW: Get server-side account status (source of truth for UI)
   const serverHasAccount = useAppSelector(selectServerDriftAccountStatus);
 
@@ -848,7 +848,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const buttonTextTranslateY = useRef(new Animated.Value(0)).current;
   const [currentButtonText, setCurrentButtonText] = useState(() => {
     // Initialize with correct text based on SOL balance
-    return solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+    return solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
   });
 
   // ✅ NEW: Account creation loading animation (ONLY triggered when button is pressed)
@@ -910,7 +910,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ NEW: Handle SOL balance changes for button text (only when not creating account)
   useEffect(() => {
     if (!accountCreationState.isCreating) {
-      const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+      const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
       if (currentButtonText !== defaultText) {
         animateButtonTextTransition(defaultText);
       }
@@ -969,11 +969,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
       // ✅ FIXED: Reset and use ref to persist message index
       messageIndexRef.current = 0;
-      
+
       // Start with first message
       animateButtonTextTransition(loadingMessages[messageIndexRef.current]);
       console.log('🔄 Starting with message:', loadingMessages[messageIndexRef.current]);
-      
+
       // ✅ FIXED: Use ref to ensure message index persists across interval calls
       loadingAnimationTimer.current = setInterval(() => {
         messageIndexRef.current = (messageIndexRef.current + 1) % loadingMessages.length;
@@ -1010,7 +1010,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         if (accountResult?.userAccountTxSig) {
           // Keep cycling animation running until coordination completes
           console.log('🔄 Account created, waiting for coordination...');
-          
+
           // Wait for automatic coordination instead of manual refresh
           await coordinationPromise;
           console.log('✅ Coordination completed');
@@ -1026,17 +1026,17 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           // Success
           animateButtonTextTransition('Account Created! ✅');
           setAccountCreationState({ isCreating: false, step: 'completed', error: null });
-          
+
           // ✅ NEW: Re-enable transaction notifications after successful account creation
           dispatch(enableTransactionNotifications());
           console.log('🔔 Re-enabled transaction notifications after successful account creation');
-          
+
           // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
           if (walletAddress) {
             console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
             // 1. Optimistic update for instant UI feedback
             dispatch(updateServerAccountStatus({ hasAccount: true, walletAddress }));
-            
+
             // 2. Confirm with server (in background)
             console.log('🌐 Holdings: Confirming account status with server...');
             dispatch(fetchDriftAccountFromServer(walletAddress));
@@ -1049,7 +1049,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           setTimeout(() => {
             setAccountCreationState({ isCreating: false, step: 'idle', error: null });
             // Reset button text to default
-            const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+            const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
             animateButtonTextTransition(defaultText);
           }, 2000);
 
@@ -1061,7 +1061,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         // ✅ NEW: Re-enable transaction notifications after service error
         dispatch(enableTransactionNotifications());
         console.log('🔔 Re-enabled transaction notifications after service error');
-        
+
         // Make sure timer is stopped before throwing
         console.log('❌ Service error: Stopping text cycling animation');
         if (loadingAnimationTimer.current) {
@@ -1072,11 +1072,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      
+
       // ✅ NEW: Re-enable transaction notifications after error
       dispatch(enableTransactionNotifications());
       console.log('🔔 Re-enabled transaction notifications after account creation error');
-      
+
       // Stop loading animation
       console.log('❌ Error occurred: Stopping text cycling animation');
       setIsShowingLoadingAnimation(false);
@@ -1084,21 +1084,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         clearInterval(loadingAnimationTimer.current);
         loadingAnimationTimer.current = null;
       }
-      
+
       // Animate to error state first
       animateButtonTextTransition('Error - Try Again');
-      
+
       setAccountCreationState({
         isCreating: false,
         step: 'idle',
         error: errorMessage
       });
-      
+
       // Reset to normal state after showing error
       setTimeout(() => {
         setAccountCreationState({ isCreating: false, step: 'idle', error: null });
         // Reset button text to default
-        const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+        const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
         animateButtonTextTransition(defaultText);
       }, 3000);
 
@@ -1279,7 +1279,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
           onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
           style={[
-            driftAvailableCollateral === 0 && { marginTop: 8, width: '100%'}
+            driftAvailableCollateral === 0 && { marginTop: 8 }
           ]}
           hapticFeedback={true}
         />
@@ -1462,7 +1462,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
       <View
-        style={[styles.tabContainer, {position: 'relative'}]}
+        style={[styles.tabContainer, { position: 'relative' }]}
         onLayout={handleLayout}>
         <Animated.View style={[styles.activeTab, animatedStyle]} />
         <TouchableOpacity
@@ -1510,7 +1510,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         maxPointers={1}
         avgTouches={false}
         enabled={true}>
-        <View style={{flex: 1, position: 'relative'}}>
+        <View style={{ flex: 1, position: 'relative' }}>
           {/* Conditional BalanceSection - Only when user has drift account */}
           {shouldShowBalanceSection && (
             <Animated.View

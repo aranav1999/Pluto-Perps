@@ -35,10 +35,10 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
 }) => {
   // Animation refs
   const buttonScale = useRef(new Animated.Value(1)).current;
-  
+
   // Get button styles
   const buttonStyles = getButtonStyles(variant, size);
-  
+
   // State machine for complex buttons (like LeverageDrawer)
   const buttonStateMachine = useButtonStateMachine(
     stateMachine ? (loading || isProcessingOrder) : false,
@@ -46,7 +46,7 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
     title,
     isLong
   );
-  
+
   // Determine current text to display
   const getCurrentText = useCallback(() => {
     if (stateMachine && (loading || isProcessingOrder)) {
@@ -57,7 +57,7 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
     }
     return title;
   }, [stateMachine, loading, isProcessingOrder, loadingText, title, buttonStateMachine]);
-  
+
   // Button pulse animation for state transitions
   const animateButtonPulse = useCallback(() => {
     const buttonPulse = Animated.sequence([
@@ -74,25 +74,25 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
     ]);
     buttonPulse.start();
   }, [buttonScale]);
-  
+
   // Trigger pulse animation on state transitions
   useEffect(() => {
     if (stateMachine && buttonStateMachine.isTransitioning && animationConfig?.buttonPulse) {
       animateButtonPulse();
     }
   }, [stateMachine, buttonStateMachine.isTransitioning, animationConfig?.buttonPulse, animateButtonPulse]);
-  
+
   // Handle button press with haptic feedback and scale animation
   const handlePress = useCallback(() => {
     if (disabled || (stateMachine && (loading || isProcessingOrder))) {
       return;
     }
-    
+
     // Haptic feedback
     if (hapticFeedback) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    
+
     // Scale animation on press
     if (animationConfig?.scaleOnPress !== false) {
       Animated.sequence([
@@ -108,30 +108,31 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         }),
       ]).start();
     }
-    
+
     onPress();
   }, [disabled, stateMachine, loading, isProcessingOrder, hapticFeedback, animationConfig?.scaleOnPress, buttonScale, onPress]);
-  
+
   // Determine gradient colors based on variant and props
   const getGradientColors = useCallback(() => {
     if (gradientColors) return gradientColors;
-    
+
     switch (variant) {
       case ButtonVariant.TRADING:
         return isLong ? TRADING_GRADIENTS.LONG : TRADING_GRADIENTS.SHORT;
       case ButtonVariant.PRIMARY:
         return TRADING_GRADIENTS.PRIMARY;
       case ButtonVariant.FINANCIAL:
-        return TRADING_GRADIENTS.FINANCIAL;
+        // Use disabled gradient if button is disabled, otherwise use normal gradient
+        return disabled ? TRADING_GRADIENTS.FINANCIAL_DISABLED : TRADING_GRADIENTS.FINANCIAL;
       default:
         return undefined;
     }
-  }, [variant, gradientColors, isLong]);
-  
+  }, [variant, gradientColors, isLong, disabled]);
+
   // Get button style based on variant
   const getButtonStyle = useCallback(() => {
     const baseStyle = [buttonStyles.button, buttonStyles.buttonSize];
-    
+
     switch (variant) {
       case ButtonVariant.TRADING:
         return [styles.leverageButton, style];
@@ -146,7 +147,7 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         return [baseStyle, buttonStyles.variant, style];
     }
   }, [variant, buttonStyles, style]);
-  
+
   // Get gradient style based on variant
   const getGradientStyle = useCallback(() => {
     switch (variant) {
@@ -157,7 +158,9 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
           buttonStyles.gradientContainer,
           {
             paddingVertical: 18,
-            paddingHorizontal: 24,
+            paddingHorizontal: 32,
+            borderRadius: 28,
+            minWidth: 280,
           }
         ];
       case ButtonVariant.PRIMARY:
@@ -169,14 +172,14 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         return buttonStyles.gradientContainer;
     }
   }, [variant, buttonStyles]);
-  
+
   // Get text style based on variant
   const getTextStyle = useCallback(() => {
     const baseTextStyle = [buttonStyles.text, buttonStyles.textSize];
-    
+
     // Apply loading text color when loading and color is specified
     const colorOverride = (loading || isProcessingOrder) && loadingTextColor ? { color: loadingTextColor } : {};
-    
+
     switch (variant) {
       case ButtonVariant.TRADING:
         return [styles.leverageButtonText, textStyle, colorOverride];
@@ -191,14 +194,32 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         return [baseTextStyle, textStyle, colorOverride];
     }
   }, [variant, buttonStyles, textStyle, loading, isProcessingOrder, loadingTextColor]);
-  
+
   // Render button content
   const renderButtonContent = () => {
     const currentText = getCurrentText();
     const finalTextStyle = getTextStyle();
-    
+
     // For shimmer text (used in financial modals)
     if (useShimmerText && (loading || isProcessingOrder)) {
+      // For FINANCIAL buttons, use a smaller text container to maintain button height
+      if (variant === ButtonVariant.FINANCIAL) {
+        return (
+          <View style={{
+            justifyContent: 'center',
+            alignItems: 'center',
+            width: '100%',
+            minHeight: 20,
+          }}>
+            <ShimmerText
+              text={loadingText || currentText}
+              isActive={true}
+              style={finalTextStyle}
+            />
+          </View>
+        );
+      }
+
       return (
         <View style={variant === ButtonVariant.TRADING ? styles.leverageButtonTextContainer : buttonStyles.textContainer}>
           <ShimmerText
@@ -209,9 +230,29 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         </View>
       );
     }
-    
+
     // For state machine buttons (like LeverageDrawer)
     if (stateMachine && animationConfig?.textTransitions) {
+      // For FINANCIAL buttons, use a smaller text container to maintain button height
+      if (variant === ButtonVariant.FINANCIAL) {
+        return (
+          <View style={{
+            justifyContent: 'center',
+            alignItems: 'center',
+            width: '100%',
+            minHeight: 20,
+          }}>
+            <AnimatedButtonText
+              currentStateData={buttonStateMachine.getCurrentStateData()}
+              nextStateData={buttonStateMachine.getNextStateData()}
+              isTransitioning={buttonStateMachine.isTransitioning}
+              text={currentText}
+              style={finalTextStyle}
+            />
+          </View>
+        );
+      }
+
       return (
         <View style={variant === ButtonVariant.TRADING ? styles.leverageButtonTextContainer : buttonStyles.textContainer}>
           <AnimatedButtonText
@@ -224,25 +265,34 @@ export const UnifiedButton: React.FC<UnifiedButtonProps> = ({
         </View>
       );
     }
-    
+
     // Simple text for other buttons
     return (
-      <Text style={finalTextStyle}>
+      <Text
+        style={finalTextStyle}
+        numberOfLines={1}
+        adjustsFontSizeToFit={true}
+        minimumFontScale={0.7}
+        allowFontScaling={true}
+      >
         {currentText}
       </Text>
     );
   };
-  
+
   const colors = getGradientColors();
   const buttonStyle = getButtonStyle();
   const gradientStyle = getGradientStyle();
-  
+
   return (
     <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
       <TouchableOpacity
         style={[
           buttonStyle,
-          (disabled || (stateMachine && (loading || isProcessingOrder))) && buttonStyles.disabled
+          // Apply disabled style only for non-FINANCIAL variants since FINANCIAL handles disabled state with gradient
+          (disabled || (stateMachine && (loading || isProcessingOrder))) &&
+          variant !== ButtonVariant.FINANCIAL &&
+          buttonStyles.disabled
         ]}
         onPress={handlePress}
         disabled={disabled || (stateMachine && (loading || isProcessingOrder))}
