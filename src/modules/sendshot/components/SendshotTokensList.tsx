@@ -700,4 +700,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 17,
   },
+  poweredByContainer: {
+    position: 'absolute',
+    bottom: 20,
+    left: 20,
+    right: 20,
+    alignItems: 'center',
+  },
+  poweredByImage: {
+    width: 120,
+    height: 30,
+  },
 });

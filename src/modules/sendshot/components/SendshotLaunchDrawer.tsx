@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, Dimensions, Image } from 'react-native';
 import Icons from '@/assets/svgs';
 import BaseDrawer from '@/shared/components/drawers/BaseDrawer';
 import COLORS from '@/assets/colors';
@@ -28,11 +28,10 @@ const SendshotLaunchDrawer: React.FC<Props> = ({ visible, onClose }) => {
                 contentHorizontalPadding={0}
             />
             <View style={{ alignItems: 'center', marginTop: 8, paddingVertical: 8, backgroundColor: 'transparent' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.poweredBy}>powered by </Text>
-                    <Icons.SendshotGlobeBlue width={18} height={17} />
-                    <Text style={styles.poweredByBrand}>SendShot</Text>
-                </View>
+                <Image
+                    source={require('@/assets/images/sendshot.png')}
+                    style={{ width: 140, height: 28, resizeMode: 'contain' }}
+                />
             </View>
         </BaseDrawer>
     );
