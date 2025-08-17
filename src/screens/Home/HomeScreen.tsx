@@ -108,7 +108,7 @@ export default function HomeScreen() {
   // New state for the token selection flow
   const [isTokenSelectionVisible, setIsTokenSelectionVisible] = useState(false);
   const [preselectedToken, setPreselectedToken] = useState<any>(null);
-  
+
   // State for scanned recipient address from QR code
   const [scannedRecipientAddress, setScannedRecipientAddress] = useState<string>('');
 
@@ -167,15 +167,15 @@ export default function HomeScreen() {
     const params = route.params as any;
     if (params?.openSendModal && params?.recipientAddress) {
       console.log('📱 HomeScreen: Received QR scan result, opening send modal with address:', params.recipientAddress);
-      
+
       // Set the scanned address
       setScannedRecipientAddress(params.recipientAddress);
-      
+
       // Open the send modal with a slight delay to ensure proper state initialization
       setTimeout(() => {
         setIsSendModalVisible(true);
       }, 100);
-      
+
       // Clear the route parameters to prevent the modal from reopening on re-renders
       navigation.setParams({ openSendModal: undefined, recipientAddress: undefined } as any);
     }
@@ -982,7 +982,7 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
+    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}>
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <BackgroundEffects />
 
@@ -1179,6 +1179,15 @@ export default function HomeScreen() {
         }}
         preselectedToken={preselectedToken}
         recipientAddress={scannedRecipientAddress}
+        onTransferComplete={() => {
+          // Refresh portfolio data when transfer completes
+          console.log('🔄 HomeScreen: Transfer completed, refreshing portfolio data');
+          if (walletAddress) {
+            dispatch(fetchAllPortfolioData(walletAddress));
+            // Also invalidate cache to ensure fresh data
+            dispatch(invalidatePortfolioCache());
+          }
+        }}
       />
 
       {/* Token Selection Modal for Send Flow */}
