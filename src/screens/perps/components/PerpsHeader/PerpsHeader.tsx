@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
@@ -6,6 +6,9 @@ import TokenImage from '@/shared/components/TokenImage';
 import Icons from '@/assets/svgs';
 import { DriftMarket } from '@/shared/types/drift';
 import styles from './styles';
+import { FontAwesome } from '@expo/vector-icons';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 
 interface PerpsHeaderProps {
   selectedMarket: DriftMarket | null;
@@ -36,6 +39,8 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
 }) => {
   // Store the initial 24h percentage when market changes
   const initial24hPercentageRef = useRef<number>(0);
+  const walletAddress = useAppSelector((state) => state.auth.address);
+  const [maxLeverage, setMaxLeverage] = useState<number | null>(null);
 
   // Update initial 24h percentage when market changes
   useEffect(() => {
@@ -44,6 +49,27 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
       console.log(`📊 Stored initial 24h percentage for ${selectedMarket.ticker_id}: ${initial24hPercentageRef.current}%`);
     }
   }, [selectedMarket?.ticker_id, selectedMarket?.price_change_percent_24h]);
+
+  // Fetch max leverage for selected market
+  useEffect(() => {
+    const run = async () => {
+      try {
+        if (walletAddress && selectedMarket?.contract_index !== undefined) {
+          const val = await maxLeveragePrefetchService.getMaxLeverage(
+            walletAddress,
+            selectedMarket.contract_index,
+          );
+          setMaxLeverage(val);
+        } else {
+          setMaxLeverage(null);
+        }
+      } catch (e) {
+        setMaxLeverage(null);
+      }
+    };
+    run();
+  }, [walletAddress, selectedMarket?.contract_index]);
+
   const renderHeaderLeftComponent = () => {
     // Only show loading if we don't have a selected market
     // Don't rely on isPrefetching since we have hardcoded markets
@@ -70,10 +96,16 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
           size={24}
           style={{ marginRight: 8 }}
         />
-        <Text style={styles.headerTitle}>{selectedMarket.ticker_id}</Text>
-        {/* Dropdown arrow to indicate it's clickable */}
-        <View style={styles.dropdownArrow}>
-          <Icons.ArrowDownIcon width={15} height={15} color={COLORS.white} />
+        <View style={styles.headerTextBlock}>
+          <View style={styles.titleRow}>
+            <Text style={styles.headerTitle}>{selectedMarket.ticker_id}</Text>
+            <View style={styles.dropdownArrow}>
+              <FontAwesome name="chevron-down" size={12} color={COLORS.white} />
+            </View>
+          </View>
+          {maxLeverage !== null && (
+            <Text style={styles.leverageText}>{`${Math.round(maxLeverage)}x Leverage`}</Text>
+          )}
         </View>
       </TouchableOpacity>
     );
@@ -93,19 +125,16 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
     // Combine initial 24h percentage with real-time session change
     let changeText = '0.00%';
     let changeColor = COLORS.greyMid;
+    let isPositive = true;
 
     if (currentPriceChange !== null) {
-      // Combine 24h baseline with WebSocket session change
-      // currentPriceChange is the session change from WebSocket
-      // initial24hPercentageRef.current is the 24h change from API
       const combinedPercentage = initial24hPercentageRef.current + currentPriceChange;
-      const isPositive = combinedPercentage >= 0;
+      isPositive = combinedPercentage >= 0;
       changeText = `${isPositive ? '+' : ''}${combinedPercentage.toFixed(2)}%`;
       changeColor = isPositive ? '#00C853' : '#FF1744';
     } else if (selectedMarket.price_change_percent_24h) {
-      // Fall back to 24h percentage change from markets24h API when no WebSocket data
       const percentage24h = parseFloat(selectedMarket.price_change_percent_24h);
-      const isPositive = percentage24h >= 0;
+      isPositive = percentage24h >= 0;
       changeText = `${isPositive ? '+' : ''}${percentage24h.toFixed(2)}%`;
       changeColor = isPositive ? '#00C853' : '#FF1744';
     }
@@ -113,8 +142,16 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
     return (
       <TouchableOpacity onPress={onPricePress} activeOpacity={0.7}>
         <View style={styles.headerRightContainer}>
-          <Text style={[styles.headerChange, { color: changeColor }]}>{changeText}</Text>
-          <Text style={styles.headerPrice}>${displayPrice}</Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.headerPrice}>${displayPrice}</Text>
+            <View style={styles.priceChevron}>
+              <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
+            </View>
+          </View>
+          <View style={styles.changeRow}>
+            <FontAwesome name={isPositive ? 'caret-up' : 'caret-down'} size={12} color={changeColor} />
+            <Text style={[styles.headerChange, { color: changeColor }]}>{changeText}</Text>
+          </View>
         </View>
       </TouchableOpacity>
     );

@@ -1587,12 +1587,12 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         source={perpsGraphLoadingAnimation}
                         style={{
                             width: screenWidth,
-                            height: height * 1.2,
+                            height: height * 0.9,
                             alignSelf: 'stretch',
-                            position: 'absolute',
+                            position: 'relative',
                             left: 0,
                             right: 0,
-                            top: -15
+                            top: -12
                         }}
                         autoPlay={true}
                         loop={true}
@@ -1756,7 +1756,7 @@ const styles = StyleSheet.create({
         backgroundColor: COLORS.backgroundHomeScreen,
     },
     loadingContainer: {
-        position: 'absolute',
+        position: 'relative',
         top: 0,
         left: 0,
         right: 0,

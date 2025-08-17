@@ -495,7 +495,13 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
               styles.tokenItem,
               isLast && styles.lastTokenItem
             ]}
-            onPress={() => onTokenPress(token)}
+            // Disable press while swipe is active to avoid conflicting actions
+            onPress={() => {
+              if (!isSwipeActive) {
+                onTokenPress(token);
+              }
+            }}
+            disabled={isSwipeActive}
             activeOpacity={0.7}
           >
             {/* Dynamic Gradient Background */}

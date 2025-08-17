@@ -86,6 +86,8 @@ export default function HomeScreen() {
   // State for token details sheet
   const [selectedToken, setSelectedToken] = useState<any>(null);
   const [isTokenDetailsVisible, setIsTokenDetailsVisible] = useState(false);
+  // Guard against re-entrant opens causing repeated state updates
+  const isOpeningTokenDetailsRef = useRef(false);
 
   // State for holdings section tabs
   const [activeHoldingsTab, setActiveHoldingsTab] = useState<'holdings' | 'perps'>('holdings');
@@ -575,8 +577,14 @@ export default function HomeScreen() {
 
   // Handle token press - open token details sheet - optimized with stable references
   const handleTokenPress = useCallback((token: any) => {
-    console.log('Token pressed:', token.symbol, token);
-    console.log('Token change24hPercent:', token.change24hPercent);
+    // Prevent re-entrant presses from triggering multiple openings
+    if (isOpeningTokenDetailsRef.current || isTokenDetailsVisible) {
+      return;
+    }
+    isOpeningTokenDetailsRef.current = true;
+    // Keep logs lightweight to avoid expensive serialization of large objects
+    console.log('Token pressed:', token?.symbol, token?.address);
+    console.log('Token change24hPercent:', token?.change24hPercent);
 
     // Special handling for SOL
     let tokenForDetails;
@@ -610,7 +618,12 @@ export default function HomeScreen() {
     console.log('Token for details (mapped):', tokenForDetails);
     setSelectedToken(tokenForDetails);
     setIsTokenDetailsVisible(true);
-  }, [solPrice]);
+
+    // Release the guard shortly after scheduling the open
+    setTimeout(() => {
+      isOpeningTokenDetailsRef.current = false;
+    }, 300);
+  }, [solPrice, isTokenDetailsVisible]);
 
   // Handle close token details
   const handleCloseTokenDetails = useCallback(() => {

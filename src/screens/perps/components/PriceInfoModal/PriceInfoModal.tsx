@@ -1,16 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Modal, TouchableOpacity } from 'react-native';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
+import { View, Text } from 'react-native';
 import { DriftMarket } from '@/shared/types/drift';
 import { Shimmer } from '@/shared/components';
 import axios from 'axios';
 import styles from './styles';
 import COLORS from '@/assets/colors';
 
-interface PriceInfoModalProps {
-  visible: boolean;
-  onClose: () => void;
+interface PriceInfoCardProps {
   selectedMarket: DriftMarket | null;
 }
 
@@ -141,7 +137,6 @@ const FundingCountdownRow = ({
   return (
     <View style={[
       styles.infoRow,
-      shouldHighlight && styles.infoRowHighlight
     ]}>
       {isLoading ? (
         <>
@@ -198,9 +193,7 @@ const FundingCountdownRow = ({
   );
 };
 
-const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
-  visible,
-  onClose,
+const PriceInfoCard: React.FC<PriceInfoCardProps> = ({
   selectedMarket,
 }) => {
   const [countdown, setCountdown] = useState('');
@@ -210,7 +203,7 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
   // Fetch complete real market data from Drift Data API
   useEffect(() => {
     const fetchRealMarketData = async () => {
-      if (!selectedMarket || !visible) {
+      if (!selectedMarket) {
         setRealMarketData(null);
         return;
       }
@@ -346,16 +339,14 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
 
     fetchRealMarketData();
     
-    // Update real data every 30 seconds when modal is visible
-    if (visible) {
-      const interval = setInterval(fetchRealMarketData, 30000);
-      return () => clearInterval(interval);
-    }
-  }, [selectedMarket, visible]);
+    // Update real data every 30 seconds
+    const interval = setInterval(fetchRealMarketData, 30000);
+    return () => clearInterval(interval);
+  }, [selectedMarket]);
 
   // Update countdown timer
   useEffect(() => {
-    if (!visible || !realMarketData?.nextFundingTimestamp) {
+    if (!realMarketData?.nextFundingTimestamp) {
       setCountdown('00:00:00');
       return;
     }
@@ -381,7 +372,7 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
     updateCountdown();
     const interval = setInterval(updateCountdown, 1000);
     return () => clearInterval(interval);
-  }, [visible, realMarketData?.nextFundingTimestamp]);
+  }, [realMarketData?.nextFundingTimestamp]);
 
   // Determine which data to display (real data if available, fallback to API data)
   const displayData = realMarketData || {
@@ -393,68 +384,37 @@ const PriceInfoModal: React.FC<PriceInfoModalProps> = ({
   };
 
 
-  return (
-    <Modal
-      animationType="fade"
-      transparent={true}
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <TouchableOpacity
-        style={styles.modalOverlay}
-        activeOpacity={1}
-        onPressOut={onClose}
-      >
-        {selectedMarket && (
-          <View style={styles.modalContent}>
-            {/* Border effect like HeaderActions */}
-            <View style={styles.modalBorder} />
-            
-            {/* Sharp shine effect like HeaderActions */}
-            <View style={styles.modalSharpShine} />
-            
-            {/* Glassy blur effect - exactly like HeaderActions */}
-            <BlurView intensity={10} style={styles.modalBlurView} />
-            
-            {/* Shine container like HeaderActions */}
-            <View style={styles.modalShineContainer}>
-              <LinearGradient
-                colors={['rgba(120, 120, 120, 0.3)', 'rgba(80, 80, 80, 0.2)', 'rgba(40, 40, 40, 0.1)', 'transparent']}
-                locations={[0, 0.3, 0.6, 1]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0.7, y: 0.7 }}
-                style={styles.modalShineGradient}
-              />
-            </View>
+  if (!selectedMarket) {
+    return null;
+  }
 
-            {/* Content */}
-            <View style={styles.modalContentInner}>
-                <InfoRow
-                  label="Mark / Oracle"
-                  value={`${formatPrice(displayData.markPrice)} / ${formatPrice(displayData.oraclePrice)}`}
-                  isLoading={isLoading && realMarketData === null}
-                />
-                <InfoRow
-                  label="Open Interest"
-                  value={formatUsd(displayData.openInterest)}
-                  isLoading={isLoading && realMarketData === null}
-                />
-                <InfoRow
-                  label="24h Volume"
-                  value={formatUsd(displayData.volume24h)}
-                  isLoading={isLoading && realMarketData === null}
-                />
-                <FundingCountdownRow
-                  fundingRate={displayData.fundingRate}
-                  countdown={countdown}
-                  isLoading={isLoading && realMarketData === null}
-                />
-              </View>
-          </View>
-        )}
-      </TouchableOpacity>
-    </Modal>
+  return (
+    <View style={styles.modalContent}>
+      {/* Content */}
+      <View style={styles.modalContentInner}>
+          <InfoRow
+            label="Oracle Price"
+            value={formatPrice(displayData.oraclePrice)}
+            isLoading={isLoading && realMarketData === null}
+          />
+          <InfoRow
+            label="Open Interest"
+            value={formatUsd(displayData.openInterest)}
+            isLoading={isLoading && realMarketData === null}
+          />
+          <InfoRow
+            label="24h Volume"
+            value={formatUsd(displayData.volume24h)}
+            isLoading={isLoading && realMarketData === null}
+          />
+          <FundingCountdownRow
+            fundingRate={displayData.fundingRate}
+            countdown={countdown}
+            isLoading={isLoading && realMarketData === null}
+          />
+        </View>
+    </View>
   );
 };
 
-export default PriceInfoModal; 
+export default PriceInfoCard; 

@@ -11,7 +11,7 @@ import {
   Modal,
   Text,
   TouchableOpacity,
-
+  Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -34,7 +34,7 @@ import { store } from '@/shared/state/store';
 
 // Import components
 import PerpsHeader, { AnimatedHeaderBlur } from './components/PerpsHeader';
-import PriceInfoModal from './components/PriceInfoModal';
+import PriceInfoCard from './components/PriceInfoModal';
 import MarketSelectModal from './components/MarketSelectModal';
 import DepositModal from './components/DepositModal';
 import WithdrawModal from './components/WithdrawModal';
@@ -119,10 +119,15 @@ const PerpsScreen = () => {
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
 
-
-
   // ✅ NEW: Ref for Chart to enable immediate position removal
   const chartRef = useRef<any>(null);
+
+  // ✅ NEW: Price info card animation values - similar to BalanceSection
+  const priceInfoCardOpacity = useRef(new Animated.Value(0)).current;
+  const priceInfoCardScale = useRef(new Animated.Value(0.95)).current;
+  const priceInfoCardRotateX = useRef(new Animated.Value(90)).current; // Vertical flip from outward (+90° to 0°)
+  const priceInfoCardTranslateY = useRef(new Animated.Value(-10)).current;
+  const priceInfoContainerHeight = useRef(new Animated.Value(0)).current; // Spacer to preserve original positions
 
 
 
@@ -160,6 +165,10 @@ const PerpsScreen = () => {
   // Welcome popup state
   const [isWelcomePopupVisible, setWelcomePopupVisible] = useState(false);
 
+  // ✅ NEW: Price info card state - similar to BalanceSection
+  const [isPriceInfoCardVisible, setIsPriceInfoCardVisible] = useState(false);
+  const [shouldShowPriceInfoCard, setShouldShowPriceInfoCard] = useState(false);
+
   // Function to open cross margin modal
   const openCrossMarginModal = useCallback(() => {
     setWelcomePopupVisible(true);
@@ -194,7 +203,7 @@ const PerpsScreen = () => {
     clearWithdrawState
   } = usePerpsBalances();
   const {
-    isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
+    isMarketModalVisible, setMarketModalVisible,
     isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
     isTokenSelectionModalVisible, setTokenSelectionModalVisible,
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
@@ -314,6 +323,103 @@ const PerpsScreen = () => {
       };
     }, [analytics, positions.length, orders.length, balance]) // Only re-create when these dependencies change
   );
+
+  // ✅ NEW: Price info card animation effect - similar to BalanceSection
+  useEffect(() => {
+    if (isPriceInfoCardVisible && shouldShowPriceInfoCard) {
+      // Expand spacer and unfold card
+      Animated.parallel([
+        Animated.timing(priceInfoContainerHeight, {
+          toValue: 160, // Card height to fit in the visible gap
+          duration: 600,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+        Animated.sequence([
+          Animated.delay(100),
+          Animated.parallel([
+            Animated.timing(priceInfoCardOpacity, {
+              toValue: 1,
+              duration: 500,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardScale, {
+              toValue: 1,
+              duration: 600,
+              easing: Easing.out(Easing.back(1.1)),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardRotateX, {
+              toValue: 0,
+              duration: 600,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardTranslateY, {
+              toValue: 0,
+              duration: 500,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ])
+        ])
+      ]).start();
+    } else if (!isPriceInfoCardVisible && shouldShowPriceInfoCard) {
+      // Fold card and collapse spacer
+      Animated.parallel([
+        Animated.timing(priceInfoCardOpacity, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardScale, {
+          toValue: 0.95,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardRotateX, {
+          toValue: 90,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardTranslateY, {
+          toValue: -10,
+          duration: 300,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoContainerHeight, {
+          toValue: 0,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]).start(() => {
+        setShouldShowPriceInfoCard(false);
+        // Reset to initial state for next animation
+        priceInfoCardOpacity.setValue(0);
+        priceInfoCardRotateX.setValue(90);
+        priceInfoCardScale.setValue(0.95);
+        priceInfoCardTranslateY.setValue(-10);
+      });
+    }
+  }, [isPriceInfoCardVisible, shouldShowPriceInfoCard, priceInfoCardOpacity, priceInfoCardScale, priceInfoCardRotateX, priceInfoCardTranslateY, priceInfoContainerHeight]);
+
+  // ✅ NEW: Price info card entrance trigger
+  useEffect(() => {
+    if (isPriceInfoCardVisible && !shouldShowPriceInfoCard) {
+      // Card should become visible - trigger entrance animation
+      const timer = setTimeout(() => {
+        setShouldShowPriceInfoCard(true);
+      }, 100); // Small delay for smoother experience
+
+      return () => clearTimeout(timer);
+    }
+  }, [isPriceInfoCardVisible, shouldShowPriceInfoCard]);
 
   // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
@@ -975,7 +1081,7 @@ const PerpsScreen = () => {
         currentPrice={currentPrice}
         currentPriceChange={currentPriceChange}
         onMarketPress={() => setMarketModalVisible(true)}
-        onPricePress={() => setPriceModalVisible(true)}
+        onPricePress={() => setIsPriceInfoCardVisible(!isPriceInfoCardVisible)}
       />
 
       {/* Welcome Popup Modal */}
@@ -1086,11 +1192,8 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
-      <PriceInfoModal
-        visible={isPriceModalVisible}
-        onClose={() => setPriceModalVisible(false)}
-        selectedMarket={selectedMarket}
-      />
+      {/* Price Info Card rendered inline (relative) with animations */}
+      {/* Moved into scroll content below */}
 
       <MarketSelectModal
         visible={isMarketModalVisible}
@@ -1343,47 +1446,81 @@ const PerpsScreen = () => {
             )}
             scrollEventThrottle={16} // 60fps for smooth animations
           >
-            <PerpsChart
-              ref={chartRef} // ✅ NEW: Add chart ref for immediate position removal
-              selectedMarket={selectedMarket}
-              chartTimeframe={chartTimeframe}
-              onPriceChange={handlePriceChangeWithPercent}
-              onVolumeChange={handleVolumeChange}
-              onReady={handleChartReady}
-              onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
-            />
+            {/* Relative spacer preserves original positions while card is inline */}
+            <Animated.View style={{ height: priceInfoContainerHeight }}>
+              {shouldShowPriceInfoCard && (
+                <Animated.View
+                  style={[
+                    {
+                      position: 'absolute',
+                      top: 10, // Small offset from top of container
+                      left: 0,
+                      right: 0,
+                      zIndex: 10,
+                      transformOrigin: 'top center',
+                      backfaceVisibility: 'hidden' as const,
+                      transform: [
+                        { perspective: 1000 },
+                        { scale: priceInfoCardScale },
+                        {
+                          rotateX: priceInfoCardRotateX.interpolate({
+                            inputRange: [0, 90],
+                            outputRange: ['0deg', '90deg']
+                          })
+                        },
+                        { translateY: priceInfoCardTranslateY }
+                      ],
+                      opacity: priceInfoCardOpacity,
+                    },
+                  ]}>
+                  <PriceInfoCard selectedMarket={selectedMarket} />
+                </Animated.View>
+              )}
+            </Animated.View>
 
-            <View ref={positionsRef}>
-              <Positions
-                positions={positions}
-                isLoadingPositions={isLoadingPositions}
-                // ✅ NEW: Manual loading state for refresh icon isolation
-                isManualRefreshLoading={isManualRefreshLoading}
-                onClosePosition={handleClosePosition}
-                onEditStopLoss={handleEditStopLoss}
-                onRefresh={handleRefreshPositions}
-                onPricesUpdated={handlePricesUpdated}
-                showToast={showToast}
-                hideToast={hideToast}
-                fetchPositions={fetchPositionsWrapper}
-                refreshPerpBalance={refreshPerpBalanceOnly}
-                isWaitingForNewPosition={positions.some(
-                  pos => pos.isOptimistic && pos.orderStatus === 'placing',
-                )}
-                // ✅ REMOVED: pendingOrderInfo prop - now handled via optimistic positions in Redux
-                closingPositionInfo={closingPositionInfo}
-                onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
-                onRefreshClosingStatus={handleRefreshClosingStatus}
-                // ✅ NEW: Polling state and format functions for PnL modal
-                pollingState={pollingState}
-                formatUsd={formatUsd}
-                getProfitColor={getProfitColor}
-                getProfitPrefix={getProfitPrefix}
-                // ✅ NEW: Screen focus detection to prevent cross-modal contamination
-                isScreenFocused={isFocused}
-                // ✅ NEW: Drift service readiness to prevent loading flicker
-                isDriftServiceReady={isDriftServiceReady}
+            <View>
+              <PerpsChart
+                ref={chartRef} // ✅ NEW: Add chart ref for immediate position removal
+                selectedMarket={selectedMarket}
+                chartTimeframe={chartTimeframe}
+                onPriceChange={handlePriceChangeWithPercent}
+                onVolumeChange={handleVolumeChange}
+                onReady={handleChartReady}
+                onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
               />
+
+              <View ref={positionsRef}>
+                <Positions
+                  positions={positions}
+                  isLoadingPositions={isLoadingPositions}
+                  // ✅ NEW: Manual loading state for refresh icon isolation
+                  isManualRefreshLoading={isManualRefreshLoading}
+                  onClosePosition={handleClosePosition}
+                  onEditStopLoss={handleEditStopLoss}
+                  onRefresh={handleRefreshPositions}
+                  onPricesUpdated={handlePricesUpdated}
+                  showToast={showToast}
+                  hideToast={hideToast}
+                  fetchPositions={fetchPositionsWrapper}
+                  refreshPerpBalance={refreshPerpBalanceOnly}
+                  isWaitingForNewPosition={positions.some(
+                    pos => pos.isOptimistic && pos.orderStatus === 'placing',
+                  )}
+                  // ✅ REMOVED: pendingOrderInfo prop - now handled via optimistic positions in Redux
+                  closingPositionInfo={closingPositionInfo}
+                  onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
+                  onRefreshClosingStatus={handleRefreshClosingStatus}
+                  // ✅ NEW: Polling state and format functions for PnL modal
+                  pollingState={pollingState}
+                  formatUsd={formatUsd}
+                  getProfitColor={getProfitColor}
+                  getProfitPrefix={getProfitPrefix}
+                  // ✅ NEW: Screen focus detection to prevent cross-modal contamination
+                  isScreenFocused={isFocused}
+                  // ✅ NEW: Drift service readiness to prevent loading flicker
+                  isDriftServiceReady={isDriftServiceReady}
+                />
+              </View>
             </View>
           </Animated.ScrollView>
         </KeyboardAvoidingView>

@@ -5,7 +5,7 @@ const styles = StyleSheet.create({
     positionsSection: {
         padding: 16,
         paddingTop: 12,
-        paddingBottom: 0,
+        paddingBottom: 60,
     },
     positionsSectionHeader: {
         flexDirection: 'row',
@@ -19,10 +19,7 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     refreshButton: {
-        backgroundColor: COLORS.lighterBackground,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: COLORS.borderDarkColor,
+        backgroundColor: 'transparent',
         paddingHorizontal: 10,
         paddingVertical: 8,
         height: 40,
