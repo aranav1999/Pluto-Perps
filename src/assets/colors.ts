@@ -5,8 +5,8 @@ const COLORS = {
 
   // Grays
   greyLight: '#F6F7F9',
-  greyMid: '#B7B7B7',
-  greyDark: '#999999',
+  greyMid: 'background: rgba(255, 255, 255, 0.6)',
+  greyDark: 'background: rgba(68, 68, 68, 1)',
   greyBorder: '#EDEFF3',
   greyBorderdark: '#E5E5E5',
   lightGrey: '#1E3A4B',

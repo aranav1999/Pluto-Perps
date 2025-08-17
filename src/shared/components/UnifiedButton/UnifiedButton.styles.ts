@@ -27,10 +27,11 @@ export const getButtonStyles = (variant: ButtonVariant, size: ButtonSize) => {
     // Text container for animations
     textContainer: {
       position: 'relative',
-      height: 20,
+      height: 40, // Increased from 20 to 40 to accommodate smooth animations
       justifyContent: 'center',
       alignItems: 'center',
       width: '100%',
+      overflow: 'visible', // Prevent text clipping during animations
     },
     
     // Base text style
@@ -136,10 +137,11 @@ export const styles = StyleSheet.create({
   
   leverageButtonTextContainer: {
     position: 'relative',
-    height: 20,
+    height: 40, // Increased from 20 to 40 to accommodate smooth animations
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
+    overflow: 'visible', // Prevent text clipping during animations
   },
   
   leverageButtonText: {

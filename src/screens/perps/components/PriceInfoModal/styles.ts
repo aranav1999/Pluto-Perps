@@ -30,7 +30,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.bgBlueLight, // Consistent border color
   },
   infoLabel: {
-    color: COLORS.greyDark, // Consistent with other label colors
+    color: COLORS.greyMid, // Consistent with other label colors
     fontSize: TYPOGRAPHY.size.xs,
     marginBottom: 4,
     fontWeight: TYPOGRAPHY.weights.medium,

@@ -27,65 +27,86 @@ export const AnimatedButtonText: React.FC<AnimatedButtonTextProps> = ({
   const currentTextOpacity = useRef(new Animated.Value(1)).current;
   const currentTextTranslateY = useRef(new Animated.Value(0)).current;
   const nextTextOpacity = useRef(new Animated.Value(0)).current;
-  const nextTextTranslateY = useRef(new Animated.Value(30)).current;
+  const nextTextTranslateY = useRef(new Animated.Value(15)).current; // Reduced from 30 to 15 for smoother animation
 
-  // Handle text transitions
+  // Handle text transitions - Simplified to prevent overlapping text
   useEffect(() => {
     if (isTransitioning && nextStateData) {
-      // Animate current text out
-      const slideOut = Animated.parallel([
+      // Clear any existing animations
+      currentTextOpacity.stopAnimation();
+      currentTextTranslateY.stopAnimation();
+      nextTextOpacity.stopAnimation();
+      nextTextTranslateY.stopAnimation();
+      
+      // Use simpler animation parameters
+      const animationDuration = 300;
+      const translationDistance = 15;
+      
+      // Phase 1: Fade out current text completely first
+      Animated.parallel([
         Animated.timing(currentTextOpacity, {
           toValue: 0,
-          duration: 250,
+          duration: animationDuration * 0.4,
           easing: currentStateData.style.easing,
           useNativeDriver: true,
         }),
         Animated.timing(currentTextTranslateY, {
-          toValue: currentStateData.style.direction === 'up' ? -30 : 30,
-          duration: 250,
+          toValue: currentStateData.style.direction === 'up' ? -translationDistance : 
+                  currentStateData.style.direction === 'down' ? translationDistance : 0,
+          duration: animationDuration * 0.4,
           easing: currentStateData.style.easing,
           useNativeDriver: true,
         }),
-      ]);
-
-      // Animate new text in
-      const slideIn = Animated.parallel([
-        Animated.timing(nextTextOpacity, {
-          toValue: 1,
-          duration: 250,
-          easing: nextStateData.style.easing,
-          useNativeDriver: true,
-        }),
-        Animated.timing(nextTextTranslateY, {
-          toValue: 0,
-          duration: 250,
-          easing: nextStateData.style.easing,
-          useNativeDriver: true,
-        }),
-      ]);
-
-      // Execute transition
-      slideOut.start(() => {
-        slideIn.start(() => {
-          // Reset values for next transition
-          currentTextOpacity.setValue(1);
-          currentTextTranslateY.setValue(0);
-          nextTextOpacity.setValue(0);
-          nextTextTranslateY.setValue(30);
-        });
+      ]).start(() => {
+        // Phase 2: Reset next text position and fade it in
+        nextTextTranslateY.setValue(translationDistance);
+        nextTextOpacity.setValue(0);
+        
+        Animated.parallel([
+          Animated.timing(nextTextOpacity, {
+            toValue: 1,
+            duration: animationDuration * 0.6,
+            easing: nextStateData.style.easing,
+            useNativeDriver: true,
+          }),
+          Animated.timing(nextTextTranslateY, {
+            toValue: 0,
+            duration: animationDuration * 0.6,
+            easing: nextStateData.style.easing,
+            useNativeDriver: true,
+          }),
+        ]).start();
       });
     }
   }, [isTransitioning, currentStateData, nextStateData, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
 
-  // Reset animations when not transitioning
+  // Reset animations when not transitioning - Ensure clean state
   useEffect(() => {
     if (!isTransitioning) {
+      // Stop any ongoing animations first
+      currentTextOpacity.stopAnimation();
+      currentTextTranslateY.stopAnimation();
+      nextTextOpacity.stopAnimation();
+      nextTextTranslateY.stopAnimation();
+      
+      // Reset to clean state
       currentTextOpacity.setValue(1);
       currentTextTranslateY.setValue(0);
       nextTextOpacity.setValue(0);
-      nextTextTranslateY.setValue(30);
+      nextTextTranslateY.setValue(15);
     }
   }, [isTransitioning, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
+
+  // Cleanup animations when text changes or component unmounts
+  useEffect(() => {
+    return () => {
+      // Stop all animations on cleanup
+      currentTextOpacity.stopAnimation();
+      currentTextTranslateY.stopAnimation();
+      nextTextOpacity.stopAnimation();
+      nextTextTranslateY.stopAnimation();
+    };
+  }, [text, currentTextOpacity, currentTextTranslateY, nextTextOpacity, nextTextTranslateY]);
 
   // If using shimmer text for loading states
   if (useShimmerText && ShimmerComponent && shimmerText) {
@@ -110,27 +131,39 @@ export const AnimatedButtonText: React.FC<AnimatedButtonTextProps> = ({
             width: '100%',
             opacity: currentTextOpacity,
             transform: [{ translateY: currentTextTranslateY }],
+            // Ensure text doesn't get clipped
+            overflow: 'visible',
+            lineHeight: undefined, // Let text determine its own line height
           },
         ]}
+        numberOfLines={1}
+        adjustsFontSizeToFit={false}
       >
         {text}
       </Animated.Text>
 
-      {/* Next text layer - always mounted, only visible during transitions */}
-      <Animated.Text
-        style={[
-          style,
-          {
-            position: 'absolute',
-            textAlign: 'center',
-            width: '100%',
-            opacity: nextTextOpacity,
-            transform: [{ translateY: nextTextTranslateY }],
-          },
-        ]}
-      >
-        {nextStateData?.text || ''}
-      </Animated.Text>
+      {/* Next text layer - only visible during transitions */}
+      {isTransitioning && nextStateData && (
+        <Animated.Text
+          style={[
+            style,
+            {
+              position: 'absolute',
+              textAlign: 'center',
+              width: '100%',
+              opacity: nextTextOpacity,
+              transform: [{ translateY: nextTextTranslateY }],
+              // Ensure text doesn't get clipped
+              overflow: 'visible',
+              lineHeight: undefined, // Let text determine its own line height
+            },
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit={false}
+        >
+          {nextStateData.text}
+        </Animated.Text>
+      )}
     </>
   );
 };

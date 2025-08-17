@@ -232,6 +232,10 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     return walletCustomization.walletEmoji;
   };
 
+  // Check if we have custom components to determine container styling
+  const hasCustomLeftComponent = !!leftComponent;
+  const hasCustomRightComponent = !!rightComponent;
+
   // Render left component based on props
   const renderLeftComponent = () => {
     if (leftComponent) {
@@ -277,7 +281,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (showBackButton) {
       return (
         <TouchableOpacity onPress={handleBackPress} style={styles.leftButton}>
-          <Icons.ArrowLeft width={24} height={24} color={COLORS.white} />
+          <Icons.ArrowLeft width={18} height={18} color={COLORS.white} />
         </TouchableOpacity>
       );
     }
@@ -320,10 +324,26 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     <>
       <View style={[styles.container, style]}>
         {/* Left: Back button, wallet circle, or custom component */}
-        {renderLeftComponent()}
-
+        <View style={[
+          hasCustomLeftComponent ? styles.leftContainerFlexible : styles.leftContainer
+        ]}>
+          {renderLeftComponent()}
+        </View>
+        
+        {/* Center: Title */}
+        <View style={[
+          styles.centerContainer,
+          (hasCustomLeftComponent || hasCustomRightComponent) && styles.centerContainerCompact
+        ]}>
+          {title && <Text style={styles.title}>{title}</Text>}
+        </View>
+        
         {/* Right: Browser, QR scanner or custom component */}
-        {renderRightComponent()}
+        <View style={[
+          hasCustomRightComponent ? styles.rightContainerFlexible : styles.rightContainerWrapper
+        ]}>
+          {renderRightComponent()}
+        </View>
       </View>
 
       {/* Side Drawer */}
@@ -353,10 +373,36 @@ const styles = StyleSheet.create({
     zIndex: Z_INDEX_LAYERS.HEADER_CONTENT,
     elevation: getElevationFromZIndex(Z_INDEX_LAYERS.HEADER_CONTENT),
   },
+  leftContainer: {
+    width: 40,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  leftContainerFlexible: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    maxWidth: '40%', // Prevent taking too much space
+  },
   centerContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  centerContainerCompact: {
+    flex: 0,
+    minWidth: 60, // Minimum space for title when custom components are present
+  },
+  rightContainerWrapper: {
+    width: 40,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+  },
+  rightContainerFlexible: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+    maxWidth: '40%', // Prevent taking too much space
   },
   leftPlaceholder: {
     width: 40,
@@ -365,8 +411,8 @@ const styles = StyleSheet.create({
     width: 40,
   },
   leftButton: {
-    width: 40,
-    height: 40,
+    width: 30,
+    height: 30,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 20,
