@@ -1,18 +1,19 @@
-import { StyleSheet } from 'react-native';
+import {StyleSheet} from 'react-native';
 import COLORS from '@/assets/colors';
+import TYPOGRAPHY from '@/assets/typography';
 
-export default StyleSheet.create({
+const newDepositModalStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundSearchScreen,
     justifyContent: 'center',
     alignItems: 'center',
   },
   container: {
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundSearchScreen,
     width: '100%',
     height: '100%',
-    paddingTop: 80,
+    paddingTop: 50,
     paddingHorizontal: 20,
     paddingBottom: 20,
   },
@@ -20,7 +21,7 @@ export default StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 40,
+    marginBottom: 0,
     paddingHorizontal: 0,
   },
   backButton: {
@@ -43,35 +44,23 @@ export default StyleSheet.create({
   amountSection: {
     alignItems: 'center',
     marginBottom: 40,
+    marginTop: 70,
   },
   amountContainer: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    marginBottom: 16,
-    marginTop: 40,
-
   },
   amountNumber: {
     color: COLORS.white,
-    fontSize: 72,
-    fontWeight: '300',
+    fontSize: TYPOGRAPHY.size.xxl,
+    fontWeight: TYPOGRAPHY.weights.bold,
     lineHeight: 80,
   },
   tokenSymbol: {
-    color: '#63D4FF',
+    color: COLORS.greyMid,
     fontSize: 24,
     fontWeight: '600',
     marginLeft: 8,
-  },
-  usdConversionContainer: {
-    alignItems: 'center',
-    marginBottom: 8,
-    minHeight: 20,
-  },
-  usdConversionText: {
-    color: COLORS.greyMid,
-    fontSize: 18,
-    fontWeight: '400',
   },
   balanceText: {
     color: COLORS.greyMid,
@@ -82,64 +71,56 @@ export default StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.lighterBackground,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 25,
   },
   tokenSelectorText: {
     color: COLORS.white,
-    fontSize: 16,
+    fontSize: TYPOGRAPHY.size.lg,
     fontWeight: '600',
-    marginRight: 8,
+    marginRight: 20,
   },
   dropdownIcon: {
     color: COLORS.white,
     fontSize: 12,
   },
   keypad: {
-    position: 'absolute',
-    bottom: 120, // Position above the bottomSection (which has height 120)
-    left: 0,
-    right: 0,
     justifyContent: 'center',
-    backgroundColor: COLORS.background,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: 15,
-    paddingHorizontal: 8,
-    borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: COLORS.backgroundSearchScreen,
+    paddingTop: 12,
   },
   keypadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 16,
     alignItems: 'center',
   },
   keypadButton: {
-    width: 85, // Slightly wider
-    height: 45,
+    width: 77,
+    height: 56,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 22,
+    borderRadius: 12,
+    backgroundColor: 'transparent',
   },
   keypadText: {
     color: COLORS.white,
-    fontSize: 24,
-    fontWeight: '400',
+    fontSize: TYPOGRAPHY.size.xxxl,
+    fontWeight: TYPOGRAPHY.weights.bold,
   },
   keypadUtilityButton: {
-    width: 85, // Slightly wider to match other buttons
-    height: 45, // Match the height of other keypad buttons
+    width: 77,
+    height: 56,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 10,
-    backgroundColor: COLORS.lighterBackground,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgBlueLight,
   },
   keypadUtilityButtonText: {
     color: COLORS.white,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: TYPOGRAPHY.size.xxl,
+    fontWeight: TYPOGRAPHY.weights.bold,
   },
   feeNotice: {
     color: COLORS.greyMid,
@@ -179,26 +160,26 @@ export default StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
+    color: COLORS.backgroundHomeScreen,
   },
   depositActionButtonText: {
     color: COLORS.background,
     fontSize: 16,
     fontWeight: '600',
   },
-  bottomSection: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 120, // Reduced height to minimize unnecessary space
-    backgroundColor: COLORS.background,
-    borderTopLeftRadius: 35,
-    borderTopRightRadius: 35,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-    borderLeftColor: 'rgba(255, 255, 255, 0.05)',
-    borderRightColor: 'rgba(255, 255, 255, 0.05)',
+  // New lightweight container that sits above keypad using normal flow
+  sliderContainer: {
+    marginTop: 80,
+    backgroundColor: COLORS.backgroundSearchScreen,
   },
-}); 
+  swipeContainer: {
+    marginBottom: 0,
+  },
+  sliderSubText: {
+    color: COLORS.greyMid,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+});
+
+export default newDepositModalStyles;

@@ -31,9 +31,7 @@ import {
   adjustWithdrawalAmount,
   getMaxWithdrawable
 } from '@/shared/utils/precisionMath';
-import { UnifiedButton } from '@/shared/components/UnifiedButton';
-import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
-import { Easing } from 'react-native';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
 // ✅ NEW: Dynamic buffer calculation helpers
 const getTokenVolatility = (tokenSymbol: string): number => {
@@ -78,75 +76,6 @@ const calculateDynamicBufferPercent = (
   return Math.max(0.001, Math.min(bufferPercent, 0.05));
 };
 
-// Custom state machine for withdraw button
-const withdrawStates: ButtonStateConfig[] = [
-  {
-    id: 'idle',
-    text: 'Withdraw',
-    duration: 0,
-    hapticFeedback: false,
-    style: {
-      animation: 'fade',
-      direction: 'none',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'initiating',
-    text: 'Initiating Withdrawal...',
-    duration: 1000,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'processing',
-    text: 'Processing Withdrawal...',
-    duration: 1500,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'confirming',
-    text: 'Confirming Transaction...',
-    duration: 1800,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'finalizing',
-    text: 'Finalizing Withdrawal...',
-    duration: 1200,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'complete',
-    text: 'Withdrawal Complete ✓',
-    duration: 800,
-    hapticFeedback: true,
-    style: {
-      animation: 'scale',
-      direction: 'none',
-      easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
-    }
-  }
-];
 
 interface WithdrawModalProps {
   visible: boolean;
@@ -185,19 +114,10 @@ const TokenIcon = ({
     const source = typeof imageSource === 'string' ? { uri: imageSource } : imageSource;
 
     return (
-      <View
-        style={[
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            overflow: 'hidden',
-          },
-          style,
-        ]}>
+      <View style={[{borderRadius: 40 / 2, overflow: 'hidden'}, style]}>
         <Image
           source={source}
-          style={{ width: size, height: size }}
+          style={{width: 40, height: 40}}
           resizeMode="cover"
         />
       </View>
@@ -806,7 +726,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Transfer to Spot</Text>
-            <View style={{ width: 40 }} />
+            <View style={{width: 40}} />
           </View>
 
           {/* Amount and Token Display */}
@@ -815,25 +735,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <Text
                 style={[
                   styles.amountNumber,
-                  { fontSize: getAmountFontSize(withdrawAmount) },
+                  {fontSize: getAmountFontSize(withdrawAmount)},
                 ]}>
                 {formatWithdrawAmount(withdrawAmount)}
               </Text>
-              <Text style={styles.tokenSymbol}>
-                USDC
-              </Text>
-            </View>
-
-            {/* USD Conversion Display */}
-            <View style={styles.usdConversionContainer}>
-              <Text
-                style={[
-                  styles.usdConversionText,
-                  // ✅ NEW: Use BN-based validation for consistent styling
-                  exceedsBalance && { color: COLORS.errorRed },
-                ]}>
-                ${!withdrawAmountBN.isZero() ? lamportsToUsdc(withdrawAmountBN, 2) : '0.00'}
-              </Text>
+              <Text style={styles.tokenSymbol}>USDC</Text>
             </View>
 
             {/* Balance Display */}
@@ -846,12 +752,30 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <TokenIcon
                 tokenName="USDC"
                 size={24}
-                style={{ marginRight: 8 }}
-                tokenImages={{ USDC: TOKEN_IMAGES.USDC }}
+                style={{marginRight: 8}}
+                tokenImages={{USDC: TOKEN_IMAGES.USDC}}
               />
-              <Text style={styles.tokenSelectorText}>
-                USDC
-              </Text>
+              <Text style={styles.tokenSelectorText}>USDC</Text>
+            </View>
+          </View>
+
+          {/* Slider above keypad (relative layout) */}
+          <View style={styles.sliderContainer}>
+            <View style={styles.swipeContainer}>
+              <SwipeToConfirmSlider
+                onSwipeComplete={handleWithdraw}
+                disabled={
+                  isProcessingWithdraw ||
+                  toastShowLoading ||
+                  !isValidAmount ||
+                  isLoadingTokenPrice
+                }
+                loading={isProcessingWithdraw || toastShowLoading}
+                text="Swipe to Withdraw"
+                completedText="Processing Withdrawal..."
+                resultMsg={withdrawStateDescription || ''}
+                errorMsg={''}
+              />
             </View>
           </View>
 
@@ -947,49 +871,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             </View>
           </View>
 
-          {/* Action Button with Curve Effect */}
-          <View style={styles.bottomSection}>
-            <View style={styles.actionContainer}>
-              {isValidAmount && !isLoadingTokenPrice ? (
-                <UnifiedButton
-                  variant={ButtonVariant.MINIMAL}
-                  title="Withdraw"
-                  onPress={handleWithdraw}
-                  disabled={isProcessingWithdraw || toastShowLoading}
-                  loading={isProcessingWithdraw || toastShowLoading}
-                  loadingTextColor={COLORS.backgroundHomeScreen}
-                  loadingText={withdrawStateDescription || 'Processing withdrawal...'}
-                  useShimmerText={false}
-                  style={styles.depositActionButton}
-                  textStyle={{ color: COLORS.backgroundHomeScreen }}
-                  gradientColors={['#63D4FF', '#63D4FF']}
-                  stateMachine={true}
-                  customStates={withdrawStates}
-                  animationConfig={{
-                    enableStateMachine: true,
-                    textTransitions: true,
-                    buttonPulse: true,
-                    scaleOnPress: true
-                  }}
-                  hapticFeedback={true}
-                />
-              ) : (
-                <TouchableOpacity
-                  style={[styles.minimumButton, { opacity: 0.5 }]}
-                  disabled={true}>
-                  <Text style={styles.minimumButtonText}>
-                    {isWithdrawInProgress || withdrawStateDescription
-                      ? withdrawStateDescription || 'Processing Withdrawal...'
-                      : withdrawAmountBN.isZero()
-                        ? 'Enter Amount'
-                        : exceedsBalance
-                          ? 'Insufficient Balance'
-                          : amountValidationError || 'Enter Amount'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
+          {/* end slider above keypad */}
         </View>
 
         {/* Custom Toast - Positioned inside Modal with high z-index */}

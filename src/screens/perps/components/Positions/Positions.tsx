@@ -32,7 +32,7 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
-  // ✅ Enhanced optimistic position support
+  baseAssetAmountPrecise: string;
   isOptimistic?: boolean;
   optimisticId?: string;
   optimisticTimestamp?: number;
@@ -42,7 +42,6 @@ interface Position {
 interface PositionsProps {
   positions: Position[];
   isLoadingPositions: boolean;
-  // ✅ NEW: Manual loading state for refresh icon only
   isManualRefreshLoading?: boolean;
   onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
   onEditStopLoss: (position: Position) => void;

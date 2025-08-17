@@ -29,95 +29,13 @@ import {
   toTokenBaseUnits,
   fromTokenBaseUnits
 } from '@/shared/utils/precisionMath';
-import { UnifiedButton } from '@/shared/components/UnifiedButton';
-import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
-import { Easing } from 'react-native';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
-import { PublicKey } from '@solana/web3.js';
 import { useDispatch } from 'react-redux';
 import { clearNotification, enableTransactionNotifications, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
 import { useToast } from '@/shared/contexts/ToastContext';
+import { FontAwesome } from '@expo/vector-icons';
 
-// Custom state machine for deposit button
-const depositStates: ButtonStateConfig[] = [
-  {
-    id: 'idle',
-    text: 'Deposit',
-    duration: 0,
-    hapticFeedback: false,
-    style: {
-      animation: 'fade',
-      direction: 'none',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'idle_create_account',
-    text: 'Create Account & Deposit',
-    duration: 0,
-    hapticFeedback: false,
-    style: {
-      animation: 'fade',
-      direction: 'none',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'initiating',
-    text: 'Initiating Deposit...',
-    duration: 1000,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'processing',
-    text: 'Processing Deposit...',
-    duration: 1500,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'confirming',
-    text: 'Confirming Transaction...',
-    duration: 1800,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'finalizing',
-    text: 'Finalizing Deposit...',
-    duration: 1200,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'complete',
-    text: 'Deposit Complete ✓',
-    duration: 800,
-    hapticFeedback: true,
-    style: {
-      animation: 'scale',
-      direction: 'none',
-      easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
-    }
-  }
-];
 
 interface DepositModalProps {
   visible: boolean;
@@ -162,10 +80,10 @@ const TokenIcon = ({
       : imageSource;
 
     return (
-      <View style={[{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }, style]}>
+      <View style={[{ borderRadius: 40 / 2, overflow: 'hidden' }, style]}>
         <Image
           source={source}
-          style={{ width: size, height: size }}
+          style={{ width: 40, height: 40 }}
           resizeMode="cover"
         />
       </View>
@@ -902,7 +820,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             <TouchableOpacity onPress={handleClose} style={styles.backButton}>
               <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>Deposit Into Pluto Perps</Text>
+            <Text style={styles.headerTitle}>Deposit Into Perps</Text>
             <View style={{ width: 40 }} />
           </View>
 
@@ -943,14 +861,29 @@ const DepositModal: React.FC<DepositModalProps> = ({
               <TokenIcon
                 tokenName={selectedToken.symbol}
                 size={24}
-                style={{ marginRight: 8 }}
+                style={{ marginRight: 8}}
                 tokenImages={tokenImages}
               />
               <Text style={styles.tokenSelectorText}>
                 {selectedToken.symbol}
               </Text>
-              <Text style={styles.dropdownIcon}>▼</Text>
+              <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
             </TouchableOpacity>
+          </View>
+
+          {/* Slider above keypad (relative layout) */}
+          <View style={styles.sliderContainer}>
+            <View style={styles.swipeContainer}>
+              <SwipeToConfirmSlider
+                onSwipeComplete={handleDeposit}
+                disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
+                loading={isProcessingDeposit || toastShowLoading}
+                text={!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit'}
+                completedText="Processing Deposit..."
+                resultMsg={depositStateDescription || ''}
+                errorMsg={''}
+              />
+            </View>
           </View>
 
           {/* Enhanced Numeric Keypad */}
@@ -1042,68 +975,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 onPress={() => handleKeypadPress('backspace')}>
                 <Text style={styles.keypadText}>←</Text>
               </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Action Button with Curve Effect */}
-          <View style={styles.bottomSection}>
-            <View style={styles.actionContainer}>
-              {!hasUserAccount && (
-                <Text style={styles.feeNotice}>
-                  ~0.035 SOL reclaimable deposit needed for account creation
-                </Text>
-              )}
-
-              {!hasSufficientBalance() && depositAmount ? (
-                <TouchableOpacity
-                  style={[styles.minimumButton, { opacity: 0.7 }]}
-                  disabled={true}
-                >
-                  <Text style={styles.minimumButtonText}>
-                    Insufficient Balance
-                  </Text>
-                </TouchableOpacity>
-              ) : !meetsMinimumRequirement() && depositAmount ? (
-                <TouchableOpacity
-                  style={styles.minimumButton}
-                  onPress={() => {
-                    // Set amount that meets the minimum requirement
-                    const price = getCurrentTokenPrice(selectedToken);
-                    if (price > 0) {
-                      const targetUsd = getMinimumUsdRequired();
-                      const amountForTargetUsd = (targetUsd / price).toFixed(6);
-                      setDepositAmount(amountForTargetUsd);
-                    }
-                  }}
-                >
-                  <Text style={styles.minimumButtonText}>
-                    Minimum $15.00
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <UnifiedButton
-                  variant={ButtonVariant.MINIMAL}
-                  title={!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
-                  onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
-                  loading={isProcessingDeposit || toastShowLoading}
-                  loadingTextColor={COLORS.backgroundHomeScreen}
-                  loadingText={isLoadingTokenPrice ? 'Loading Price...' : !isDriftServiceReady ? 'Initializing Service...' : depositStateDescription || 'Processing deposit...'}
-                  useShimmerText={false}
-                  style={styles.depositActionButton}
-                  textStyle={{ color: COLORS.backgroundHomeScreen }}
-                  gradientColors={['#63D4FF', '#63D4FF']}
-                  stateMachine={true}
-                  customStates={depositStates}
-                  animationConfig={{
-                    enableStateMachine: true,
-                    textTransitions: true,
-                    buttonPulse: true,
-                    scaleOnPress: true
-                  }}
-                  hapticFeedback={true}
-                />
-              )}
             </View>
           </View>
         </View>
