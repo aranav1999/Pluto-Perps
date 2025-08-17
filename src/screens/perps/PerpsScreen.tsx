@@ -217,7 +217,8 @@ const PerpsScreen = () => {
     handleClosePosition: handleClosePositionHook,
     pollingState,
     positionCount,
-    realPositionCount
+    realPositionCount,
+    isDriftServiceReady
   } = usePerpsPositions();
 
   // ✅ FIXED: Wrapper function now properly passes forceRefresh parameter
@@ -1380,6 +1381,8 @@ const PerpsScreen = () => {
                 getProfitPrefix={getProfitPrefix}
                 // ✅ NEW: Screen focus detection to prevent cross-modal contamination
                 isScreenFocused={isFocused}
+                // ✅ NEW: Drift service readiness to prevent loading flicker
+                isDriftServiceReady={isDriftServiceReady}
               />
             </View>
           </Animated.ScrollView>

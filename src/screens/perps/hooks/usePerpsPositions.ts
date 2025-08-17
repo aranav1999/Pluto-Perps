@@ -332,6 +332,9 @@ export const usePerpsPositions = () => {
     positionsError,
     hasPerpUserAccount,
     
+    // ✅ NEW: Drift service state
+    isDriftServiceReady: driftServiceReady,
+    
     // ✅ NEW: Polling-related state
     positionCount,
     realPositionCount,

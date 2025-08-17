@@ -69,6 +69,8 @@ interface PositionsProps {
   getProfitPrefix: (value: number) => string;
   // ✅ NEW: Screen focus detection
   isScreenFocused?: boolean;
+  // ✅ NEW: Drift service readiness to prevent loading flicker
+  isDriftServiceReady?: boolean;
 }
 
 // Get token image URL - same as PerpPositionCard
@@ -116,6 +118,8 @@ const Positions: React.FC<PositionsProps> = ({
   getProfitPrefix,
   // ✅ NEW: Screen focus detection
   isScreenFocused = true,
+  // ✅ NEW: Drift service readiness to prevent loading flicker
+  isDriftServiceReady = true,
 }) => {
   // ✅ REMOVED: PnL modal state and handlers - only HomeScreen manages the modal now
 
@@ -157,18 +161,27 @@ const Positions: React.FC<PositionsProps> = ({
   const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
   const hasOnlyOptimisticPositions = hasPositions && positions.every(pos => pos.isOptimistic);
 
-  // ✅ FIXED: Only show loading when truly no positions exist - let optimistic positions show immediately
-  const showStableLoading = (isLoadingPositions && !hasPositions) ||
-    (isWaitingForNewPosition && !hasPositions);
-  // Removed: || hasOnlyOptimisticPositions - this was hiding optimistic positions!
+  // ✅ FIXED: Only show skeleton for:
+  // 1. Manual refresh when no positions
+  // 2. Waiting for new position (optimistic flow)
+  // 3. Initial load ONLY when drift service isn't ready yet (first time opening app)
+  const showStableLoading = (isManualRefreshLoading && !hasPositions) ||
+    (isWaitingForNewPosition && !hasPositions) ||
+    (isLoadingPositions && !hasPositions && !isDriftServiceReady); // Initial load only
+  // Background fetches with ready service = silent updates, no skeleton
 
   console.log('🔍 Positions loading state:', {
     hasPositions,
     hasOptimisticPositions,
     hasOnlyOptimisticPositions,
-    isLoadingPositions,
+    isLoadingPositions: isLoadingPositions, // Global loading (background + manual)
+    isManualRefreshLoading: isManualRefreshLoading, // Manual only
     isWaitingForNewPosition,
-    showStableLoading
+    isDriftServiceReady,
+    showStableLoading,
+    skeletonTrigger: showStableLoading ? 
+      (isManualRefreshLoading ? 'manual_refresh' : 
+       isWaitingForNewPosition ? 'new_position' : 'initial_load') : 'none'
   });
 
   return (
@@ -285,8 +298,8 @@ const Positions: React.FC<PositionsProps> = ({
               })}
             </View>
           ) : (
-            // ✅ STABLE UI: Only show "No positions" when truly no positions and not loading
-            !isLoadingPositions && !isWaitingForNewPosition ? (
+            // ✅ STABLE UI: Show "No positions" when no positions and not showing skeleton
+            !showStableLoading ? (
               <View style={styles.noPositionsContainer}>
                 <Image source={meanPluto} style={styles.noPositionsImage} />
                 <Text style={styles.noPositionsTitle}>No open positions!</Text>
