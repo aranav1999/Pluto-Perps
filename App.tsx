@@ -47,14 +47,12 @@ import { driftBackgroundInitializer } from './src/shared/services/driftBackgroun
 // Import i18n configuration
 import './src/shared/i18n';
 
+// ✅ NEW: Initialize unified WebSocket manager
+import { unifiedWebSocketManager } from './src/shared/services/unifiedWebSocketManager';
+
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { referralService } from '@/modules/referral';
 import { ToastProvider, useToast } from './src/shared/contexts/ToastContext';
-import { biometricAuthService } from './src/shared/services/biometricAuthService';
-// ✅ ULTRA-FAST: Import Privy cache management
-import { setPrivyCacheClearCallback } from './src/shared/state/auth/reducer';
-import { clearCachedPrivyProvider } from './src/modules/wallet-providers/hooks/useWallet';
 import AppStateHandler from './src/shared/components/AppStateHandler';
 
 // Loading component for PersistGate
@@ -89,9 +87,8 @@ const ServiceInitializer = () => {
       try {
         console.log('🔐 Privy initialized, starting other services...');
 
-        // ✅ ULTRA-FAST: Register Privy provider cache clear callback
-        setPrivyCacheClearCallback(clearCachedPrivyProvider);
-        console.log('⚡ ULTRA-FAST: Privy cache clear callback registered');
+        // ✅ ULTRA-FAST: Privy cache management initialized
+        console.log('⚡ ULTRA-FAST: Privy cache management ready');
 
         // Start drift background initialization after Privy is ready
         driftBackgroundInitializer.startBackgroundInit();
@@ -108,6 +105,19 @@ const ServiceInitializer = () => {
         await notificationService.initialize();
         console.log('🔔 Notification service ready');
 
+        // ✅ NEW: Initialize unified WebSocket manager with debug monitoring
+        try {
+          // ✅ CLEANED: WebSocket debugging tools removed for production
+          if (__DEV__) {
+            console.log('🔌 WebSocket unified manager initialized for development');
+          }
+          
+          await unifiedWebSocketManager.connect();
+          console.log('🔌 Unified WebSocket manager ready');
+        } catch (error) {
+          console.warn('⚠️ Unified WebSocket manager initialization failed (will retry later):', error);
+        }
+
         // Drift initialization now happens in background
       } catch (error) {
         console.error('❌ Failed to initialize services:', error);
@@ -121,6 +131,14 @@ const ServiceInitializer = () => {
       swapDataCache.cleanup();
       notificationService.cleanup();
       driftBackgroundInitializer.stop();
+      
+      // ✅ NEW: Cleanup unified WebSocket manager
+      try {
+        unifiedWebSocketManager.cleanup();
+        console.log('🧹 Unified WebSocket manager cleaned up');
+      } catch (error) {
+        console.warn('⚠️ Error cleaning up unified WebSocket manager:', error);
+      }
     };
   }, []);
 

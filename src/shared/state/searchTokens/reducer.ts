@@ -164,6 +164,21 @@ export const fetchTrendingTokens = createAsyncThunk(
       const data = await response.json();
       
       if (data.success && data.data?.tokens) {
+        // ✅ DEBUG: Log first token to understand Birdeye API structure
+        if (data.data.tokens.length > 0) {
+          console.log('🔍 Birdeye API token structure (first token):', {
+            symbol: data.data.tokens[0].symbol,
+            price: data.data.tokens[0].price,
+            available_fields: Object.keys(data.data.tokens[0]),
+            priceChange_fields: {
+              price24hChangePercent: data.data.tokens[0].price24hChangePercent,
+              priceChange24h: data.data.tokens[0].priceChange24h,
+              change24h: data.data.tokens[0].change24h,
+              price_change_24h: data.data.tokens[0].price_change_24h,
+            }
+          });
+        }
+        
         const tokens: TrendingToken[] = data.data.tokens.map((token: any, index: number) => ({
           address: token.address,
           name: token.name || 'Unknown Token',
@@ -171,13 +186,14 @@ export const fetchTrendingTokens = createAsyncThunk(
           decimals: token.decimals || 9,
           logoURI: token.logoURI,
           price: token.price || 0,
-          priceChange24h: token.price24hChangePercent,
+          // ✅ FIX: Ensure priceChange24h is properly mapped from multiple possible fields
+          priceChange24h: token.price24hChangePercent ?? token.priceChange24h ?? token.change24h ?? token.price_change_24h ?? 0,
           rank: index + 1,
-          liquidity: token.liquidity,
-          volume24hUSD: token.volume24hUSD,
-          volume24hChangePercent: token.volume24hChangePercent,
-          fdv: token.fdv,
-          marketcap: token.marketcap,
+          liquidity: token.liquidity || 0,
+          volume24hUSD: token.volume24hUSD || 0,
+          volume24hChangePercent: token.volume24hChangePercent || 0,
+          fdv: token.fdv || 0,
+          marketcap: token.marketcap || 0,
           dataSource: source,
           lastUpdated: now,
           dataQuality: source === 'websocket' ? 'realtime' : 'recent',
@@ -367,49 +383,68 @@ const searchTokensSlice = createSlice({
       state.cacheValid = true;
     },
     
-    // Enhanced WebSocket update with priority checking
+    // ✅ IMPROVED: WebSocket enhances Birdeye data rather than replacing it
     updateTrendingTokensFromWebSocket: (state, action: PayloadAction<TrendingToken[]>) => {
       const now = Date.now();
-      console.log('🔄 Redux reducer: updateTrendingTokensFromWebSocket called with', action.payload.length, 'tokens');
+      console.log('🔄 Redux: WebSocket enhancing trending data with', action.payload.length, 'tokens');
       
-      const newTokens = action.payload.map(token => ({
-        ...token,
-        dataSource: 'websocket' as const,
-        lastUpdated: now,
-        dataQuality: 'realtime' as const,
-      }));
+      // ✅ STRATEGY: Only update if we have existing Birdeye data to enhance
+      if (state.trendingTokens.length === 0 || state.trendingDataSource === null) {
+        console.log('⏭️ No Birdeye baseline data yet - waiting for API data first');
+        return; // Don't accept WebSocket data before Birdeye baseline
+      }
       
-      // Always accept WebSocket data (highest priority)
-      state.trendingTokens = newTokens;
-      state.trendingDataSource = 'websocket';
-      state.trendingLastUpdate = now;
+      // ✅ ENHANCE: Merge WebSocket updates with existing Birdeye data
+      const enhancedTokens = state.trendingTokens.map(existingToken => {
+        const wsUpdate = action.payload.find(wsToken => wsToken.address === existingToken.address);
+        
+        if (wsUpdate) {
+          // Enhance existing token with WebSocket data
+          console.log(`🔄 Enhancing ${existingToken.symbol} with WebSocket data:`, {
+            oldPrice: existingToken.price,
+            newPrice: wsUpdate.price,
+            oldChange: existingToken.priceChange24h,
+            newChange: wsUpdate.priceChange24h
+          });
+          
+          return {
+            ...existingToken, // Keep Birdeye metadata (name, rank, etc.)
+            // Update with WebSocket real-time data
+            price: wsUpdate.price || existingToken.price,
+            priceChange24h: wsUpdate.priceChange24h ?? existingToken.priceChange24h,
+            liquidity: wsUpdate.liquidity || existingToken.liquidity,
+            marketcap: wsUpdate.marketcap || existingToken.marketcap,
+            // Mark as enhanced with WebSocket
+            dataSource: 'websocket' as const,
+            lastUpdated: now,
+            dataQuality: 'realtime' as const,
+          };
+        }
+        
+        return existingToken; // Keep unchanged if no WebSocket update
+      });
+      
+      state.trendingTokens = enhancedTokens;
       state.lastWebSocketUpdate = now;
       state.webSocketHealthy = true;
-      state.trendingError = null;
-      
-      // Update cache with fresh WebSocket data
-      state.cachedTrendingTokens = newTokens;
-      state.cacheLastUpdate = now;
-      state.cacheValid = true;
       
       // Update filtered tokens if no search query
       if (!state.hasSearched) {
-        state.filteredTokens = newTokens;
+        state.filteredTokens = enhancedTokens;
       } else {
-        // Re-apply search filter with new data
+        // Re-apply search filter with enhanced data
         const query = state.searchQuery.toLowerCase();
-        const filtered = newTokens.filter(token =>
+        const filtered = enhancedTokens.filter(token =>
           token.name.toLowerCase().includes(query) ||
           token.symbol.toLowerCase().includes(query)
         );
         
-        // Only update if not currently searching API
         if (!state.isSearchingApi) {
           state.filteredTokens = filtered;
         }
       }
       
-      console.log(`✅ Updated trending tokens from WebSocket: ${newTokens.length} tokens`);
+      console.log(`✅ Enhanced ${enhancedTokens.length} trending tokens with WebSocket data`);
     },
     
     // Enhanced token details merge with priority checking

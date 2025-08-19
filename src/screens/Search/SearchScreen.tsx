@@ -12,6 +12,7 @@ import {
   Animated,
   Dimensions,
   InteractionManager,
+  RefreshControl,
 } from 'react-native';
 import { styles } from './SearchScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,8 +42,7 @@ import {
   selectWatchlistDataStatus
 } from '@/shared/state/watchlist/selectors';
 import { fetchWatchlistWithTokenData, refreshWatchlistTokenData } from '@/shared/state/watchlist/actions';
-import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
-import { useWatchlistWebSocket } from '@/shared/hooks/useWatchlistWebSocket';
+import { useSearchWebSocket } from '@/shared/hooks/useUnifiedWebSocket';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -55,7 +55,6 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import boltAnimation from '@/assets/animation/bolt.json';
-import { tokenDetailsWebSocketService } from '@/shared/services/tokenDetailsWebSocketService';
 import * as Haptics from 'expo-haptics';
 
 const { width } = Dimensions.get('window');
@@ -234,18 +233,21 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
     const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
     const marketCap = isTrendingToken(item) ? item.marketcap : item.marketCap;
 
-    // Format large numbers with K, M, B suffixes
+    // ✅ FIX: Format large numbers with robust fallbacks (no N/A values)
     const formatLargeNumber = (value?: number) => {
-      if (!value || value <= 0) return 'N/A';
+      // ✅ CRITICAL: Never return N/A - always provide a meaningful fallback
+      if (!value || value <= 0 || !isFinite(value)) {
+        return '$--'; // Show dashes instead of N/A for better UX
+      }
 
       if (value >= 1e9) {
-      return `$${(value / 1e9).toFixed(2)}B`;
+        return `$${(value / 1e9).toFixed(2)}B`;
       } else if (value >= 1e6) {
-      return `$${(value / 1e6).toFixed(2)}M`;
+        return `$${(value / 1e6).toFixed(2)}M`;
       } else if (value >= 1e3) {
-      return `$${(value / 1e3).toFixed(2)}K`;
+        return `$${(value / 1e3).toFixed(2)}K`;
       } else {
-      return `$${value.toFixed(2)}`;
+        return `$${value.toFixed(2)}`;
       }
     };
 
@@ -253,6 +255,17 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
     const price = item.price ?? 0;
     const priceChange = typeof item.priceChange24h === 'number' ? item.priceChange24h : 0;
     const isPriceUp = priceChange >= 0;
+    
+    // ✅ DEBUG: Log price change data for first few items to debug 0.00% issue
+    if (index < 3 && typeof item.priceChange24h !== 'undefined') {
+      console.log(`🔍 TokenItem price change debug [${item.symbol}]:`, {
+        rawPriceChange24h: item.priceChange24h,
+        type: typeof item.priceChange24h,
+        calculatedChange: priceChange,
+        isPriceUp,
+        formattedPercentage: `${Math.abs(priceChange).toFixed(2)}%`
+      });
+    }
     const formattedPrice = (() => {
       if (!price || price <= 0) return '$0.00';
       if (price < 1) return `$${price.toFixed(4)}`;
@@ -394,7 +407,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
                   {formattedPrice}
                 </Text>
                 <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
-                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(2)}%
+                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange || 0).toFixed(2)}%
                 </Text>
               </View>
               <TouchableOpacity 
@@ -472,21 +485,12 @@ export default function SearchScreen() {
   const dropdownOpacity = useRef(new Animated.Value(0)).current;
   const chevronRotation = useRef(new Animated.Value(0)).current;
 
-  // Live token details map for watchlist tokens (values from token details WebSocket)
-  const [watchlistLiveMap, setWatchlistLiveMap] = useState<Record<string, {
-    price?: number;
-    priceChange24h?: number;
-    marketCap?: number;
-    liquidity?: number;
-  }>>({});
-  const [watchlistLiveBySymbol, setWatchlistLiveBySymbol] = useState<Record<string, {
-    price?: number;
-    priceChange24h?: number;
-    marketCap?: number;
-    liquidity?: number;
-  }>>({});
-  const subscribedWatchlistRef = useRef<Set<string>>(new Set());
+  // ✅ OPTIMIZED: Get live data from Redux state instead of local state
+  const watchlistTokenData = useAppSelector(state => state.watchlist.tokenData);
   const fetchedWatchlistForUserRef = useRef<string | null>(null);
+  
+  // ✅ NEW: Pull-to-refresh state
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
@@ -496,145 +500,48 @@ export default function SearchScreen() {
     }
 
     if (selectedFilter === 'watchlist') {
-      // Merge live WebSocket data for watchlist tokens (price, market cap, 24h change, liquidity)
+      // ✅ OPTIMIZED: Use Redux state for live WebSocket data
       return watchlistTokens.map(token => {
-        const liveByAddress = watchlistLiveMap[token.address];
-        const symbolKey = (token.symbol || '').toUpperCase();
-        const liveBySymbol = watchlistLiveBySymbol[symbolKey];
-        const live = liveByAddress || liveBySymbol;
-        if (!live) return token;
+        const liveData = watchlistTokenData[token.address];
+        if (!liveData) return token;
+        
         return {
           ...token,
-          price: typeof live.price === 'number' ? live.price : token.price,
-          priceChange24h: typeof live.priceChange24h === 'number' ? live.priceChange24h : token.priceChange24h,
-          marketCap: typeof live.marketCap === 'number' ? live.marketCap : token.marketCap,
-          liquidity: typeof live.liquidity === 'number' ? live.liquidity : token.liquidity,
+          // Use live data with robust fallbacks to prevent N/A values
+          price: (typeof liveData.price === 'number' && liveData.price > 0) ? liveData.price : (token.price || 0),
+          priceChange24h: (typeof liveData.priceChange24h === 'number') ? liveData.priceChange24h : (token.priceChange24h || 0),
+          marketCap: (typeof liveData.marketCap === 'number' && liveData.marketCap > 0) ? liveData.marketCap : (token.marketCap || 0),
+          liquidity: (typeof liveData.liquidity === 'number' && liveData.liquidity > 0) ? liveData.liquidity : (token.liquidity || 0),
         };
       });
     }
 
     return filteredTokens; // trending tokens
-  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery, watchlistLiveMap, watchlistLiveBySymbol]);
+  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery, watchlistTokenData]);
 
-  // Enhanced WebSocket for trending tokens with priority fallback
+  // ✅ OPTIMIZED: Unified WebSocket for both trending and watchlist with Redux integration
   const {
-    isConnected: isTrendingWebSocketConnected,
-    connectionStatus: trendingConnectionStatus,
-    connect: connectTrendingWebSocket,
-    disconnect: disconnectTrendingWebSocket,
-    forceReconnect: forceReconnectTrending,
-    fallbackToRest: fallbackTrendingToRest
-  } = useTrendingTokensWebSocket({
+    isConnected: isWebSocketConnected,
+    connectionStatus,
+    trendingConnected,
+    watchlistConnected,
+    switchToTrending,
+    switchToWatchlist,
+    forceReconnect: forceReconnectWebSocket,
+  } = useSearchWebSocket({
+    selectedFilter,
+    watchlistTokens: watchlistTokens.map(t => t.address),
     autoConnect: true,
-    enableFallbackToRest: true,
-    fallbackDelay: 8000
   });
 
-  // NEW: WebSocket for watchlist tokens
-  const {
-    isConnected: isWatchlistWebSocketConnected,
-    liveTokenCount,
-    connect: connectWatchlistWebSocket,
-    disconnect: disconnectWatchlistWebSocket,
-    subscribeToAllWatchlistTokens,
-  } = useWatchlistWebSocket({
-    enabled: selectedFilter === 'watchlist' && !isWatchlistEmpty,
-    autoConnect: true,
-    batchUpdates: true,
-    batchInterval: 1000,
-  });
+  // Alias for backward compatibility
+  const isTrendingWebSocketConnected = trendingConnected;
+  const isWatchlistWebSocketConnected = watchlistConnected;
+  const forceReconnectTrending = forceReconnectWebSocket;
 
-  // Token details WebSocket: subscribe to all watchlist tokens while watchlist is active (deferred to avoid blocking UI)
-  useEffect(() => {
-    const shouldSubscribe = selectedFilter === 'watchlist' && !isWatchlistEmpty;
-    if (!shouldSubscribe) {
-      const prev = subscribedWatchlistRef.current;
-      if (prev.size > 0) {
-        prev.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
-        subscribedWatchlistRef.current = new Set();
-      }
-      setWatchlistLiveMap({});
-      return;
-    }
-
-    let didCancel = false;
-    let removeListener: (() => void) | null = null;
-
-    const schedule = InteractionManager.runAfterInteractions(() => {
-      if (didCancel) return;
-
-      // Build address set and also include common alias mints by symbol to handle canonical blue-chip assets (e.g., WBTC)
-      const addresses = new Set<string>();
-      const symbolToAddresses: Record<string, string[]> = {};
-      watchlistTokens.forEach(t => {
-        if (t.address) addresses.add(t.address);
-        const key = (t.symbol || '').toUpperCase();
-        if (!symbolToAddresses[key]) symbolToAddresses[key] = [];
-        symbolToAddresses[key].push(t.address);
-      });
-
-      const aliasBySymbol: Record<string, string[]> = {
-        WBTC: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'],
-        WETH: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs']
-      };
-
-      Object.keys(symbolToAddresses).forEach(sym => {
-        const aliases = aliasBySymbol[sym];
-        if (aliases && aliases.length) {
-          aliases.forEach(addr => addresses.add(addr));
-        }
-      });
-
-      tokenDetailsWebSocketService.connect();
-
-      // Diff subscriptions
-      const prev = subscribedWatchlistRef.current;
-      const toSubscribe: string[] = [];
-      const toUnsubscribe: string[] = [];
-
-      addresses.forEach(addr => { if (!prev.has(addr)) toSubscribe.push(addr); });
-      prev.forEach(addr => { if (!addresses.has(addr)) toUnsubscribe.push(addr); });
-
-      toUnsubscribe.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
-      toSubscribe.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
-
-      subscribedWatchlistRef.current = new Set(addresses);
-
-      const handleTokenUpdate = (data: any) => {
-        const address: string | undefined = data?.address;
-        if (!address) return;
-        setWatchlistLiveMap(prevMap => ({
-          ...prevMap,
-          [address]: {
-            price: data.usdPrice,
-            priceChange24h: data.stats24h?.priceChange,
-            marketCap: data.mcap,
-            liquidity: data.liquidity,
-          },
-        }));
-        const symbol = (data?.symbol || '').toUpperCase();
-        if (symbol) {
-          setWatchlistLiveBySymbol(prev => ({
-            ...prev,
-            [symbol]: {
-              price: data.usdPrice,
-              priceChange24h: data.stats24h?.priceChange,
-              marketCap: data.mcap,
-              liquidity: data.liquidity,
-            }
-          }));
-        }
-      };
-
-      tokenDetailsWebSocketService.addEventListener('token_update', handleTokenUpdate);
-      removeListener = () => tokenDetailsWebSocketService.removeEventListener('token_update', handleTokenUpdate);
-    });
-
-    return () => {
-      didCancel = true;
-      if (removeListener) removeListener();
-    };
-  }, [selectedFilter, isWatchlistEmpty, watchlistTokens]);
+  // ✅ OPTIMIZED: Use Redux state for watchlist live data - no local state needed
+  // The unified WebSocket hook automatically updates Redux state
+  // We just use the data from Redux selectors
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
@@ -689,7 +596,7 @@ export default function SearchScreen() {
     }
   }, [userPublicKeyString, dispatch]);
 
-  // Trending section animations
+  // ✅ OPTIMIZED: Fixed memory leaks in trending section animations
   useEffect(() => {
     if (!searchQuery.trim() && trendingTokens.length > 0) {
       // Pulse animation for the trending icon
@@ -731,28 +638,39 @@ export default function SearchScreen() {
       bgShimmerAnimation.start();
 
       return () => {
+        // ✅ FIX: Properly stop animations and remove listeners
         pulseAnimation.stop();
         shimmerAnimation.stop();
         bgShimmerAnimation.stop();
+        
+        // ✅ FIX: Remove animation listeners to prevent memory leaks
+        try {
+          pulseAnim.removeAllListeners();
+          shimmerAnim.removeAllListeners();
+          bgShimmerAnim.removeAllListeners();
+        } catch (error) {
+          // Animation may have already been cleaned up
+          console.warn('[SearchScreen] Animation cleanup warning:', error);
+        }
       };
     }
   }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
-  // Hybrid data loading: API first, then WebSocket updates
+  // ✅ IMPROVED: Data loading with proper Birdeye-first, then WebSocket approach
   useEffect(() => {
     const initializeTrendingData = async () => {
       if (selectedFilter !== 'trending') return;
       
-      console.log('🚀 Initializing trending data with hybrid approach');
+      console.log('🚀 Initializing trending data with Birdeye-first approach');
       
-      // Step 1: Immediately fetch from API for instant data
+      // ✅ PRIORITY 1: Always load Birdeye API data first for reliable baseline
       if (trendingTokens.length === 0 && !trendingLoading) {
-        console.log('📡 Fetching initial data from Birdeye API...');
+        console.log('📡 Fetching initial data from Birdeye API (primary source)...');
         try {
           await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false })).unwrap();
-          console.log('✅ Initial API data loaded successfully');
+          console.log('✅ Birdeye API data loaded - baseline established');
         } catch (apiError) {
-          console.error('❌ Initial API fetch failed:', apiError);
+          console.error('❌ Birdeye API fetch failed:', apiError);
           // Try cache as fallback
           if (cacheValid) {
             console.log('📦 Falling back to cached data');
@@ -761,21 +679,20 @@ export default function SearchScreen() {
         }
       }
       
-      // Step 2: Ensure WebSocket is connected for real-time updates
-      if (!isTrendingWebSocketConnected) {
-        console.log('🔌 Connecting WebSocket for real-time updates...');
-        connectTrendingWebSocket();
-      }
+      // ✅ PRIORITY 2: WebSocket provides real-time updates on top of Birdeye data
+      // The unified WebSocket manager will automatically enhance the API data with live updates
+      console.log('🔌 WebSocket will enhance Birdeye data with real-time updates');
     };
 
-    initializeTrendingData();
+    // Only initialize once when filter changes to trending
+    if (selectedFilter === 'trending') {
+      initializeTrendingData();
+    }
   }, [
     dispatch, 
     selectedFilter, 
     trendingTokens.length, 
     trendingLoading,
-    isTrendingWebSocketConnected,
-    connectTrendingWebSocket,
     cacheValid
   ]);
 
@@ -802,9 +719,11 @@ export default function SearchScreen() {
       }, 500);
     }
 
+    // ✅ FIX: Enhanced cleanup for search timeout
     return () => {
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null; // ✅ Prevent dangling reference
       }
     };
   }, [isSearchingApi, searchQuery, dispatch]);
@@ -825,13 +744,33 @@ export default function SearchScreen() {
     setShowTokenDetails(true);
   }, [doLightHaptic]);
 
+  // ✅ FIX: Prevent timer leak in token details close
+  const tokenDetailTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  
   const handleCloseTokenDetails = useCallback(() => {
     doLightHaptic();
     setShowTokenDetails(false);
+    
+    // Clear any existing timeout
+    if (tokenDetailTimeoutRef.current) {
+      clearTimeout(tokenDetailTimeoutRef.current);
+    }
+    
     // Clear selected token after animation completes
-    setTimeout(() => {
+    tokenDetailTimeoutRef.current = setTimeout(() => {
       setSelectedToken(null);
+      tokenDetailTimeoutRef.current = null;
     }, 300);
+  }, [doLightHaptic]);
+
+  // ✅ FIX: Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (tokenDetailTimeoutRef.current) {
+        clearTimeout(tokenDetailTimeoutRef.current);
+        tokenDetailTimeoutRef.current = null;
+      }
+    };
   }, []);
 
   // Convert DisplayToken to TokenDetailsSheet compatible format
@@ -850,6 +789,31 @@ export default function SearchScreen() {
 
   // Use balance refresh hook
   const { refreshAllData } = useBalanceRefresh();
+
+  // ✅ NEW: Pull-to-refresh handler that fetches fresh data from Birdeye API
+  const handleRefresh = useCallback(async () => {
+    console.log('🔄 Manual refresh triggered - fetching fresh data from Birdeye API...');
+    
+    try {
+      setIsRefreshing(true);
+      doLightHaptic();
+      
+      if (selectedFilter === 'trending') {
+        // Force fetch fresh trending data from Birdeye API
+        await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true })).unwrap();
+        console.log('✅ Manual refresh: Fresh trending data loaded from API');
+      } else if (selectedFilter === 'watchlist') {
+        // Refresh watchlist token data from Birdeye API
+        await dispatch(refreshWatchlistTokenData()).unwrap();
+        console.log('✅ Manual refresh: Fresh watchlist data loaded from Birdeye API');
+      }
+      
+    } catch (error) {
+      console.error('❌ Manual refresh failed:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [selectedFilter, dispatch, doLightHaptic]);
 
   // Direct swap execution for quick buy
   const handleQuickBuy = useCallback(async (token: DisplayToken) => {
@@ -949,7 +913,7 @@ export default function SearchScreen() {
   // moved above with useCallback for stability
 
   // Helper function to determine when to show skeletons
-  const shouldShowSkeletons = useCallback(() => {
+      const shouldShowSkeletons = useCallback(() => {
     // Search loading conditions (check first to prioritize search)
     if (searchQuery.trim()) {
       return (
@@ -962,8 +926,8 @@ export default function SearchScreen() {
     if (selectedFilter === 'trending') {
       return (
         trendingLoading || 
-        (isTrendingWebSocketConnected && !lastWebSocketUpdate) ||
-        (!isTrendingWebSocketConnected && trendingTokens.length === 0) ||
+        (isWebSocketConnected && !lastWebSocketUpdate) ||
+        (!isWebSocketConnected && trendingTokens.length === 0) ||
         fallbackInProgress
       );
     }
@@ -981,7 +945,7 @@ export default function SearchScreen() {
     displayTokens.length,
     selectedFilter, 
     trendingLoading, 
-    isTrendingWebSocketConnected, 
+    isWebSocketConnected, 
     lastWebSocketUpdate, 
     trendingTokens.length, 
     fallbackInProgress,
@@ -1012,11 +976,11 @@ export default function SearchScreen() {
             style={styles.retryButton}
             onPress={() => {
               doLightHaptic();
-              // Use hybrid approach for retry: fetch API + reconnect WebSocket
-              console.log('🔄 Retrying trending data with hybrid approach');
+              // ✅ OPTIMIZED: Use unified WebSocket for retry
+              console.log('🔄 Retrying trending data with unified approach');
               dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true }));
-              if (!isTrendingWebSocketConnected) {
-                forceReconnectTrending();
+              if (!isWebSocketConnected) {
+                forceReconnectWebSocket();
               }
             }}
           >
@@ -1192,7 +1156,7 @@ export default function SearchScreen() {
         {webSocketStatus === 'failed' && (
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={() => { doLightHaptic(); forceReconnectTrending(); }}
+            onPress={() => { doLightHaptic(); forceReconnectWebSocket(); }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
@@ -1255,51 +1219,44 @@ export default function SearchScreen() {
     // Close dropdown instantly for responsiveness
     closeFilterDropdown();
     
-    // Defer heavy work until after interactions to keep UI snappy
-    InteractionManager.runAfterInteractions(() => {
-      if (filter === 'trending') {
-        console.log('🔄 Switching to trending - applying hybrid data strategy');
-        if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
-          console.log('📡 Fetching fresh trending data from API...');
-          dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
-        }
-        if (!isTrendingWebSocketConnected) {
-          console.log('🔌 Connecting WebSocket for real-time updates...');
-          connectTrendingWebSocket();
-        }
-        if (isWatchlistWebSocketConnected) {
-          disconnectWatchlistWebSocket();
-        }
-      } else if (filter === 'watchlist') {
-        // Switch UI immediately; fetch in background to avoid blocking
-        if (userPublicKeyString && !watchlistDataLoading && !watchlistDataStatus.hasData) {
-          setTimeout(() => {
-            dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
-          }, 0);
-        }
-        if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
-          connectWatchlistWebSocket();
-          setTimeout(() => {
-            subscribeToAllWatchlistTokens();
-          }, 300);
-        }
+    // ✅ OPTIMIZED: Simplified filter switching with unified WebSocket
+    // Use React's startTransition for immediate UI updates
+    if (filter === 'trending') {
+      console.log('🔄 Switching to trending with unified WebSocket');
+      
+      // Load API data if needed (no WebSocket management needed)
+      if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
+        console.log('📡 Fetching fresh trending data from API...');
+        dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
       }
-    });
+      
+      // Unified WebSocket automatically handles trending subscription
+      switchToTrending();
+      
+    } else if (filter === 'watchlist') {
+      console.log('🔄 Switching to watchlist with unified WebSocket');
+      
+      // Load watchlist data if needed
+      if (userPublicKeyString && !watchlistDataLoading && !watchlistDataStatus.hasData) {
+        dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
+      }
+      
+      // Unified WebSocket automatically handles watchlist subscriptions
+      switchToWatchlist();
+    }
   }, [
     userPublicKeyString,
     dispatch,
-    isTrendingWebSocketConnected,
-    isWatchlistWebSocketConnected,
     isWatchlistEmpty,
-    connectTrendingWebSocket,
-    disconnectWatchlistWebSocket,
-    connectWatchlistWebSocket,
-    subscribeToAllWatchlistTokens,
+    switchToTrending,
+    switchToWatchlist,
     closeFilterDropdown,
     searchQuery,
     watchlistDataLoading,
     watchlistDataStatus,
     doLightHaptic,
+    trendingTokens.length,
+    lastWebSocketUpdate,
   ]);
 
 
@@ -1466,6 +1423,17 @@ export default function SearchScreen() {
                 // Ensure dropdown is closed when user starts scrolling for fewer overlaps
                 if (showFilterDropdown) closeFilterDropdown();
               }}
+              // ✅ NEW: Pull-to-refresh functionality
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefreshing}
+                  onRefresh={handleRefresh}
+                  tintColor={COLORS.brandPrimary}
+                  title="Fetching latest data..."
+                  titleColor={COLORS.greyMid}
+                  progressBackgroundColor={COLORS.drawerBg}
+                />
+              }
             />
           </View>
         ) : (

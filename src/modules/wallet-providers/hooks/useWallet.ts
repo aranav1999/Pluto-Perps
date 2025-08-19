@@ -8,76 +8,14 @@ import { fetchUserProfile } from '@/shared/state/auth/reducer';
 import { StandardWallet } from '../types';
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 
-// ✅ ULTRA-FAST: Cached Privy provider to eliminate 1000ms+ getProvider() calls
-interface CachedProvider {
-  provider: any;
-  walletAddress: string;
-  timestamp: number;
-  isValid: boolean;
-}
-
-let cachedPrivyProvider: CachedProvider | null = null;
-const PROVIDER_CACHE_DURATION = 10 * 60 * 1000; // 10 minutes
-
-/**
- * ✅ ULTRA-FAST: Get cached Privy provider or fetch and cache it
- * This eliminates 1000ms+ delays from repeated getProvider() calls
- */
-const getCachedPrivyProvider = async (solanaWallets: any[], walletAddress: string): Promise<any> => {
-  const now = Date.now();
-  
-  // Check if we have a valid cached provider for the current wallet
-  if (cachedPrivyProvider && 
-      cachedPrivyProvider.isValid && 
-      cachedPrivyProvider.walletAddress === walletAddress &&
-      (now - cachedPrivyProvider.timestamp) < PROVIDER_CACHE_DURATION) {
-    console.log('[useWallet] ⚡ ULTRA-FAST: Using cached Privy provider (0ms)');
-    return cachedPrivyProvider.provider;
+// Simple helper to get Privy provider directly when needed
+const getPrivyProvider = async (solanaWallets: any[]): Promise<any> => {
+  if (!solanaWallets || solanaWallets.length === 0) {
+    throw new Error('No Privy embedded wallet available');
   }
   
-  console.log('[useWallet] 🔄 Fetching fresh Privy provider (first time or cache expired)');
-  const startTime = performance.now();
-  
-  try {
-    if (!solanaWallets || solanaWallets.length === 0) {
-      throw new Error('No Privy embedded wallet available');
-    }
-
-    const wallet = solanaWallets[0];
-    const provider = await wallet.getProvider();
-
-    if (!provider) {
-      throw new Error('Failed to get wallet provider');
-    }
-    
-    // Cache the provider
-    cachedPrivyProvider = {
-      provider,
-      walletAddress,
-      timestamp: now,
-      isValid: true
-    };
-    
-    const duration = performance.now() - startTime;
-    console.log(`[useWallet] ✅ Fresh Privy provider cached in ${duration.toFixed(2)}ms`);
-    
-    return provider;
-  } catch (error) {
-    console.error('[useWallet] ❌ Failed to get Privy provider:', error);
-    // Invalidate cache on error
-    if (cachedPrivyProvider) {
-      cachedPrivyProvider.isValid = false;
-    }
-    throw error;
-  }
-};
-
-/**
- * ✅ ULTRA-FAST: Clear cached provider (on logout, wallet change, etc.)
- */
-const clearCachedPrivyProvider = () => {
-  console.log('[useWallet] 🧹 Clearing cached Privy provider');
-  cachedPrivyProvider = null;
+  const wallet = solanaWallets[0];
+  return await wallet.getProvider();
 };
 
 /**
@@ -85,30 +23,19 @@ const clearCachedPrivyProvider = () => {
  * across different wallet providers (Privy, Dynamic, etc.)
  */
 export function useWallet() {
-  // Get Redux auth state
+  // Get Redux auth state and Privy wallet
   const authState = useAppSelector(state => state.auth);
   const dispatch = useAppDispatch();
   const { wallets: solanaWallets } = useEmbeddedSolanaWallet();
-
-  // Use a ref to track mount status
+  
+  // Track mount status
   const isMounted = useRef(true);
   
-  // ✅ ULTRA-FAST: Clear cached provider when wallet address changes or on unmount
   useEffect(() => {
     return () => {
       isMounted.current = false;
-      clearCachedPrivyProvider(); // Clear cache on unmount
     };
   }, []);
-  
-  // Clear cache when wallet address changes (logout/switch wallet)
-  useEffect(() => {
-    // Clear cache if address changed (including logout)
-    if (cachedPrivyProvider && cachedPrivyProvider.walletAddress !== authState.address) {
-      console.log('[useWallet] 🔄 Wallet address changed, clearing cached provider');
-      clearCachedPrivyProvider();
-    }
-  }, [authState.address]);
   
   // Get wallet from useAuth - wrap in try/catch to handle any errors during logout
   let auth;
@@ -163,9 +90,9 @@ export function useWallet() {
     }
   }, [authState.isLoggedIn, authState.address, authState.username, authState.profilePicUrl, dispatch]);
 
-  // Create a standardized wallet object for MWA if needed
-  const mwaWallet = useMemo(() => {
-    // Only create MWA wallet on Android
+  // Simple wallet selection - no complex memoization
+  const currentWallet = useMemo(() => {
+    // MWA wallet (Android only)
     if (authState.provider === 'mwa' && authState.address && Platform.OS === 'android') {
       return {
         provider: 'mwa' as const,
@@ -176,34 +103,20 @@ export function useWallet() {
           walletType: 'MWA',
           address: authState.address,
         }),
-        // For MWA, we don't have a provider as transactions are handled by the Phantom app
-        getProvider: async () => {
-          // Now we don't immediately throw, but return a special MWA provider
-          return {
-            type: 'mwa',
-            provider: 'mwa',
-            address: authState.address,
-            // This will be used by transactionService
-            isMWAProvider: true
-          };
-        }
+        getProvider: async () => ({
+          type: 'mwa',
+          provider: 'mwa',
+          address: authState.address,
+          isMWAProvider: true
+        })
       } as StandardWallet;
     }
-    return null;
-  }, [authState.provider, authState.address]);
-
-  // Get the best available wallet - prefer StandardWallet but fall back to mwaWallet if available
-  const getWallet = () => {
+    
+    // Privy wallet (default)
     if (wallet) return wallet;
-    if (mwaWallet) return mwaWallet;
     if (solanaWallet) return solanaWallet;
     return null;
-  };
-
-  // Get the wallet that is currently in use
-  const currentWallet = useMemo(() => {
-    return getWallet();
-  }, [wallet, mwaWallet, solanaWallet]);
+  }, [authState.provider, authState.address, wallet, solanaWallet]);
 
   /**
    * Signs and sends a transaction using the current wallet
@@ -213,26 +126,23 @@ export function useWallet() {
     connection: Connection,
     options?: { confirmTransaction?: boolean; statusCallback?: (status: string) => void }
   ): Promise<string> => {
-    // Check if component is still mounted
     if (!isMounted.current) {
-      console.warn('[useWallet] sendTransaction called after component unmounted');
       throw new Error('Component unmounted');
     }
     
-    const availableWallet = getWallet();
-    if (!availableWallet) {
+    if (!currentWallet) {
       throw new Error('No wallet connected');
     }
 
     return signAndSendTransaction(
       { type: 'transaction', transaction },
-      availableWallet,
+      currentWallet,
       { connection, ...options }
     );
   };
 
   /**
-   * Signs and sends a transaction from instructions using the current wallet
+   * Signs and sends instructions using the current wallet
    */
   const sendInstructions = async (
     instructions: TransactionInstruction[],
@@ -240,21 +150,18 @@ export function useWallet() {
     connection: Connection,
     options?: { confirmTransaction?: boolean; statusCallback?: (status: string) => void }
   ): Promise<string> => {
-    // Check if component is still mounted
     if (!isMounted.current) {
-      console.warn('[useWallet] sendInstructions called after component unmounted');
       throw new Error('Component unmounted');
     }
     
-    const availableWallet = getWallet();
-    if (!availableWallet) {
+    if (!currentWallet) {
       throw new Error('No wallet connected');
     }
 
     return signAndSendInstructions(
       instructions,
       feePayer,
-      availableWallet,
+      currentWallet,
       connection,
       options
     );
@@ -268,50 +175,30 @@ export function useWallet() {
     connection: Connection,
     options?: { confirmTransaction?: boolean; statusCallback?: (status: string) => void }
   ): Promise<string> => {
-    // Check if component is still mounted
     if (!isMounted.current) {
-      console.warn('[useWallet] sendBase64Transaction called after component unmounted');
       throw new Error('Component unmounted');
     }
     
-    const availableWallet = getWallet();
-    if (!availableWallet) {
+    if (!currentWallet) {
       throw new Error('No wallet connected');
     }
 
     return signAndSendBase64(
       base64Tx,
-      availableWallet,
+      currentWallet,
       connection,
       options
     );
   };
 
-  // Helper to check if we're using Dynamic wallet
-  const isDynamic = (): boolean => {
-    if (wallet) {
-      return wallet.provider === 'dynamic';
-    }
-    return false;
-  };
-
   // Helper to check if we're using Privy wallet
   const isPrivy = (): boolean => {
-    if (wallet) {
-      return wallet.provider === 'privy';
-    }
-    if (currentProvider) {
-      return currentProvider === 'privy';
-    }
-    return false;
+    return authState.provider === 'privy' || (!authState.provider && !!solanaWallets?.length);
   };
   
   // Helper to check if we're using MWA wallet
   const isMWA = (): boolean => {
-    if (wallet?.provider === 'mwa') {
-      return true;
-    }
-    return authState.provider === 'mwa';
+    return authState.provider === 'mwa' && Platform.OS === 'android';
   };
 
   // Convert string public key to PublicKey object when available
@@ -367,74 +254,46 @@ export function useWallet() {
       throw new Error('No Privy embedded wallet available');
     }
 
-    // ✅ ULTRA-FAST: Use cached provider instead of calling getProvider() every time
-    const startTime = performance.now();
-    const provider = await getCachedPrivyProvider(solanaWallets, address || '');
-    const providerTime = performance.now() - startTime;
+    console.log('[useWallet] Signing transaction with Privy embedded wallet');
     
-    console.log(`[useWallet] ⚡ ULTRA-FAST: Got provider in ${providerTime.toFixed(2)}ms`);
-    console.log('[SwapScreen] Signing transaction with Privy embedded wallet');
-
-    // ✅ DEBUGGING: Add validation to identify the "right operand of 'in' is not an object" error
     try {
-      // Validate provider
-      if (!provider || typeof provider !== 'object') {
-        throw new Error(`Invalid provider: ${typeof provider}`);
+      const provider = await getPrivyProvider(solanaWallets);
+      
+      // Validate provider and transaction
+      if (!provider || !provider.request) {
+        throw new Error('Invalid provider or missing request method');
       }
       
-      if (!provider.request || typeof provider.request !== 'function') {
-        throw new Error('Provider missing request method');
+      if (!transaction) {
+        throw new Error('Invalid transaction object');
       }
       
-      // Validate transaction
-      if (!transaction || typeof transaction !== 'object') {
-        throw new Error(`Invalid transaction: ${typeof transaction}`);
-      }
-      
-      console.log('[useWallet] ✅ Provider and transaction validation passed');
-      
-      // Use the provider's request method to sign the transaction
-      const signingStartTime = performance.now();
+      // Sign the transaction
       const result = await provider.request({
         method: 'signTransaction',
-        params: {
-          transaction: transaction,  // Pass raw transaction object (correct format)
-        },
+        params: { transaction }
       });
-      
-      const signingTime = performance.now() - signingStartTime;
-      console.log(`[useWallet] ⚡ ULTRA-FAST: Actual signing completed in ${signingTime.toFixed(2)}ms`);
 
-      // Validate result
-      if (!result || typeof result !== 'object' || !result.signedTransaction) {
-        throw new Error('Invalid signing result received from provider');
+      if (!result?.signedTransaction) {
+        throw new Error('Invalid signing result - no signed transaction returned');
       }
 
-      // Return the signed transaction from the result
       return result.signedTransaction;
       
     } catch (error) {
-      console.error('[useWallet] ❌ Transaction signing error:', error);
-      console.error('[useWallet] Provider type:', typeof provider);
-      console.error('[useWallet] Transaction type:', typeof transaction);
-      console.error('[useWallet] Transaction constructor:', transaction?.constructor?.name);
-      
-      // Clear cached provider on error to force fresh fetch next time
-      if (cachedPrivyProvider) {
-        console.log('[useWallet] 🧹 Clearing cached provider due to signing error');
-        cachedPrivyProvider.isValid = false;
-      }
-      
+      console.error('[useWallet] Transaction signing error:', error);
       throw error;
     }
   };
 
   const signAllTransactions = async (transactions: (Transaction | VersionedTransaction)[]) => {
-    const availableWallet = getWallet();
-    if (!availableWallet) throw new Error('Wallet not connected');
-    // Check if the wallet has the signAllTransactions method before calling it
-    if ('signAllTransactions' in availableWallet && typeof availableWallet.signAllTransactions === 'function') {
-      return availableWallet.signAllTransactions(transactions);
+    if (!currentWallet) {
+      throw new Error('Wallet not connected');
+    }
+    
+    // Check if the wallet has the signAllTransactions method
+    if ('signAllTransactions' in currentWallet && typeof currentWallet.signAllTransactions === 'function') {
+      return currentWallet.signAllTransactions(transactions);
     } else {
       throw new Error('Connected wallet does not support signAllTransactions');
     }
@@ -445,32 +304,27 @@ export function useWallet() {
       throw new Error('No Privy embedded wallet available');
     }
 
-    // ✅ ULTRA-FAST: Use cached provider instead of calling getProvider() every time
-    const startTime = performance.now();
-    const provider = await getCachedPrivyProvider(solanaWallets, address || '');
-    const providerTime = performance.now() - startTime;
+    console.log('[useWallet] Signing message with Privy embedded wallet');
     
-    console.log(`[useWallet] ⚡ ULTRA-FAST: Got provider in ${providerTime.toFixed(2)}ms`);
-    console.log('[SwapScreen] Signing message with Privy embedded wallet');
+    try {
+      const provider = await getPrivyProvider(solanaWallets);
+      
+      const result = await provider.request({
+        method: 'signMessage',
+        params: {
+          message: Buffer.from(message).toString('base64'),
+        },
+      });
 
-    // Use the provider's request method to sign the message
-    const signingStartTime = performance.now();
-    const result = await provider.request({
-      method: 'signMessage',
-      params: {
-        message: Buffer.from(message).toString('base64'),
-      },
-    });
-    
-    const signingTime = performance.now() - signingStartTime;
-    console.log(`[useWallet] ⚡ ULTRA-FAST: Message signing completed in ${signingTime.toFixed(2)}ms`);
-
-    // Return the signature from the result
-    return result.signature;
+      return result.signature;
+    } catch (error) {
+      console.error('[useWallet] Message signing error:', error);
+      throw error;
+    }
   };
 
   return {
-    wallet: currentWallet,    // The best available wallet (from any provider)
+    wallet: currentWallet,    // The current wallet (Privy or MWA)
     solanaWallet,             // Legacy wallet (for backward compatibility)
     publicKey,
     address,
@@ -479,16 +333,10 @@ export function useWallet() {
     sendInstructions,         // Send instructions with current wallet
     sendBase64Transaction,    // Send base64 transaction with current wallet
     provider: currentProvider || authState.provider,
-    signTransaction,          // Expose signTransaction
-    signAllTransactions,      // Expose signAllTransactions
-    signMessage,              // Expose signMessage
-    isDynamic,                // Check if using Dynamic
+    signTransaction,          // Direct transaction signing
+    signAllTransactions,      // Sign multiple transactions
+    signMessage,              // Sign arbitrary messages
     isPrivy,                  // Check if using Privy
     isMWA,                    // Check if using MWA
-    // ✅ ULTRA-FAST: Export cache management function
-    clearCachedProvider: clearCachedPrivyProvider,
   };
-}
-
-// ✅ ULTRA-FAST: Export for external usage (e.g., logout handlers)
-export { clearCachedPrivyProvider }; 
+} 

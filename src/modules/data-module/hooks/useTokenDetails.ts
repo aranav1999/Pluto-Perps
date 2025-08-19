@@ -18,7 +18,7 @@ import {
     fetchTradeData
 } from '../services/tokenDetailsService';
 import { getTokenRiskReport, TokenRiskReport } from '@/shared/services/rugCheckService';
-import { useTokenDetailsWebSocket } from '@/shared/hooks/useTokenDetailsWebSocket';
+import { useUnifiedTokenDetails } from '@/shared/hooks/useUnifiedWebSocket';
 
 interface UseTokenDetailsProps {
     tokenAddress: string;
@@ -73,11 +73,11 @@ export function useTokenDetails({ tokenAddress, visible, tokenSymbol }: UseToken
     const [loading, setLoading] = useState(true);
     const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1D');
 
-    // Real-time WebSocket data integration (only when visible)
-    const { tokenData: wsTokenData, isConnected: isLive, lastUpdate } = useTokenDetailsWebSocket({
+    // ✅ OPTIMIZED: Real-time WebSocket data using unified manager
+    const { tokenData: wsTokenData, isConnected: isLive, lastUpdate } = useUnifiedTokenDetails({
         tokenAddress,
         enabled: visible, // Only connect when token details are visible
-        expectedSymbol: tokenSymbol,
+        autoConnect: true,
     });
 
     const fetchTokenData = useCallback(async () => {
@@ -125,32 +125,32 @@ export function useTokenDetails({ tokenAddress, visible, tokenSymbol }: UseToken
         return priceHistory.map(item => item.unixTime * 1000);
     }, [priceHistory]);
 
-    // Compute real-time data object
+    // ✅ OPTIMIZED: Compute real-time data object using unified WebSocket data
     const realtimeData = wsTokenData ? {
-        dailyVolume: wsTokenData.stats24h ? (wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume) : undefined,
+        dailyVolume: wsTokenData.volume24h,
         authorities: {
-            // Fix authority logic: if disabled = true, then authority is null (renounced)
-            freeze: wsTokenData.audit?.freezeAuthorityDisabled ? null : 'Active', 
-            mint: wsTokenData.audit?.mintAuthorityDisabled ? null : 'Active',
-            delegate: null, // Not available in current data structure
+            // Authority info not available in unified data structure - keep as fallback
+            freeze: null,
+            mint: null,
+            delegate: null,
         },
-        tags: wsTokenData.tags,
-        mintedAt: null, // Creation time not available in current WebSocket data
-        extensions: wsTokenData.audit || {},
+        tags: [], // Tags not available in unified structure
+        mintedAt: null,
+        extensions: {},
         isLive,
         lastUpdate,
-        // Additional real-time fields
+        // Enhanced real-time fields from unified manager
         currentPrice: wsTokenData.usdPrice,
         liquidity: wsTokenData.liquidity,
         marketCap: wsTokenData.mcap,
-        fdv: wsTokenData.fdv,
-        holderCount: wsTokenData.holderCount,
-        volume24h: wsTokenData.stats24h ? {
-            total: wsTokenData.stats24h.buyVolume + wsTokenData.stats24h.sellVolume,
-            buy: wsTokenData.stats24h.buyVolume,
-            sell: wsTokenData.stats24h.sellVolume,
+        fdv: undefined, // Not available in unified structure
+        holderCount: undefined, // Not available in unified structure
+        volume24h: wsTokenData.volume24h ? {
+            total: wsTokenData.volume24h,
+            buy: wsTokenData.volume24h * 0.5, // Estimate - exact data not available
+            sell: wsTokenData.volume24h * 0.5,
         } : undefined,
-        priceChange24h: wsTokenData.stats24h?.priceChange,
+        priceChange24h: wsTokenData.priceChange24h,
     } : null;
 
     // Load data when component becomes visible
@@ -177,15 +177,15 @@ export function useTokenDetails({ tokenAddress, visible, tokenSymbol }: UseToken
         }
     }, [wsTokenData, lastUpdate]);
 
-    // Force refresh WebSocket connection (for debugging)
+    // ✅ OPTIMIZED: Force refresh WebSocket connection using unified manager
     const refreshWebSocketData = useCallback(() => {
-        if (tokenAddress && typeof window !== 'undefined') {
-            console.log('🔄 Force refreshing WebSocket data for:', tokenAddress);
-            // Access the global service for debugging
-            const service = (window as any).tokenDetailsWebSocketService;
-            if (service) {
-                service.debugRefreshToken(tokenAddress);
-            }
+        if (tokenAddress) {
+            console.log('🔄 Force refreshing unified WebSocket data for:', tokenAddress);
+            // Access the unified manager for debugging
+            import('@/shared/services/unifiedWebSocketManager').then(({ unifiedWebSocketManager }) => {
+                unifiedWebSocketManager.forceReconnect();
+                console.log('🔄 Unified WebSocket reconnection triggered');
+            });
         }
     }, [tokenAddress]);
 

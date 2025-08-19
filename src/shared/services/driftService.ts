@@ -109,8 +109,13 @@ export class DriftService {
   ) {
     this.connection = connection;
     this.wallet = wallet;
-    this.standardWallet = standardWallet!;
-    this.cacheService = createAccountCacheService(store.dispatch); // We'll pass this from the hook
+    
+    // Ensure we have a StandardWallet for transaction routing
+    if (!standardWallet) {
+      throw new Error('StandardWallet is required for DriftService');
+    }
+    this.standardWallet = standardWallet;
+    this.cacheService = createAccountCacheService(store.dispatch);
     
     console.log('🔧 Initializing DriftClient with SDK-managed subaccounts...');
     
@@ -707,6 +712,9 @@ export class DriftService {
     if (!this.standardWallet) {
       throw new Error('StandardWallet not provided to DriftService');
     }
+    
+    console.log(`📤 [DRIFT SERVICE] Routing transaction with ${this.standardWallet.provider || 'unknown'} provider`);
+    console.log(`📤 [DRIFT SERVICE] Wallet address: ${this.wallet.publicKey.toString().slice(0, 8)}...`);
 
 
 

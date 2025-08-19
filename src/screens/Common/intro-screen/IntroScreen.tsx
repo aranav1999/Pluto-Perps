@@ -6,7 +6,6 @@ import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
-import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
 import { SERVER_URL } from '@env';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
@@ -178,20 +177,8 @@ export default function IntroScreen() {
         setBiometricAuthCompleted(true);
       }
 
-      // Determine authentication status
-      let isAuthenticated = isLoggedIn && !!walletAddress;
-      if (!isAuthenticated) {
-        try {
-          const client = getDynamicClient();
-          const authUser = client?.auth?.authenticatedUser;
-          if (authUser) {
-            isAuthenticated = true;
-          }
-        } catch (e) {
-          console.log('Dynamic client not ready, assuming not authenticated:', e);
-          isAuthenticated = false;
-        }
-      }
+      // Determine authentication status (Privy/MWA only)
+      const isAuthenticated = isLoggedIn && !!walletAddress;
 
       let finalDestination: 'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' = 'LoginOptions';
 

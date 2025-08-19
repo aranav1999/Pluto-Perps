@@ -18,12 +18,10 @@ export type TransactionFormat =
   | { type: 'instructions', instructions: TransactionInstruction[], feePayer: PublicKey, signers?: Signer[] };
 
 /**
- * Transaction provider options - updated for better type handling
+ * Transaction provider options - simplified for Privy and MWA only
  */
 export type WalletProvider = 
   | { type: 'privy', provider: any }
-  | { type: 'dynamic', walletAddress: string }
-  | { type: 'turnkey', provider: any }
   | { type: 'standard', wallet: StandardWallet }
   | { type: 'mwa', walletAddress: string }
   | { type: 'autodetect', provider: UnifiedWallet, currentProvider?: string };

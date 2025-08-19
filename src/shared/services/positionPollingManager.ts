@@ -24,6 +24,7 @@ import {
 } from '@/shared/state/perpsPositions/reducer';
 import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
 import { SERVER_URL } from '@env';
+import { pollingLogger } from '@/shared/utils/logger';
 
 /**
  * Centralized Position Polling Manager with Enhanced Closing State Machine
@@ -1011,7 +1012,10 @@ export class PositionPollingManager {
   public ensurePollingActive(walletAddress: string, positionCount: number): void {
     // ✅ FIX: Check if polling callback is registered before trying to start polling
     if (!this.pollingCallback) {
-      console.warn(`⚠️ Polling callback not registered yet, skipping polling start for ${walletAddress.substring(0, 8)}... (${positionCount} positions)`);
+      pollingLogger.warn('Polling callback not registered yet, skipping polling start', 'PositionPolling', { 
+        wallet: walletAddress.substring(0, 8), 
+        positionCount 
+      });
       return;
     }
     
@@ -1029,18 +1033,30 @@ export class PositionPollingManager {
     
     // ✅ CRITICAL FIX: Always update position count first to ensure consistency
     if (currentPositionCount !== positionCount) {
-      console.log(`📊 Updating position count in polling manager: ${currentPositionCount} → ${positionCount}`);
+      pollingLogger.info('Position count updated', 'PositionPolling', { 
+        wallet: walletAddress.substring(0, 8),
+        from: currentPositionCount, 
+        to: positionCount 
+      });
       this.positionCounts.set(walletAddress, positionCount);
     }
     
     if (positionCount > 0 && currentState === PollingState.IDLE) {
-      console.log(`🚀 Forcing position monitoring start for ${walletAddress.substring(0, 8)}... (${positionCount} positions)`);
+      pollingLogger.info('Starting position monitoring', 'PositionPolling', { 
+        wallet: walletAddress.substring(0, 8), 
+        positionCount 
+      });
       this.startPositionMonitoring(walletAddress);
     } else if (positionCount > 0 && currentState === PollingState.POSITION_MONITORING && !hasActiveInterval) {
-      console.log(`🔧 Restarting broken polling interval for ${walletAddress.substring(0, 8)}... in ${currentState} state`);
+      pollingLogger.warn('Restarting broken polling interval', 'PositionPolling', { 
+        wallet: walletAddress.substring(0, 8), 
+        state: currentState 
+      });
       this.startPositionMonitoring(walletAddress);
     } else if (positionCount === 0 && currentState !== PollingState.IDLE) {
-      console.log(`🛑 No positions found, stopping polling for ${walletAddress.substring(0, 8)}...`);
+      pollingLogger.info('No positions found, stopping polling', 'PositionPolling', { 
+        wallet: walletAddress.substring(0, 8) 
+      });
       this.stopPolling(walletAddress);
     }
   }
@@ -1393,11 +1409,29 @@ export class PositionPollingManager {
         stateInfo.lastPollTime = currentTime;
         lastCallTime = currentTime;
         
-        console.log(`🔄 Polling ${walletAddress.substring(0, 8)}... in ${stateInfo.state} state (attempt ${stateInfo.attempts}) - interval: ${stateInfo.interval}ms - time since last: ${timeSinceLastCall}ms`);
+        pollingLogger.debug('Polling position data', 'PositionPolling', {
+          wallet: walletAddress.substring(0, 8),
+          state: stateInfo.state,
+          attempt: stateInfo.attempts,
+          interval: stateInfo.interval,
+          timeSinceLast: timeSinceLastCall
+        });
         
-        // ✅ SAFETY: Only proceed if enough time has passed for POSITION_MONITORING
+        // ✅ ENHANCED: Rate limiting with more aggressive thresholds
         if (stateInfo.state === PollingState.POSITION_MONITORING && timeSinceLastCall > 0 && timeSinceLastCall < 4000) {
-          console.warn(`⚠️ Polling too fast! Expected ${stateInfo.interval}ms but got ${timeSinceLastCall}ms - skipping this call`);
+          pollingLogger.warn('Polling rate limited - too frequent', 'PositionPolling', {
+            expected: stateInfo.interval,
+            actual: timeSinceLastCall
+          });
+          return;
+        }
+        
+        // ✅ NEW: Additional rate limiting for all states
+        if (timeSinceLastCall > 0 && timeSinceLastCall < 800) {
+          pollingLogger.warn('Extreme rate limiting - skipping call', 'PositionPolling', {
+            timeSinceLast: timeSinceLastCall,
+            state: stateInfo.state
+          });
           return;
         }
         
@@ -1409,7 +1443,7 @@ export class PositionPollingManager {
           
           await this.pollingCallback(walletAddress, shouldForceRefresh);
         } else {
-          console.error('No polling callback available during polling interval');
+          pollingLogger.error('No polling callback available during polling interval', 'PositionPolling');
           return;
         }
         

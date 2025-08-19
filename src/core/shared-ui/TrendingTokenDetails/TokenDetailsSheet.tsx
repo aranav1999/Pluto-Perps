@@ -95,8 +95,17 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
             })
         );
         loop.start();
-        return () => loop.stop();
-    }, []);
+        
+        // ✅ FIX: Proper animation cleanup
+        return () => {
+            loop.stop();
+            try {
+                shimmerAnim.removeAllListeners();
+            } catch (error) {
+                console.warn('[ChartSkeleton] Animation cleanup warning:', error);
+            }
+        };
+    }, [shimmerAnim]);
 
     const translateX = shimmerAnim.interpolate({
         inputRange: [0, 1],
@@ -769,13 +778,41 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setMergedChartData([]);
     }, [selectedTimeframe]);
 
-    // Cleanup on component unmount or when modal becomes invisible
+    // ✅ OPTIMIZED: Comprehensive cleanup on component unmount or when modal becomes invisible
     useEffect(() => {
         if (!visible) {
             setLastLivePrice(null);
             setMergedChartData([]);
+            setHoveredPrice(null);
+            setHoveredTimestamp(null);
+            setIsGraphInteracting(false);
         }
     }, [visible]);
+
+    // ✅ FIX: Component unmount cleanup
+    useEffect(() => {
+        return () => {
+            // Clear all animation values
+            try {
+                chartFadeAnim.removeAllListeners();
+                swapButtonScale.removeAllListeners();
+                scrollY.removeAllListeners();
+                headerCondensed.removeAllListeners();
+                starOpacity.removeAllListeners();
+                priceOpacity.removeAllListeners();
+                priceScale.removeAllListeners();
+                mainPriceOpacity.removeAllListeners();
+            } catch (error) {
+                console.warn('[TokenDetailsSheet] Final cleanup warning:', error);
+            }
+            
+            // Clear any pending chart timer
+            if (chartPrepTimerRef.current) {
+                clearTimeout(chartPrepTimerRef.current);
+                chartPrepTimerRef.current = null;
+            }
+        };
+    }, []);
 
     // Load watchlist when component becomes visible and user is authenticated
     useEffect(() => {
@@ -902,23 +939,42 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         }
     );
 
-    // Reset animations when modal closes
+    // ✅ OPTIMIZED: Reset animations when modal closes with proper cleanup
     useEffect(() => {
         if (!visible) {
+            // Reset animation values
             chartFadeAnim.setValue(0);
             swapButtonScale.setValue(1);
             scrollY.setValue(0);
             headerCondensed.setValue(0);
             setIsCondensed(false);
+            
             // Reset header animation values
             starOpacity.setValue(1);
             priceOpacity.setValue(0);
             priceScale.setValue(0.9);
             mainPriceOpacity.setValue(1);
+            
+            // Reset component state
             setIsChartReady(false);
             setShowSimpleSkeleton(true);
+            
+            // ✅ FIX: Clean up animation listeners when closing
+            try {
+                chartFadeAnim.removeAllListeners();
+                swapButtonScale.removeAllListeners();
+                scrollY.removeAllListeners();
+                headerCondensed.removeAllListeners();
+                starOpacity.removeAllListeners();
+                priceOpacity.removeAllListeners();
+                priceScale.removeAllListeners();
+                mainPriceOpacity.removeAllListeners();
+            } catch (error) {
+                // Animations may have already been cleaned up
+                console.warn('[TokenDetailsSheet] Animation cleanup warning:', error);
+            }
         }
-    }, [visible]);
+    }, [visible, chartFadeAnim, swapButtonScale, scrollY, headerCondensed, starOpacity, priceOpacity, priceScale, mainPriceOpacity]);
 
 
     // Handle price hover from graph
@@ -959,7 +1015,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
 
 
-    // Performance optimized chart loading - load chart after drawer animation
+    // ✅ OPTIMIZED: Performance optimized chart loading with proper cleanup
+    const chartPrepTimerRef = useRef<NodeJS.Timeout | null>(null);
+    
     useEffect(() => {
         if (!visible) return;
 
@@ -968,7 +1026,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setIsChartReady(false);
 
         // Phase 2: After BaseDrawer animation (350ms), prepare chart
-        const chartPrepTimer = setTimeout(() => {
+        chartPrepTimerRef.current = setTimeout(() => {
             setShowSimpleSkeleton(false);
             setIsChartReady(true);
 
@@ -978,10 +1036,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 duration: 200,
                 useNativeDriver: true,
             }).start();
+            
+            chartPrepTimerRef.current = null;
         }, 350);
 
-        return () => clearTimeout(chartPrepTimer);
-    }, [visible]);
+        return () => {
+            if (chartPrepTimerRef.current) {
+                clearTimeout(chartPrepTimerRef.current);
+                chartPrepTimerRef.current = null;
+            }
+        };
+    }, [visible, chartFadeAnim]);
 
     // Handle loading states after chart is ready
     useEffect(() => {
@@ -1266,7 +1331,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Market Cap</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
+                                {(() => {
+                                    const marketCap = realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap;
+                                    return marketCap && marketCap > 0 ? `$${formatNumber(marketCap)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1277,7 +1345,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Volume (24h)</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h)}
+                                {(() => {
+                                    const volume = tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h;
+                                    return volume && volume > 0 ? `$${formatNumber(volume)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1288,7 +1359,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Liquidity</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
+                                {(() => {
+                                    const liquidity = realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity;
+                                    return liquidity && liquidity > 0 ? `$${formatNumber(liquidity)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1304,7 +1378,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                         riskReport?.totalHolders ||
                                         tokenOverview?.holder_count ||
                                         tokenOverview?.holderCount;
-                                    return count ? count.toLocaleString() : 'N/A';
+                                    return count && count > 0 ? count.toLocaleString() : '--';
                                 })()}
                             </Text>
                         </View>
@@ -1316,8 +1390,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Circulating Supply</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                {formatNumber(tokenOverview?.supply?.circulating ||
-                                    tokenOverview?.circulatingSupply)}
+                                {(() => {
+                                    const supply = tokenOverview?.supply?.circulating || tokenOverview?.circulatingSupply;
+                                    return supply && supply > 0 ? formatNumber(supply) : '--';
+                                })()}
                             </Text>
                         </View>
                     </View>

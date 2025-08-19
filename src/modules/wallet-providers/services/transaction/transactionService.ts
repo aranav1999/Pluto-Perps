@@ -7,7 +7,6 @@ import {
   Signer,
 } from '@solana/web3.js';
 import { Buffer } from 'buffer';
-import { getDynamicClient } from '../walletProviders/dynamic';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { Platform } from 'react-native';
 import { CLUSTER } from '@env';
@@ -141,13 +140,14 @@ export class TransactionService {
             normalizedProvider.walletAddress
           );
           break;
+
         case 'standard':
           const wallet = normalizedProvider.wallet;
           if (!wallet) {
             throw new Error('No wallet provided for standard wallet provider');
           }
           
-          // Don't try to get provider for MWA wallets
+          // Check if this is an MWA StandardWallet
           if (wallet.provider === 'mwa') {
             filteredStatusCallback?.('Opening mobile wallet for transaction approval...');
             this.log("Standard wallet with MWA provider, using MWA flow");
@@ -161,7 +161,7 @@ export class TransactionService {
               walletAddress
             );
           } else {
-            // Normal standard wallet flow
+            // Privy StandardWallet flow
             const provider = await wallet.getProvider();
             if (!provider) {
               throw new Error(`No provider available for ${wallet.provider} wallet`);
@@ -175,6 +175,7 @@ export class TransactionService {
             );
           }
           break;
+
         case 'privy':
           signature = await this.signAndSendWithPrivy(
             transaction,
@@ -182,19 +183,9 @@ export class TransactionService {
             normalizedProvider.provider
           );
           break;
-        case 'dynamic':
-          signature = await this.signAndSendWithDynamic(
-            transaction,
-            connection,
-            normalizedProvider.walletAddress
-          );
-          break;
-        case 'turnkey':
-          // Implementation for Turnkey would go here
-          throw new Error('Turnkey provider not yet implemented');
-          break;
+
         case 'autodetect':
-          // Auto-detect provider type based on the currentProvider value
+          // Auto-detect between Privy and MWA only
           if (normalizedProvider.currentProvider === 'mwa') {
             filteredStatusCallback?.('Opening mobile wallet for transaction approval...');
             this.log("Autodetected MWA provider");
@@ -211,59 +202,20 @@ export class TransactionService {
               connection,
               walletAddress
             );
-          }
-          else if (normalizedProvider.currentProvider === 'privy') {
+          } else {
+            // Default to Privy for all other cases
+            this.log("Autodetected Privy provider");
             signature = await this.signAndSendWithPrivy(
               transaction,
               connection,
               normalizedProvider.provider
             );
-          } else if (normalizedProvider.currentProvider === 'dynamic') {
-            // For dynamic, we need to get the wallet address from the provider
-            if (normalizedProvider.provider && normalizedProvider.provider.address) {
-              // If provider has address directly (our standardized object)
-              signature = await this.signAndSendWithDynamic(
-                transaction,
-                connection,
-                normalizedProvider.provider.address
-              );
-            } else {
-              // Try to get from Dynamic client
-              const dynamicClient = getDynamicClient();
-              const wallets = dynamicClient.wallets?.userWallets || [];
-              if (!wallets || wallets.length === 0) {
-                throw new Error('No Dynamic wallet found');
-              }
-              const address = wallets[0].address;
-              
-              signature = await this.signAndSendWithDynamic(
-                transaction,
-                connection,
-                address
-              );
-            }
-          } else if (normalizedProvider.currentProvider === 'mwa') {
-            filteredStatusCallback?.('Opening mobile wallet for transaction approval...');
-            const walletAddress = 
-              normalizedProvider.provider.address || 
-              normalizedProvider.provider.publicKey;
-            
-            if (!walletAddress) {
-              throw new Error('No wallet address found for MWA provider');
-            }
-            
-            signature = await this.signAndSendWithMWA(
-              transaction,
-              connection,
-              walletAddress
-            );
-          } else {
-            throw new Error(`Unsupported provider type: ${normalizedProvider.currentProvider}`);
           }
           break;
+
         default:
-          this.showError(new Error('Unsupported wallet provider type'));
-          throw new Error('Unsupported wallet provider type');
+          this.showError(new Error(`Unsupported wallet provider type: ${(normalizedProvider as any).type}`));
+          throw new Error(`Unsupported wallet provider type: ${(normalizedProvider as any).type}`);
       }
     } catch (error: any) {
       filteredStatusCallback?.(`Transaction signing failed: ${error.message}`);
@@ -302,202 +254,63 @@ export class TransactionService {
   }
 
   /**
-   * Normalize any wallet provider into our standard WalletProvider format
+   * Simplified wallet provider normalization for Privy and MWA only
    */
   private static normalizeWalletProvider(provider: WalletProvider | StandardWallet | UnifiedWallet): WalletProvider {
-    // Add detailed console logging to help with debugging
-    this.log("Normalizing provider:", 
-      provider ? 
-        `type=${typeof provider}, properties=${Object.keys(provider).join(',')}` : 
-        'null or undefined'
-    );
+    this.log("Normalizing provider:", typeof provider, provider ? Object.keys(provider).slice(0, 5) : 'null');
     
-    // First, check for MWA wallet - this should be prioritized
-    if (provider && typeof provider === 'object') {
-      // Check for special isMWAProvider flag (from our useWallet hook)
-      if (provider.isMWAProvider) {
-        this.log("Detected special MWA provider from useWallet");
-        const walletAddress = provider.address;
-        if (!walletAddress) {
-          throw new Error('No wallet address found in MWA provider');
-        }
-        return { 
-          type: 'mwa', 
-          walletAddress: walletAddress
-        };
+    if (!provider || typeof provider !== 'object') {
+      throw new Error('Invalid provider: must be an object');
+    }
+
+    // Check for MWA wallet patterns
+    if (provider.isMWAProvider || provider.provider === 'mwa') {
+      const walletAddress = provider.address || provider.publicKey;
+      if (!walletAddress) {
+        throw new Error('No wallet address found for MWA provider');
       }
-      
-      // Direct check for MWA provider
-      if (provider.provider === 'mwa') {
-        this.log("Detected MWA wallet by provider property");
-        const walletAddress = provider.address || provider.publicKey;
-        if (!walletAddress) {
-          throw new Error('No wallet address found for MWA provider');
-        }
-        return { 
-          type: 'mwa', 
-          walletAddress: walletAddress
-        };
-      }
-      
-      // Check via getWalletInfo for MWA
-      if (typeof provider.getWalletInfo === 'function') {
-        try {
-          const walletInfo = provider.getWalletInfo();
-          if (walletInfo && walletInfo.walletType === 'MWA') {
-            this.log("Detected MWA wallet by wallet info");
-            const walletAddress = provider.address || provider.publicKey;
-            if (!walletAddress) {
-              this.log("MWA wallet detected but no address found, falling back to standard");
-              return { 
-                type: 'standard', 
-                wallet: provider as StandardWallet 
-              };
-            }
-            return { 
-              type: 'mwa', 
-              walletAddress: walletAddress
-            };
+      this.log("Detected MWA provider with address:", walletAddress.slice(0, 8) + '...');
+      return { type: 'mwa', walletAddress };
+    }
+
+    // Check for StandardWallet with MWA
+    if (provider.getWalletInfo && typeof provider.getWalletInfo === 'function') {
+      try {
+        const walletInfo = provider.getWalletInfo();
+        if (walletInfo?.walletType === 'MWA') {
+          const walletAddress = provider.address || provider.publicKey;
+          if (walletAddress) {
+            this.log("Detected StandardWallet MWA with address:", walletAddress.slice(0, 8) + '...');
+            return { type: 'mwa', walletAddress };
           }
-        } catch (e) {
-          // Ignore errors in getWalletInfo
         }
+      } catch (e) {
+        // Continue to other checks
       }
     }
-    
-    // If it's already a WalletProvider with a type field, return it as is
-    if (provider && typeof provider === 'object' && 'type' in provider) {
-      this.log("Detected provider with type field:", provider.type);
+
+    // If it's already a typed WalletProvider, return as-is
+    if ('type' in provider && typeof provider.type === 'string') {
+      this.log("Using existing provider type:", provider.type);
       return provider as WalletProvider;
     }
     
-    // If it's a StandardWallet, convert it to a standard provider
-    if (provider && 
-        typeof provider === 'object' && 
-        'provider' in provider && 
-        'getProvider' in provider && 
-        typeof provider.getProvider === 'function') {
-      this.log("Detected StandardWallet with provider:", provider.provider);
-      
-      // Special case for MWA Standard wallet
-      if (provider.provider === 'mwa') {
-        this.log("Detected StandardWallet with MWA provider");
-        const walletAddress = provider.address || provider.publicKey;
-        if (!walletAddress) {
-          this.log("MWA wallet detected but no address found, falling back to standard");
-          return { 
-            type: 'standard', 
-            wallet: provider as StandardWallet 
-          };
-        }
-        return { 
-          type: 'mwa', 
-          walletAddress: walletAddress
-        };
-      }
-      
-      return { 
-        type: 'standard', 
-        wallet: provider as StandardWallet 
-      };
+    // Check for StandardWallet pattern
+    if (provider.getProvider && typeof provider.getProvider === 'function') {
+      this.log("Detected StandardWallet pattern");
+      return { type: 'standard', wallet: provider as StandardWallet };
     }
     
-    // If it has a type property indicating it's from a specific wallet provider
-    if (provider && typeof provider === 'object') {
-      // Detect Privy wallet
-      if (provider.type === 'privy' || 
-          (provider.provider && provider.provider === 'privy') ||
-          // Additional Privy-specific checks
-          (provider.wallets && Array.isArray(provider.wallets) && provider.getProvider)) {
-        this.log("Detected Privy wallet");
-        return { type: 'privy', provider };
-      }
-      
-      // Detect Dynamic wallet
-      if (provider.type === 'dynamic' || 
-          (provider.provider && provider.provider === 'dynamic') ||
-          // Additional Dynamic-specific properties
-          provider._dynamicSdk ||
-          (provider.wallet && provider.wallet.type === 'dynamic_embedded_wallet')) {
-        this.log("Detected Dynamic wallet");
-        
-        let walletAddress = '';
-        
-        if ('address' in provider) {
-          walletAddress = provider.address;
-        } else if (provider.wallets && provider.wallets[0]) {
-          walletAddress = provider.wallets[0].publicKey || provider.wallets[0].address;
-        }
-        
-        if (walletAddress) {
-          return { type: 'dynamic', walletAddress };
-        }
-      }
+    // Check for classic Privy wallet structure
+    if (provider.wallets && provider.getProvider && Array.isArray(provider.wallets)) {
+      this.log("Detected Privy wallet structure");
+      return { type: 'privy', provider };
     }
     
-    // For backward compatibility - ensure we correctly identify wallet types
-    if (provider && typeof provider === 'object') {
-      // Special detection for the exact structure provided by useAuth's solanaWallet for Privy
-      if (provider.wallets && provider.getProvider && !provider.type && !provider.provider) {
-        this.log("Detected classic Privy wallet structure from useAuth");
-        return { type: 'privy', provider };
-      }
-      
-      // Special detection for the exact structure provided by Dynamic client
-      if ((provider.primary || provider.userWallets) && !provider.type && !provider.provider) {
-        this.log("Detected Dynamic client or wallet collection");
-        // Try to extract a wallet from primary or userWallets
-        const walletToUse = provider.primary || 
-                          (provider.userWallets && provider.userWallets.length > 0 ? 
-                            provider.userWallets[0] : null);
-                            
-        if (walletToUse && walletToUse.address) {
-          return { type: 'dynamic', walletAddress: walletToUse.address };
-        }
-      }
-    }
-    
-    // Debug what we received to help identify unknown providers
-    this.log("Provider detection defaulting to autodetect:", 
-      provider ? 
-        `keys=${Object.keys(provider).join(',')}, typeof=${typeof provider}` : 
-        'null or undefined');
-        
-    if (provider && typeof provider === 'object') {
-      // If we have a wallets array or a primary/current wallet, this is likely one of our providers
-      if (provider.wallets || provider.primary || provider.current) {
-        this.log("Provider has wallet collections, treating as dynamic");
-        
-        // Try to extract a wallet address
-        let walletAddress = '';
-        if (provider.wallets && provider.wallets[0]) {
-          walletAddress = provider.wallets[0].publicKey || provider.wallets[0].address;
-        } else if (provider.primary) {
-          walletAddress = provider.primary.address;
-        }
-        
-        if (walletAddress) {
-          return { type: 'dynamic', walletAddress };
-        }
-        
-        // If we couldn't extract an address, fall back to autodetect but mark as dynamic
-        return { 
-          type: 'autodetect', 
-          provider,
-          currentProvider: 'dynamic'
-        };
-      }
-    }
-    
-    // Default to autodetect with better provider type detection
-    const providerType = 
-      (provider as any)?.provider || 
-      (provider as any)?.type || 
-      (provider && typeof provider === 'object' && provider.wallets ? 'privy' : 
-       (provider && typeof provider === 'object' && provider.provider === 'mwa' ? 'mwa' : 'unknown'));
-      
+    // Default to autodetect for unknown patterns
+    const providerType = provider.provider === 'mwa' ? 'mwa' : 'privy';
     this.log("Using autodetect with provider type:", providerType);
-      
+    
     return { 
       type: 'autodetect', 
       provider,
@@ -535,111 +348,8 @@ export class TransactionService {
       this.log('Provider missing request method, attempting to enhance provider', 
         walletInfo ? `for ${walletInfo.walletType}` : '');
       
-      // Check for Dynamic-specific properties
-      const isDynamicProvider = 
-        provider._dynamicSdk || 
-        provider._isDynamicProvider || 
-        (provider.wallet && provider.wallet.type === 'dynamic_embedded_wallet') ||
-        (walletInfo && walletInfo.walletType === 'Dynamic');
-      
-      if (isDynamicProvider) {
-        this.log('Detected Dynamic provider, fetching Solana signer');
-        try {
-          // Get Dynamic client
-          const dynamicClient = getDynamicClient();
-          
-          // Try to get the wallet address
-          const walletAddress = provider.address || 
-                              (provider.wallet && provider.wallet.address) || 
-                              (dynamicClient.wallets?.primary?.address) ||
-                              (walletInfo && walletInfo.address);
-                              
-          if (!walletAddress) {
-            throw new Error('Could not determine wallet address from Dynamic provider');
-          }
-          
-          // Find the wallet
-          let wallet;
-          if (dynamicClient.wallets.primary && dynamicClient.wallets.primary.address === walletAddress) {
-            wallet = dynamicClient.wallets.primary;
-          } else {
-            wallet = dynamicClient.wallets.userWallets?.find((w: any) => w.address === walletAddress);
-          }
-          
-          if (!wallet) {
-            throw new Error(`No Dynamic wallet found with address ${walletAddress}`);
-          }
-          
-          // Get the Solana signer
-          this.log('Getting Dynamic signer for wallet:', wallet.address);
-          const signer = await dynamicClient.solana.getSigner({ wallet });
-          
-          if (!signer) {
-            throw new Error('Could not get Solana signer from Dynamic');
-          }
-          
-          // Create provider with request method using the signer
-          const enhancedProvider = {
-            ...provider,
-            _signer: signer, // Store for reference
-            request: async ({ method, params }: any) => {
-              this.log(`[dynamic enhancedProvider] Method requested: ${method}`);
-              
-              if (method === 'signAndSendTransaction') {
-                const { transaction } = params;
-                this.log('[dynamic enhancedProvider] Processing signAndSendTransaction request');
-                
-                // Try to use the direct signTransaction + sendRawTransaction approach
-                try {
-                  // 1. Sign transaction
-                  const signedTx = await signer.signTransaction(transaction);
-                  
-                  // 2. Send raw transaction
-                  const rawTransaction = signedTx instanceof VersionedTransaction 
-                    ? signedTx.serialize()
-                    : signedTx.serialize();
-                    
-                  const signature = await connection.sendRawTransaction(rawTransaction, {
-                    skipPreflight: false, 
-                    preflightCommitment: 'confirmed',
-                    maxRetries: 3
-                  });
-                  
-                  this.log('[dynamic enhancedProvider] Transaction sent with signature:', signature);
-                  return { signature };
-                } catch (signError) {
-                  this.log('[dynamic enhancedProvider] Manual sign+send failed:', signError);
-                  
-                  // Fallback to signAndSendTransaction if available
-                  if (typeof signer.signAndSendTransaction === 'function') {
-                    this.log('[dynamic enhancedProvider] Falling back to signAndSendTransaction');
-                    try {
-                      const result = await signer.signAndSendTransaction(transaction);
-                      return { signature: result.signature };
-                    } catch (sendError) {
-                      this.log('[dynamic enhancedProvider] signAndSendTransaction failed:', sendError);
-                      throw sendError;
-                    }
-                  } else {
-                    throw signError;
-                  }
-                }
-              }
-              
-              throw new Error(`Method ${method} not supported by Dynamic enhanced provider`);
-            }
-          };
-          
-          this.log('Successfully enhanced Dynamic provider with request method');
-          return this.signAndSendWithProvider(transaction, connection, enhancedProvider);
-        } catch (error: any) {
-          this.log('Failed to create Dynamic enhanced provider:', error);
-          throw error;
-        }
-      }
-      
       // Standard provider enhancement logic - check if provider has direct signing capabilities
-      else if (typeof provider.signAndSendTransaction === 'function' || typeof provider.signTransaction === 'function') {
+      if (typeof provider.signAndSendTransaction === 'function' || typeof provider.signTransaction === 'function') {
         // Create an enhanced provider with request method
         const enhancedProvider = {
           ...provider,
@@ -770,145 +480,7 @@ export class TransactionService {
     }
   }
 
-  /**
-   * Private method to sign and send a transaction using Dynamic
-   */
-  private static async signAndSendWithDynamic(
-    transaction: AnyTransaction,
-    connection: Connection,
-    walletAddress: string
-  ): Promise<string> {
-    const dynamicClient = getDynamicClient();
-    
-    if (!dynamicClient || !dynamicClient.wallets) {
-      throw new Error('Dynamic client not initialized');
-    }
 
-    try {
-      // First identify the wallet to use
-      let wallet;
-      
-      // Try to use the primary wallet first (recommended approach)
-      if (dynamicClient.wallets.primary && dynamicClient.wallets.primary.address === walletAddress) {
-        wallet = dynamicClient.wallets.primary;
-      } else {
-        // Fallback: find the wallet with the matching address in userWallets
-        wallet = dynamicClient.wallets.userWallets?.find((w: any) => w.address === walletAddress);
-      }
-
-      if (!wallet) {
-        throw new Error(`No Dynamic wallet found with address ${walletAddress}`);
-      }
-      
-      // Make sure the solana extension is available
-      if (!dynamicClient.solana || typeof dynamicClient.solana.getSigner !== 'function') {
-        throw new Error('Solana extension not properly initialized in Dynamic client');
-      }
-      
-      // Get the signer using the Solana extension
-      this.log('Getting Dynamic signer for wallet:', wallet.address);
-      const signer = await dynamicClient.solana.getSigner({ wallet });
-      
-      // IMPORTANT: ALWAYS use manual signing + sending to bypass Dynamic's UI
-      // ====================================================================
-      this.log('Transaction type:', transaction instanceof VersionedTransaction ? 'Versioned' : 'Legacy');
-      
-      let signedTx = transaction;
-      let signature: string;
-      
-      // Clear any existing signatures to prevent verification issues
-      if (transaction instanceof VersionedTransaction) {
-        transaction.signatures.fill(new Uint8Array(64));
-      } else {
-        transaction.signatures = [];
-      }
-      
-      // Ensure transaction is properly prepared before signing
-      if (!(transaction instanceof VersionedTransaction)) {
-        this.log('Preparing legacy transaction...');
-        // Get latest blockhash if not set
-        if (!transaction.recentBlockhash) {
-          const { blockhash } = await connection.getLatestBlockhash('confirmed');
-          transaction.recentBlockhash = blockhash;
-        }
-        
-        // Set feePayer if not set
-        if (!transaction.feePayer) {
-          transaction.feePayer = new PublicKey(walletAddress);
-        }
-      }
-      
-      try {
-        this.log('Signing transaction...');
-        signedTx = await signer.signTransaction(transaction);
-        this.log('Transaction successfully signed manually');
-        
-        // Verify signature before sending
-        if (signedTx instanceof VersionedTransaction) {
-          const sigVerify = signedTx.signatures.some(sig => sig.length > 0);
-          if (!sigVerify) {
-            throw new Error('Transaction signature verification failed after signing');
-          }
-        } else {
-          const sigVerify = signedTx.signatures.some(sig => sig.signature !== null);
-          if (!sigVerify) {
-            throw new Error('Transaction signature verification failed after signing');
-          }
-        }
-      } catch (signError: any) {
-        this.log('Error during transaction signing:', signError);
-        throw new Error(`Signing failed: ${signError.message}`);
-      }
-      
-      // Send the signed transaction
-      this.log('Sending signed transaction to network...');
-      try {
-        const rawTransaction = signedTx instanceof VersionedTransaction 
-          ? signedTx.serialize()
-          : signedTx.serialize();
-        
-        signature = await connection.sendRawTransaction(rawTransaction, {
-          skipPreflight: false,
-          preflightCommitment: 'confirmed',
-          maxRetries: 3
-        });
-        
-        this.log('Transaction sent successfully with signature:', signature);
-        return signature;
-      } catch (sendError: any) {
-        this.log('Error sending transaction:', sendError);
-        if (sendError.logs) {
-          this.log('Transaction logs:', sendError.logs);
-        }
-        
-        // If we get a signature verification error, try one more time with a fresh blockhash
-        if (sendError.message.includes('signature verification') && !(transaction instanceof VersionedTransaction)) {
-          this.log('Retrying with fresh blockhash...');
-          const { blockhash } = await connection.getLatestBlockhash('confirmed');
-          transaction.recentBlockhash = blockhash;
-          
-          // Clear signatures and try again
-          transaction.signatures = [];
-          signedTx = await signer.signTransaction(transaction);
-          
-          const retryRawTransaction = signedTx.serialize();
-          signature = await connection.sendRawTransaction(retryRawTransaction, {
-            skipPreflight: false,
-            preflightCommitment: 'confirmed',
-            maxRetries: 3
-          });
-          
-          this.log('Retry successful with signature:', signature);
-          return signature;
-        }
-        
-        throw new Error(`Send failed: ${sendError.message}`);
-      }
-    } catch (error: any) {
-      this.log('Dynamic transaction error:', error);
-      throw new Error(`Failed to process transaction with Dynamic: ${error.message}`);
-    }
-  }
 
   /**
    * Signs and sends a transaction using MWA (Mobile Wallet Adapter)

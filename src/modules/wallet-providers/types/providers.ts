@@ -5,16 +5,7 @@
 /**
  * Supported wallet provider types
  */
-export type WalletProviderType = 'privy' | 'dynamic' | 'turnkey' | 'mwa';
-
-/**
- * Dynamic client configuration
- */
-export interface DynamicClientConfig {
-  environmentId: string;
-  appName?: string;
-  appLogoUrl?: string;
-}
+export type WalletProviderType = 'privy' | 'mwa';
 
 /**
  * Privy client configuration
@@ -25,19 +16,9 @@ export interface PrivyClientConfig {
 }
 
 /**
- * Turnkey client configuration
- */
-export interface TurnkeyClientConfig {
-  apiUrl: string;
-  apiKey: string;
-}
-
-/**
  * Unified wallet provider configuration
  */
 export interface WalletProvidersConfig {
   provider: WalletProviderType;
   privy?: PrivyClientConfig;
-  dynamic?: DynamicClientConfig;
-  turnkey?: TurnkeyClientConfig;
 } 

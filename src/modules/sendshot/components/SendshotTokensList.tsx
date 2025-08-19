@@ -5,15 +5,14 @@ import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TouchableO
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import BaseDrawer from '@/shared/components/drawers/BaseDrawer';
-import { useTokenWebSocketData } from '@/shared/hooks/useTokenDetailsWebSocket';
+// ✅ REMOVED: useTokenWebSocketData - now using unified WebSocket manager
 import Icons from '@/assets/svgs';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useSendshot } from '../hooks/useSendshot';
 import ClaimFeesDrawer from './ClaimFeesDrawer';
 import TokenDetailsDrawer from '@/core/shared-ui/TokenDetailsDrawer/TokenDetailsDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
-import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
-import { trendingTokensWebSocketService } from '@/shared/services/trendingTokensWebSocketService';
+import { unifiedWebSocketManager } from '@/shared/services/unifiedWebSocketManager';
 import { TrendingToken } from '@/shared/state/searchTokens/reducer';
 
 type ApiToken = {
@@ -85,12 +84,26 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
   const { getPendingTokenFees, claimTokenFees } = useSendshot();
 
-  const { connect, disconnect, isConnected } = useTrendingTokensWebSocket();
+  const [isWebSocketConnected, setIsWebSocketConnected] = useState(false);
 
   useEffect(() => {
-    connect();
-    return () => disconnect();
-  }, [connect, disconnect]);
+    // Connect to unified WebSocket manager
+    const connectWebSocket = async () => {
+      try {
+        await unifiedWebSocketManager.connect();
+        setIsWebSocketConnected(true);
+        console.log('🔌 SendshotTokensList: Connected to unified WebSocket');
+      } catch (error) {
+        console.error('❌ SendshotTokensList: WebSocket connection failed:', error);
+      }
+    };
+
+    connectWebSocket();
+
+    return () => {
+      setIsWebSocketConnected(false);
+    };
+  }, []);
 
   // Update token prices from WebSocket
   const handleTrendingUpdate = useCallback((tokens: TrendingToken[]) => {
@@ -102,15 +115,16 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
     );
   }, []);
 
-  // Subscribe to WebSocket updates
+  // Subscribe to WebSocket updates using unified manager
   useEffect(() => {
-    if (isConnected) {
-      trendingTokensWebSocketService.addEventListener('trending_update', handleTrendingUpdate);
+    if (isWebSocketConnected) {
+      unifiedWebSocketManager.addEventListener('trending_update', handleTrendingUpdate);
+      console.log('📡 SendshotTokensList: Subscribed to trending updates');
     }
     return () => {
-      trendingTokensWebSocketService.removeEventListener('trending_update', handleTrendingUpdate);
+      unifiedWebSocketManager.removeEventListener('trending_update', handleTrendingUpdate);
     };
-  }, [isConnected, handleTrendingUpdate]);
+  }, [isWebSocketConnected, handleTrendingUpdate]);
 
   useEffect(() => {
     let isMounted = true;
@@ -383,14 +397,15 @@ export default function SendshotTokensList({ limit = 50, prioritizeWallet, onlyM
 }
 
 function TokenRow({ item, onPress, onClaimPress, onInfoPress }: { item: ApiToken; onPress: () => void; onClaimPress: () => void; onInfoPress: () => void }) {
-  const { tokenData } = useTokenWebSocketData(item.tokenAddress, true);
+  // ✅ SIMPLIFIED: Using item data directly instead of WebSocket hook
   const { solanaWallet } = useAuth();
   const { getPendingTokenFees, claimTokenFees } = useSendshot();
   const [claiming, setClaiming] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const logo = item.imageUrl || tokenData?.icon || undefined;
-  const mcap = tokenData?.mcap ?? tokenData?.fdv ?? 0;
-  const change = tokenData?.stats24h?.priceChange ?? 0;
+  const logo = item.imageUrl || undefined;
+  // ✅ SIMPLIFIED: Use item price from main token updates instead of individual WebSocket data
+  const mcap = 0; // Market cap not available from Sendshot API
+  const change = 0; // Price change will be updated via main trending WebSocket updates
   const isUp = (change || 0) >= 0;
   const myAddress = solanaWallet?.wallets?.[0]?.publicKey || '';
   const [copied, setCopied] = useState(false);

@@ -1,3 +1,4 @@
+import { createSelector } from '@reduxjs/toolkit';
 import { RootState } from '../store';
 
 // Basic selectors
@@ -40,26 +41,37 @@ export const selectWatchlistWithData = (state: RootState) => {
   return tokens.map(address => tokenData[address]).filter(Boolean);
 };
 
-export const selectWatchlistForSearch = (state: RootState) => {
-  const tokenData = state.watchlist.tokenData;
-  
-  return Object.values(tokenData).map(token => ({
-    address: token.address,
-    symbol: token.symbol,
-    name: token.name,
-    decimals: token.decimals,
-    logoURI: token.logoURI,
-    price: token.price,
-    priceChange24h: token.priceChange24h,
-    marketCap: token.marketCap,
-    liquidity: token.liquidity,
-  }));
-};
+// ✅ FIX: Properly memoized selector to prevent unnecessary re-renders
+export const selectWatchlistForSearch = createSelector(
+  [(state: RootState) => state.watchlist.tokenData],
+  (tokenData) => {
+    return Object.values(tokenData).map(token => ({
+      address: token.address,
+      symbol: token.symbol,
+      name: token.name,
+      decimals: token.decimals,
+      logoURI: token.logoURI,
+      price: token.price,
+      priceChange24h: token.priceChange24h,
+      marketCap: token.marketCap,
+      liquidity: token.liquidity,
+    }));
+  }
+);
 
-export const selectWatchlistDataStatus = (state: RootState) => ({
-  hasData: Object.keys(state.watchlist.tokenData).length > 0,
-  isDataLoading: state.watchlist.dataLoading,
-  hasDataError: !!state.watchlist.dataError,
-  dataError: state.watchlist.dataError,
-  lastDataUpdate: state.watchlist.lastDataUpdate,
-});
+// ✅ FIX: Properly memoized selector to prevent unnecessary re-renders
+export const selectWatchlistDataStatus = createSelector(
+  [
+    (state: RootState) => state.watchlist.tokenData,
+    (state: RootState) => state.watchlist.dataLoading,
+    (state: RootState) => state.watchlist.dataError,
+    (state: RootState) => state.watchlist.lastDataUpdate,
+  ],
+  (tokenData, dataLoading, dataError, lastDataUpdate) => ({
+    hasData: Object.keys(tokenData).length > 0,
+    isDataLoading: dataLoading,
+    hasDataError: !!dataError,
+    dataError: dataError,
+    lastDataUpdate: lastDataUpdate,
+  })
+);
