@@ -182,6 +182,23 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // Get position data from Redux
     const { positions: reduxPositions } = usePerpsPositions();
+    
+    // ✅ CRITICAL DEBUG: Log position data and chart symbol
+    useEffect(() => {
+        console.log('🔍 TradingViewChart: POSITION DATA FLOW DEBUG:', {
+            chartSymbol: symbol,
+            positionsCount: reduxPositions.length,
+            positionMarkets: reduxPositions.map(p => p.market),
+            positions: reduxPositions.map(p => ({
+                marketIndex: p.marketIndex,
+                market: p.market,
+                direction: p.direction,
+                isOptimistic: p.isOptimistic,
+                isClosing: (p as any).isClosing,
+                isClosingOptimistically: p.isClosingOptimistically
+            }))
+        });
+    }, [symbol, reduxPositions.length, reduxPositions]);
 
     // Get current wallet address
     const walletAddress = useSelector((state: RootState) => state.auth.address);
@@ -460,11 +477,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         reduxPositions.map(p => `${p.marketIndex}-${p.pnlValue}-${p.pnlPercentage}`).join('|')
     ]);
 
-    // ✅ IMPROVED: Filter positions based on structural reference
+    // Optimized position filtering based on symbol matching
     const currentSymbolPositions = React.useMemo(() => {
-
-
-        // ✅ IMPROVED: More robust symbol matching logic
+        // Create symbol variants for matching
         const symbolVariants = [
             symbol, // Original symbol (e.g., "SOL-PERP")
             symbol.replace('-PERP', ''), // Remove -PERP (e.g., "SOL")
@@ -472,46 +487,46 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             symbol.replace('DRIFT:', '').replace('-PERP', ''), // Remove both (e.g., "SOL")
             symbol.split('-')[0], // Take first part before dash (e.g., "SOL")
         ];
-
-        // Handle "DRIFT:SOL-PERP" -> "SOL" with proper null checking
+        
+        // Safe handling of optional chain
         const colonSplit = symbol.split(':').pop();
         if (colonSplit) {
             const dashSplit = colonSplit.split('-')[0];
             if (dashSplit) {
-                symbolVariants.push(dashSplit);
+                symbolVariants.push(dashSplit); // Handle "DRIFT:SOL-PERP" -> "SOL"
             }
         }
 
         // Remove duplicates and undefined values
         const uniqueSymbolVariants = Array.from(new Set(symbolVariants)).filter(Boolean);
 
-        // ✅ IMPROVED: Check multiple matching strategies
+        // Prioritize simple exact matching first, then fallback to complex matching
         const matchingReduxPositions = reduxPositions.filter(pos => {
             const positionMarket = pos.market;
 
-            const matches = {
-                exact: uniqueSymbolVariants.includes(positionMarket),
-                contains: uniqueSymbolVariants.some(variant => variant.includes(positionMarket)),
-                positionContains: uniqueSymbolVariants.some(variant => positionMarket.includes(variant)),
-                caseInsensitive: uniqueSymbolVariants.some(variant =>
-                    variant.toLowerCase() === positionMarket.toLowerCase()
-                )
-            };
+            // Check the most common case first - remove PERP suffix from symbol
+            const simplifiedSymbol = symbol.replace('-PERP', '').replace('DRIFT:', '');
+            const exactMatch = positionMarket === simplifiedSymbol || 
+                              positionMarket === simplifiedSymbol.toUpperCase() || 
+                              positionMarket === simplifiedSymbol.toLowerCase();
 
-            const isMatch = Object.values(matches).some(Boolean);
+            if (exactMatch) {
+                return true;
+            }
 
-
-
-            return isMatch;
+            // Fallback to complex matching
+            return uniqueSymbolVariants.includes(positionMarket) ||
+                   uniqueSymbolVariants.some(variant => variant.includes(positionMarket)) ||
+                   uniqueSymbolVariants.some(variant => positionMarket.includes(variant)) ||
+                   uniqueSymbolVariants.some(variant => variant.toLowerCase() === positionMarket.toLowerCase());
         });
 
-        // ✅ CHART FIX: Convert and filter positions for chart display
-        // ✅ ENHANCED: Also filter out optimistically closing positions for chart display
+        // Convert and filter positions for chart display
         const convertedPositions = matchingReduxPositions
             .filter(p => !p.isClosingOptimistically) // Don't show positions that are closing optimistically
             .map(reduxPosition => convertReduxPositionToPositionData(reduxPosition))
             .filter((position): position is PositionData => position !== null); // Filter out null values
-
+        
         return convertedPositions;
     }, [structuralPositionReference, symbol, convertReduxPositionToPositionData, reduxPositions]);
 
@@ -1282,12 +1297,14 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             return;
         }
 
-        // Filter out null positions for chart sending
-        const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+        // ✅ CRITICAL: Use currentSymbolPositions directly (already filtered for chart symbol)
+        const validPositions = currentSymbolPositions.filter((p): p is PositionData => p !== null);
 
         console.log('📍 TradingViewChart: Enhanced position update effect triggered:', {
             validPositionsCount: validPositions.length,
-            allPositionsCount: allPositions.length,
+            currentSymbolPositionsCount: currentSymbolPositions.length,
+            reduxPositionsCount: reduxPositions.length,
+            chartSymbol: symbol,
             isChartFullyReady: isChartFullyReady(),
             hasPendingPositions,
             reason: validPositions.length === 0 ? 'no_valid_positions' : 'positions_updated'
@@ -1347,15 +1364,22 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             console.log('🔄 TradingViewChart: Chart became ready, checking for positions to send:', {
                 validPositionsCount: validPositions.length,
                 allPositionsCount: allPositions.length,
+                reduxPositionsCount: reduxPositions.length,
+                chartSymbol: symbol,
                 chartWasReady: !!webViewRef.current,
-                symbol
+                currentSymbolPositionsCount: currentSymbolPositions.length
             });
 
-            // ✅ IMPROVED: Always send positions when chart becomes ready (even if empty)
+            // ✅ CRITICAL FIX: Force position update when chart becomes ready
             // This ensures chart is in sync with current position state
-            sendPositionsToChart(validPositions, 'chart_ready_sync');
+            if (validPositions.length > 0 || currentSymbolPositions.length > 0) {
+                console.log('🚀 TradingViewChart: FORCING position update for ready chart');
+                sendPositionsToChart(currentSymbolPositions, 'chart_ready_force_update');
+            } else {
+                sendPositionsToChart([], 'chart_ready_clear');
+            }
         }
-    }, [isChartFullyReady]); // Only depend on chart readiness, not position changes
+    }, [isChartFullyReady, currentSymbolPositions.length]); // Also depend on position count changes
 
     // ✅ NEW: Additional effect to handle late-arriving position data
     // This handles cases where positions arrive after chart is ready

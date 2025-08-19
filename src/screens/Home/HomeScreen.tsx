@@ -1195,7 +1195,6 @@ export default function HomeScreen() {
         visible={isTokenSelectionVisible}
         onClose={handleCloseTokenSelection}
         onTokenSelected={handleSendTokenSelected}
-        portfolioTokens={stablePortfolioData.tokens || []}
       />
 
       {/* Receive Modal */}

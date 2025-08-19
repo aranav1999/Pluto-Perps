@@ -21,6 +21,7 @@ import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
+import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -906,8 +907,15 @@ const PerpsScreen = () => {
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
 
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
-        // Note: The PositionPollingManager is already started in usePerpsOrders hook
-        console.log('✅ Order verification polling handled by PositionPollingManager');
+        // ✅ Start order verification with simple polling manager
+        if (walletAddress) {
+          simplePositionPollingManager.startOrderVerification(
+            `order_${Date.now()}`,
+            walletAddress,
+            { optimisticId }
+          );
+          console.log('✅ Order verification started with SimplePositionPollingManager');
+        }
 
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
         setTimeout(() => {

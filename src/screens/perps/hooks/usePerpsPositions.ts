@@ -28,7 +28,7 @@ import {
 } from '@/shared/state/perpsPositions/types';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { RootState, store } from '@/shared/state/store';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 
 export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
@@ -109,7 +109,7 @@ export const usePerpsPositions = () => {
       }
     }
 
-    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Source: ${source} - Drift ready: ${driftServiceReady}`);
+    // Optimized position fetching without excessive logging
     
     const payload: FetchPositionsPayload = {
       walletAddress,
@@ -176,8 +176,8 @@ export const usePerpsPositions = () => {
           state: PositionClosingState.PENDING
         }));
         
-        // ✅ NEW: Start polling verification via PositionPollingManager
-        positionPollingManager.initiatePositionClose(walletAddress, marketIndex, targetPosition);
+        // ✅ NEW: Start close verification via SimplePositionPollingManager
+        simplePositionPollingManager.startCloseVerification(marketIndex, walletAddress, targetPosition);
         
         // ✅ ANALYTICS: Track successful position close initiation (re-render safe - only fires once per close)
         analytics.trackPerpsTradeAction({
@@ -303,17 +303,27 @@ export const usePerpsPositions = () => {
 
   // ✅ NEW: Auto-initialization effect for consistent behavior across all entry points
   useEffect(() => {
-    if (walletAddress && !hasAttemptedInitialFetch) {
+    if (walletAddress && !hasAttemptedInitialFetch && driftServiceReady) {
       console.log(`🚀 usePerpsPositions: Auto-initializing positions for ${walletAddress.substring(0, 8)}...`);
       setHasAttemptedInitialFetch(true);
       
       // Attempt initial fetch with 'initial' source for better waiting logic
-      refreshUserPositions(false, 'initial').catch((error) => {
+      refreshUserPositions(true, 'initial').then(() => {
+        // ✅ CRITICAL FIX: Ensure polling starts after positions are fetched
+        const currentState = store.getState();
+        const currentPositions = currentState.perpsPositions.positions[walletAddress] || [];
+        const realCount = currentPositions.filter(p => !p.isOptimistic).length;
+        
+        if (realCount > 0) {
+          console.log(`🚀 usePerpsPositions: Force-starting monitoring after initial fetch (${realCount} positions)`);
+          simplePositionPollingManager.startMonitoring(walletAddress, realCount);
+        }
+      }).catch((error) => {
         console.warn('⚠️ Initial positions fetch failed:', error);
         // Don't throw - let component continue functioning
       });
     }
-  }, [walletAddress, hasAttemptedInitialFetch, refreshUserPositions]);
+  }, [walletAddress, hasAttemptedInitialFetch, driftServiceReady, refreshUserPositions]);
 
   // ✅ RESET: Reset initial fetch flag when wallet changes
   useEffect(() => {

@@ -10,7 +10,8 @@ import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handleP
 import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import type { Position } from '@/shared/state/perpsPositions/types';
 import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { updatePollingState } from '@/shared/state/perpsPositions/reducer';
+import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { batchDriftActions } from '@/shared/state/middleware/driftOptimizationMiddleware';
 import { batch } from 'react-redux';
@@ -1301,8 +1302,11 @@ class UnifiedDriftManager {
     
     // ✅ NEW: Stop polling for the current wallet
     if (this.walletAddress) {
-      positionPollingManager.stopPolling(this.walletAddress);
+      simplePositionPollingManager.stopMonitoring(this.walletAddress);
     }
+    
+    // ✅ Cleanup all polling manager resources
+    simplePositionPollingManager.cleanup();
     
     // Clear any pending state updates
     if (this.stateUpdateTimeout) {
@@ -1440,147 +1444,68 @@ class UnifiedDriftManager {
   }
 
   /**
-   * ✅ NEW: Initialize PositionPollingManager with drift integration
+   * ✅ NEW: Initialize SimplePositionPollingManager with drift integration
    */
   private initializePositionPollingManager(): void {
     if (!this.walletAddress) {
-      console.warn('Cannot initialize PositionPollingManager: no wallet address');
+      console.warn('Cannot initialize SimplePositionPollingManager: no wallet address');
       return;
     }
 
-    console.log('🏗️ Initializing PositionPollingManager for wallet:', this.walletAddress);
-
-    // ✅ DEBUG: Track callback invocation timing
-    let lastCallbackTime = 0;
-    
-    // Initialize the polling manager with the fetch callback
-    positionPollingManager.initialize(
-      async (walletAddress: string, forceRefresh = false) => {
-        const currentTime = Date.now();
-        const timeSinceLastCallback = lastCallbackTime ? currentTime - lastCallbackTime : 0;
-        lastCallbackTime = currentTime;
-        
-        console.log(`🔄 PositionPollingManager: Fetching positions for ${walletAddress} (forced: ${forceRefresh}) - time since last callback: ${timeSinceLastCallback}ms`);
-        
-        // ✅ ENHANCED: Rate limiting with proper thresholds
-        if (timeSinceLastCallback > 0 && timeSinceLastCallback < 1500) {
-          console.warn(`⚠️ Position polling callback called too frequently! ${timeSinceLastCallback}ms since last call - this may indicate multiple polling sources`);
-          // ✅ NEW: Skip callback if called too frequently to prevent performance issues
-          if (timeSinceLastCallback < 500) {
-            console.log('🚫 Skipping callback due to rate limiting (< 500ms since last call)');
-            return;
-          }
-        }
-        
-        // ✅ NEW: Add detailed logging for verification states
-        if (forceRefresh) {
-          console.log(`🚀 Force refresh requested - bypassing cache to get fresh position data from blockchain`);
-        }
-        
-        // Use Redux thunk to fetch positions
-        const resultAction = await store.dispatch(fetchUserPositions({ 
-          walletAddress, 
-          forceRefresh,
-          source: 'polling' // ✅ NEW: Polling source for background refreshes
-        }));
-        
-        // ✅ ENHANCED: Update position count AND position data in polling manager
-        if (fetchUserPositions.fulfilled.match(resultAction)) {
-          const positions = resultAction.payload.positions || [];
-          const realPositions = positions.filter((pos: Position) => !pos.isOptimistic);
-          const realPositionCount = realPositions.length;
-          
-          // ✅ NEW: Extract position data for TPSL execution detection
-          const positionData = realPositions.map((pos: Position) => ({
-            marketIndex: pos.marketIndex,
-            baseAssetAmount: pos.baseAssetAmount
-          }));
-          
-          console.log(`📊 PositionPollingManager: Updated position count to ${realPositionCount} with enhanced TPSL detection`);
-          await positionPollingManager.updatePositionData(walletAddress, realPositionCount, positionData);
-          
-          // ✅ OPTIMIZATION: Use batched state updates during polling instead of direct dispatch
-          // This ensures polling doesn't bypass the batching optimizations during trading
-          this.pendingStateUpdates.positionCount = {
-            walletAddress,
-            count: realPositionCount,
-            source: 'polling-callback'
-          };
-          this.scheduleStateUpdate({});
-          
-          // ✅ NEW: Ensure polling starts if we have positions
-          if (realPositionCount > 0) {
-            console.log(`🚀 Auto-starting position monitoring for ${realPositionCount} positions`);
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
-          }
-        }
-      },
-      {
-        verificationInterval: 500,    // ✅ POSITION CLOSE FIX: 500ms polling for close verification - fast response needed
-        monitoringInterval: 8000,     // ✅ POSITION CLOSE FIX: 3s polling for position monitoring - faster detection of changes
-        verificationTimeoutMs: 30000  // 30 second timeout
-      }
-    );
-
-    // Set up state transition callbacks for debugging
-    positionPollingManager.onStateTransition((transition) => {
-      console.log(`🔄 Polling state transition for ${transition.context.walletAddress}: ${transition.from} → ${transition.to}`);
-      console.log(`📝 Reason: ${transition.reason}, Triggered by: ${transition.context.triggeredBy}`);
-    });
-
-    console.log('✅ PositionPollingManager initialized successfully');
-    
-    // ✅ CRITICAL FIX: Trigger initial position check to start polling if positions exist
-    // This ensures that if positions already exist when the manager is initialized, polling will start
-    setTimeout(async () => {
-      console.log('🚀 PositionPollingManager: Triggering initial position check...');
+    // Check if we have existing positions to start monitoring
+    const checkExistingPositions = async () => {
       try {
-        const resultAction = await store.dispatch(fetchUserPositions({ 
-          walletAddress: this.walletAddress!, 
-          forceRefresh: false, // Use cache if available for initial check
-          source: 'initial' // ✅ NEW: Initial check source
+        const resultAction = await store.dispatch(fetchUserPositions({
+          walletAddress: this.walletAddress!,
+          forceRefresh: true, // Force refresh to get fresh data
+          source: 'initial'
         }));
         
         if (fetchUserPositions.fulfilled.match(resultAction)) {
           const positions = resultAction.payload.positions || [];
-          const realPositions = positions.filter((pos: any) => !pos.isOptimistic);
-          const realPositionCount = realPositions.length;
-          
-          // ✅ NEW: Extract position data for initial TPSL detection
-          const positionData = realPositions.map((pos: any) => ({
-            marketIndex: pos.marketIndex,
-            baseAssetAmount: pos.baseAssetAmount
-          }));
-          
-          console.log(`📊 Initial position check found ${realPositionCount} positions with enhanced TPSL detection`);
+          const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
           
           if (realPositionCount > 0) {
-            console.log(`🚀 Starting polling for ${realPositionCount} existing positions`);
-            // Use enhanced method instead of basic ensurePollingActive
-            await positionPollingManager.updatePositionData(this.walletAddress!, realPositionCount, positionData);
+            simplePositionPollingManager.startMonitoring(this.walletAddress!, realPositionCount);
           } else {
-            console.log('ℹ️ No positions found, polling will remain idle');
             
-            // ✅ BACKUP CLEANUP: If no positions found during initial check, 
-            // trigger additional cleanup after a short delay to catch any orphaned TP/SL orders
+            // Reset any stale Redux polling state
+            store.dispatch(updatePollingState({ 
+              walletAddress: this.walletAddress!,
+              state: PollingState.IDLE 
+            }));
+            
+            // Check for orphaned TP/SL orders
             setTimeout(async () => {
               try {
-                console.log('🧹 Backup cleanup: No positions found, checking for orphaned TP/SL orders...');
-                const backupCleanupResult = await this.cleanupOrphanedTPSLOrders('startup');
-                
-                if (backupCleanupResult.success && backupCleanupResult.cancelledCount > 0) {
-                  console.log(`✅ Backup cleanup: Found and cancelled ${backupCleanupResult.cancelledCount} orphaned TP/SL orders`);
+                const cleanupResult = await this.cleanupOrphanedTPSLOrders('startup');
+                if (cleanupResult.success && cleanupResult.cancelledCount > 0) {
+                  console.log(`✅ Cleaned up ${cleanupResult.cancelledCount} orphaned TP/SL orders`);
                 }
               } catch (error) {
-                console.warn('⚠️ Backup cleanup error (non-critical):', error);
+                console.warn('⚠️ Cleanup error (non-critical):', error);
               }
-            }, 2000); // Wait 2 seconds after position check
+            }, 2000);
           }
         }
       } catch (error) {
-        console.warn('⚠️ Failed to perform initial position check:', error);
+        console.error('❌ Error checking existing positions:', error);
       }
-    }, 100); // Small delay to ensure everything is initialized
+    };
+
+    // ✅ FIX: Immediate check if drift service is ready, otherwise delayed check
+    if (this.driftService && this.isReady()) {
+      console.log('🚀 SimplePositionPollingManager: Drift service ready, checking positions immediately');
+      checkExistingPositions();
+    } else {
+      console.log('⏳ SimplePositionPollingManager: Drift service not ready, scheduling delayed check');
+      setTimeout(() => {
+        console.log('🔄 SimplePositionPollingManager: Executing delayed position check');
+        checkExistingPositions();
+      }, 1000);
+    }
+    
+    console.log('✅ SimplePositionPollingManager initialized successfully');
   }
 
   /**

@@ -9,7 +9,7 @@ import {
   selectHasUserAccountByWallet
 } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAnalytics } from '@/shared/services/analyticsService';
@@ -452,12 +452,15 @@ export const usePerpsOrders = (
           }));
           
           // Start order verification polling with 1-second intervals
-          positionPollingManager.startOrderVerification(walletAddress, {
-            triggeredBy: 'order_placement',
-            marketIndex,
-            expectedChange: 'increase',
-            timestamp: Date.now()
-          });
+          simplePositionPollingManager.startOrderVerification(
+            `order_${Date.now()}`,
+            walletAddress,
+            {
+              marketIndex,
+              triggeredBy: 'order_placement',
+              expectedChange: 'increase'
+            }
+          );
         }
         
         // Optionally refresh orders in background (non-blocking)

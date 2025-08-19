@@ -28,7 +28,7 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
@@ -263,11 +263,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       await fetchUserPositionsFromHook(true, 'manual'); // ✅ NEW: Manual source for refresh icon isolation
       console.log(`✅ Holdings: Manual refresh completed with fresh data`);
 
-      // ✅ NEW: Ensure polling is active after refresh
+      // ✅ NEW: Ensure monitoring is active after refresh
       if (positions && positions.length > 0) {
-        const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-        positionPollingManager.ensurePollingActive(walletAddress, positions.length);
-        console.log(`🔄 Holdings: Ensured polling is active for ${positions.length} positions`);
+        simplePositionPollingManager.startMonitoring(walletAddress, positions.length);
+        console.log(`🔄 Holdings: Started monitoring for ${positions.length} positions`);
       }
     } catch (error) {
       console.error(`❌ Holdings: Error during manual refresh:`, error);
@@ -1182,24 +1181,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // ✅ REMOVED: Conflicting getButtonText system that was overriding cycling animation
 
-  // Memoize the perps positions content - only render when drift service is ready
+  // Optimized perps positions content with minimal re-renders
   const perpsPositionsContent = useMemo(() => {
-    // 🔍 LOG: Perps positions in Holdings component
-    console.log(`🔍 Holdings.perpsPositionsContent - Perps tab data:`, {
-      showPerpsTabSkeleton,
-      isLoadingPositions,
-      positionsCount: positions?.length || 0,
-      positions: positions?.map(pos => ({
-        marketIndex: pos.marketIndex,
-        market: pos.market,
-        direction: pos.direction,
-        pnlValue: pos.pnlValue,
-        collateral: pos.collateral
-      })) || [],
-      driftServiceReady,
-      isDriftInitializing,
-      dataFlow: 'Redux state → Holdings component → PerpPositionCard'
-    });
 
     // Show skeleton during drift initialization
     if (showPerpsTabSkeleton) {
@@ -1285,7 +1268,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         />
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade, driftAvailableCollateral, onDriftDeposit]);
+  }, [
+    // ✅ FIX: Only depend on data that actually affects the content structure
+    showPerpsTabSkeleton,
+    isLoadingPositions, 
+    positions?.length, // Only position count, not full positions array
+    isDriftInitializing,
+    driftAvailableCollateral,
+    // ✅ REMOVED: All function props that cause re-renders
+  ]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
@@ -1456,7 +1447,18 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale, driftAvailableCollateral, onDriftDeposit]);
+  }, [
+    // ✅ FIX: Minimal dependencies to prevent re-render hell
+    showPerpsTabSkeleton,
+    walletAddress,
+    hasDriftUserAccount,
+    driftServiceReady,
+    isLoadingPositions,
+    positions?.length, // Only count, not full array
+    perpsPositionsContent, // Pre-memoized content
+    driftAvailableCollateral,
+    // ✅ REMOVED: Animation values and function props that change constantly
+  ]);
 
   return (
     <View style={styles.additionalTokensSection}>

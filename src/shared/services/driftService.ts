@@ -1384,105 +1384,61 @@ export class DriftService {
       useJitoBundle?: boolean;
     }
   ): Promise<string> {
-    const depositStartTime = performance.now();
-    console.log(`💰 [DEPOSIT START] Amount: ${amount}, Market: ${spotMarketIndex}, SOL: ${isSol}, Time: ${new Date().toISOString()}`);
-    
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
 
-    // ⏱️ STEP 1: Account Verification
-    const accountVerificationStart = performance.now();
-    console.log('🔍 [STEP 1] Starting account verification...');
-    
+    // Account Verification
     const currentSubAccount = this.driftClient.activeSubAccountId;
     const hasUserInMap = this.driftClient.hasUser(currentSubAccount);
-    console.log(`📍 [VERIFICATION] SubAccount: ${currentSubAccount}, InMap: ${hasUserInMap}`);
     
     if (!hasUserInMap) {
-      // Account existence check (expensive operation)
-      const accountCheckStart = performance.now();
-      console.log('🔍 [VERIFICATION] Account not in map, checking existence...');
-      
       try {
         const accountExists = await this.hasUserAccount();
-        const accountCheckTime = performance.now() - accountCheckStart;
-        console.log(`⏱️ [VERIFICATION] hasUserAccount() took ${accountCheckTime.toFixed(0)}ms, exists: ${accountExists}`);
         
         if (!accountExists) {
           throw new Error('No trading account found. Please create a trading account first by tapping "Create Account" in the Open Positions tab.');
         }
         
-        // Account loading (potentially expensive)
-        const loadingStart = performance.now();
-        console.log('🔄 [VERIFICATION] Loading existing account into DriftClient...');
         const addUserSuccess = await this.driftClient.addUser(currentSubAccount);
-        const loadingTime = performance.now() - loadingStart;
-        console.log(`⏱️ [VERIFICATION] addUser() took ${loadingTime.toFixed(0)}ms, success: ${addUserSuccess}`);
         
         if (!addUserSuccess) {
           throw new Error('Failed to load existing account. Please try again or create a new account.');
         }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        console.error('❌ [VERIFICATION] Account verification failed:', errorMessage);
         throw new Error(errorMessage);
       }
-    } else {
-      console.log('✅ [VERIFICATION] Account already loaded in DriftClient');
     }
-
-    const accountVerificationTime = performance.now() - accountVerificationStart;
-    console.log(`⏱️ [STEP 1 COMPLETE] Account verification took ${accountVerificationTime.toFixed(0)}ms`);
     
-    // ⏱️ STEP 2: Market Data Retrieval
-    const marketDataStart = performance.now();
-    console.log('🏪 [STEP 2] Getting spot market data...');
-    
+    // Market Data Retrieval
     const spotMarket = this.driftClient.getSpotMarketAccount(spotMarketIndex);
     if (!spotMarket) {
       throw new Error(`Spot market with index ${spotMarketIndex} not found.`);
     }
 
-    // ✅ NEW: Handle both BN and number amounts with precise conversion
+    // Handle both BN and number amounts with precise conversion
     let amountBN: BN;
     if (BN.isBN(amount)) {
       // If already a BN, use it directly (assumes it's already in the correct precision)
       amountBN = amount;
-      console.log('✅ DriftService.deposit: Using precise BN amount directly:', amountBN.toString());
     } else {
       // Legacy conversion for backward compatibility
       amountBN = new BN(amount * 10 ** spotMarket.decimals);
-      console.log('⚠️ DriftService.deposit: Converting decimal amount to BN:', {
-        decimalAmount: amount,
-        bnAmount: amountBN.toString(),
-        decimals: spotMarket.decimals
-      });
     }
-    const marketDataTime = performance.now() - marketDataStart;
-    console.log(`⏱️ [STEP 2 COMPLETE] Market data retrieval took ${marketDataTime.toFixed(0)}ms`);
 
     if (isSol) {
-      // ⏱️ STEP 3A: SOL Instruction Preparation
-      const solInstructionStart = performance.now();
-      console.log('🔄 [STEP 3A] Preparing SOL deposit instructions...');
-      
+      // SOL Instruction Preparation
       const instructions: TransactionInstruction[] = [];
       
       // Get WSOL ATA
-      const ataStart = performance.now();
       const wsolAta = await getAssociatedTokenAddress(
         NATIVE_MINT,
         this.wallet.publicKey,
       );
-      const ataTime = performance.now() - ataStart;
-      console.log(`⏱️ [SOL] getAssociatedTokenAddress took ${ataTime.toFixed(0)}ms`);
 
       // Check account info
-      const accountInfoStart = performance.now();
       const accountInfo = await this.connection.getAccountInfo(wsolAta);
-      const accountInfoTime = performance.now() - accountInfoStart;
-      console.log(`⏱️ [SOL] getAccountInfo took ${accountInfoTime.toFixed(0)}ms, exists: ${!!accountInfo}`);
       
       if (!accountInfo) {
         instructions.push(
