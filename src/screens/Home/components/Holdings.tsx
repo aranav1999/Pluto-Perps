@@ -1269,13 +1269,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       </View>
     );
   }, [
-    // ✅ FIX: Only depend on data that actually affects the content structure
+    // ✅ FIX: Include ALL actual dependencies to prevent excessive re-renders
     showPerpsTabSkeleton,
-    isLoadingPositions, 
-    positions?.length, // Only position count, not full positions array
+    showPositionsLoadingShimmer, // Actually used on line 1198
+    pollingState, // Actually used on line 1198
+    positions, // Actually used throughout the component
     isDriftInitializing,
     driftAvailableCollateral,
-    // ✅ REMOVED: All function props that cause re-renders
   ]);
 
   // Memoize the perps tab content

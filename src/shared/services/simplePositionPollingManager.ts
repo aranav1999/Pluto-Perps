@@ -36,6 +36,9 @@ export class SimplePositionPollingManager {
   // Active verifications
   private activeVerifications: Map<string, VerificationTask> = new Map();
   
+  // ✅ NEW: API polling intervals for accurate PnL data after position close
+  private apiPollingIntervals: Map<string, NodeJS.Timeout> = new Map();
+  
   // Position counts for verification
   private lastKnownPositionCounts: Map<string, number> = new Map();
   
@@ -43,7 +46,7 @@ export class SimplePositionPollingManager {
   private config = {
     monitoringInterval: 8000, // 8s for background monitoring
     verificationInterval: 1000, // 1s for order/close verification
-    maxVerificationAttempts: 30, // 30 seconds max
+    maxVerificationAttempts: 8, // ✅ REDUCED: 8 seconds max (was 30s)
   };
   
   // Singleton
@@ -62,6 +65,9 @@ export class SimplePositionPollingManager {
    * Start background monitoring for a wallet
    */
   public startMonitoring(walletAddress: string, positionCount: number): void {
+    // ✅ PREVENT OVERLAP: Stop any active verification before starting monitoring
+    this.cleanupActiveVerifications(walletAddress);
+    
     // Update position count
     this.lastKnownPositionCounts.set(walletAddress, positionCount);
     
@@ -127,6 +133,11 @@ export class SimplePositionPollingManager {
     walletAddress: string,
     metadata?: any
   ): void {
+    // ✅ STOP MONITORING: Stop monitoring before starting verification
+    if (this.monitoringStates.get(walletAddress) === 'MONITORING') {
+      this.stopMonitoring(walletAddress);
+    }
+    
     // Update Redux state
     store.dispatch(updatePollingState({
       walletAddress,
@@ -158,6 +169,11 @@ export class SimplePositionPollingManager {
     positionData: any
   ): void {
     const verificationId = `close_${marketIndex}_${Date.now()}`;
+    
+    // ✅ STOP MONITORING: Stop monitoring before starting verification
+    if (this.monitoringStates.get(walletAddress) === 'MONITORING') {
+      this.stopMonitoring(walletAddress);
+    }
     
     // Update Redux state
     store.dispatch(updatePollingState({
@@ -198,42 +214,59 @@ export class SimplePositionPollingManager {
       
       if (fetchUserPositions.fulfilled.match(result)) {
         const positions = result.payload.positions || [];
-        const currentCount = positions.filter(p => !p.isOptimistic).length;
-        const previousCount = this.lastKnownPositionCounts.get(task.walletAddress) || 0;
+        const realPositions = positions.filter(p => !p.isOptimistic);
+        const currentCount = realPositions.length;
         
-        // Check if position count increased
-        if (currentCount > previousCount) {
-          // Update position count
-          this.lastKnownPositionCounts.set(task.walletAddress, currentCount);
+        // ✅ IMPROVED: More reliable verification logic
+        let orderConfirmed = false;
+        
+        // Strategy 1: Check if optimistic position is no longer optimistic
+        if (task.metadata?.optimisticId) {
+          const confirmedPosition = positions.find(p => 
+            !p.isOptimistic && 
+            p.marketIndex === task.metadata?.marketIndex
+          );
           
-          // Confirm optimistic position
-          if (task.metadata?.optimisticId) {
+          if (confirmedPosition) {
+            orderConfirmed = true;
             store.dispatch(confirmOptimisticPosition({
               walletAddress: task.walletAddress,
               optimisticId: task.metadata.optimisticId,
-              confirmedPosition: positions[positions.length - 1] // Assume newest position
+              confirmedPosition
             }));
           }
-          
-          // Clean up verification
+        }
+        
+        // Strategy 2: Check for position changes (fallback)
+        if (!orderConfirmed && task.currentAttempts >= 3) {
+          // After 3 attempts, assume any non-optimistic positions indicate success
+          orderConfirmed = realPositions.length > 0;
+        }
+        
+        if (orderConfirmed) {
+          // ✅ SUCCESS: Order confirmed
+          this.lastKnownPositionCounts.set(task.walletAddress, currentCount);
           this.cleanupVerification(task);
           
-          // Transition to monitoring
-          this.startMonitoring(task.walletAddress, currentCount);
-        } else if (task.currentAttempts >= task.maxAttempts) {
-          this.cleanupVerification(task);
-          
-          // Return to previous state
-          if (currentCount > 0) {
+          // ✅ PREVENT DOUBLE POLLING: Only start monitoring if not already active
+          if (currentCount > 0 && this.monitoringStates.get(task.walletAddress) !== 'MONITORING') {
             this.startMonitoring(task.walletAddress, currentCount);
-          } else {
+          }
+        } else if (task.currentAttempts >= this.config.maxVerificationAttempts) {
+          // ✅ TIMEOUT: Stop verification after max attempts
+          this.cleanupVerification(task);
+          
+          // Return to appropriate state
+          if (currentCount > 0 && this.monitoringStates.get(task.walletAddress) !== 'MONITORING') {
+            this.startMonitoring(task.walletAddress, currentCount);
+          } else if (currentCount === 0) {
             this.stopMonitoring(task.walletAddress);
           }
         }
       }
     } catch (error) {
-      console.error('Position polling error:', error);
-      if (task.currentAttempts >= task.maxAttempts) {
+      console.error('Order verification error:', error);
+      if (task.currentAttempts >= this.config.maxVerificationAttempts) {
         this.cleanupVerification(task);
       }
     }
@@ -269,23 +302,30 @@ export class SimplePositionPollingManager {
             marketIndex: task.marketIndex!
           }));
           
-          // Show PnL modal if we have the closed position data
-          if (task.metadata) {
-            store.dispatch(showPnLModal({
-              walletAddress: task.walletAddress,
-              positionData: task.metadata,
-              successMessage: `Closed ${task.metadata.direction} ${task.metadata.market} position`,
-              sourceComponent: 'position_close',
-              displayMode: 'celebration',
-              isRealizedPnL: true
-            }));
+          // ✅ NEW: Fetch accurate position data from API for PnL modal (like HistoryScreen)
+          if (task.metadata && task.marketIndex !== undefined) {
+            try {
+              await this.showPnLModalWithApiData(task.walletAddress, task.marketIndex, task.metadata);
+            } catch (error) {
+              console.warn('Failed to fetch API data for PnL modal, using cached data:', error);
+              // Fallback to cached data if API fails
+              store.dispatch(showPnLModal({
+                walletAddress: task.walletAddress,
+                positionData: task.metadata,
+                successMessage: `Closed ${task.metadata.direction} ${task.metadata.market} position`,
+                sourceComponent: 'position_close',
+                displayMode: 'celebration',
+                isRealizedPnL: true
+              }));
+            }
           }
           
           // Refresh balance
           store.dispatch(refreshPerpBalance(task.walletAddress));
           
-          // Clean up verification
+          // Clean up verification and API polling
           this.cleanupVerification(task);
+          this.cleanupApiPolling(`${task.walletAddress}_${task.marketIndex}`);
           
           // Update monitoring state
           if (currentCount > 0) {
@@ -295,6 +335,7 @@ export class SimplePositionPollingManager {
           }
         } else if (task.currentAttempts >= task.maxAttempts) {
           this.cleanupVerification(task);
+          this.cleanupApiPolling(`${task.walletAddress}_${task.marketIndex}`);
           
           // Return to monitoring
           const currentCount = positions.filter(p => !p.isOptimistic).length;
@@ -307,6 +348,7 @@ export class SimplePositionPollingManager {
       console.error('Position close verification error:', error);
       if (task.currentAttempts >= task.maxAttempts) {
         this.cleanupVerification(task);
+        this.cleanupApiPolling(`${task.walletAddress}_${task.marketIndex}`);
       }
     }
   }
@@ -396,6 +438,18 @@ export class SimplePositionPollingManager {
   }
   
   /**
+   * Clean up API polling for a specific key
+   */
+  private cleanupApiPolling(pollingKey: string): void {
+    const interval = this.apiPollingIntervals.get(pollingKey);
+    if (interval) {
+      clearInterval(interval);
+      this.apiPollingIntervals.delete(pollingKey);
+      console.log(`🧹 Cleaned up API polling for ${pollingKey}`);
+    }
+  }
+  
+  /**
    * Clean up all resources
    */
   public cleanup(): void {
@@ -407,9 +461,241 @@ export class SimplePositionPollingManager {
     this.activeVerifications.forEach(task => clearInterval(task.interval));
     this.activeVerifications.clear();
     
+    // ✅ NEW: Clear all API polling intervals
+    this.apiPollingIntervals.forEach(interval => clearInterval(interval));
+    this.apiPollingIntervals.clear();
+    
     // Clear states
     this.monitoringStates.clear();
     this.lastKnownPositionCounts.clear();
+  }
+  
+  /**
+   * Clean up all active verifications for a specific wallet
+   */
+  private cleanupActiveVerifications(walletAddress: string): void {
+    const toCleanup: VerificationTask[] = [];
+    
+    // Find all verifications for this wallet
+    this.activeVerifications.forEach(task => {
+      if (task.walletAddress === walletAddress) {
+        toCleanup.push(task);
+      }
+    });
+    
+    // Clean them up
+    toCleanup.forEach(task => {
+      this.cleanupVerification(task);
+      // Also cleanup any API polling for this task
+      if (task.marketIndex !== undefined) {
+        this.cleanupApiPolling(`${walletAddress}_${task.marketIndex}`);
+      }
+    });
+  }
+  
+  /**
+   * Start continuous API polling for accurate PnL data after position close
+   * Polls every 500ms until closed position appears in positions API
+   */
+  private async showPnLModalWithApiData(
+    walletAddress: string, 
+    marketIndex: number, 
+    fallbackData: any
+  ): Promise<void> {
+    const pollingKey = `${walletAddress}_${marketIndex}`;
+    let attempts = 0;
+    const maxAttempts = 30; // 30 attempts × 500ms = 15 seconds max
+    const pollingInterval = 500; // 500ms as requested
+    
+    console.log(`🔄 Starting 500ms API polling for accurate PnL data (market ${marketIndex})`);
+    
+    return new Promise((resolve, reject) => {
+      const pollForPositionData = async () => {
+        attempts++;
+        
+        try {
+          // Get drift service to access positions API
+          const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+          const driftService = unifiedDriftManager.getDriftService();
+          
+          if (!driftService) {
+            console.warn(`⚠️ Drift service not available on attempt ${attempts}`);
+            if (attempts >= maxAttempts) {
+              this.cleanupApiPolling(pollingKey);
+              reject(new Error('Drift service not available'));
+              return;
+            }
+            return; // Continue polling
+          }
+          
+          console.log(`📊 API polling attempt ${attempts}/${maxAttempts} for market ${marketIndex}...`);
+          
+          // Fetch fresh position data from API (same pattern as HistoryScreen)
+          const positionsApiData = await driftService.getUserPositionsFromApi();
+          
+          if (positionsApiData?.success && Array.isArray(positionsApiData.records)) {
+            // ✅ ENHANCED: Find the most recent closed position for this market (last 30 seconds)
+            const thirtySecondsAgo = Date.now() / 1000 - 30; // 30 seconds ago in unix timestamp
+            const recentClosedPosition = positionsApiData.records
+              .filter((record: any) => {
+                const isCorrectMarket = record.marketIndex === marketIndex;
+                const isRecent = (record.ts || 0) > thirtySecondsAgo; // Only recent positions
+                
+                console.log(`🔍 Filtering position record:`, {
+                  marketIndex: record.marketIndex,
+                  timestamp: record.ts,
+                  isCorrectMarket,
+                  isRecent,
+                  symbol: record.symbol
+                });
+                
+                return isCorrectMarket && isRecent;
+              })
+              .sort((a: any, b: any) => (b.ts || 0) - (a.ts || 0))[0]; // Most recent first
+            
+            if (recentClosedPosition) {
+              console.log(`✅ Found accurate position data in API on attempt ${attempts}!`, {
+                marketIndex,
+                timestamp: recentClosedPosition.ts,
+                pnlData: {
+                  baseAmount: recentClosedPosition.baseAssetAmountFilled,
+                  entryQuote: recentClosedPosition.takerExistingQuoteEntryAmount,
+                  exitQuote: recentClosedPosition.quoteAssetAmountFilled,
+                  fee: recentClosedPosition.userFee
+                }
+              });
+              
+              // Create position data from API data (same pattern as ActionDetailModal)
+              const apiPositionData = this.createPositionFromApiData(recentClosedPosition, fallbackData);
+              
+              if (apiPositionData) {
+                // SUCCESS - stop polling and show modal with accurate data
+                this.cleanupApiPolling(pollingKey);
+                
+                store.dispatch(showPnLModal({
+                  walletAddress,
+                  positionData: apiPositionData,
+                  successMessage: `Closed ${apiPositionData.direction} ${apiPositionData.market} position`,
+                  sourceComponent: 'position_close_api_polled',
+                  displayMode: 'celebration',
+                  isRealizedPnL: true
+                }));
+                
+                console.log(`🎉 PnL modal shown with accurate API data after ${attempts} attempts`);
+                resolve();
+                return;
+              }
+            } else {
+              console.log(`⏳ Attempt ${attempts}: Closed position not yet in API, continuing polling...`);
+            }
+          } else {
+            console.log(`⏳ Attempt ${attempts}: Invalid API response, continuing polling...`);
+          }
+          
+          // Check if we've exceeded max attempts
+          if (attempts >= maxAttempts) {
+            console.warn(`❌ API polling timeout after ${attempts} attempts (${attempts * pollingInterval}ms)`);
+            this.cleanupApiPolling(pollingKey);
+            reject(new Error('API polling timeout - position data not found'));
+            return;
+          }
+          
+        } catch (error) {
+          console.warn(`⚠️ API polling attempt ${attempts} failed:`, error);
+          
+          if (attempts >= maxAttempts) {
+            this.cleanupApiPolling(pollingKey);
+            reject(error);
+            return;
+          }
+        }
+      };
+      
+      // Start continuous polling every 500ms
+      const intervalId = setInterval(pollForPositionData, pollingInterval);
+      this.apiPollingIntervals.set(pollingKey, intervalId);
+      
+      // Run first attempt immediately
+      pollForPositionData();
+    });
+  }
+  
+  /**
+   * Create position data from API response (same pattern as ActionDetailModal.createPositionFromPerpData)
+   */
+  private createPositionFromApiData(apiRecord: any, fallbackData: any): any {
+    try {
+      // Extract data from API record (same structure as HistoryScreen uses)
+      const baseAmount = typeof apiRecord.baseAssetAmountFilled === 'number'
+        ? apiRecord.baseAssetAmountFilled
+        : parseFloat(apiRecord.baseAssetAmountFilled) || 0;
+      
+      const entryQuoteAmount = typeof apiRecord.takerExistingQuoteEntryAmount === 'number'
+        ? apiRecord.takerExistingQuoteEntryAmount
+        : parseFloat(apiRecord.takerExistingQuoteEntryAmount) || 0;
+      
+      const exitQuoteAmount = typeof apiRecord.quoteAssetAmountFilled === 'number'
+        ? apiRecord.quoteAssetAmountFilled
+        : parseFloat(apiRecord.quoteAssetAmountFilled) || 0;
+      
+      const userFee = typeof apiRecord.userFee === 'number'
+        ? apiRecord.userFee
+        : parseFloat(apiRecord.userFee) || 0;
+      
+      // Calculate entry and exit prices (same logic as ActionDetailModal)
+      const entryPrice = baseAmount > 0 && entryQuoteAmount > 0
+        ? Math.abs(entryQuoteAmount / baseAmount)
+        : fallbackData.entryPrice || 0;
+      
+      const exitPrice = baseAmount > 0 && exitQuoteAmount > 0
+        ? Math.abs(exitQuoteAmount / baseAmount)
+        : fallbackData.currentPrice || 0;
+      
+      // ✅ ACCURATE: Use exact same direction logic as ActionsPage.tsx (lines 475-476)
+      const directionText = apiRecord.takerOrderDirection?.toLowerCase() === 'long' ? 'SHORT' : 'LONG';
+      const isLong = apiRecord.takerOrderDirection?.toLowerCase() === 'short';
+      
+      // ✅ ACCURATE: Calculate PnL using exact same logic as ActionsPage.tsx (line 505)
+      const pnlValue = isLong 
+        ? exitQuoteAmount - entryQuoteAmount - userFee  // LONG UI = SHORT API: exit - entry - fee
+        : entryQuoteAmount - exitQuoteAmount - userFee; // SHORT UI = LONG API: entry - exit - fee
+      
+      const pnlPercentage = entryQuoteAmount > 0 
+        ? (pnlValue / entryQuoteAmount) * 100 
+        : 0;
+      
+      console.log(`🎯 Accurate PnL calculation for ${directionText} position:`, {
+        apiDirection: apiRecord.takerOrderDirection,
+        uiDirection: directionText,
+        isLongUI: isLong,
+        entryQuote: entryQuoteAmount,
+        exitQuote: exitQuoteAmount,
+        fee: userFee,
+        calculatedPnL: pnlValue,
+        pnlPercentage
+      });
+      
+      // Create position object compatible with PnLSummaryModal
+      return {
+        marketIndex: apiRecord.marketIndex || fallbackData.marketIndex,
+        market: (apiRecord.symbol || fallbackData.market || 'SOL').replace('-PERP', ''),
+        direction: directionText as 'LONG' | 'SHORT', // Use processed direction
+        leverage: fallbackData.leverage || 1,
+        collateral: Math.abs(entryQuoteAmount) || fallbackData.collateral || 0,
+        entryPrice,
+        currentPrice: exitPrice, // For closed positions, current price = exit price
+        pnlValue,
+        pnlPercentage,
+        takeProfitPrice: fallbackData.takeProfitPrice || null,
+        stopLossPrice: fallbackData.stopLossPrice || null,
+        liquidationPrice: fallbackData.liquidationPrice || 0,
+        baseAssetAmount: Math.abs(baseAmount) || fallbackData.baseAssetAmount || 0,
+        notionalValue: Math.abs(entryQuoteAmount) || fallbackData.notionalValue || 0,
+      };
+    } catch (error) {
+      console.warn('Error creating position from API data:', error);
+      return null;
+    }
   }
 }
 
