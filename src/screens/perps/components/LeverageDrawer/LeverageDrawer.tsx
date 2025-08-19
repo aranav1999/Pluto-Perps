@@ -252,6 +252,53 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
+    
+    // Ref for debouncing leverage updates to prevent stuck values
+    const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
+    
+    // Single source of truth function for scrolling to leverage value
+    const scrollToLeverageValue = useCallback((targetLeverage: number, animated: boolean = true) => {
+        const targetIndex = leverageValues.findIndex(v => v === targetLeverage);
+        if (targetIndex !== -1 && flatListRef.current) {
+            const targetOffset = targetIndex * ITEM_WIDTH;
+            
+            // Update shared value immediately for UI consistency
+            scrollX.value = targetOffset;
+            
+            // Scroll to position with proper timing
+            requestAnimationFrame(() => {
+                flatListRef.current?.scrollToOffset({ 
+                    offset: targetOffset, 
+                    animated 
+                });
+            });
+        }
+    }, [leverageValues, scrollX]);
+    
+    // Debounced leverage update function to prevent rapid state changes
+    const updateLeverageFromScroll = useCallback((offsetX: number) => {
+        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
+        const newLeverage = leverageValues[clampedIndex];
+        
+        if (newLeverage && newLeverage !== leverage) {
+            const constrainedLeverage = Math.min(newLeverage, maxLeverage);
+            
+            // Clear existing timeout to debounce updates
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
+            }
+            
+            // Debounce leverage updates to prevent rapid changes
+            leverageUpdateTimeoutRef.current = setTimeout(() => {
+                setLeverage(constrainedLeverage);
+                if (constrainedLeverage !== previousLeverage.current) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    previousLeverage.current = constrainedLeverage;
+                }
+            }, 30); // Optimized delay for responsive yet stable updates
+        }
+    }, [leverage, leverageValues, maxLeverage]);
 
     // Fast max leverage fetching from cache
     useEffect(() => {
@@ -286,21 +333,18 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // If current leverage exceeds new max leverage, reset to 1.1
             if (leverage > maxLeverage) {
                 console.log(`📊 LeverageDrawer: Current leverage ${leverage}x exceeds new max ${maxLeverage}x, resetting to 1.1x`);
+                
+                // Clear any pending updates
+                if (leverageUpdateTimeoutRef.current) {
+                    clearTimeout(leverageUpdateTimeoutRef.current);
+                }
+                
                 setLeverage(1.1);
                 previousLeverage.current = 1.1;
-
-                // Reset slider position
-                const resetIndex = leverageValues.findIndex(v => v === 1.1);
-                if (resetIndex !== -1 && flatListRef.current) {
-                    const resetOffset = resetIndex * ITEM_WIDTH;
-                    scrollX.value = resetOffset;
-                    setTimeout(() => {
-                        flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: true });
-                    }, 100);
-                }
+                scrollToLeverageValue(1.1, true);
             }
         }
-    }, [maxLeverage, leverageValues, scrollX]);
+    }, [maxLeverage, leverageValues, scrollToLeverageValue]);
 
     // Fast min order size fetching from cache
     useEffect(() => {
@@ -375,7 +419,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
             // Fallback to prop or default
             if (!oraclePrice || oraclePrice <= 0) {
-                oraclePrice = currentPrice || 154.54;
+                oraclePrice = currentPrice !== null && currentPrice !== undefined
+                    ? currentPrice
+                    : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
                 console.log('📊 Using fallback oracle price:', oraclePrice);
             }
 
@@ -422,16 +468,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     }, [visible, marketIndex, leverage, orderAmount, isLong, currentPrice, totalAccountBalance, freeCollateral, driftService]);
 
     useEffect(() => {
-        const initialIndex = leverageValues.findIndex(v => v === 1.1);
-        if (initialIndex !== -1 && flatListRef.current) {
-            const initialOffset = initialIndex * ITEM_WIDTH;
-            scrollX.value = initialOffset;
-            // Use a longer timeout to ensure FlatList is fully mounted
-            setTimeout(() => {
-                flatListRef.current?.scrollToOffset({ offset: initialOffset, animated: false });
-            }, 100);
+        if (leverageValues.length > 0) {
+            scrollToLeverageValue(1.1, false);
         }
-    }, [leverageValues, scrollX]);
+    }, [leverageValues, scrollToLeverageValue]);
 
     // Button animations now handled by UnifiedButton component
 
@@ -439,68 +479,55 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     useEffect(() => {
         if (visible) {
             console.log('📊 LeverageDrawer: Resetting leverage to 1.1x on drawer open');
-            setLeverage(1.1);
-            previousLeverage.current = 1.1; // Reset previous leverage tracking
-            const resetIndex = leverageValues.findIndex(v => v === 1.1);
-            if (resetIndex !== -1 && flatListRef.current) {
-                const resetOffset = resetIndex * ITEM_WIDTH;
-                scrollX.value = resetOffset;
-                // Reset the slider position to leverage 1.1
-                setTimeout(() => {
-                    flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: false });
-                }, 100);
+            
+            // Clear any pending updates
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
             }
+            
+            setLeverage(1.1);
+            previousLeverage.current = 1.1;
+            scrollToLeverageValue(1.1, false);
         }
-    }, [visible, leverageValues, scrollX]);
+    }, [visible, scrollToLeverageValue]);
 
-    const handleScroll = (event: any) => {
+    // Consolidated scroll handler with debounced updates
+    const handleScroll = useCallback((event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
         scrollX.value = offsetX;
+        updateLeverageFromScroll(offsetX);
+    }, [scrollX, updateLeverageFromScroll]);
 
-        // Calculate which leverage value is in the center
-        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
-        // Ensure index is within bounds of leverageValues array
-        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
-        const centerLeverage = leverageValues[clampedIndex];
-
-        if (centerLeverage && centerLeverage !== leverage) {
-            // Additional constraint to ensure leverage doesn't exceed maxLeverage
-            const constrainedLeverage = Math.min(centerLeverage, maxLeverage);
-            setLeverage(constrainedLeverage);
-
-            // Trigger subtle haptic feedback when leverage changes
-            if (constrainedLeverage !== previousLeverage.current) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = constrainedLeverage;
-            }
-        }
-    };
-
-    const handleMomentumScrollEnd = (event: any) => {
+    // Enhanced momentum scroll end with perfect snapping
+    const handleMomentumScrollEnd = useCallback((event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
-        const newIndex = Math.round(offsetX / ITEM_WIDTH);
-        // Ensure index is within bounds of leverageValues array
-        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, newIndex));
-        const newLeverage = leverageValues[clampedIndex];
-
-        if (newLeverage) {
-            // Additional constraint to ensure leverage doesn't exceed maxLeverage
-            const constrainedLeverage = Math.min(newLeverage, maxLeverage);
-            setLeverage(constrainedLeverage);
-
-            // Trigger subtle haptic feedback when leverage changes on momentum end
-            if (constrainedLeverage !== previousLeverage.current) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = constrainedLeverage;
-            }
-        }
-
-        // Ensure we snap to the correct position within bounds
+        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
+        
+        // Force snap to exact position for perfect alignment
+        const exactOffset = clampedIndex * ITEM_WIDTH;
+        scrollX.value = exactOffset;
+        
+        // Ensure perfect snapping to center position
         if (flatListRef.current) {
-            const correctOffset = clampedIndex * ITEM_WIDTH;
-            flatListRef.current.scrollToOffset({ offset: correctOffset, animated: true });
+            flatListRef.current.scrollToOffset({ 
+                offset: exactOffset, 
+                animated: true 
+            });
         }
-    };
+        
+        // Update leverage based on snapped position
+        updateLeverageFromScroll(exactOffset);
+    }, [leverageValues, scrollX, updateLeverageFromScroll]);
+    
+    // Cleanup function to prevent memory leaks
+    useEffect(() => {
+        return () => {
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
+            }
+        };
+    }, []);
 
 
 
@@ -534,7 +561,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     // Calculate order details
-    const price = currentPrice || 154.54; // Use current price from chart or recent fallback
+    const price = currentPrice !== null && currentPrice !== undefined
+        ? currentPrice
+        : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
 
     // Position size is the total notional value (available balance * leverage)
     const positionSize = orderAmount * leverage;
@@ -550,7 +579,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         // Simple fallback: current price +/- 2% based on position direction
-        const price = currentPrice || 154.54;
+        const price = currentPrice !== null && currentPrice !== undefined
+            ? currentPrice
+            : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
         const fallbackPrice = isLong ? price * 0.98 : price * 1.02;
         return fallbackPrice.toFixed(2);
     };
@@ -682,7 +713,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             <View style={{ alignItems: 'center', marginBottom: 24 }}>
                 <Text style={[styles.leverageTitle, { marginBottom: 8 }]}>Position Size</Text>
                 <Text style={[styles.leverageValue, { fontSize: 48, fontWeight: 'bold', color: '#FFFFFF', marginBottom: 8 }]}>
-                    ${positionSize.toFixed(0)}
+                    ${positionSize.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
                 <View style={{
                     backgroundColor: COLORS.brandBlueBg,
@@ -720,8 +751,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             paddingHorizontal: (RULER_WIDTH / 2) - ITEM_WIDTH,
                         }}
                         removeClippedSubviews={false}
-                        maxToRenderPerBatch={50}
-                        windowSize={10}
+                        maxToRenderPerBatch={30}
+                        windowSize={7}
                         bounces={false}
                         snapToInterval={ITEM_WIDTH}
                         snapToAlignment="center"
@@ -732,9 +763,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             index,
                         })}
                         overScrollMode="never"
-                        // Additional props to prevent scrolling beyond content
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
+                        initialNumToRender={15}
+                        maintainVisibleContentPosition={null}
                     />
                     {/* Fixed center indicator line */}
                     <View
@@ -879,7 +911,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         {selectedMarketSymbol} Price
                     </Text>
                     <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
-                        ${price.toFixed(2)} USD
+                        ${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
                 <View style={{
@@ -894,7 +926,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         Liquidation Price
                     </Text>
                     <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
-                        ${displayLiquidationPrice} USD
+                        ${parseFloat(displayLiquidationPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
             </View>
