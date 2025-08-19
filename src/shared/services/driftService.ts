@@ -631,6 +631,7 @@ export class DriftService {
 
   /**
    * Helper method to sign and send transactions using the enhanced TransactionRouter
+   * or Direct Privy mode for improved performance
    */
   private async signAndSendTransaction(
     instructions: TransactionInstruction[],
@@ -639,72 +640,47 @@ export class DriftService {
       operationType?: 'deposit' | 'withdraw' | 'swap' | 'trade';
     }
   ): Promise<string> {
-    const transactionServiceStart = performance.now();
-    console.log(`📤 [TRANSACTION ROUTER] Starting with ${instructions.length} instructions...`);
+    const startTime = performance.now();
+    const operation = options?.operationType || 'transaction';
     
     if (!this.standardWallet) {
       throw new Error('StandardWallet not provided to DriftService');
     }
-    
-    console.log(`📤 [DRIFT SERVICE] Routing transaction with ${this.standardWallet.provider || 'unknown'} provider`);
-    console.log(`📤 [DRIFT SERVICE] Wallet address: ${this.wallet.publicKey.toString().slice(0, 8)}...`);
-
-
 
     try {
-      const transactionCallStart = performance.now();
-      console.log('🚦 [TRANSACTION ROUTER] Calling TransactionRouter.routeTransaction...');
-      
-      // Get recommended options based on operation type
-      const recommendedOptions = options?.operationType 
-        ? TransactionRouter.getRecommendedOptions(options.operationType)
-        : { useJitoBundle: false, fallbackToStandard: true, confirmTransaction: false };
-      
-      // Override with user preferences
-      const finalOptions = {
-        ...recommendedOptions,
-        useJitoBundle: options?.useJitoBundle ?? recommendedOptions.useJitoBundle,
-        onStatusUpdate: (status: string) => console.log(`🔄 [TRANSACTION STATUS] ${status}`)
-      };
-
-      console.log('🎯 [TRANSACTION ROUTER] Using options:', finalOptions);
-      
-      const signature = await TransactionRouter.routeTransaction({
+      // Step 1: Prepare transaction
+      const prepareStart = performance.now();
+      const txFormat = {
+        type: 'instructions' as const,
         instructions,
-        feePayer: this.wallet.publicKey,
-        walletProvider: this.standardWallet,
-        connection: this.connection,
-        options: finalOptions
-      });
-      
-      const transactionCallTime = performance.now() - transactionCallStart;
-      console.log(`⏱️ [TRANSACTION SERVICE] TransactionService call took ${transactionCallTime.toFixed(0)}ms`);
+        feePayer: this.wallet.publicKey
+      };
+      const prepareTime = performance.now() - prepareStart;
 
-      // ✅ CRITICAL FIX: Validate signature response to prevent "data" access errors
-      if (!signature) {
-        throw new Error('No signature returned from TransactionService');
-      }
-      
-      if (typeof signature !== 'string') {
-        console.warn('⚠️ [TRANSACTION SERVICE] Unexpected signature type:', typeof signature, signature);
-        // Try to extract signature from object response
-        if (signature && typeof signature === 'object' && (signature as any).signature) {
-          console.log('✅ [TRANSACTION SERVICE] Extracted signature from object response:', (signature as any).signature);
-          const totalTransactionTime = performance.now() - transactionServiceStart;
-          console.log(`⏱️ [TRANSACTION SERVICE COMPLETE] Total transaction time: ${totalTransactionTime.toFixed(0)}ms`);
-          return (signature as any).signature;
+      // Step 2: Sign and send
+      const signSendStart = performance.now();
+      const signature = await TransactionService.signAndSendTransaction(
+        txFormat,
+        this.standardWallet,
+        {
+          connection: this.connection,
+          confirmTransaction: false,
         }
-        throw new Error('Invalid signature format returned from TransactionService');
-      }
+      );
+      const signSendTime = performance.now() - signSendStart;
 
-      const totalTransactionTime = performance.now() - transactionServiceStart;
-      console.log(`✅ [TRANSACTION SERVICE COMPLETE] Transaction signed and sent successfully in ${totalTransactionTime.toFixed(0)}ms, signature: ${signature}`);
-      return signature;
-    } catch (error) {
-      const totalTransactionTime = performance.now() - transactionServiceStart;
-      console.error(`❌ [TRANSACTION SERVICE ERROR] Transaction failed after ${totalTransactionTime.toFixed(0)}ms:`, error);
+      // Step 3: Performance summary
+      const totalTime = performance.now() - startTime;
       
-      // ✅ ENHANCED ERROR HANDLING: Provide more context about the error
+      // Only log performance metrics
+      console.log(`⚡ [${operation.toUpperCase()}] Complete: ${totalTime.toFixed(0)}ms (prepare: ${prepareTime.toFixed(0)}ms, sign+send: ${signSendTime.toFixed(0)}ms)`);
+
+      return signature;
+    } catch (error: any) {
+      const totalTime = performance.now() - startTime;
+      console.error(`❌ [${operation.toUpperCase()}] Failed after ${totalTime.toFixed(0)}ms:`, error.message);
+      
+      // Enhanced error handling with better user-facing messages
       const errorMessage = error instanceof Error ? error.message : String(error);
       
       if (errorMessage.includes('Cannot read property') && errorMessage.includes('undefined')) {
@@ -1356,11 +1332,14 @@ export class DriftService {
       );
       instructions.push(createSyncNativeInstruction(wsolAta));
 
+      // Step 2: Get deposit instructions (potential RPC calls)
+      const driftInstructionsStart = performance.now();
       const depositInstructions = await this.driftClient.getDepositTxnIx(
         amountBN,
         spotMarketIndex,
         wsolAta,
       );
+      const driftInstructionsTime = performance.now() - driftInstructionsStart;
 
       instructions.push(...depositInstructions);
       
@@ -1368,6 +1347,8 @@ export class DriftService {
         useJitoBundle: options?.useJitoBundle,
         operationType: 'deposit'
       });
+      
+      console.log(`⚡ [DEPOSIT-SOL] Drift instructions: ${driftInstructionsTime.toFixed(0)}ms`);
       
       return txSig;
     } else {
@@ -1377,17 +1358,21 @@ export class DriftService {
         this.wallet.publicKey,
       );
 
-      // Get deposit instructions from Drift
+      // Get deposit instructions from Drift (potential RPC calls)
+      const driftInstructionsStart = performance.now();
       const instructions = await this.driftClient.getDepositTxnIx(
         amountBN,
         spotMarketIndex,
         userTokenAccount,
       );
+      const driftInstructionsTime = performance.now() - driftInstructionsStart;
       
       const txSig = await this.signAndSendTransaction(instructions, {
         useJitoBundle: options?.useJitoBundle,
         operationType: 'deposit'
       });
+
+      console.log(`⚡ [DEPOSIT-TOKEN] Drift instructions: ${driftInstructionsTime.toFixed(0)}ms`);
 
       // Signal that a perp operation completed to trigger balance refresh
       const decimalAmount = BN.isBN(amount) ? parseFloat(lamportsToUsdc(amount)) : amount;

@@ -246,29 +246,21 @@ export class WithdrawFlowManager extends EventEmitter {
       // Log timing summary
       this.logTimingSummary();
       
-      // ✅ NEW: Wait for confirmation and refresh balances directly (same approach as deposit flow)
-      console.log('⏳ WithdrawFlowManager: Waiting for transaction confirmation...');
+      // ✅ FIXED: Return success immediately after transaction, do balance refresh in background
+      console.log('✅ WithdrawFlowManager: Transaction successful, returning success immediately');
       await this.transition('confirming', { progress: 90 });
       
-      try {
-        await this.waitForConfirmation(this.context.withdrawSignature!);
-        console.log('✅ WithdrawFlowManager: Transaction confirmed, refreshing balances...');
-        
-        // Refresh balances after confirmation
-        await this.refreshBalancesAfterConfirmation();
-        
-      } catch (confirmationError) {
-        console.warn('⚠️ WithdrawFlowManager: Confirmation timeout, but proceeding (transaction may still be valid):', confirmationError);
-        // Still continue - confirmation timeout doesn't mean failure
-      }
-      
-      await this.transition('completed', { progress: 100 });
-      
-      return {
+      // ✅ CRITICAL: Return success immediately so modal closes fast
+      const successResult = {
         success: true,
         withdrawSignature: this.context.withdrawSignature,
         finalAmount: this.context.usdcWithdrawnAmount,  // Always USDC amount
       };
+      
+      // ✅ Start confirmation and balance refresh in background (don't await)
+      this.handleConfirmationAndRefreshInBackground(this.context.withdrawSignature!);
+      
+      return successResult;
       
     } catch (error) {
       const totalEndTime = performance.now();
@@ -283,6 +275,31 @@ export class WithdrawFlowManager extends EventEmitter {
     }
   }
   
+  /**
+   * Handle confirmation and balance refresh in background (non-blocking)
+   */
+  private async handleConfirmationAndRefreshInBackground(signature: string): Promise<void> {
+    try {
+      console.log('⏳ WithdrawFlowManager: Starting background confirmation and refresh...');
+      
+      // Wait for confirmation (but don't block modal closing)
+      await this.waitForConfirmation(signature);
+      console.log('✅ WithdrawFlowManager: Transaction confirmed successfully');
+      
+      // Refresh balances after confirmation
+      await this.refreshBalancesAfterConfirmation();
+      console.log('✅ WithdrawFlowManager: Balance refresh completed in background');
+      
+      // Mark as fully completed
+      await this.transition('completed', { progress: 100 });
+      
+    } catch (confirmationError) {
+      console.warn('⚠️ WithdrawFlowManager: Background confirmation/refresh failed (but transaction was successful):', confirmationError);
+      // Still mark as completed since the transaction succeeded
+      await this.transition('completed', { progress: 100 });
+    }
+  }
+
   /**
    * Abort the current operation
    */

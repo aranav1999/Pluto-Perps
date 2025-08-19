@@ -223,32 +223,23 @@ export class DepositFlowManager extends EventEmitter {
       // Log comprehensive timing summary
       this.logTimingSummary();
       
-      // ✅ NEW: Wait for transaction confirmation before showing success
-      console.log('⏳ DepositFlowManager: Waiting for transaction confirmation...');
+      // ✅ FIXED: Return success immediately after transaction, do balance refresh in background
+      console.log('✅ DepositFlowManager: Transaction successful, returning success immediately');
       await this.transition('confirming', { progress: 90 });
       
-      try {
-        await this.waitForConfirmation(result.signature);
-        console.log('✅ DepositFlowManager: Transaction confirmed, refreshing balances...');
-        
-        // Refresh balances after confirmation
-        await this.refreshBalancesAfterConfirmation();
-        
-      } catch (confirmationError) {
-        console.warn('⚠️ DepositFlowManager: Confirmation timeout, but proceeding (transaction may still be valid):', confirmationError);
-        // Still continue - confirmation timeout doesn't mean failure
-      }
-      
-      // ✅ FIXED: Only transition to completed after confirmation and refresh
-      await this.transition('completed', { progress: 100 });
-      
-      return {
+      // ✅ CRITICAL: Return success immediately so modal closes fast
+      const successResult = {
         success: true,
         signature: result.signature,
         newBalance: result.newBalance,
         freeCollateral: result.freeCollateral,
         swapSignature: this.context.swapSignature
       };
+      
+      // ✅ Start confirmation and balance refresh in background (don't await)
+      this.handleConfirmationAndRefreshInBackground(result.signature);
+      
+      return successResult;
       
     } catch (error) {
       const totalEndTime = performance.now();
@@ -299,6 +290,31 @@ export class DepositFlowManager extends EventEmitter {
     // Emit progress event if progress is included
     if (updates.progress !== undefined) {
       this.emit('progress', updates.progress, this.context.currentStep);
+    }
+  }
+  
+  /**
+   * Handle confirmation and balance refresh in background (non-blocking)
+   */
+  private async handleConfirmationAndRefreshInBackground(signature: string): Promise<void> {
+    try {
+      console.log('⏳ DepositFlowManager: Starting background confirmation and refresh...');
+      
+      // Wait for confirmation (but don't block modal closing)
+      await this.waitForConfirmation(signature);
+      console.log('✅ DepositFlowManager: Transaction confirmed successfully');
+      
+      // Refresh balances after confirmation
+      await this.refreshBalancesAfterConfirmation();
+      console.log('✅ DepositFlowManager: Balance refresh completed in background');
+      
+      // Mark as fully completed
+      await this.transition('completed', { progress: 100 });
+      
+    } catch (confirmationError) {
+      console.warn('⚠️ DepositFlowManager: Background confirmation/refresh failed (but transaction was successful):', confirmationError);
+      // Still mark as completed since the transaction succeeded
+      await this.transition('completed', { progress: 100 });
     }
   }
   
