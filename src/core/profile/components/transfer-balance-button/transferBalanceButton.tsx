@@ -65,6 +65,7 @@ export interface TransferBalanceButtonProps {
   externalSetModalVisible?: (visible: boolean) => void;
   hideButton?: boolean; // Hide the button completely, only show modal
   preselectedToken?: any; // Portfolio token that should be preselected when modal opens
+  onTransferComplete?: () => void; // Callback when transfer completes successfully
 }
 
 const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
@@ -81,6 +82,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   externalSetModalVisible,
   hideButton = false,
   preselectedToken,
+  onTransferComplete,
 }) => {
   const { t } = useTranslation();
   const navigation = useNavigation();
@@ -116,10 +118,20 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [loadingTokenData, setLoadingTokenData] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [resetSlider, setResetSlider] = useState(0);
+  const [balanceNotification, setBalanceNotification] = useState<{ type: 'error' | 'warning' | 'info', message: string } | null>(null);
 
   // Animation refs for keypad
   const keypadOpacity = useRef(new Animated.Value(1)).current;
   const keypadTranslateY = useRef(new Animated.Value(0)).current;
+
+  // Helper function to show balance notifications
+  const showBalanceNotification = useCallback((type: 'error' | 'warning' | 'info', message: string) => {
+    setBalanceNotification({ type, message });
+    // Auto-hide after 3 seconds
+    setTimeout(() => {
+      setBalanceNotification(null);
+    }, 3000);
+  }, []);
 
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
@@ -193,6 +205,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setLoading(false);
       setCurrentStage('preparation');
       setWalletAddressError('');
+      setBalanceNotification(null);
 
       if (!showCustomWalletInput) {
         setCustomWalletAddress(recipientAddress);
@@ -274,6 +287,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setResultMsg('');
       setLoading(false);
       setKeyboardVisible(false);
+      setBalanceNotification(null);
       // Reset selected token to default when modal closes and no preselected token
       if (!preselectedToken) {
         setSelectedToken(DEFAULT_SOL_TOKEN);
@@ -526,6 +540,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       }));
       console.log('[TransferBalanceButton] Success notification dispatched');
 
+      // Call the completion callback to refresh parent component
+      if (onTransferComplete) {
+        console.log('[TransferBalanceButton] Calling onTransferComplete callback');
+        onTransferComplete();
+      }
+
       setTimeout(() => {
         setSendModalVisible(false);
         setAmountSol('');
@@ -589,7 +609,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     });
 
     if (!selectedToken) {
-      Alert.alert(t('common.error'), t('transfer.noTokenSelected'));
+      showBalanceNotification('error', 'No token selected');
       return;
     }
 
@@ -602,7 +622,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       console.log('[TransferBalanceButton] MAX balance for', selectedToken.symbol, ':', portfolioBalance);
 
       if (!portfolioBalance || portfolioBalance <= 0) {
-        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughTokens', { symbol: selectedToken.symbol }));
+        showBalanceNotification('error', `No ${selectedToken.symbol} balance available`);
         setFetchingBalance(false);
         return;
       }
@@ -610,29 +630,63 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       // Update the current balance state
       setCurrentBalance(portfolioBalance);
 
-      // For SOL, reserve some for fees
+      // For SOL, calculate precise lamport-based max transfer amount
       let maxTransferAmount = portfolioBalance;
-      if (selectedToken.symbol === 'SOL' ||
-        selectedToken.address === 'So11111111111111111111111111111111111111112') {
-        maxTransferAmount = Math.max(0, portfolioBalance - 0.01); // Reserve 0.01 SOL for fees
+      if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
+        // Convert to lamports for precise calculation
+        const balanceInLamports = Math.floor(portfolioBalance * LAMPORTS_PER_SOL);
+
+        // Reserve adequate buffer for transaction fees
+        // Solana transactions typically cost 5000-15000 lamports, so reserve 0.001 SOL to be safe
+        const estimatedFeeLamports = 1_000_000; // 0.001 SOL - safe buffer for transfers
+
+        // Calculate max transfer amount
+        const maxTransferLamports = Math.max(0, balanceInLamports - estimatedFeeLamports);
+
+        if (maxTransferLamports <= 0) {
+          // If balance is too low even for minimal fee, show actual balance info
+          showBalanceNotification('warning', `Balance too low for transfer (${portfolioBalance.toFixed(9)} SOL available, need ~0.001 SOL for fees)`);
+          setFetchingBalance(false);
+          return;
+        }
+
+        // Convert back to SOL with full precision
+        maxTransferAmount = maxTransferLamports / LAMPORTS_PER_SOL;
+
+        // Show actual max amount with realistic fee info
+        const feeAmount = estimatedFeeLamports / LAMPORTS_PER_SOL;
+        console.log(`[TransferBalanceButton] SOL MAX: Balance=${portfolioBalance}, MaxTransfer=${maxTransferAmount}, Fee=${feeAmount}`);
+      } else {
+        // For non-SOL tokens, use full balance
+        maxTransferAmount = portfolioBalance;
       }
 
       if (maxTransferAmount <= 0) {
-        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughAfterFees', { symbol: selectedToken.symbol }));
+        showBalanceNotification('warning', `Insufficient ${selectedToken.symbol} balance after fees`);
         setFetchingBalance(false);
         return;
       }
 
-      const formattedAmount = maxTransferAmount.toFixed(Math.min(9, maxTransferAmount.toString().split('.')[1]?.length || 9));
+      // Format with proper precision - don't round unnecessarily
+      let formattedAmount: string;
+      if (selectedToken.symbol === 'SOL') {
+        // For SOL, keep up to 9 decimal places (lamport precision)
+        formattedAmount = maxTransferAmount.toFixed(9).replace(/\.?0+$/, '');
+      } else {
+        // For other tokens, use their decimals or up to 9
+        const decimals = selectedToken.decimals || 9;
+        formattedAmount = maxTransferAmount.toFixed(decimals).replace(/\.?0+$/, '');
+      }
+
       setAmountSol(formattedAmount);
 
       setFetchingBalance(false);
     } catch (error) {
       console.error('[TransferBalanceButton] Error setting max balance:', error);
-      Alert.alert(t('common.error'), t('transfer.failedToSetMax'));
+      showBalanceNotification('error', 'Failed to set MAX amount');
       setFetchingBalance(false);
     }
-  }, [selectedToken, analytics, amountSol, address, t, getTokenBalanceFromPortfolio]);
+  }, [selectedToken, analytics, amountSol, address, t, getTokenBalanceFromPortfolio, showBalanceNotification]);
 
   // Update loading state based on portfolio loading state
   useEffect(() => {
@@ -668,11 +722,23 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       // Handle percentage buttons using portfolio balance
       if (selectedToken) {
         const balance = getTokenBalanceFromPortfolio(selectedToken);
-        
+
         if (balance > 0) {
-          const percentage = parseInt(key.replace('%', '')) / 100;
-          const amount = (balance * percentage).toString();
-          setAmountSol(amount);
+          let effectiveBalance = balance;
+
+          // For SOL, subtract adequate fee buffer from balance before calculating percentage
+          if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
+            const safeFee = 1_000_000 / LAMPORTS_PER_SOL; // 0.001 SOL
+            effectiveBalance = Math.max(0, balance - safeFee);
+          }
+
+          if (effectiveBalance > 0) {
+            const percentage = parseInt(key.replace('%', '')) / 100;
+            const amount = (effectiveBalance * percentage).toString();
+            setAmountSol(amount);
+          } else {
+            showBalanceNotification('warning', `Balance too low for ${key} transfer after fees`);
+          }
         } else {
           console.warn('[TransferBalanceButton] No balance available for percentage calculation');
         }
@@ -697,7 +763,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   // Helper function to determine if slider should be enabled and get status
   const getSliderStatus = useMemo(() => {
     console.log('[TransferBalanceButton] getSliderStatus check - amountSol:', amountSol, 'loading:', loading, 'showCustomWalletInput:', showCustomWalletInput, 'customWalletAddress:', customWalletAddress, 'recipientAddress:', recipientAddress, 'currentBalance:', currentBalance);
-    
+
     // Must have an amount
     if (!amountSol || amountSol === '0') {
       console.log('[TransferBalanceButton] Slider disabled: no amount');
@@ -739,12 +805,14 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     if (currentBalance !== null) {
       const requestedAmount = parseFloat(amountSol);
       let availableBalance = currentBalance;
-      
-      // For SOL, reserve some for fees
+
+      // For SOL, reserve adequate amount for fees
       if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
-        availableBalance = Math.max(0, currentBalance - 0.01); // Reserve 0.01 SOL for fees
+        // Use same fee buffer as MAX calculation: 1,000,000 lamports = 0.001 SOL
+        const safeFee = 1_000_000 / LAMPORTS_PER_SOL; // 0.001 SOL
+        availableBalance = Math.max(0, currentBalance - safeFee);
       }
-      
+
       if (requestedAmount > availableBalance) {
         console.log('[TransferBalanceButton] Slider disabled: insufficient balance', requestedAmount, '>', availableBalance);
         return { enabled: false, text: 'Insufficient Funds' };
@@ -842,6 +910,18 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
             </View>
           </View>
         </View>
+
+        {/* Balance Notification */}
+        {balanceNotification && (
+          <View style={[
+            modalOverlayStyles.balanceNotification,
+            modalOverlayStyles[`balanceNotification${balanceNotification.type.charAt(0).toUpperCase() + balanceNotification.type.slice(1)}`]
+          ]}>
+            <Text style={modalOverlayStyles.balanceNotificationText}>
+              {balanceNotification.message}
+            </Text>
+          </View>
+        )}
 
         {/* Second Section: Recipient Address */}
         {showCustomWalletInput && (

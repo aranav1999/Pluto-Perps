@@ -581,6 +581,35 @@ export const modalOverlayStyles = StyleSheet.create({
     alignItems: 'center',
   },
 
+  // Balance Notification Styles
+  balanceNotification: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  balanceNotificationError: {
+    backgroundColor: 'rgba(255, 59, 48, 0.1)',
+    borderColor: 'rgba(255, 59, 48, 0.3)',
+  },
+  balanceNotificationWarning: {
+    backgroundColor: 'rgba(255, 193, 7, 0.1)',
+    borderColor: 'rgba(255, 193, 7, 0.3)',
+  },
+  balanceNotificationInfo: {
+    backgroundColor: 'rgba(58, 193, 225, 0.1)',
+    borderColor: 'rgba(58, 193, 225, 0.3)',
+  },
+  balanceNotificationText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: TYPOGRAPHY.fontWeightToString(TYPOGRAPHY.medium),
+    textAlign: 'center',
+  },
+
   // Legacy styles (keeping for backward compatibility)
   tokenDropdown: {
     backgroundColor: COLORS.darkerBackground,

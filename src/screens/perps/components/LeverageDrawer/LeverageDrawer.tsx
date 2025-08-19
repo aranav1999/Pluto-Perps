@@ -949,6 +949,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     loading={isProcessingOrder}
                     text={`Slide to ${isLong ? 'Long' : 'Short'}`}
                     completedText={`Placing ${isLong ? 'Long' : 'Short'} Order...`}
+                    rollingStatuses={['Finalising Order', 'Opening Positions', 'Filling up your position']}
                 />
             </View>
 
