@@ -25,7 +25,20 @@ export function useAuth() {
   const {auth: authConfig} = useCustomization();
   const selectedProvider = authConfig.provider;
   const dispatch = useDispatch();
-  const navigation = useAppNavigation();
+  
+  // ✅ ENHANCED: Safely get navigation with fallback to avoid navigation context errors
+  let navigation: any = null;
+  try {
+    navigation = useAppNavigation();
+  } catch (navError) {
+    console.warn('[useAuth] Navigation context not available, using fallback:', navError);
+    // Create a safe navigation fallback that doesn't throw errors
+    navigation = {
+      reset: () => console.log('[useAuth] Navigation reset called but navigation unavailable'),
+      navigate: () => console.log('[useAuth] Navigation navigate called but navigation unavailable')
+    };
+  }
+  
   const authState = useAppSelector(state => state.auth);
   const analytics = useAnalytics();
 
@@ -45,14 +58,19 @@ export function useAuth() {
         return;
       }
 
-      // Safe to perform navigation reset
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'IntroScreen' }],
-      });
-      console.log('[useAuth] Navigation reset to IntroScreen completed');
+      // ✅ ENHANCED: Safe navigation reset with error handling
+      if (navigation && typeof navigation.reset === 'function') {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'IntroScreen' }],
+        });
+        console.log('[useAuth] Navigation reset to IntroScreen completed');
+      } else {
+        console.log('[useAuth] Navigation unavailable, skipping reset');
+      }
     } catch (navError) {
-      console.error('[useAuth] Error during conditional navigation:', navError);
+      console.warn('[useAuth] Navigation error handled gracefully:', navError);
+      // Don't throw the error, just log it and continue
     }
   }, [navigation]);
 

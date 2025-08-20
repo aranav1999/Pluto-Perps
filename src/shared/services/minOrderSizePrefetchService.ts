@@ -20,10 +20,28 @@ class MinOrderSizePrefetchService {
   }
 
   /**
-   * Start automatic prefetching of min order size data for all supported markets
+   * Start prefetching min order size data
    */
   async startPrefetching(walletAddress: string): Promise<void> {
     console.log('🚀 Starting min order size prefetching for wallet:', walletAddress.substring(0, 8) + '...');
+    
+    // Check for warm start and defer if needed
+    try {
+      const { store } = require('@/shared/state/store');
+      const state = store.getState();
+      const persistentState = state?.driftServicePersistent;
+      
+      if (persistentState?.core?.walletAddress === walletAddress && 
+          persistentState?.core?.isValid &&
+          (Date.now() - persistentState.core.lastSuccessfulInit) < 5000) {
+        setTimeout(() => {
+          this.startPrefetching(walletAddress);
+        }, 2000);
+        return;
+      }
+    } catch (error) {
+      // Proceed normally if check fails
+    }
     
     // Check if we need to prefetch (throttle requests)
     const now = Date.now();
