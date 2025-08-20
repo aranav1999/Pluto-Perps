@@ -5,7 +5,7 @@ import TYPOGRAPHY from '@/assets/typography';
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   content: {
     flex: 1,
@@ -36,7 +36,7 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   previewCard: {
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 16,
     padding: 24,
     alignItems: 'center',
@@ -121,7 +121,7 @@ export const styles = StyleSheet.create({
     marginBottom: 20,
   },
   nameInput: {
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 12,
     padding: 16,
     fontSize: 16,
@@ -147,8 +147,8 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
   },
   categoryButton: {
-    backgroundColor: COLORS.lightBackground,
-    borderRadius: 20,
+    backgroundColor: COLORS.drawerBg,
+    borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 8,
     marginRight: 12,
@@ -156,20 +156,20 @@ export const styles = StyleSheet.create({
     borderColor: COLORS.borderDarkColor,
   },
   activeCategoryButton: {
-    backgroundColor: COLORS.brandPrimary,
+    backgroundColor: COLORS.bgBlue,
     borderColor: COLORS.brandPrimary,
   },
   categoryText: {
     fontSize: 14,
-    color: COLORS.greyMid,
+    color: COLORS.white,
     fontFamily: TYPOGRAPHY.fontFamily,
     fontWeight: '600',
   },
   activeCategoryText: {
-    color: COLORS.background,
+    color: COLORS.brandBlue,
   },
   emojiGrid: {
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
