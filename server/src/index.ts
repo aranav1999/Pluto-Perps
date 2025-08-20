@@ -10,7 +10,9 @@ import { sendshotRouter } from './routes/sendshot/sendshotRoutes';
 // import { buildCompressedNftListingTx } from './utils/compressedNftListing';
 import http from 'http';
 import cors from 'cors';
+import compression from 'compression';
 import meteoraDBCRouter from './routes/meteora/meteoraDBCRoutes';
+import { createSecurityMiddleware, securityConfig } from './config/security';
 import { setupConnection } from './utils/connection';
 import raydiumLaunchpadRoutes from './routes/raydium/launchpad.routes';
 import tokenRoutes from './routes/tokenRoutes';
@@ -29,26 +31,40 @@ import watchlistRoutes from './routes/watchlistRoutes';
 // Drift and Perps routes
 import driftAccountRoutes from './routes/driftAccountRoutes';
 import positionHistoryRoutes from './routes/positionHistoryRoutes';
+// Authentication routes and middleware
+import authRoutes from './routes/authRoutes';
+import { optionalAuth, requireAuth, requireUserOwnership, requireEnhancedSecurity } from './middleware/auth';
+import { getApiLimiter, strictLimiter } from './middleware/rateLimiting';
+import { auditSensitive } from './middleware/auditLogger';
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
 
 // Set trust proxy for App Engine environment
 // This is critical to make WebSockets work behind App Engine's proxy
 app.set('trust proxy', true);
 
-// Add CORS middleware with expanded options for WebSocket
-const corsOptions = {
-  origin: '*', // Or restrict to specific origins in production
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Forwarded-Proto', 'X-Requested-With', 'Accept'],
-  credentials: true,
-  maxAge: 86400 // 24 hours for preflight cache
-};
-app.use(cors(corsOptions));
+// Apply security middleware first
+const securityMiddleware = createSecurityMiddleware();
+securityMiddleware.forEach(middleware => app.use(middleware));
+
+// Add compression middleware
+app.use(compression());
+
+// JSON parsing with size limit
+app.use(express.json({ limit: '10mb' }));
+
+// CORS middleware with security configuration
+app.use(cors(securityConfig.cors));
+
+// Add global rate limiting and optional authentication
+app.use('/api', getApiLimiter());
+app.use('/api', optionalAuth);
 
 // Create HTTP server for Socket.IO
 const server = http.createServer(app);
+
+// Authentication routes (must be first)
+app.use('/api/auth', authRoutes);
 
 // Use the routes
 app.use('/api/pumpfun', launchRouter);
@@ -59,25 +75,50 @@ app.use('/api/jupiter', jupiterSwapRouter);
 app.use('/api/meteora', meteoraDBCRouter);
 app.use('/api/tokens', tokenRoutes);
 app.use('/api/users', userRoutes);
-// Referral system routes
+// Referral system routes - Mixed protection (some public, some protected)
 app.use('/api/referrals', referralRoutes);
 app.use('/api/social-share', socialShareRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/wallet', walletCustomizationRoutes);
+
+// Protected user-specific routes
+app.use('/api/notifications', requireAuth, notificationRoutes);
+app.use('/api/wallet', requireAuth, walletCustomizationRoutes);
+app.use('/api/watchlist', requireAuth, watchlistRoutes);
+
+// Public invite routes
 app.use('/api/invite', inviteCodeRoutes);
-app.use('/api/watchlist', watchlistRoutes);
-// Drift and Perps routes
-app.use('/api/drift', driftAccountRoutes);
-app.use('/api/perps', positionHistoryRoutes);
+
+// Financial data routes - Enhanced protection
+app.use('/api/drift', requireAuth, driftAccountRoutes);
+app.use('/api/perps', requireAuth, positionHistoryRoutes);
 // General catch-all route should be last
 
-// Add profile routes that map to user controller functions
-// This maintains backward compatibility with any existing frontend code
-app.get('/api/profile', UserController.getUserProfile as unknown as RequestHandler);
+// Add profile routes with progressive authentication
+// Public user creation during onboarding
 app.post('/api/profile/createUser', UserController.createOrUpdateUser as unknown as RequestHandler);
-app.post('/api/profile/updateUsername', UserController.updateUsername as unknown as RequestHandler);
-app.post('/api/profile/updateDescription', UserController.updateDescription as unknown as RequestHandler);
-app.delete('/api/profile/delete-account', UserController.deleteAccount as unknown as RequestHandler);
+
+// Protected profile routes
+app.get('/api/profile', requireAuth, UserController.getUserProfile as unknown as RequestHandler);
+app.post('/api/profile/updateUsername', 
+  requireAuth, 
+  requireUserOwnership(), 
+  auditSensitive('UPDATE_USERNAME'),
+  UserController.updateUsername as unknown as RequestHandler
+);
+app.post('/api/profile/updateDescription', 
+  requireAuth, 
+  requireUserOwnership(), 
+  auditSensitive('UPDATE_DESCRIPTION'),
+  UserController.updateDescription as unknown as RequestHandler
+);
+
+// Critical account operations with enhanced security
+app.delete('/api/profile/delete-account', 
+  strictLimiter,
+  requireEnhancedSecurity(5, ['user:write']), 
+  requireUserOwnership(),
+  auditSensitive('DELETE_ACCOUNT'),
+  UserController.deleteAccount as unknown as RequestHandler
+);
 
 // Add debug endpoint for testing user operations
 app.post('/api/debug/user-operations', UserController.debugUserOperations as unknown as RequestHandler);
