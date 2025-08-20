@@ -1439,7 +1439,7 @@ export class JupiterService {
             request_id: orderData.requestId,
           });
           
-          TransactionService.showSuccess(executeResponse.signature, 'swap');
+          // Success notification now handled by useSwapLogic hook
           fastStatusUpdate(`${orderData.swapType} swap successful!`);
 
           // ✅ FAST SWAP: Referral processing removed for speed optimization
@@ -1616,7 +1616,7 @@ export class JupiterService {
                    request_id: freshOrderData.requestId,
                  });
                 
-                TransactionService.showSuccess(freshExecuteResponse.signature, 'swap');
+                // Success notification now handled by useSwapLogic hook
                 fastStatusUpdate('Swap successful!');
 
                 // ✅ FAST SWAP: Referral processing removed for speed optimization
@@ -1666,8 +1666,7 @@ export class JupiterService {
             analytics?.trackSwapSuccess(analyticsData);
           }, 0);
           
-          // Show success notification
-          TransactionService.showSuccess(executeResponse.signature, 'swap');
+          // Success notification now handled by useSwapLogic hook
           fastStatusUpdate('Swap successful!');
 
           // ✅ ULTRA-FAST: No referral processing for maximum speed
@@ -1718,7 +1717,7 @@ export class JupiterService {
         analytics?.trackSwapFailure(analyticsData);
       }, 0);
       
-      TransactionService.showError(friendlyError);
+      // Error notification now handled by useSwapLogic hook
       
       console.log(`[JupiterService] ⚡ ULTRA-FAST: Swap failed in ${totalSwapTime}ms`);
       

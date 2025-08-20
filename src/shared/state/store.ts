@@ -15,7 +15,7 @@ import {
 import authReducer from './auth/reducer';
 import transactionReducer from './transaction/reducer';
 import portfolioReducer from './portfolio/reducer';
-import notificationReducer from './notification/reducer';
+// Notification reducer removed - using CustomToast only
 import tokenDetailsReducer from './tokenDetails/reducer';
 import profileReducer from './profile/reducer';
 import transactionHistoryReducer from './transactionHistory/reducer';
@@ -40,14 +40,14 @@ const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
   whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache', 'watchlist', 'quickBuy', 'driftServicePersistent'], // Only persist specific reducers
-  blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
+  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
 };
 
 const rootReducer = combineReducers({
   auth: authReducer,
   transaction: transactionReducer,
   portfolio: portfolioReducer,
-  notification: notificationReducer,
+  // notification: removed - using CustomToast only
   tokenDetails: tokenDetailsReducer,
   profile: profileReducer,
   transactionHistory: transactionHistoryReducer,

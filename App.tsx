@@ -20,7 +20,6 @@ import { PrivyProvider } from '@privy-io/expo';
 import { PrivyElements } from '@privy-io/expo/ui';
 import { PostHogProvider } from 'posthog-react-native';
 
-import TransactionNotification from './src/core/shared-ui/TransactionNotification';
 import CustomToast from './src/shared/components/CustomToast';
 import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
 import { GlobalPnLModalManager } from './src/shared/components';
@@ -271,7 +270,6 @@ export default function App() {
 
     return (
       <>
-        <TransactionNotification />
         <CustomToast
           isVisible={toastVisible}
           message={toastMessage}

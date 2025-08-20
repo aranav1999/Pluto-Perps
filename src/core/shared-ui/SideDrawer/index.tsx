@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { useLaunchedTokens } from '@/shared/hooks';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -26,6 +27,7 @@ import TokenOptionsDrawer from './components/TokenOptionsDrawer';
 import ManageWalletDrawer from './components/ManageWalletDrawer';
 import DeleteWalletWarningDrawer from './components/DeleteWalletWarningDrawer';
 import DeletePerpsAccountModal from './components/DeletePerpsAccountModal';
+import SendshotLaunchDrawer from '@/modules/sendshot/components/SendshotLaunchDrawer';
 import CustomToast from '@/shared/components/CustomToast';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -42,6 +44,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const [showTokenOptionsDrawer, setShowTokenOptionsDrawer] = useState(false);
   const [showManageWalletDrawer, setShowManageWalletDrawer] = useState(false);
   const [showDeleteWarningDrawer, setShowDeleteWarningDrawer] = useState(false);
+  const [showSendshotLaunchDrawer, setShowSendshotLaunchDrawer] = useState(false);
   const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
   const [isBiometricSupported, setIsBiometricSupported] = useState(false);
   const [isBiometricTogglePending, setIsBiometricTogglePending] = useState(false);
@@ -56,6 +59,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const walletAddress = useAppSelector((state) => state.auth.address);
   const portfolioState = useAppSelector((state) => state.portfolio);
   const { totalPortfolioValue, birdeyeData } = portfolioState;
+  const { tokens } = useLaunchedTokens();
 
   // Use Birdeye total if available, otherwise fall back to computed value
   const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
@@ -210,6 +214,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
       const cleanup = animateDrawerOpen();
       return cleanup;
     } else {
+      // Reset SendshotLaunchDrawer state when side drawer is closing
+      setShowSendshotLaunchDrawer(false);
       animateDrawerClose(() => {
         // Only update renderContent if still not visible AND modal is not active
         if (!isVisibleRef.current && !deleteModalVisible) {
@@ -238,12 +244,20 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     });
   };
 
-  // Launch Token: navigate directly to LaunchedTokens for smooth UX (like Settings)
+  // Launch Token: navigate conditionally based on launched tokens
   const handleOpenTokenOptionsDrawer = () => {
-    // @ts-ignore - generic navigation
-    navigation.navigate('LaunchedTokens');
-    // Close the side drawer in parallel
-    animateDrawerClose(() => onClose());
+    // Check if user has launched tokens
+    if (tokens.length > 0) {
+      // Navigate to LaunchedTokensScreen if they have tokens
+      // Close the side drawer first for smooth UX
+      animateDrawerClose(() => onClose());
+      // @ts-ignore - generic navigation
+      navigation.navigate('LaunchedTokens');
+    } else {
+      // Show SendshotLaunchDrawer if they have no tokens
+      // Don't close the side drawer yet, let SendshotLaunchDrawer handle it
+      setShowSendshotLaunchDrawer(true);
+    }
   };
 
   const handleCloseTokenOptionsDrawer = () => {
@@ -324,6 +338,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   };
 
   const handleSmoothClose = () => {
+    // Reset SendshotLaunchDrawer state when side drawer closes
+    setShowSendshotLaunchDrawer(false);
     animateDrawerClose(() => onClose());
   };
 
@@ -473,6 +489,16 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         progressStep={deleteProgressStep}
         errorMessage={deleteErrorMessage}
         onRetry={handleRetryDelete}
+      />
+
+      {/* Sendshot Launch Drawer */}
+      <SendshotLaunchDrawer
+        visible={showSendshotLaunchDrawer}
+        onClose={() => {
+          setShowSendshotLaunchDrawer(false);
+          // Also close the side drawer when sendshot drawer closes
+          animateDrawerClose(() => onClose());
+        }}
       />
 
       {/* ✅ Elegant CustomToast for feedback */}

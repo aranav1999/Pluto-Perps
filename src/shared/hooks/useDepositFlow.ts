@@ -22,9 +22,9 @@ import {
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
-import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 import { fetchTokenBalance } from '@/modules/data-module/services/tokenService';
 import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 /**
  * Enhanced deposit flow hook that provides a clean interface for deposit operations
@@ -40,6 +40,7 @@ export const useDepositFlow = () => {
   const dispatch = useAppDispatch();
   const { publicKey, signTransaction } = useWallet();
   const { driftService } = useDrift();
+  const { showToast } = useToast();
   
   // Redux state - we'll need to add these to the portfolio reducer
   const {
@@ -98,13 +99,9 @@ export const useDepositFlow = () => {
       
       // Show error notification with special handling for account creation required
       if (error.code === 'ACCOUNT_CREATION_REQUIRED') {
-        dispatch(showErrorNotification({
-          message: error.message // Show the full helpful message
-        }));
+        showToast(error.message, true, false); // Show the full helpful message
       } else {
-        dispatch(showErrorNotification({
-          message: `Deposit Failed: ${error.message}`
-        }));
+        showToast(`Deposit Failed: ${error.message}`, true, false);
       }
     });
     
@@ -189,11 +186,13 @@ export const useDepositFlow = () => {
         
         // Show success notification
         const isDirectUSDC = params.token.symbol === 'USDC';
-        dispatch(showSuccessNotification({
-          message: isDirectUSDC 
+        showToast(
+          isDirectUSDC 
             ? `Successfully deposited ${params.amount} USDC` 
-            : `Successfully deposited ${params.amount} ${params.token.symbol}`
-        }));
+            : `Successfully deposited ${params.amount} ${params.token.symbol}`,
+          false, // isError
+          true   // isSuccess
+        );
         
         // ✅ ENHANCED: Trigger comprehensive balance refresh immediately for optimal UX
         console.log('🔄 useDepositFlow: Triggering immediate comprehensive balance refresh...');
@@ -251,9 +250,7 @@ export const useDepositFlow = () => {
     
     dispatch(clearDepositFlowState());
     
-    dispatch(showErrorNotification({
-      message: 'Deposit operation has been cancelled'
-    }));
+    showToast('Deposit operation has been cancelled', true, false);
   }, [dispatch]);
   
   /**

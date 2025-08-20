@@ -54,6 +54,7 @@ import { TradeService } from '@/modules/swap/services/tradeService';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { useToast } from '@/shared/contexts/ToastContext';
 import boltAnimation from '@/assets/animation/bolt.json';
 import * as Haptics from 'expo-haptics';
 
@@ -444,6 +445,7 @@ export default function SearchScreen() {
   const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
   const userPublicKeyString = userPublicKey ? userPublicKey.toString() : null;
   const analytics = useAnalytics();
+  const { showToast } = useToast();
 
   const {
     trendingTokens,
@@ -865,6 +867,13 @@ export default function SearchScreen() {
       if (swapResponse.success && swapResponse.signature) {
         console.log('[SearchScreen] ✅ Quick buy successful!', swapResponse.signature);
         
+        // Show success toast notification
+        showToast(
+          `Successfully bought ${token.symbol} with ${quickBuyAmount} SOL`,
+          false, // isError
+          true   // isSuccess
+        );
+        
         // Refresh portfolio data after successful swap
         try {
           console.log('[SearchScreen] Refreshing portfolio after quick buy');
@@ -882,6 +891,14 @@ export default function SearchScreen() {
         });
       } else {
         console.error('[SearchScreen] ❌ Quick buy failed:', swapResponse.error);
+        
+        // Show error toast notification
+        showToast(
+          `Failed to buy ${token.symbol}: ${swapResponse.error || 'Unknown error'}`,
+          true,  // isError
+          false  // isSuccess
+        );
+        
         setSwappingTokens(prev => {
           const newSet = new Set(prev);
           newSet.delete(token.address);
@@ -890,13 +907,22 @@ export default function SearchScreen() {
       }
     } catch (error) {
       console.error('[SearchScreen] ❌ Quick buy error:', error);
+      
+      // Show error toast notification
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      showToast(
+        `Failed to buy ${token.symbol}: ${errorMessage}`,
+        true,  // isError
+        false  // isSuccess
+      );
+      
       setSwappingTokens(prev => {
         const newSet = new Set(prev);
         newSet.delete(token.address);
         return newSet;
       });
     }
-  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData, doLightHaptic]);
+  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData, doLightHaptic, showToast]);
 
   const renderTokenItem = useCallback(({ item, index }: { item: DisplayToken; index: number }) => (
     <TokenItem

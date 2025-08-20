@@ -32,7 +32,7 @@ import {
 import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
 import { useDispatch } from 'react-redux';
-import { clearNotification, enableTransactionNotifications, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
+// TransactionNotification suppression removed - using CustomToast only
 import { useToast } from '@/shared/contexts/ToastContext';
 import { FontAwesome } from '@expo/vector-icons';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
@@ -735,9 +735,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const messages = getOperationMessages('deposit');
 
     try {
-      // Suppress global TransactionNotification during deposit flow
-      dispatch(clearNotification());
-      dispatch(suppressTransactionNotifications());
       console.log('🚀 Starting deposit process...');
 
       // Show loading toast
@@ -808,10 +805,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
           showGlobalToast(messages.success, false, true);
         }, 400);
 
-        // Re-enable TransactionNotification shortly after showing success toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
+        // TransactionNotification removed - using CustomToast only
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
         hideToast();
@@ -821,10 +815,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             showToast(messages.failed, true, false, false);
           }
         }, 200);
-        // Re-enable notifications after showing failure toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
+        // TransactionNotification removed - using CustomToast only
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Deposit error in modal:', error);
@@ -843,10 +834,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
           showToast(errorMessage, true, false, false);
         }
       }, 200);
-      // Re-enable notifications after error toast
-      safeSetTimeout(() => {
-        dispatch(enableTransactionNotifications());
-      }, 1000);
+      // TransactionNotification removed - using CustomToast only
     }
   };
 

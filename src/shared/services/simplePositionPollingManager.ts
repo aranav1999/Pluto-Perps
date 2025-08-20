@@ -62,7 +62,7 @@ export class SimplePositionPollingManager {
   }
   
   /**
-   * Start background monitoring for a wallet
+   * ✅ ENHANCED: Smart position-aware monitoring with DISABLED state
    */
   public startMonitoring(walletAddress: string, positionCount: number): void {
     // Check for warm start and defer if needed
@@ -82,45 +82,66 @@ export class SimplePositionPollingManager {
       // Proceed normally if check fails
     }
     
+    // ✅ CRITICAL: If no positions, disable all polling completely
+    if (positionCount <= 0) {
+      this.disableMonitoring(walletAddress);
+      return;
+    }
+    
     // ✅ PREVENT OVERLAP: Stop any active verification before starting monitoring
     this.cleanupActiveVerifications(walletAddress);
     
     // Update position count
+    const previousCount = this.lastKnownPositionCounts.get(walletAddress) || 0;
     this.lastKnownPositionCounts.set(walletAddress, positionCount);
     
-    // If already monitoring, no need to start again
-    if (this.monitoringStates.get(walletAddress) === 'MONITORING') {
-      return;
+    // ✅ OPTIMIZATION: Only start if not already monitoring or position count changed
+    const currentState = this.monitoringStates.get(walletAddress);
+    if (currentState === 'MONITORING' && previousCount === positionCount) {
+      return; // Already monitoring with same position count
     }
     
     // Clear any existing interval
     this.stopMonitoring(walletAddress);
     
-    // Start monitoring only if there are positions
-    if (positionCount > 0) {
-      this.monitoringStates.set(walletAddress, 'MONITORING');
-      
-      // Update Redux state
-      store.dispatch(updatePollingState({
-        walletAddress,
-        state: PollingState.POSITION_MONITORING
-      }));
-      
-      // Start interval
-      const interval = setInterval(async () => {
-        await this.pollPositions(walletAddress, false);
-      }, this.config.monitoringInterval);
-      
-      this.monitoringIntervals.set(walletAddress, interval);
-    } else {
-      this.monitoringStates.set(walletAddress, 'IDLE');
-      
-      // Update Redux state
-      store.dispatch(updatePollingState({
-        walletAddress,
-        state: PollingState.IDLE
-      }));
-    }
+    // Start monitoring with positions
+    this.monitoringStates.set(walletAddress, 'MONITORING');
+    
+    // Update Redux state
+    store.dispatch(updatePollingState({
+      walletAddress,
+      state: PollingState.POSITION_MONITORING
+    }));
+    
+    // Start interval
+    const interval = setInterval(async () => {
+      await this.pollPositions(walletAddress, false);
+    }, this.config.monitoringInterval);
+    
+    this.monitoringIntervals.set(walletAddress, interval);
+    
+    console.log(`📊 Smart Polling: Started monitoring for ${positionCount} positions (${walletAddress.slice(0,8)}...)`);
+  }
+
+  /**
+   * ✅ NEW: Completely disable monitoring when no positions exist
+   */
+  private disableMonitoring(walletAddress: string): void {
+    // Stop all polling activity
+    this.stopMonitoring(walletAddress);
+    this.cleanupActiveVerifications(walletAddress);
+    
+    // Set to DISABLED state
+    this.monitoringStates.set(walletAddress, 'IDLE');
+    this.lastKnownPositionCounts.set(walletAddress, 0);
+    
+    // Update Redux to DISABLED state
+    store.dispatch(updatePollingState({
+      walletAddress,
+      state: PollingState.DISABLED
+    }));
+    
+    console.log(`⏸️  Smart Polling: Disabled monitoring (no positions) for ${walletAddress.slice(0,8)}...`);
   }
   
   /**

@@ -4,6 +4,7 @@ import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { swapDataCache } from '@/shared/services/swapDataCache';
 import { swapBalanceService } from '@/shared/services/swapBalanceService';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 import {
   TokenInfo,
@@ -37,6 +38,7 @@ export function useSwapLogic(
   analytics?: AnalyticsService,
   onSwapSuccess?: (signature: string, inputToken: TokenInfo, outputToken: TokenInfo, inputAmount: string, outputAmount: string) => void
 ) {
+  const { showToast } = useToast();
   // UI States
   const [inputValue, setInputValue] = useState(routeParams.inputAmount || '0');
   const [showSelectTokenModal, setShowSelectTokenModal] = useState(false);
@@ -1319,6 +1321,13 @@ export function useSwapLogic(
           
           setResultMsg(`Swap successful!`);
           setSolscanTxSig(response.signature);
+          
+          // Show success toast notification
+          showToast(
+            `Successfully swapped ${inputValue} ${inputToken.symbol} for ${formatDisplayNumber(response.outputAmount || 0)} ${outputToken.symbol}`,
+            false, // isError
+            true   // isSuccess
+          );
 
           // Wait a moment for the fee collection alert to show
           setTimeout(() => {
@@ -1427,6 +1436,9 @@ export function useSwapLogic(
 
         console.log('[SwapScreen] Setting error message:', errorMessage);
         setErrorMsg(errorMessage);
+        
+        // Show error toast notification
+        showToast(errorMessage, true, false);
 
         // Track swap failure
         analytics?.trackSwapFailure({

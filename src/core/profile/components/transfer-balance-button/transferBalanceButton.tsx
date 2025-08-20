@@ -29,10 +29,7 @@ import {
   setSelectedFeeTier as setFeeTier,
   setTransactionMode as setMode
 } from '@/shared/state/transaction/reducer';
-import {
-  showSuccessNotification,
-  showErrorNotification,
-} from '@/shared/state/notification/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { TokenInfo, fetchTokenBalance, DEFAULT_SOL_TOKEN } from '@/modules/data-module';
@@ -88,6 +85,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
   const analytics = useAnalytics();
+  const { showToast } = useToast();
   const [sendModalVisible, setSendModalVisible] = useState(false);
   const [selectedMode, setSelectedMode] = useState<'jito' | 'priority' | null>('jito');
   const [selectedFeeTier, setSelectedFeeTier] = useState<
@@ -532,12 +530,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setCurrentStage('complete');
       setLoading(false);
 
-      // Dispatch success notification
-      console.log('[TransferBalanceButton] Dispatching success notification');
-      dispatch(showSuccessNotification({
-        message: `Successfully sent ${parsedAmount} ${selectedToken.symbol} to recipient`,
-        signature: signature
-      }));
+      // Show success notification
+      console.log('[TransferBalanceButton] Showing success notification');
+      showToast(
+        `Successfully sent ${parsedAmount} ${selectedToken.symbol} to recipient`,
+        false, // isError
+        true   // isSuccess
+      );
       console.log('[TransferBalanceButton] Success notification dispatched');
 
       // Call the completion callback to refresh parent component
@@ -577,12 +576,14 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setResultMsg('');
       setErrorMsg(err.message || 'Transaction failed. Please try again.');
 
-      // Dispatch error notification
-      console.log('[TransferBalanceButton] Dispatching error notification');
-      dispatch(showErrorNotification({
-        message: err.message || 'Transaction failed. Please try again.'
-      }));
-      console.log('[TransferBalanceButton] Error notification dispatched');
+      // Show error notification
+      console.log('[TransferBalanceButton] Showing error notification');
+      showToast(
+        err.message || 'Transaction failed. Please try again.',
+        true,  // isError
+        false  // isSuccess
+      );
+      console.log('[TransferBalanceButton] Error notification shown');
 
       TransactionService.showError(err);
 

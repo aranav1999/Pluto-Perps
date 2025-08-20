@@ -20,8 +20,8 @@ import {
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
-import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 import { refreshPerpBalance } from '@/shared/state/portfolio/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 
 /**
  * Enhanced withdrawal flow hook that provides a clean interface for withdrawal operations
@@ -37,6 +37,7 @@ export const useWithdrawFlow = () => {
   const dispatch = useAppDispatch();
   const { publicKey, signTransaction } = useWallet();
   const { driftService } = useDrift();
+  const { showToast } = useToast();
   
   // Redux state
   const {
@@ -94,17 +95,11 @@ export const useWithdrawFlow = () => {
       
       // Show notifications for different error types
       if (error.type === 'SWAP_FAILED' && error.userMessage.includes('USDC withdrawal was successful')) {
-        dispatch(showErrorNotification({
-          message: `Partial Success: ${error.userMessage}`
-        }));
+        showToast(`Partial Success: ${error.userMessage}`, true, false);
       } else if (error.isRetryable) {
-        dispatch(showErrorNotification({
-          message: `Transaction Failed: ${error.userMessage}${error.suggestedAction ? ` ${error.suggestedAction}` : ''}`
-        }));
+        showToast(`Transaction Failed: ${error.userMessage}${error.suggestedAction ? ` ${error.suggestedAction}` : ''}`, true, false);
       } else {
-        dispatch(showErrorNotification({
-          message: `Transaction Failed: ${error.userMessage}`
-        }));
+        showToast(`Transaction Failed: ${error.userMessage}`, true, false);
       }
     });
     
@@ -162,9 +157,11 @@ export const useWithdrawFlow = () => {
         console.log('✅ useWithdrawFlow: Withdrawal completed successfully', result);
         
         // Show success notification
-        dispatch(showSuccessNotification({
-          message: `Successfully withdrew ${result.finalAmount?.toFixed(2)} USDC`
-        }));
+        showToast(
+          `Successfully withdrew ${result.finalAmount?.toFixed(2)} USDC`,
+          false, // isError
+          true   // isSuccess
+        );
         
         // ✅ ENHANCED: Trigger comprehensive balance refresh immediately for optimal UX
         console.log('🔄 useWithdrawFlow: Triggering immediate comprehensive balance refresh...');
@@ -228,9 +225,7 @@ export const useWithdrawFlow = () => {
     
     dispatch(clearWithdrawFlowState());
     
-    dispatch(showErrorNotification({
-      message: 'Withdrawal operation has been cancelled'
-    }));
+    showToast('Withdrawal operation has been cancelled', true, false);
   }, [dispatch]);
   
   /**
@@ -247,9 +242,11 @@ export const useWithdrawFlow = () => {
     // Clear error state
     dispatch(clearWithdrawFlowState());
     
-    dispatch(showSuccessNotification({
-      message: 'Retrying withdrawal operation...'
-    }));
+    showToast(
+      'Retrying withdrawal operation...',
+      false, // isError
+      false  // isSuccess - this is just info
+    );
     
     // Note: We don't have the original params here, so the UI component
     // should call executeWithdraw again with the same params
