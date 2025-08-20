@@ -142,8 +142,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
     }
 
     // Find token in birdeyeData.tokens array
-    const token = birdeyeData.tokens?.find((t: BirdeyeToken) => 
-      t.symbol === tokenSymbol || 
+    const token = birdeyeData.tokens?.find((t: BirdeyeToken) =>
+      t.symbol === tokenSymbol ||
       (tokenSymbol === 'USDC' && t.symbol === 'USDC') ||
       (tokenSymbol === 'SEND' && t.symbol === 'SEND')
     );
@@ -268,12 +268,25 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }
     }
 
+    // ✅ NEW: Prevent input that would cause UI overflow (max 18 characters)
+    if (newAmount.length > 18) {
+      console.log('⚠️ Input length limit reached, ignoring keypress');
+      return;
+    }
+
+    // ✅ NEW: Additional check for formatted display length to prevent overflow
+    const formattedLength = formatDepositAmount(newAmount).length;
+    if (formattedLength > 20) {
+      console.log('⚠️ Formatted display length limit reached, ignoring keypress');
+      return;
+    }
+
     // ✅ NEW: Update both string and BN amounts with validation
     const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(newAmount, selectedToken.decimals);
     setDepositAmount(newAmount);
     setDepositAmountBN(baseUnits);
     setAmountValidationError(isValid ? null : error || null);
-  }, [depositAmount, selectedToken.decimals]);
+  }, [depositAmount, selectedToken.decimals, formatDepositAmount]);
 
   const handleMinimumAmount = () => {
     if (isProcessingDeposit) return; // Prevent changes during operation
@@ -345,10 +358,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
       const formattedAmount = formatDepositAmount(amount);
       const length = formattedAmount.length;
 
-      if (length <= 6) return 72; // Normal size for short numbers
-      else if (length <= 8) return 60; // Smaller for medium numbers
-      else if (length <= 10) return 48; // Even smaller for longer numbers
-      else return 36; // Very small for very long numbers
+      // More granular font scaling to prevent overflow
+      if (length <= 4) return 72; // Normal size for very short numbers
+      else if (length <= 6) return 64; // Slightly smaller for short numbers
+      else if (length <= 8) return 56; // Medium size for medium numbers
+      else if (length <= 10) return 48; // Smaller for longer numbers
+      else if (length <= 12) return 40; // Even smaller for very long numbers
+      else if (length <= 15) return 32; // Very small for extremely long numbers
+      else return 24; // Minimum size for overflow prevention
     },
     [formatDepositAmount],
   );
@@ -763,9 +780,9 @@ const DepositModal: React.FC<DepositModalProps> = ({
             // Only navigate if we're not already on Home screen
             const currentState = navigation.getState();
             const currentRoute = currentState?.routes?.[currentState?.index || 0];
-            const isOnHomeScreen = currentRoute?.name === 'MainTabs' && 
+            const isOnHomeScreen = currentRoute?.name === 'MainTabs' &&
               (currentRoute?.params as any)?.screen === 'Home';
-            
+
             if (!isOnHomeScreen) {
               console.log('🏠 Navigating back to Home screen after successful deposit');
               navigation.dispatch(
@@ -894,7 +911,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
               <TokenIcon
                 tokenName={selectedToken.symbol}
                 size={24}
-                style={{ marginRight: 8}}
+                style={{ marginRight: 8 }}
                 tokenImages={tokenImages}
               />
               <Text style={styles.tokenSelectorText}>

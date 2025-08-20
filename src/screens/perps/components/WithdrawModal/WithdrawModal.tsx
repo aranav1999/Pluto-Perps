@@ -22,10 +22,10 @@ import { parseSimulationError, getOperationMessages } from '../../utils/errorPar
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 // TransactionNotification suppression removed - using CustomToast only
 import { useToast } from '@/shared/contexts/ToastContext';
-import { 
-  usdcToLamports, 
-  lamportsToUsdc, 
-  formatBNForDisplay, 
+import {
+  usdcToLamports,
+  lamportsToUsdc,
+  formatBNForDisplay,
   parseUserInputToLamports,
   canWithdraw,
   adjustWithdrawalAmount,
@@ -48,7 +48,7 @@ const getTokenVolatility = (tokenSymbol: string): number => {
     'WIF': 0.08,    // 8% volatility for meme coins
     'POPCAT': 0.08, // 8% volatility for meme coins
   };
-  
+
   return volatilityMap[tokenSymbol] || 0.05; // Default 5% volatility
 };
 
@@ -60,18 +60,18 @@ const calculateDynamicBufferPercent = (
 ): number => {
   // Base buffer percentage (0.1% minimum)
   let bufferPercent = Math.max(0.001, expectedAmount * 0.00001);
-  
+
   // Volatility adjustment (0-4% additional based on token)
   bufferPercent += Math.min(tokenVolatility * 0.02, 0.04);
-  
+
   // Size adjustment (larger swaps have more slippage)
   if (swapSizeUsd > 10000) bufferPercent += 0.004;
   else if (swapSizeUsd > 5000) bufferPercent += 0.003;
   else if (swapSizeUsd > 1000) bufferPercent += 0.002;
-  
+
   // Network congestion adjustment
   bufferPercent += networkCongestion * 0.002;
-  
+
   // Cap the buffer at reasonable bounds (0.1% to 5%)
   return Math.max(0.001, Math.min(bufferPercent, 0.05));
 };
@@ -114,10 +114,10 @@ const TokenIcon = ({
     const source = typeof imageSource === 'string' ? { uri: imageSource } : imageSource;
 
     return (
-      <View style={[{borderRadius: 40 / 2, overflow: 'hidden'}, style]}>
+      <View style={[{ borderRadius: 40 / 2, overflow: 'hidden' }, style]}>
         <Image
           source={source}
-          style={{width: 40, height: 40}}
+          style={{ width: 40, height: 40 }}
           resizeMode="cover"
         />
       </View>
@@ -156,7 +156,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const dispatch = useDispatch();
   const { showToast: showGlobalToast } = useToast();
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  
+
   // ✅ NEW: Track precise BN amount internally
   const [withdrawAmountBN, setWithdrawAmountBN] = useState<BN>(new BN(0));
   const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
@@ -380,10 +380,14 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       const formattedAmount = formatWithdrawAmount(amount);
       const length = formattedAmount.length;
 
-      if (length <= 6) return 72; // Normal size for short numbers
-      else if (length <= 8) return 60; // Smaller for medium numbers
-      else if (length <= 10) return 48; // Even smaller for longer numbers
-      else return 36; // Very small for very long numbers
+      // More granular font scaling to prevent overflow
+      if (length <= 4) return 72; // Normal size for very short numbers
+      else if (length <= 6) return 64; // Slightly smaller for short numbers
+      else if (length <= 8) return 56; // Medium size for medium numbers
+      else if (length <= 10) return 48; // Smaller for longer numbers
+      else if (length <= 12) return 40; // Even smaller for very long numbers
+      else if (length <= 15) return 32; // Very small for extremely long numbers
+      else return 24; // Minimum size for overflow prevention
     },
     [formatWithdrawAmount],
   );
@@ -408,24 +412,37 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           newAmount = withdrawAmount + key;
         }
       }
-      
+
+      // ✅ NEW: Prevent input that would cause UI overflow (max 18 characters)
+      if (newAmount.length > 18) {
+        console.log('⚠️ Input length limit reached, ignoring keypress');
+        return;
+      }
+
+      // ✅ NEW: Additional check for formatted display length to prevent overflow
+      const formattedLength = formatWithdrawAmount(newAmount).length;
+      if (formattedLength > 20) {
+        console.log('⚠️ Formatted display length limit reached, ignoring keypress');
+        return;
+      }
+
       // ✅ NEW: Update both string and BN amounts with validation
       const { lamports, isValid, error } = parseUserInputToLamports(newAmount);
       setWithdrawAmount(newAmount);
       setWithdrawAmountBN(lamports);
       setAmountValidationError(isValid ? null : error || null);
     },
-    [withdrawAmount],
+    [withdrawAmount, formatWithdrawAmount],
   );
 
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-    
+
     // ✅ NEW: Use precise BN balance for max calculation
     const balanceBN = new BN(balanceRaw);
     const maxWithdrawableBN = getMaxWithdrawable(balanceBN, 1000); // Leave 0.001 USDC buffer
     const maxAmountStr = lamportsToUsdc(maxWithdrawableBN);
-    
+
     setWithdrawAmount(maxAmountStr);
     setWithdrawAmountBN(maxWithdrawableBN);
     setAmountValidationError(null);
@@ -433,12 +450,12 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
   const handlePercentageAmount = (percentage: number) => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
-    
+
     // ✅ NEW: Use precise BN balance for percentage calculation
     const balanceBN = new BN(balanceRaw);
     const percentageBN = balanceBN.mul(new BN(Math.floor(percentage * 10000))).div(new BN(10000)); // Precise percentage
     const percentageAmountStr = lamportsToUsdc(percentageBN);
-    
+
     setWithdrawAmount(percentageAmountStr);
     setWithdrawAmountBN(percentageBN);
     setAmountValidationError(null);
@@ -586,9 +603,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             // Only navigate if we're not already on Home screen
             const currentState = navigation.getState();
             const currentRoute = currentState?.routes?.[currentState?.index || 0];
-            const isOnHomeScreen = currentRoute?.name === 'MainTabs' && 
+            const isOnHomeScreen = currentRoute?.name === 'MainTabs' &&
               (currentRoute?.params as any)?.screen === 'Home';
-            
+
             if (!isOnHomeScreen) {
               console.log('🏠 Navigating back to Home screen after successful withdrawal');
               navigation.dispatch(
@@ -701,7 +718,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       !amountValidationError &&
       canWithdraw(withdrawAmountBN, balanceForValidationBN, 1000)) ||
     isWithdrawInProgress;
-    
+
   const exceedsBalance =
     !withdrawAmountBN.isZero() &&
     !canWithdraw(withdrawAmountBN, balanceForValidationBN, 1000) &&
@@ -724,7 +741,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Transfer to Spot</Text>
-            <View style={{width: 40}} />
+            <View style={{ width: 40 }} />
           </View>
 
           {/* Amount and Token Display */}
@@ -733,7 +750,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <Text
                 style={[
                   styles.amountNumber,
-                  {fontSize: getAmountFontSize(withdrawAmount)},
+                  { fontSize: getAmountFontSize(withdrawAmount) },
                 ]}>
                 {formatWithdrawAmount(withdrawAmount)}
               </Text>
@@ -750,8 +767,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
               <TokenIcon
                 tokenName="USDC"
                 size={24}
-                style={{marginRight: 8}}
-                tokenImages={{USDC: TOKEN_IMAGES.USDC}}
+                style={{ marginRight: 8 }}
+                tokenImages={{ USDC: TOKEN_IMAGES.USDC }}
               />
               <Text style={styles.tokenSelectorText}>USDC</Text>
             </View>

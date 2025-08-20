@@ -1,4 +1,4 @@
-import { SERVER_URL } from "@env";
+import { FinalAuthApiService } from '../../../shared/services/finalAuthApiService';
 
 interface ReferralStats {
   totalEarned: number;
@@ -43,18 +43,12 @@ interface ReferralApiResponse {
 }
 
 class ReferralService {
-  private baseUrl = `${SERVER_URL || 'http://localhost:8080'}/api`;
 
   // Test method to check API connectivity
   async testApiConnection(): Promise<boolean> {
     try {
-      console.log('Testing API connection to:', this.baseUrl);
-      const response = await fetch(`${this.baseUrl}/referrals/test`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
+      console.log('Testing API connection');
+      const response = await FinalAuthApiService.get('/api/referrals/test');
       
       console.log('API test response status:', response.status);
       return response.status < 500; // Any status except server error means API is reachable
@@ -70,16 +64,10 @@ class ReferralService {
   async getUserReferralStats(userId: string): Promise<ReferralStats> {
     try {
       console.log('ReferralService: Fetching stats for userId:', userId);
-      const response = await fetch(`${this.baseUrl}/referrals/stats/${userId}`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          // Add authentication headers here
-        },
-      });
+      const response = await FinalAuthApiService.get(`/api/referrals/stats/${userId}`);
 
       console.log('ReferralService: Stats API response status:', response.status);
-      const data: ReferralApiResponse = await response.json();
+      const data: ReferralApiResponse = response.data;
       console.log('ReferralService: Stats API response data:', data);
 
       if (!data.success || !data.stats) {
@@ -121,16 +109,10 @@ class ReferralService {
   async getUserReferralHistory(userId: string): Promise<RecentEarning[]> {
     try {
       console.log('ReferralService: Fetching history for userId:', userId);
-      const response = await fetch(`${this.baseUrl}/referrals/history/${userId}?limit=10`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          // Add authentication headers here
-        },
-      });
+      const response = await FinalAuthApiService.get(`/api/referrals/history/${userId}?limit=10`);
 
       console.log('ReferralService: History API response status:', response.status);
-      const data: ReferralApiResponse = await response.json();
+      const data: ReferralApiResponse = response.data;
       console.log('ReferralService: History API response data:', data);
 
       if (!data.success || !data.history) {
@@ -162,20 +144,13 @@ class ReferralService {
     try {
       console.log('Generating referral link for user:', userId, 'publicKey:', publicKey);
       
-      const response = await fetch(`${this.baseUrl}/referrals/generate-link`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Add authentication headers here
-        },
-        body: JSON.stringify({
-          userId,
-          publicKey
-        }),
+      const response = await FinalAuthApiService.post('/api/referrals/generate-link', {
+        userId,
+        publicKey
       });
 
       console.log('Referral API response status:', response.status);
-      const data = await response.json();
+      const data = response.data;
       console.log('Referral API response data:', data);
 
       if (!data.success) {
@@ -207,18 +182,12 @@ class ReferralService {
     try {
       console.log('Checking for pending referral for userId:', userId);
       
-      const response = await fetch(`${this.baseUrl}/referrals/check-pending`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId
-        }),
+      const response = await FinalAuthApiService.post('/api/referrals/check-pending', {
+        userId
       });
 
       console.log('Check pending referral response status:', response.status);
-      const data = await response.json();
+      const data = response.data;
       console.log('Check pending referral response data:', data);
 
       return {
@@ -242,19 +211,12 @@ class ReferralService {
    */
   async processReferralSignup(userId: string, referralCode: string): Promise<{ success: boolean; message?: string }> {
     try {
-      const response = await fetch(`${this.baseUrl}/referrals/signup`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Add authentication headers here
-        },
-        body: JSON.stringify({
-          userId,
-          referralCode
-        }),
+      const response = await FinalAuthApiService.post('/api/referrals/signup', {
+        userId,
+        referralCode
       });
 
-      const data = await response.json();
+      const data = response.data;
 
       return {
         success: data.success,
@@ -277,20 +239,14 @@ class ReferralService {
     try {
       console.log('Processing first swap for userId:', userId, 'volume:', swapVolume, 'tx:', transactionHash);
       
-      const response = await fetch(`${this.baseUrl}/referrals/first-swap`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId,
-          swapVolume,
-          transactionHash
-        }),
+      const response = await FinalAuthApiService.post('/api/referrals/first-swap', {
+        userId,
+        swapVolume,
+        transactionHash
       });
 
       console.log('First swap processing response status:', response.status);
-      const data = await response.json();
+      const data = response.data;
       console.log('First swap processing response data:', data);
 
       return {

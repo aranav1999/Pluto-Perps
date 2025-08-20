@@ -1,7 +1,4 @@
-import axios from 'axios';
-import { SERVER_URL } from '@env';
-
-const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
+import { FinalAuthApiService } from './finalAuthApiService';
 
 export interface UserData {
   id: string;
@@ -40,7 +37,7 @@ export async function createOrGetUser(params: CreateOrGetUserParams): Promise<Cr
       username: params.username
     });
 
-    const response = await axios.post(`${SERVER_BASE_URL}/api/profile/createUser`, {
+    const response = await FinalAuthApiService.post('/api/profile/createUser', {
       userId: params.userId,
       provider: params.provider,
       username: params.username,
@@ -115,7 +112,7 @@ export async function getUserProfile(userId: string): Promise<{
   error?: string;
 }> {
   try {
-    const response = await axios.get(`${SERVER_BASE_URL}/api/profile?userId=${userId}`);
+    const response = await FinalAuthApiService.get(`/api/profile?userId=${userId}`);
     
     if (response.data.success) {
       return {
@@ -151,7 +148,7 @@ export async function updateUsername(userId: string, username: string): Promise<
   error?: string;
 }> {
   try {
-    const response = await axios.post(`${SERVER_BASE_URL}/api/profile/updateUsername`, {
+    const response = await FinalAuthApiService.post('/api/profile/updateUsername', {
       userId,
       username
     });
@@ -185,7 +182,7 @@ export async function updateDescription(userId: string, description: string): Pr
   error?: string;
 }> {
   try {
-    const response = await axios.post(`${SERVER_BASE_URL}/api/profile/updateDescription`, {
+    const response = await FinalAuthApiService.post('/api/profile/updateDescription', {
       userId,
       description
     });
