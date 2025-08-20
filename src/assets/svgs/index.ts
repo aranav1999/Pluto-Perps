@@ -40,6 +40,7 @@ import CheckCircle from './check.svg';
 import Lightning from './lightening.svg';
 import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
+import manage from './manage.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -197,4 +198,5 @@ export default {
   EstFees,
   MinOrder,
   SendAI,
+  manage
 };
