@@ -1,7 +1,8 @@
 export enum PollingState {
-  IDLE = 'idle',                           // No positions, no polling
+  DISABLED = 'disabled',                   // No positions - zero polling (NEW)
+  IDLE = 'idle',                          // Positions exist but not actively changing
   ORDER_VERIFICATION = 'order_verification', // 1s polling after order placed
-  POSITION_MONITORING = 'position_monitoring', // 10s polling with active positions
+  POSITION_MONITORING = 'position_monitoring', // 8s polling with active positions
   CLOSE_VERIFICATION = 'close_verification'   // 1s polling after close order
 }
 

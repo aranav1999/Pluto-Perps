@@ -41,8 +41,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
-import { showErrorNotification } from '@/shared/state/notification/reducer';
 import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { BN } from '@drift-labs/sdk';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -91,6 +91,7 @@ export default function StopLossScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const dispatch = useAppDispatch();
+  const { showToast } = useToast();
   const walletAddress = useSelector((state: RootState) => state.auth.address);
   const {
     marketIndex,
@@ -475,9 +476,7 @@ export default function StopLossScreen() {
       }
 
       // Show error toast notification
-      dispatch(showErrorNotification({
-        message: errorMessage
-      }));
+      showToast(errorMessage, true, false);
     } finally {
       setIsProcessing(false);
     }

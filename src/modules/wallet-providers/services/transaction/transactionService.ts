@@ -65,61 +65,23 @@ export class TransactionService {
   }
 
   /**
-   * Display a transaction success notification
-   * ✅ ENHANCED: Uses dependency injection to break circular dependencies
+   * ✅ REMOVED: Transaction success notifications now handled by individual components using CustomToast
+   * This provides better contextual feedback and avoids circular dependencies
    */
   static showSuccess(signature: string, type?: 'swap' | 'transfer' | 'stake' | 'nft' | 'token', dispatch?: any): void {
-    if (!dispatch) {
-      // Fallback: require to avoid circular dependency
-      try {
-        const { store } = require('@/shared/state/store');
-        const { showSuccessNotification, enableTransactionNotifications } = require('@/shared/state/notification/reducer');
-        
-        if (type === 'swap' || type === 'transfer' || type === 'stake' || type === 'nft' || type === 'token') {
-          store.dispatch(enableTransactionNotifications());
-        }
-        
-        const message = getSuccessMessage(signature, type);
-        store.dispatch(showSuccessNotification({ message, signature }));
-      } catch (error) {
-        // Silent fail for notification display
-      }
-      return;
-    }
-    
-    // Use provided dispatch
-    const { showSuccessNotification, enableTransactionNotifications } = require('@/shared/state/notification/reducer');
-    
-    if (type === 'swap' || type === 'transfer' || type === 'stake' || type === 'nft' || type === 'token') {
-      dispatch(enableTransactionNotifications());
-    }
-    
-    const message = getSuccessMessage(signature, type);
-    dispatch(showSuccessNotification({ message, signature }));
+    // Success notifications are now handled by individual components using CustomToast
+    // Components should use their own toast context for better UX
+    console.log('[TransactionService] Success notification skipped - handled by component');
   }
 
   /**
-   * Display a transaction error notification with parsed message
-   * ✅ ENHANCED: Uses dependency injection to break circular dependencies  
+   * ✅ REMOVED: Transaction error notifications now handled by individual components using CustomToast
+   * This provides better contextual feedback and avoids circular dependencies
    */
   static showError(error: any, dispatch?: any): void {
-    if (!dispatch) {
-      // Fallback: require to avoid circular dependency
-      try {
-        const { store } = require('@/shared/state/store');
-        const { showErrorNotification } = require('@/shared/state/notification/reducer');
-        const message = parseTransactionError(error);
-        store.dispatch(showErrorNotification({ message }));
-      } catch (importError) {
-        // Silent fail for notification display
-      }
-      return;
-    }
-    
-    // Use provided dispatch
-    const { showErrorNotification } = require('@/shared/state/notification/reducer');
-    const message = parseTransactionError(error);
-    dispatch(showErrorNotification({ message }));
+    // Error notifications are now handled by individual components using CustomToast
+    // Components should use their own toast context for better UX
+    console.log('[TransactionService] Error notification skipped - handled by component');
   }
 
   /**

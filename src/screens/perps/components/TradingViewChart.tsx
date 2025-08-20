@@ -17,8 +17,8 @@ import { store } from '@/shared/state/store';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
 import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { BN } from '@drift-labs/sdk';
 import { ConfirmClosePositionDrawer } from '@/shared/components/drawers';
 
@@ -205,6 +205,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // Redux dispatch for immediate updates
     const dispatch = useAppDispatch();
+    const { showToast } = useToast();
 
     // ✅ NEW: Track previous PnL values for real-time updates
     const previousPnLRef = useRef<Record<string, { pnl: number; pnlPercentage: number }>>({});
@@ -678,9 +679,11 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
             // Show success notification
             const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
-            dispatch(showSuccessNotification({
-                message: `${orderTypeText} cancelled successfully`
-            }));
+            showToast(
+                `${orderTypeText} cancelled successfully`,
+                false, // isError
+                true   // isSuccess
+            );
 
         } catch (error) {
             console.error(`❌ Failed to cancel ${orderType}:`, error);
@@ -688,9 +691,11 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
 
-            dispatch(showErrorNotification({
-                message: `Failed to cancel ${orderTypeText}: ${errorMessage}`
-            }));
+            showToast(
+                `Failed to cancel ${orderTypeText}: ${errorMessage}`,
+                true,  // isError
+                false  // isSuccess
+            );
         }
     }, [reduxPositions, dispatch]);
 

@@ -57,14 +57,16 @@ import { AppHeader } from '@core/shared-ui';
 An animated notification component that displays transaction success/error messages.
 
 ```jsx
-// This component connects to the Redux store automatically
-// To show a notification, dispatch the showNotification action
-import { showNotification } from '@/shared/state/notification/actions';
+// Use CustomToast via useToast hook for notifications
+import { useToast } from '@/shared/contexts/ToastContext';
 
-dispatch(showNotification({
-  message: 'Transaction confirmed!',
-  type: 'success'
-}));
+const { showToast } = useToast();
+
+showToast(
+  'Transaction confirmed!',
+  false, // isError
+  true   // isSuccess
+);
 ```
 
 ### TokenDetailsDrawer

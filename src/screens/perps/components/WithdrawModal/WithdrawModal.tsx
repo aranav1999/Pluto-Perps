@@ -20,7 +20,7 @@ import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
-import { clearNotification, enableTransactionNotifications, showErrorNotification, showSuccessNotification, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
+// TransactionNotification suppression removed - using CustomToast only
 import { useToast } from '@/shared/contexts/ToastContext';
 import { 
   usdcToLamports, 
@@ -491,9 +491,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     console.log('✅ All validations passed, starting withdrawal operation');
     operationInProgressRef.current = true;
-    // Suppress global TransactionNotification during withdraw flow
-    dispatch(clearNotification());
-    dispatch(suppressTransactionNotifications());
     // Mark that we've started a withdrawal to prevent red styling
     hasStartedWithdrawalRef.current = true;
     // Capture the current balance at the moment withdrawal starts
@@ -614,10 +611,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           showGlobalToast(messages.success, false, true);
         }, 400);
 
-        // Re-enable TransactionNotification shortly after showing success toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
+        // TransactionNotification removed - using CustomToast only
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
         // Clear loading toast first, then show error
@@ -628,10 +622,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
             showToast(messages.failed, true, false, false);
           }
         }, 200);
-        // Re-enable notifications after showing failure toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
+        // TransactionNotification removed - using CustomToast only
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Withdraw error in modal:', error);
@@ -665,10 +656,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       operationInProgressRef.current = false;
       // Clean up any remaining timeouts
       timeouts.forEach(clearTimeout);
-      // Ensure notifications are re-enabled after flow ends
-      safeSetTimeout(() => {
-        dispatch(enableTransactionNotifications());
-      }, 1000);
+      // TransactionNotification removed - using CustomToast only
     }
   };
 

@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWalletCustomizationRedux } from '@/shared/hooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
+import { useLaunchedTokens } from '@/shared/hooks';
 import SideDrawer from './SideDrawer';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -148,6 +149,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { logout } = useAuth();
   const { walletCustomization, isReady } = useWalletCustomizationRedux(walletAddress);
+  const { fetchUserTokens } = useLaunchedTokens();
 
   // State for settings drawer with improved management
   const [isSettingsDrawerVisible, setIsSettingsDrawerVisible] = useState(false);
@@ -166,10 +168,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     if (onWalletCirclePress) {
       onWalletCirclePress();
     } else {
-      // Default behavior: open settings drawer
+      // Default behavior: open settings drawer and fetch launched tokens
       // Use setTimeout to ensure smooth state transitions
       setTimeout(() => {
         setIsSettingsDrawerVisible(true);
+        // Fetch launched tokens when drawer opens for conditional navigation
+        if (walletAddress) {
+          fetchUserTokens().catch(console.warn);
+        }
       }, 50);
     }
   };

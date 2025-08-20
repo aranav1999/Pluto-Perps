@@ -5,8 +5,8 @@ import { RootState } from '@/shared/state/store';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 import { updateManager } from '@/shared/services/updateManager';
 
@@ -16,7 +16,7 @@ import { updateManager } from '@/shared/services/updateManager';
 const performTPSLCleanup = async (
   walletAddress: string,
   backgroundTimeMs: number,
-  dispatch: any
+  showToast: (message: string, isError?: boolean, isSuccess?: boolean) => void
 ) => {
   try {
     console.log('🧹 Starting app resume TP/SL cleanup...', {
@@ -31,9 +31,11 @@ const performTPSLCleanup = async (
 
     if (result.success && result.cancelledCount > 0) {
       // ✅ SUCCESS NOTIFICATION: User-friendly message
-      dispatch(showSuccessNotification({
-        message: `Cleaned up ${result.cancelledCount} orphaned TP/SL orders after app resume`
-      }));
+      showToast(
+        `Cleaned up ${result.cancelledCount} orphaned TP/SL orders after app resume`,
+        false, // isError
+        true   // isSuccess
+      );
 
       console.log('✅ App resume cleanup successful:', {
         cancelledCount: result.cancelledCount,
@@ -46,9 +48,11 @@ const performTPSLCleanup = async (
 
       // Only show error notification for critical failures (timeouts, network issues)
       if (result.error.includes('timeout') || result.error.includes('fetch failed')) {
-        dispatch(showErrorNotification({
-          message: 'Unable to verify order status after app resume'
-        }));
+        showToast(
+          'Unable to verify order status after app resume',
+          true,  // isError
+          false  // isSuccess
+        );
       }
     } else {
       // ✅ SUCCESS: No orphaned orders found
@@ -66,6 +70,8 @@ const AppStateHandler: React.FC = () => {
   const appState = useRef(AppState.currentState);
   const backgroundTime = useRef<number | null>(null);
   const cleanupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const { showToast } = useToast();
+  const dispatch = useAppDispatch();
 
   // ✅ TRACK: App lifecycle to prevent auth on cold start
   const isFirstRun = useRef(true);
@@ -74,7 +80,6 @@ const AppStateHandler: React.FC = () => {
   const [isBiometricAuthInProgress, setIsBiometricAuthInProgress] = useState(false);
   const [hasNavigatedToIntro, setHasNavigatedToIntro] = useState(false);
 
-  const dispatch = useAppDispatch();
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
 
@@ -89,7 +94,7 @@ const AppStateHandler: React.FC = () => {
 
     cleanupTimeoutRef.current = setTimeout(async () => {
       console.log('[AppStateHandler] Executing scheduled TP/SL cleanup');
-      await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+      await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
       cleanupTimeoutRef.current = null;
     }, 1000);
   }, [walletAddress, dispatch]);
@@ -133,7 +138,7 @@ const AppStateHandler: React.FC = () => {
             // Schedule cleanup after brief delay
             setTimeout(async () => {
               if (walletAddress) {
-                await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+                await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
               }
             }, 2000);
           }
