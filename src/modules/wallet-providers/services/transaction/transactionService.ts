@@ -10,9 +10,7 @@ import { Buffer } from 'buffer';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { Platform } from 'react-native';
 import { CLUSTER, HELIUS_API_KEY } from '@env';
-import { store } from '@/shared/state/store';
 import { parseTransactionError, getSuccessMessage } from '@/shared/services/transactions';
-import { showSuccessNotification, showErrorNotification, enableTransactionNotifications } from '@/shared/state/notification/reducer';
 import {
   StandardWallet,
   UnifiedWallet,
@@ -68,26 +66,60 @@ export class TransactionService {
 
   /**
    * Display a transaction success notification
-   * ✅ DEFENSIVE FIX: Re-enable notifications for specific transaction types that should always show notifications
+   * ✅ ENHANCED: Uses dependency injection to break circular dependencies
    */
-  static showSuccess(signature: string, type?: 'swap' | 'transfer' | 'stake' | 'nft' | 'token'): void {
-    // ✅ For swap and transfer operations, ensure notifications are enabled 
-    // This prevents them from being blocked by previous perp operations that may have failed to re-enable notifications
+  static showSuccess(signature: string, type?: 'swap' | 'transfer' | 'stake' | 'nft' | 'token', dispatch?: any): void {
+    if (!dispatch) {
+      // Fallback: require to avoid circular dependency
+      try {
+        const { store } = require('@/shared/state/store');
+        const { showSuccessNotification, enableTransactionNotifications } = require('@/shared/state/notification/reducer');
+        
+        if (type === 'swap' || type === 'transfer' || type === 'stake' || type === 'nft' || type === 'token') {
+          store.dispatch(enableTransactionNotifications());
+        }
+        
+        const message = getSuccessMessage(signature, type);
+        store.dispatch(showSuccessNotification({ message, signature }));
+      } catch (error) {
+        // Silent fail for notification display
+      }
+      return;
+    }
+    
+    // Use provided dispatch
+    const { showSuccessNotification, enableTransactionNotifications } = require('@/shared/state/notification/reducer');
+    
     if (type === 'swap' || type === 'transfer' || type === 'stake' || type === 'nft' || type === 'token') {
-      store.dispatch(enableTransactionNotifications());
-      this.log(`🔔 Re-enabled notifications for ${type} transaction to ensure visibility`);
+      dispatch(enableTransactionNotifications());
     }
     
     const message = getSuccessMessage(signature, type);
-    store.dispatch(showSuccessNotification({ message, signature }));
+    dispatch(showSuccessNotification({ message, signature }));
   }
 
   /**
    * Display a transaction error notification with parsed message
+   * ✅ ENHANCED: Uses dependency injection to break circular dependencies  
    */
-  static showError(error: any): void {
+  static showError(error: any, dispatch?: any): void {
+    if (!dispatch) {
+      // Fallback: require to avoid circular dependency
+      try {
+        const { store } = require('@/shared/state/store');
+        const { showErrorNotification } = require('@/shared/state/notification/reducer');
+        const message = parseTransactionError(error);
+        store.dispatch(showErrorNotification({ message }));
+      } catch (importError) {
+        // Silent fail for notification display
+      }
+      return;
+    }
+    
+    // Use provided dispatch
+    const { showErrorNotification } = require('@/shared/state/notification/reducer');
     const message = parseTransactionError(error);
-    store.dispatch(showErrorNotification({ message }));
+    dispatch(showErrorNotification({ message }));
   }
 
   /**

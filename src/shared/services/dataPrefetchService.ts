@@ -264,9 +264,16 @@ class DataPrefetchService {
     try {
       console.log('⚖️ Checking if drift service is ready for balance prefetch...');
       
-      // Check if drift service is already initialized in Redux
       const state = this.store.getState();
       const isDriftReady = state.perpsPositions?.isDriftServiceReady;
+      const persistentState = state.driftServicePersistent;
+      
+      // If warm start is happening, let it handle the balance loading
+      if (persistentState?.core?.walletAddress === walletAddress && 
+          persistentState?.core?.isValid &&
+          (Date.now() - persistentState.core.lastSuccessfulInit) < 5000) {
+        return;
+      }
       
       if (!isDriftReady) {
         console.log('⏳ Drift service not ready yet, skipping balance prefetch (will be loaded when ready)');

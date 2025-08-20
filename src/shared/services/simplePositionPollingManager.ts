@@ -65,6 +65,23 @@ export class SimplePositionPollingManager {
    * Start background monitoring for a wallet
    */
   public startMonitoring(walletAddress: string, positionCount: number): void {
+    // Check for warm start and defer if needed
+    try {
+      const state = store.getState();
+      const persistentState = state?.driftServicePersistent;
+      
+      if (persistentState?.core?.walletAddress === walletAddress && 
+          persistentState?.core?.isValid &&
+          (Date.now() - persistentState.core.lastSuccessfulInit) < 3000) {
+        setTimeout(() => {
+          this.startMonitoring(walletAddress, positionCount);
+        }, 1000);
+        return;
+      }
+    } catch (error) {
+      // Proceed normally if check fails
+    }
+    
     // ✅ PREVENT OVERLAP: Stop any active verification before starting monitoring
     this.cleanupActiveVerifications(walletAddress);
     

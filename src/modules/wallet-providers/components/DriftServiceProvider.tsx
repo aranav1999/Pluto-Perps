@@ -14,19 +14,9 @@ export const DriftServiceProvider: React.FC<DriftServiceProviderProps> = ({
   children, 
   showLoadingState = false 
 }) => {
-  const dispatch = useAppDispatch();
   const isDriftServiceReady = useAppSelector(selectIsDriftServiceReady);
   const { isInitializing } = useDrift();
 
-  // Log drift service state changes
-  useEffect(() => {
-    console.log('🚀 DriftServiceProvider: Service state changed:', {
-      ready: isDriftServiceReady,
-      initializing: isInitializing
-    });
-  }, [isDriftServiceReady, isInitializing]);
-
-  // If showLoadingState is true and service is initializing, show loading screen
   if (showLoadingState && isInitializing && !isDriftServiceReady) {
     return (
       <View style={styles.loadingContainer}>
@@ -36,8 +26,6 @@ export const DriftServiceProvider: React.FC<DriftServiceProviderProps> = ({
     );
   }
 
-  // Always render children, even if drift service is not ready
-  // This allows graceful degradation where components can show limited functionality
   return <>{children}</>;
 };
 

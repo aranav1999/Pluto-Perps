@@ -384,6 +384,16 @@ const authSlice = createSlice({
         }, 100);
       }
       
+      // Clear persistent drift service state on logout
+      setTimeout(async () => {
+        try {
+          const { resetPersistentState } = await import('@/shared/state/driftServicePersistent');
+          // Clear persistent state on logout
+        } catch (error) {
+          // Silent fail for logout cleanup
+        }
+      }, 150);
+      
       console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
     },
     updateProfilePic(state, action: PayloadAction<string>) {

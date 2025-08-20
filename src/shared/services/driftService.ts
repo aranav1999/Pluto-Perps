@@ -46,7 +46,6 @@ import {TransactionRouter} from './transactions/methods/transactionRouter';
 import {StandardWallet} from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
-import { store } from '@/shared/state/store';
 import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
 import {
   selectVerificationResult,
@@ -78,7 +77,11 @@ export class DriftService {
   private wallet: DriftWallet;
   private standardWallet: StandardWallet;
   private isInitialized = false;
-  private cacheService: ReturnType<typeof createAccountCacheService>;
+  private cacheService!: ReturnType<typeof createAccountCacheService>;
+  
+  // ✅ NEW: Dependency injection to break circular dependencies
+  private dispatch!: any;
+  private getState!: () => any;
 
   // ✅ Add callback for perp operation completion (including order placement)
   public onPerpOperationCompleted?: (
@@ -105,7 +108,9 @@ export class DriftService {
   constructor(
     connection: Connection,
     wallet: DriftWallet,
-    standardWallet?: StandardWallet
+    standardWallet?: StandardWallet,
+    dispatch?: any,
+    getState?: () => any
   ) {
     this.connection = connection;
     this.wallet = wallet;
@@ -115,7 +120,26 @@ export class DriftService {
       throw new Error('StandardWallet is required for DriftService');
     }
     this.standardWallet = standardWallet;
-    this.cacheService = createAccountCacheService(store.dispatch);
+    
+    // ✅ NEW: Use dependency injection or fallback to require
+    if (dispatch && getState) {
+      this.dispatch = dispatch;
+      this.getState = getState;
+      this.cacheService = createAccountCacheService(dispatch);
+    } else {
+      // Fallback for backward compatibility (sync require to avoid initialization issues)
+      try {
+        const { store } = require('@/shared/state/store');
+        this.dispatch = store.dispatch;
+        this.getState = store.getState;
+        this.cacheService = createAccountCacheService(store.dispatch);
+      } catch (error) {
+        // Initialize with placeholders to prevent crashes
+        this.dispatch = () => {};
+        this.getState = () => ({});
+        this.cacheService = createAccountCacheService(() => {});
+      }
+    }
     
     this.driftClient = new DriftClient({
       connection: this.connection,
@@ -151,7 +175,17 @@ export class DriftService {
     const walletAddress = this.wallet.publicKey.toBase58();
     
     // ✅ REDUX CACHE: Check if we have recent discovery results
-    const state = store.getState();
+    let state;
+    if (this.getState) {
+      state = this.getState();
+    } else {
+      try {
+        const { store } = require('@/shared/state/store');
+        state = store.getState();
+      } catch (error) {
+        state = {};
+      }
+    }
     const cachedDiscovery = selectDiscoveryResult(state, walletAddress);
     const shouldFetch = selectShouldFetchDiscovery(state, walletAddress);
     
@@ -486,6 +520,44 @@ export class DriftService {
     }
   }
 
+  public async initWithCachedState(
+    cachedSubAccountId: number,
+    persistentState: any
+  ): Promise<boolean> {
+    if (this.isInitialized) {
+      return true;
+    }
+
+    try {
+      this.driftClient.activeSubAccountId = cachedSubAccountId;
+      await this.driftClient.subscribe();
+      this.isInitialized = true;
+      
+      // Load cached user if account exists
+      if (persistentState.accounts.hasUserAccount) {
+        try {
+          const hasUser = this.driftClient.hasUser(cachedSubAccountId);
+          if (!hasUser) {
+            await this.driftClient.addUser(cachedSubAccountId);
+          }
+        } catch (userError) {
+          // Don't fail entire warm start for user loading issues
+        }
+      }
+      
+      // Defer account validation to background
+      setTimeout(() => {
+        this.validateActiveSubAccount().catch(() => {});
+      }, 100);
+      
+      return true;
+      
+    } catch (error) {
+      this.isInitialized = false;
+      throw error;
+    }
+  }
+
   /**
    * ✅ NEW: Parallel validation of current subaccount
    */
@@ -742,7 +814,17 @@ export class DriftService {
     const currentSubAccount = this.driftClient.activeSubAccountId;
     
     // ✅ REDUX CACHE: Check cache first
-    const state = store.getState();
+    let state;
+    if (this.getState) {
+      state = this.getState();
+    } else {
+      try {
+        const { store } = require('@/shared/state/store');
+        state = store.getState();
+      } catch (error) {
+        state = {};
+      }
+    }
     const cachedResult = selectVerificationResult(state, walletAddress, currentSubAccount);
     const shouldFetch = selectShouldFetchVerification(state, walletAddress, currentSubAccount);
     
@@ -2407,7 +2489,17 @@ export class DriftService {
       
       // ✅ REDUX CACHE: Check cache first
       const walletAddress = this.wallet.publicKey.toBase58();
-      const state = store.getState();
+      let state;
+      if (this.getState) {
+        state = this.getState();
+      } else {
+        try {
+          const { store } = require('@/shared/state/store');
+          state = store.getState();
+        } catch (error) {
+          state = {};
+        }
+      }
       const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
       const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
       
@@ -4103,7 +4195,17 @@ export class DriftService {
       try {
         // ✅ REDUX CACHE: Use cached order data for speed
         const walletAddress = this.wallet.publicKey.toBase58();
-        const state = store.getState();
+        let state;
+        if (this.getState) {
+          state = this.getState();
+        } else {
+          try {
+            const { store } = require('@/shared/state/store');
+            state = store.getState();
+          } catch (error) {
+            state = {};
+          }
+        }
         const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
         const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
         
@@ -4203,7 +4305,17 @@ export class DriftService {
   } {
     const now = Date.now();
     const walletAddress = this.wallet.publicKey.toBase58();
-    const state = store.getState();
+    let state;
+    if (this.getState) {
+      state = this.getState();
+    } else {
+      try {
+        const { store } = require('@/shared/state/store');
+        state = store.getState();
+      } catch (error) {
+        state = {};
+      }
+    }
     const ordersForWallet = selectOrdersForWallet(state, walletAddress);
     
     const stats = {

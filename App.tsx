@@ -80,64 +80,75 @@ const SwapCacheManager = () => {
   return null;
 };
 
-// Component that handles service initialization (must be inside Privy provider)
+// ✅ PERFORMANCE: Progressive service initialization (UI first, services after)
 const ServiceInitializer = () => {
   useEffect(() => {
-    const initServices = async () => {
+    const initCriticalServices = async () => {
       try {
-        console.log('🔐 Privy initialized, starting other services...');
+        console.log('🔐 Privy initialized, starting critical services...');
 
-        // ✅ ULTRA-FAST: Privy cache management initialized
-        console.log('⚡ ULTRA-FAST: Privy cache management ready');
-
-        // Start drift background initialization after Privy is ready
-        driftBackgroundInitializer.startBackgroundInit();
-        console.log('🚀 Drift background initialization started');
-
-        // Set the store in data prefetch service
+        // ✅ PHASE 1: Critical UI Services (immediate)
         dataPrefetchService.setStore(store);
+        console.log('⚡ Phase 1: Critical services ready');
 
-        // Initialize swap data cache first (preload tokens)
-        await swapDataCache.initialize();
-        console.log('🔄 Swap data cache ready');
+        // ✅ PHASE 2: User Experience Services (after UI renders)
+        const { InteractionManager } = require('react-native');
+        InteractionManager.runAfterInteractions(async () => {
+            try {
+              // Initialize swap data cache for better UX
+              await swapDataCache.initialize();
+              console.log('🔄 Phase 2: Swap data cache ready');
 
-        // Then initialize notifications
-        await notificationService.initialize();
-        console.log('🔔 Notification service ready');
+              // Initialize notifications
+              await notificationService.initialize();
+              console.log('🔔 Phase 2: Notification service ready');
+              
+            } catch (error) {
+              console.warn('⚠️ Phase 2 service initialization failed:', error);
+            }
+          });
 
-        // ✅ NEW: Initialize unified WebSocket manager with debug monitoring
-        try {
-          // ✅ CLEANED: WebSocket debugging tools removed for production
-          if (__DEV__) {
-            console.log('🔌 WebSocket unified manager initialized for development');
-          }
-          
-          await unifiedWebSocketManager.connect();
-          console.log('🔌 Unified WebSocket manager ready');
-        } catch (error) {
-          console.warn('⚠️ Unified WebSocket manager initialization failed (will retry later):', error);
-        }
+        // ✅ PHASE 3: Background Services (defer to avoid blocking)
+        setTimeout(() => {
+          const { InteractionManager: InteractionManager2 } = require('react-native');
+          InteractionManager2.runAfterInteractions(async () => {
+            try {
+              // Start drift background initialization (non-blocking)
+              driftBackgroundInitializer.startBackgroundInit();
+              console.log('🚀 Phase 3: Drift background initialization started');
 
-        // Drift initialization now happens in background
+              // Initialize WebSocket manager (non-critical)
+              try {
+                if (__DEV__) {
+                  console.log('🔌 Phase 3: WebSocket manager initializing');
+                }
+                await unifiedWebSocketManager.connect();
+                console.log('🔌 Phase 3: WebSocket manager ready');
+              } catch (error) {
+                console.warn('⚠️ WebSocket manager initialization deferred:', error);
+              }
+            } catch (error) {
+              console.warn('⚠️ Phase 3 service initialization failed:', error);
+            }
+          });
+        }, 1000); // 1 second delay to ensure UI is fully rendered
+
       } catch (error) {
-        console.error('❌ Failed to initialize services:', error);
+        console.error('❌ Critical service initialization failed:', error);
       }
     };
 
-    initServices();
+    initCriticalServices();
 
-    // Cleanup on unmount
+    // ✅ PERFORMANCE: Optimized cleanup
     return () => {
-      swapDataCache.cleanup();
-      notificationService.cleanup();
-      driftBackgroundInitializer.stop();
-      
-      // ✅ NEW: Cleanup unified WebSocket manager
       try {
+        swapDataCache.cleanup();
+        notificationService.cleanup();
+        driftBackgroundInitializer.stop();
         unifiedWebSocketManager.cleanup();
-        console.log('🧹 Unified WebSocket manager cleaned up');
       } catch (error) {
-        console.warn('⚠️ Error cleaning up unified WebSocket manager:', error);
+        console.warn('⚠️ Service cleanup error:', error);
       }
     };
   }, []);
@@ -298,27 +309,29 @@ export default function App() {
                       <ServiceInitializer />
                       <PortfolioInitializer />
                       <SwapCacheManager />
-                      <NotificationTokenManager />
-                      <DataPrefetchProvider>
-                        <DriftServiceProvider showLoadingState={false}>
-                          <DrawerTransformContainer>
-                            <NavigationContainer ref={navigationRef}>
-                              <PostHogProvider
-                                apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                                options={{
-                                  host: 'https://us.i.posthog.com',
-                                }}
-                                autocapture={{
-                                  captureTouches: true,
-                                  captureScreens: true,
-                                }}>
-                                <AppStateHandler />
+                      {/* ✅ CRITICAL FIX: NavigationContainer moved outside service providers for immediate UI rendering */}
+                      <NavigationContainer ref={navigationRef}>
+                        <PostHogProvider
+                          apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                          options={{
+                            host: 'https://us.i.posthog.com',
+                          }}
+                          autocapture={{
+                            captureTouches: true,
+                            captureScreens: true,
+                          }}>
+                          <AppStateHandler />
+                          {/* ✅ Background Services: Initialize after UI is rendered */}
+                          <NotificationTokenManager />
+                          <DataPrefetchProvider>
+                            <DriftServiceProvider showLoadingState={false}>
+                              <DrawerTransformContainer>
                                 <RootNavigator />
-                              </PostHogProvider>
-                            </NavigationContainer>
-                          </DrawerTransformContainer>
-                        </DriftServiceProvider>
-                      </DataPrefetchProvider>
+                              </DrawerTransformContainer>
+                            </DriftServiceProvider>
+                          </DataPrefetchProvider>
+                        </PostHogProvider>
+                      </NavigationContainer>
                       <GlobalUIElements />
                       <PrivyElements
                         config={{
