@@ -399,13 +399,6 @@ const searchTokensSlice = createSlice({
         const wsUpdate = action.payload.find(wsToken => wsToken.address === existingToken.address);
         
         if (wsUpdate) {
-          // Enhance existing token with WebSocket data
-          console.log(`🔄 Enhancing ${existingToken.symbol} with WebSocket data:`, {
-            oldPrice: existingToken.price,
-            newPrice: wsUpdate.price,
-            oldChange: existingToken.priceChange24h,
-            newChange: wsUpdate.priceChange24h
-          });
           
           return {
             ...existingToken, // Keep Birdeye metadata (name, rank, etc.)
