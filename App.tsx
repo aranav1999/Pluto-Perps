@@ -47,6 +47,9 @@ import { driftBackgroundInitializer } from './src/shared/services/driftBackgroun
 // Import i18n configuration
 import './src/shared/i18n';
 
+// Import auth initializer
+import { AuthInitializer } from './src/shared/services/authInitializer';
+
 // ✅ NEW: Initialize unified WebSocket manager
 import { unifiedWebSocketManager } from './src/shared/services/unifiedWebSocketManager';
 
@@ -89,6 +92,15 @@ const ServiceInitializer = () => {
 
         // ✅ PHASE 1: Critical UI Services (immediate)
         dataPrefetchService.setStore(store);
+
+        // Initialize authentication system - critical for API calls
+        try {
+          await AuthInitializer.initialize();
+          console.log('🔐 Phase 1: Authentication system ready');
+        } catch (error) {
+          console.warn('⚠️ Phase 1: Authentication initialization failed:', error);
+        }
+
         console.log('⚡ Phase 1: Critical services ready');
 
         // ✅ PHASE 2: User Experience Services (after UI renders)
@@ -147,6 +159,7 @@ const ServiceInitializer = () => {
         notificationService.cleanup();
         driftBackgroundInitializer.stop();
         unifiedWebSocketManager.cleanup();
+        AuthInitializer.reset();
       } catch (error) {
         console.warn('⚠️ Service cleanup error:', error);
       }

@@ -1,4 +1,4 @@
-import { SERVER_URL } from '@env';
+import { FinalAuthApiService } from './finalAuthApiService';
 
 export interface DriftAccountResponse {
   success: boolean;
@@ -16,23 +16,8 @@ export async function fetchDriftAccountStatus(walletAddress: string): Promise<Dr
   try {
     console.log(`[DriftAccountService] Fetching account status for wallet: ${walletAddress.substring(0, 8)}...`);
     
-    const response = await fetch(`${SERVER_URL}/api/drift/account/${walletAddress}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!response.ok) {
-      console.error(`[DriftAccountService] HTTP error: ${response.status}`);
-      return {
-        success: false,
-        hasAnyAccount: false,
-        error: `HTTP ${response.status}: ${response.statusText}`
-      };
-    }
-
-    const data = await response.json();
+    const response = await FinalAuthApiService.get(`/api/drift/account/${walletAddress}`);
+    const data = response.data;
     
     if (data.success) {
       console.log(`[DriftAccountService] Successfully fetched account status:`, {

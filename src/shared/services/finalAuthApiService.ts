@@ -27,15 +27,18 @@ class FinalAuthApiService {
       this.instance.interceptors.request.use(
         async (config) => {
           try {
+            console.log('[FinalAuthAPI] Making request to:', config.url);
             const token = await SimpleJwtService.getToken();
             if (token) {
               config.headers.Authorization = `Bearer ${token}`;
-              console.log('[FinalAuthAPI] ✅ Added JWT token to request');
+              console.log('[FinalAuthAPI] ✅ Added JWT token to request:', token.substring(0, 50) + '...');
             } else {
               console.log('[FinalAuthAPI] ⚠️ No token available - request will be unauthenticated');
+              console.log('[FinalAuthAPI] Request URL:', config.url);
+              console.log('[FinalAuthAPI] This request will likely fail with 401');
             }
           } catch (error) {
-            console.log('[FinalAuthAPI] Error getting token:', error);
+            console.error('[FinalAuthAPI] ❌ Error getting token:', error);
           }
 
           return config;
@@ -55,19 +58,25 @@ class FinalAuthApiService {
 
           // Handle 401 errors by clearing token and retrying once
           if (error.response?.status === 401 && !originalRequest._retry) {
-            console.log('[FinalAuthAPI] 401 error - clearing token and retrying...');
+            console.log('[FinalAuthAPI] ❌ 401 Unauthorized error - clearing token and retrying...');
+            console.log('[FinalAuthAPI] Original request URL:', originalRequest.url);
+            console.log('[FinalAuthAPI] Error response:', error.response?.data);
             
             originalRequest._retry = true;
             
             // Clear the cached token
             await SimpleJwtService.clearToken();
+            console.log('[FinalAuthAPI] Cleared cached token');
             
             // Try to get a fresh token
             const newToken = await SimpleJwtService.getToken();
             if (newToken && originalRequest.headers) {
               originalRequest.headers.Authorization = `Bearer ${newToken}`;
-              console.log('[FinalAuthAPI] ✅ Got fresh token - retrying request');
+              console.log('[FinalAuthAPI] ✅ Got fresh token - retrying request:', newToken.substring(0, 50) + '...');
               return this.instance!.request(originalRequest);
+            } else {
+              console.error('[FinalAuthAPI] ❌ Failed to get fresh token for retry');
+              console.error('[FinalAuthAPI] This usually means user is not logged in or session creation failed');
             }
           }
 
@@ -119,6 +128,88 @@ class FinalAuthApiService {
    */
   static async isAuthenticated(): Promise<boolean> {
     return await SimpleJwtService.hasValidToken();
+  }
+
+  /**
+   * Initialize authentication on app startup
+   * Checks if token exists, creates new session if needed
+   */
+  static async initializeAuth(): Promise<boolean> {
+    try {
+      console.log('[FinalAuthAPI] Initializing authentication...');
+      
+      // This will check for valid token or create new session if needed
+      const token = await SimpleJwtService.getToken();
+      
+      if (token) {
+        console.log('[FinalAuthAPI] ✅ Authentication initialized successfully');
+        return true;
+      } else {
+        console.log('[FinalAuthAPI] ⚠️ Authentication initialization failed - no wallet address or session creation failed');
+        return false;
+      }
+    } catch (error) {
+      console.error('[FinalAuthAPI] Error initializing authentication:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Get current session information for debugging
+   */
+  static async getSessionInfo() {
+    return await SimpleJwtService.getSessionInfo();
+  }
+
+  /**
+   * Force refresh authentication
+   */
+  static async refreshAuth(): Promise<boolean> {
+    try {
+      console.log('[FinalAuthAPI] Force refreshing authentication...');
+      const token = await SimpleJwtService.refreshToken();
+      return !!token;
+    } catch (error) {
+      console.error('[FinalAuthAPI] Error refreshing authentication:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Debug method to test authentication system
+   */
+  static async debugAuth(): Promise<void> {
+    console.log('\n=== 🔍 FinalAuthAPI Debug Info ===');
+    
+    try {
+      // Check Redux state
+      const { store } = require('../state/store');
+      const state = store.getState();
+      console.log('Redux Auth State:', {
+        address: state.auth?.address?.substring(0, 8) + '...' || 'null',
+        provider: state.auth?.provider || 'null',
+        isLoggedIn: state.auth?.isLoggedIn || false,
+      });
+
+      // Check session info
+      const sessionInfo = await SimpleJwtService.getSessionInfo();
+      console.log('Session Info:', {
+        hasToken: sessionInfo.hasToken,
+        isValid: sessionInfo.isValid,
+        expiresAt: sessionInfo.expiresAt?.toISOString(),
+        deviceId: sessionInfo.deviceId?.substring(0, 20) + '...' || 'null',
+      });
+
+      // Try to get a token
+      console.log('Attempting to get token...');
+      const token = await SimpleJwtService.getToken();
+      console.log('Token result:', token ? token.substring(0, 50) + '...' : 'null');
+      
+    } catch (error) {
+      console.error('Debug error:', error);
+    }
+    
+    console.log('=== End Debug Info ===\n');
   }
 
   /**
