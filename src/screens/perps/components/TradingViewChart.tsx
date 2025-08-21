@@ -464,47 +464,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             .filter((position): position is PositionData => position !== null);
     }, [reduxPositions, walletAddress, convertReduxPositionToPositionData]);
 
-    // ✅ NEW: Conversion function that includes ALL positions for removal detection
-    const convertReduxPositionForRemovalDetection = useCallback((reduxPosition: Position, combinedTPSLData: any): PositionData | null => {
-        // ✅ CRITICAL: Don't filter out ANY positions for removal detection
-        // This ensures TP/SL executions and closing positions are tracked
-        
-        const convertedPosition: PositionData = {
-            id: `position-${reduxPosition.marketIndex}`,
-            entryPrice: reduxPosition.entryPrice,
-            currentPrice: reduxPosition.currentPrice,
-            side: reduxPosition.direction === 'LONG' ? 'long' as const : 'short' as const,
-            size: reduxPosition.baseAssetAmount,
-            pnl: reduxPosition.pnlValue,
-            unrealizedPnl: reduxPosition.pnlValue,
-            symbol: `${reduxPosition.market}-PERP`,
-            pnlPercentage: reduxPosition.pnlPercentage,
-            pnlColor: getProfitColor(reduxPosition.pnlValue),
-            stopLossPrice: (combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice) || null,
-            takeProfitPrice: (combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice) || null
-        };
-
-        return convertedPosition;
-    }, [getProfitColor]);
-
-    // ✅ NEW: All positions including closing ones for removal detection
-    const allPositionsForRemovalDetection = React.useMemo(() => {
-        if (!walletAddress) return [];
-        
-        return reduxPositions
-            // Don't filter out ANY positions for removal detection
-            .map(reduxPosition => {
-                const combinedTPSLData = selectCombinedTPSLForMarket(
-                    store.getState(), 
-                    walletAddress, 
-                    reduxPosition.marketIndex
-                );
-                
-                return convertReduxPositionForRemovalDetection(reduxPosition, combinedTPSLData);
-            })
-            .filter((position): position is PositionData => position !== null);
-    }, [reduxPositions, walletAddress, convertReduxPositionForRemovalDetection]);
-
     // ✅ NEW: Combine prop positions with Redux positions (Redux takes priority)
     const allPositions = React.useMemo(() => {
         return [...allUserPositions, ...positions];
@@ -1587,9 +1546,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const lastPositionSignatureRef = useRef('');
     const previousPositionsRef = useRef<PositionData[]>([]);
     
-    // ✅ CRITICAL FIX: Track raw Redux positions to detect TP/SL executions
-    const previousRawPositionsRef = useRef<any[]>([]);
-    
     React.useEffect(() => {
         const currentPositionCount = allUserPositions.length;
         const previousPositionCount = positionCountRef.current;
@@ -1601,16 +1557,12 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         ).join('|');
         const previousPositionSignature = lastPositionSignatureRef.current;
         
-        // ✅ CRITICAL FIX: Use comprehensive position detection including closing positions
-        const previousAllPositions = previousPositionsRef.current;
-        const currentAllPositionsForDetection = allPositionsForRemovalDetection;
-        
-        // Detect positions that were completely removed (including TP/SL executions)
-        const removedPositions = previousAllPositions.filter(prevPos => 
-            !currentAllPositionsForDetection.some(currentPos => currentPos.id === prevPos.id)
+        // ✅ NEW: Detect positions that were completely removed (including TP/SL execution)
+        const removedPositions = previousPositions.filter(prevPos => 
+            !allUserPositions.some(currentPos => currentPos.id === prevPos.id)
         );
         
-        // ✅ ENHANCED: Immediately remove chart lines for any removed positions (including TP/SL executions)
+        // ✅ NEW: Immediately remove chart lines for any removed positions
         if (removedPositions.length > 0 && isChartReady && webViewRef.current) {
             console.log('🧹 [POSITION REMOVAL] Detected removed positions (including TP/SL executions):', {
                 removedCount: removedPositions.length,
@@ -1629,23 +1581,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         payload: { positionId: removedPos.id },
                         reason: 'position_removal_detected',
                         timestamp: Date.now(),
-                        forceClear: true,
-                        immediate: true
+                        forceClear: true
                     }));
-                    
-                    // ✅ ADDITIONAL: Send a follow-up comprehensive clear for this specific position
-                    setTimeout(() => {
-                        if (webViewRef.current) {
-                            console.log(`🧹 [POSITION REMOVAL] Follow-up clear for ${removedPos.id}`);
-                            webViewRef.current.postMessage(JSON.stringify({
-                                type: 'NUCLEAR_CLEAR_POSITION',
-                                payload: { positionId: removedPos.id, marketIndex },
-                                reason: 'tpsl_execution_cleanup',
-                                timestamp: Date.now(),
-                                forceClear: true
-                            }));
-                        }
-                    }, 100);
                 }
             });
         }
@@ -1712,17 +1649,39 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
             if (isChartFullyReady() && webViewRef.current) {
                 if (currentPositionCount === 0) {
-                    // All positions closed - comprehensive chart clearing (including TP/SL executions)
+                    // All positions closed - comprehensive chart clearing
                     console.log('🧹 [CHART DATA CHANGE] All positions closed, performing comprehensive chart clearing');
                     
                     // ✅ ENHANCED: Send multiple clear commands to ensure complete removal
                     sendPositionsToChart([], 'all_positions_closed');
                     
-                    // ✅ IMMEDIATE: Send nuclear clear for any positions that might have been closed via TP/SL
-                    if (previousPositionCount > 0) {
-                        console.log('🚨 [CHART DATA CHANGE] Position count dropped from', previousPositionCount, 'to 0 - likely TP/SL execution');
-                        
-                        setTimeout(() => {\n                            if (webViewRef.current) {\n                                console.log('🚨 [TP/SL EXECUTION] Sending immediate nuclear clear for TP/SL execution');\n                                webViewRef.current.postMessage(JSON.stringify({\n                                    type: 'NUCLEAR_CLEAR_ALL',\n                                    payload: {},\n                                    reason: 'tpsl_execution_comprehensive_clear',\n                                    timestamp: Date.now(),\n                                    forceClear: true\n                                }));\n                            }\n                        }, 50);\n                    }\n                    \n                    // ✅ ADDITIONAL: Send specific clear command for any persistent lines\n                    setTimeout(() => {\n                        if (webViewRef.current) {\n                            console.log('🧹 [ADDITIONAL CLEAR] Sending secondary clear command for persistent lines');\n                            webViewRef.current.postMessage(JSON.stringify({\n                                type: 'CLEAR_ALL_LINES',\n                                payload: {},\n                                reason: 'secondary_clear_after_position_close',\n                                timestamp: Date.now(),\n                                forceClear: true\n                            }));\n                        }\n                    }, 150);\n                    \n                    // ✅ NUCLEAR: Final clear command in case lines still persist\n                    setTimeout(() => {\n                        if (webViewRef.current) {\n                            console.log('🚨 [NUCLEAR CLEAR] Sending final nuclear clear command for any remaining lines');\n                            webViewRef.current.postMessage(JSON.stringify({\n                                type: 'NUCLEAR_CLEAR_ALL',\n                                payload: {},\n                                reason: 'nuclear_clear_persistent_lines',\n                                timestamp: Date.now(),\n                                forceClear: true\n                            }));\n                        }\n                    }, 500);"
+                    // ✅ ADDITIONAL: Send specific clear command for any persistent lines
+                    setTimeout(() => {
+                        if (webViewRef.current) {
+                            console.log('🧹 [ADDITIONAL CLEAR] Sending secondary clear command for persistent lines');
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'CLEAR_ALL_LINES',
+                                payload: {},
+                                reason: 'secondary_clear_after_position_close',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    }, 100);
+                    
+                    // ✅ NUCLEAR: Final clear command in case lines still persist
+                    setTimeout(() => {
+                        if (webViewRef.current) {
+                            console.log('🚨 [NUCLEAR CLEAR] Sending nuclear clear command for any remaining lines');
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'NUCLEAR_CLEAR_ALL',
+                                payload: {},
+                                reason: 'nuclear_clear_persistent_lines',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    }, 500);
                 } else {
                     // Positions added or changed - update chart
                     console.log('📊 [CHART DATA CHANGE] Sending updated positions to chart');
@@ -1732,23 +1691,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 console.log('⏳ [CHART DATA CHANGE] Chart not ready, will retry when ready');
             }
         } else {
-            // Update references even if no changes to track removals
+            // Update reference even if no changes to track removals
             previousPositionsRef.current = [...allUserPositions];
         }
-        
-        // ✅ CRITICAL: Always update all position references for TP/SL detection
-        previousRawPositionsRef.current = [...reduxPositions];
-        
-        // ✅ NEW: Update comprehensive position tracking for removal detection
-        if (hasCountChanged || hasContentChanged || removedPositions.length > 0) {
-            // Use comprehensive position list for tracking (includes closing positions)
-            previousPositionsRef.current = [...currentAllPositionsForDetection];
-        } else {
-            // ✅ CRITICAL: Always update tracking even if no UI changes to catch TP/SL executions
-            previousPositionsRef.current = [...currentAllPositionsForDetection];
-        }
-        
-    }, [allUserPositions, allPositionsForRemovalDetection, reduxPositions, isChartFullyReady, sendPositionsToChart, isChartReady]);
+    }, [allUserPositions, isChartFullyReady, sendPositionsToChart, isChartReady]);
 
     // ✅ NEW: Effect to retry pending positions when chart becomes ready
     React.useEffect(() => {
@@ -1802,9 +1748,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         };
     }, []);
 
-    // ✅ ENHANCED: Handle position removal when positions change to closing state + comprehensive TP/SL cleanup
+    // ✅ ENHANCED: Handle position removal when positions change to closing state
     const previousPositionStatesRef = useRef<Map<number, boolean>>(new Map());
-    const previousReduxPositionCountRef = useRef(0);
 
     useEffect(() => {
         if (!isChartReady || !webViewRef.current) return;
@@ -1812,8 +1757,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         // Track which positions just changed to closing state
         const currentPositionStates = new Map<number, boolean>();
         const newlyClosingPositions: number[] = [];
-        const currentReduxPositionCount = reduxPositions.length;
-        const previousReduxPositionCount = previousReduxPositionCountRef.current;
 
         reduxPositions.forEach(pos => {
             const isClosing = (pos as any).isClosing || pos.isClosingOptimistically;
@@ -1826,42 +1769,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 newlyClosingPositions.push(pos.marketIndex);
             }
         });
-
-        // ✅ CRITICAL FIX: Detect when Redux position count drops to zero (TP/SL execution)
-        if (previousReduxPositionCount > 0 && currentReduxPositionCount === 0) {
-            console.log('😨 [TP/SL EXECUTION] All positions removed from Redux - triggering comprehensive chart clear');
-            
-            // Send comprehensive clear for all position lines
-            webViewRef.current.postMessage(JSON.stringify({
-                type: 'NUCLEAR_CLEAR_ALL',
-                payload: {},
-                reason: 'all_positions_removed_tpsl_execution',
-                timestamp: Date.now(),
-                forceClear: true
-            }));
-            
-            // Also send individual removal commands for any tracked positions
-            setTimeout(() => {
-                if (webViewRef.current) {
-                    console.log('🧹 [TP/SL EXECUTION] Sending individual removal commands as backup');
-                    
-                    // Send nuclear clear for all possible position IDs based on previous Redux state
-                    previousAllPositions.forEach(prevPos => {
-                        const positionId = prevPos.id;
-                        const marketIndex = parseInt(positionId.replace('position-', ''), 10);
-                        if (!isNaN(marketIndex)) {
-                            webViewRef.current!.postMessage(JSON.stringify({
-                                type: 'NUCLEAR_CLEAR_POSITION',
-                                payload: { positionId, marketIndex },
-                                reason: 'tpsl_execution_individual_cleanup',
-                                timestamp: Date.now(),
-                                forceClear: true
-                            }));
-                        }
-                    });
-                }
-            }, 50);
-        }
 
         // ✅ ENHANCED: Immediate removal for newly closing positions with comprehensive clearing
         if (newlyClosingPositions.length > 0) {
@@ -1904,9 +1811,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             }
         }
 
-        // Update the references for next comparison
+        // Update the reference for next comparison
         previousPositionStatesRef.current = currentPositionStates;
-        previousReduxPositionCountRef.current = currentReduxPositionCount;
 
     }, [reduxPositions, isChartReady]);
 
