@@ -238,7 +238,7 @@ export class AuthService {
         sub: walletAddress,
         aud: 'pluto-wallet-mobile',
         walletAddress,
-        provider: 'unknown', // Will be updated when we have session storage
+        provider: 'privy' as const, // Default provider, will be updated when we have session storage
         sessionId,
         permissions: this.getUserPermissions(walletAddress, 'unknown'),
         messageHash: '', // Empty for refreshed tokens
@@ -277,11 +277,11 @@ export class AuthService {
   /**
    * Validate nonce to prevent replay attacks
    */
-  static isValidNonce(nonce: string): boolean {
+  static isValidNonce(nonce: string | boolean): boolean {
     // In production, you should store used nonces in Redis or database
     // and check against them to prevent replay attacks
     // For now, we'll do basic validation
-    return nonce && nonce.length === 32 && /^[a-f0-9]+$/.test(nonce);
+    return typeof nonce === 'string' && nonce.length === 32 && /^[a-f0-9]+$/.test(nonce);
   }
 
   /**

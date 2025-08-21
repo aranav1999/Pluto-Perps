@@ -9,7 +9,7 @@ const router = express.Router();
  * POST /api/auth/authenticate
  * Authenticate user with wallet signature and get JWT tokens
  */
-router.post('/authenticate', authLimiter, async (req: Request, res: Response) => {
+router.post('/authenticate', authLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const { walletAddress, signature, message, nonce, provider } = req.body;
 
@@ -24,11 +24,12 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
         'Missing required fields'
       );
 
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Missing required fields: walletAddress, signature, message, nonce, provider',
         code: 'MISSING_REQUIRED_FIELDS'
       });
+      return;
     }
 
     // Validate provider
@@ -43,11 +44,12 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
         'Invalid provider'
       );
 
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Invalid provider. Must be one of: privy, mwa, turnkey',
         code: 'INVALID_PROVIDER'
       });
+      return;
     }
 
     // Validate nonce format
@@ -61,11 +63,12 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
         'Invalid nonce format'
       );
 
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Invalid nonce format',
         code: 'INVALID_NONCE'
       });
+      return;
     }
 
     // Generate expected message
@@ -82,11 +85,12 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
         'Message format mismatch'
       );
 
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Invalid message format',
         code: 'INVALID_MESSAGE'
       });
+      return;
     }
 
     // Verify wallet signature
@@ -102,11 +106,12 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
         'Invalid signature'
       );
 
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Invalid wallet signature',
         code: 'INVALID_SIGNATURE'
       });
+      return;
     }
 
     // Generate JWT tokens
@@ -156,27 +161,29 @@ router.post('/authenticate', authLimiter, async (req: Request, res: Response) =>
  * POST /api/auth/refresh
  * Refresh access token using refresh token
  */
-router.post('/refresh', authLimiter, async (req: Request, res: Response) => {
+router.post('/refresh', authLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const { refreshToken } = req.body;
 
     if (!refreshToken) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Refresh token is required',
         code: 'MISSING_REFRESH_TOKEN'
       });
+      return;
     }
 
     // Refresh the tokens
     const newTokens = await AuthService.refreshAccessToken(refreshToken);
 
     if (!newTokens) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Invalid or expired refresh token',
         code: 'INVALID_REFRESH_TOKEN'
       });
+      return;
     }
 
     console.log('[AuthRoutes] Token refresh successful');
@@ -202,26 +209,28 @@ router.post('/refresh', authLimiter, async (req: Request, res: Response) => {
  * Simple login - create JWT token based on wallet address only
  * No signing required - works for all users
  */
-router.post('/simple-login', async (req: Request, res: Response) => {
+router.post('/simple-login', async (req: Request, res: Response): Promise<void> => {
   try {
     const { walletAddress, provider } = req.body;
 
     // Basic validation
     if (!walletAddress || typeof walletAddress !== 'string') {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Wallet address is required',
         code: 'INVALID_WALLET_ADDRESS'
       });
+      return;
     }
 
     // Basic Solana address validation
     if (walletAddress.length < 32 || walletAddress.length > 44) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Invalid wallet address format',
         code: 'INVALID_WALLET_ADDRESS'
       });
+      return;
     }
 
     console.log(`[SimpleLogin] Creating token for wallet: ${walletAddress.substring(0, 8)}...`);
@@ -291,7 +300,7 @@ router.post('/simple-login', async (req: Request, res: Response) => {
  * Create secure session with additional validation
  * Harder to spoof than simple wallet address auth
  */
-router.post('/secure-session', async (req: Request, res: Response) => {
+router.post('/secure-session', async (req: Request, res: Response): Promise<void> => {
   try {
     const { 
       walletAddress, 
@@ -308,39 +317,43 @@ router.post('/secure-session', async (req: Request, res: Response) => {
 
     // Basic validation
     if (!walletAddress || !deviceId || !appInstance) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Missing required security parameters',
         code: 'MISSING_SECURITY_PARAMS'
       });
+      return;
     }
 
     // Validate wallet address format
     if (walletAddress.length < 32 || walletAddress.length > 44) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Invalid wallet address format',
         code: 'INVALID_WALLET_ADDRESS'
       });
+      return;
     }
 
     // Validate device ID matches header
     if (deviceId !== appInstance) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Device ID validation failed',
         code: 'DEVICE_VALIDATION_FAILED'
       });
+      return;
     }
 
     // Validate timestamp (request should be recent)
     const now = Date.now();
     if (!timestamp || Math.abs(now - timestamp) > 60000) { // 1 minute tolerance
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Request timestamp validation failed',
         code: 'TIMESTAMP_VALIDATION_FAILED'
       });
+      return;
     }
 
     // Validate session context header
@@ -351,11 +364,12 @@ router.post('/secure-session', async (req: Request, res: Response) => {
         throw new Error('Invalid source');
       }
     } catch {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Session context validation failed',
         code: 'CONTEXT_VALIDATION_FAILED'
       });
+      return;
     }
 
     console.log(`[SecureSession] Creating secure session for wallet: ${walletAddress.substring(0, 8)}...`);
@@ -434,16 +448,17 @@ router.post('/secure-session', async (req: Request, res: Response) => {
  * POST /api/auth/generate-nonce
  * Generate a nonce for wallet signing
  */
-router.post('/generate-nonce', async (req: Request, res: Response) => {
+router.post('/generate-nonce', async (req: Request, res: Response): Promise<void> => {
   try {
     const { walletAddress } = req.body;
 
     if (!walletAddress) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: 'Wallet address is required',
         code: 'MISSING_WALLET_ADDRESS'
       });
+      return;
     }
 
     const nonce = AuthService.generateNonce();
@@ -502,27 +517,29 @@ router.post('/logout', strictLimiter, async (req: Request, res: Response) => {
  * GET /api/auth/verify
  * Verify current token (for health checks)
  */
-router.get('/verify', async (req: Request, res: Response) => {
+router.get('/verify', async (req: Request, res: Response): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
     const token = AuthService.extractBearerToken(authHeader);
 
     if (!token) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'No token provided',
         code: 'NO_TOKEN'
       });
+      return;
     }
 
     const user = AuthService.verifyAccessToken(token);
 
     if (!user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Invalid token',
         code: 'INVALID_TOKEN'
       });
+      return;
     }
 
     res.status(200).json({

@@ -41,6 +41,7 @@ import Lightning from './lightening.svg';
 import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
 import manage from './manage.svg'
+import arrow_holdings from './arrow_holdings.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -98,6 +99,7 @@ import Trending from './trending.svg';
 import EstFees from './est_fees.svg';
 import MinOrder from './min_order.svg';
 import SendAI from './sendAI.svg';
+import new_send from './send_new.svg';
 
 export default {
   Google,
@@ -198,5 +200,7 @@ export default {
   EstFees,
   MinOrder,
   SendAI,
-  manage
+  manage,
+  new_send,
+  arrow_holdings
 };
