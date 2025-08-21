@@ -234,12 +234,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         // Create array from 1.0 to validMaxLeverage
         const values = [1.0];
 
-        // Add integer values from 1 to floor(validMaxLeverage)
+        // Add integer values from 2 to floor(validMaxLeverage)
         const maxLeverageInt = Math.floor(validMaxLeverage);
-        for (let i = 1; i <= maxLeverageInt; i++) {
-            if (i !== 1) { // Skip 1 since we already have 1.0
-                values.push(i);
-            }
+        for (let i = 2; i <= maxLeverageInt; i++) {
+            values.push(i);
         }
 
         // If maxLeverage is not an integer and greater than the last integer, add it
