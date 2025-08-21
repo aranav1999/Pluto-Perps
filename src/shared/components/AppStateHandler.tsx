@@ -9,6 +9,7 @@ import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrch
 import { useToast } from '@/shared/contexts/ToastContext';
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 import { updateManager } from '@/shared/services/updateManager';
+import { browserSessionManager } from '@/shared/services/browserSessionManager';
 
 /**
  * ✅ NEW: Helper function for performing TP/SL cleanup on app resume
@@ -172,11 +173,16 @@ const AppStateHandler: React.FC = () => {
       // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
 
-      // ✅ IMMEDIATE: Show privacy blur overlay when backgrounding for security
+      // ✅ CHECK: Don't show privacy overlay if funding/auth flow is active
       if (isLoggedIn && walletAddress) {
-        // Show overlay immediately - no delays or conditions
-        privacyBlurOverlayController.show();
-        console.log('[AppStateHandler] Privacy blur overlay shown immediately on background');
+        const hasFundingSession = browserSessionManager.hasActiveFundingOrAuthSession();
+        if (hasFundingSession) {
+          console.log('[AppStateHandler] Funding/auth session active, skipping privacy overlay');
+        } else {
+          // Show overlay immediately - no delays or conditions
+          privacyBlurOverlayController.show();
+          console.log('[AppStateHandler] Privacy blur overlay shown immediately on background');
+        }
       }
     }
 
