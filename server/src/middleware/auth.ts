@@ -48,7 +48,7 @@ export const optionalAuth = (req: Request, _res: Response, next: NextFunction) =
  * Required authentication middleware
  * Blocks request if no valid token is provided
  */
-export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+export const requireAuth = (req: Request, res: Response, next: NextFunction): void => {
   try {
     // Development bypass - ONLY for testing
     if (process.env.DEV_BYPASS_AUTH === 'true' && process.env.NODE_ENV !== 'production') {
@@ -68,27 +68,30 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
         nonce: ''
       };
       req.isAuthenticated = true;
-      return next();
+      next();
+      return;
     }
 
     const authHeader = req.headers.authorization;
     const token = AuthService.extractBearerToken(authHeader);
     
     if (!token) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Authentication required',
         code: 'AUTH_TOKEN_MISSING'
       });
+      return;
     }
     
     const user = AuthService.verifyAccessToken(token);
     if (!user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Invalid or expired authentication token',
         code: 'AUTH_TOKEN_INVALID'
       });
+      return;
     }
     
     req.user = user;
@@ -98,7 +101,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     next();
   } catch (error) {
     console.error('[RequireAuth] Error in auth middleware:', error);
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
       error: 'Authentication error',
       code: 'AUTH_ERROR'
@@ -110,21 +113,23 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
  * Permission-based authorization middleware
  */
 export const requirePermission = (permission: string) => {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Authentication required',
         code: 'AUTH_REQUIRED'
       });
+      return;
     }
     
     if (!req.user.permissions || !req.user.permissions.includes(permission)) {
-      return res.status(403).json({
+      res.status(403).json({
         success: false,
         error: `Permission required: ${permission}`,
         code: 'PERMISSION_DENIED'
       });
+      return;
     }
     
     next();
@@ -136,32 +141,35 @@ export const requirePermission = (permission: string) => {
  * Ensures the authenticated user matches the userId parameter
  */
 export const requireUserOwnership = (userIdParam: string = 'userId') => {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Authentication required',
         code: 'AUTH_REQUIRED'
       });
+      return;
     }
     
     // Get userId from params, body, or query
     const userId = req.params[userIdParam] || req.body[userIdParam] || req.query[userIdParam];
     
     if (!userId) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         error: `Missing required parameter: ${userIdParam}`,
         code: 'MISSING_USER_ID'
       });
+      return;
     }
     
     if (req.user.walletAddress !== userId) {
-      return res.status(403).json({
+      res.status(403).json({
         success: false,
         error: 'Access denied: You can only access your own data',
         code: 'USER_OWNERSHIP_VIOLATION'
       });
+      return;
     }
     
     next();
@@ -173,42 +181,46 @@ export const requireUserOwnership = (userIdParam: string = 'userId') => {
  * Requires recent authentication and specific permissions
  */
 export const requireEnhancedSecurity = (maxAgeMinutes: number = 5, requiredPermissions: string[] = []) => {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Authentication required',
         code: 'AUTH_REQUIRED'
       });
+      return;
     }
     
     // Check token age
     const tokenAge = Date.now() / 1000 - req.user.iat;
     if (tokenAge > maxAgeMinutes * 60) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Recent authentication required for this operation',
         code: 'AUTH_TOO_OLD'
       });
+      return;
     }
     
     // Check signature presence (ensures wallet signing)
     if (!req.user.signature || !req.user.messageHash) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         error: 'Wallet signature required for this operation',
         code: 'SIGNATURE_REQUIRED'
       });
+      return;
     }
     
     // Check required permissions
     for (const permission of requiredPermissions) {
       if (!req.user.permissions || !req.user.permissions.includes(permission)) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
           error: `Enhanced permission required: ${permission}`,
           code: 'ENHANCED_PERMISSION_DENIED'
         });
+        return;
       }
     }
     

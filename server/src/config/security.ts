@@ -61,7 +61,7 @@ export const securityConfig = {
       preload: true,
     },
     noSniff: true,
-    frameguard: { action: 'deny' },
+    frameguard: { action: 'deny' as const },
     xssFilter: true,
   },
   

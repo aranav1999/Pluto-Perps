@@ -178,16 +178,16 @@ const auditLogger = new AuditLogger();
 export const auditLog = (action?: string) => {
   return (req: Request, res: Response, next: NextFunction) => {
     // Store original end function
-    const originalEnd = res.end;
+    const originalEnd = res.end.bind(res);
 
     // Override end function to log after response
-    res.end = function(...args: any[]) {
+    res.end = ((cb?: (() => void)) => {
       // Log the API access
       auditLogger.logApiAccess(req, res, action || `${req.method}_${req.originalUrl}`);
       
       // Call original end function
-      originalEnd.apply(res, args);
-    };
+      return originalEnd(cb);
+    }) as any;
 
     next();
   };
