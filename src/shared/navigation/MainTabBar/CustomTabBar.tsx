@@ -145,31 +145,35 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Set search expanded to false immediately so icons render
     setIsSearchExpanded(false);
 
-    // Immediately start bubble animation for focused tab (don't wait for dock animation)
+    // Immediately start smooth bubble animation for focused tab (don't wait for dock animation)
     const focusedRoute = state.routes[state.index];
     const layout = tabLayouts[focusedRoute?.name];
     const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute?.name);
 
     if (layout && isMainTab && focusedRoute) {
       Animated.parallel([
-        Animated.timing(bubbleX, {
+        // Use spring animation for smooth slide with bounce
+        Animated.spring(bubbleX, {
           toValue: layout.x,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleWidth, {
+        Animated.spring(bubbleWidth, {
           toValue: layout.width,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
         Animated.timing(bubbleOpacity, {
           toValue: 1,
-          duration: 150,
+          duration: 200,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleScale, {
+        Animated.spring(bubbleScale, {
           toValue: 1,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
       ]).start();
@@ -214,7 +218,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
     }
   }, [userActivatedTab]);
 
-  // Optimized bubble animation effect with fade out/in
+  // Smooth slide bubble animation with bounce effect
   useEffect(() => {
     // Don't animate bubble during collapse transition or auto-transitions
     if (isCollapsing) {
@@ -237,49 +241,45 @@ const CustomTabBar = ({ state, navigation }: any) => {
     const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute.name);
 
     if (layout && isMainTab && !isCollapsing) {
-      // First fade out the bubble
+      // Smooth slide animation with bounce effect to new position
       Animated.parallel([
+        // Animate position and width with spring bounce
+        Animated.spring(bubbleX, {
+          toValue: layout.x,
+          tension: 300,
+          friction: 25,
+          useNativeDriver: false,
+        }),
+        Animated.spring(bubbleWidth, {
+          toValue: layout.width,
+          tension: 300,
+          friction: 25,
+          useNativeDriver: false,
+        }),
+        // Ensure bubble is visible and at full scale
         Animated.timing(bubbleOpacity, {
-          toValue: 0,
-          duration: 100,
+          toValue: 1,
+          duration: 200,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleScale, {
-          toValue: 0.8,
-          duration: 100,
+        Animated.spring(bubbleScale, {
+          toValue: 1,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
-      ]).start(() => {
-        // Immediately move bubble to new position (no animation)
-        bubbleX.setValue(layout.x);
-        bubbleWidth.setValue(layout.width);
-
-        // Then fade in at new position
-        Animated.parallel([
-          Animated.timing(bubbleOpacity, {
-            toValue: 1,
-            duration: 120,
-            useNativeDriver: false,
-          }),
-          Animated.timing(bubbleScale, {
-            toValue: 1,
-            duration: 120,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: false,
-          }),
-        ]).start();
-      });
+      ]).start();
     } else if (!isMainTab || !layout) {
       // Hide bubble if it's search tab or layout is not ready
       Animated.parallel([
         Animated.timing(bubbleOpacity, {
           toValue: 0,
-          duration: 100,
+          duration: 150,
           useNativeDriver: false,
         }),
         Animated.timing(bubbleScale, {
           toValue: 0.8,
-          duration: 100,
+          duration: 150,
           useNativeDriver: false,
         }),
       ]).start();
