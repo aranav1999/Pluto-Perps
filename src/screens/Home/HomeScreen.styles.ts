@@ -796,7 +796,6 @@ export const styles = StyleSheet.create({
     zIndex: 1,
   },
   activeTab: {
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderRadius: 18,
     position: 'absolute',
     top: 3,
@@ -804,12 +803,8 @@ export const styles = StyleSheet.create({
     bottom: 3,
     height: '100%',
     maxWidth: '50%',
-    shadowColor: 'rgba(255, 255, 255, 0.3)',
-    shadowOffset: {width: 0, height: 1},
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 2,
-    zIndex: 0,
+    zIndex: -1, // Move behind the text
+    overflow: 'hidden',
   },
   tabText: {
     color: 'rgba(255, 255, 255, 0.7)',
@@ -1499,5 +1494,23 @@ export const styles = StyleSheet.create({
     fontSize: 8,
     fontWeight: '400',
     opacity: 0.7,
+  },
+  
+  // Tab Button Styles (full gradient)
+  tabButtonBlurView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
+  },
+  tabButtonFullShineGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
   },
 }); 
