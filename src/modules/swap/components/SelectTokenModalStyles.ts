@@ -12,7 +12,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    borderColor: COLORS.borders,
     height: 52,
     shadowColor: '#000',
     shadowOffset: {
@@ -64,7 +64,7 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.darkerBackground + '60',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.borderDarkColor + '80',
+    borderColor: COLORS.borders,
   },
   tokenItemPressed: {
     backgroundColor: COLORS.brandPrimary + '20',
@@ -97,7 +97,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: COLORS.borderDarkColor,
+    borderColor: COLORS.borders,
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
@@ -236,7 +236,7 @@ export const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.borderDarkColor,
+    borderColor: COLORS.borders,
     width: '80%',
     maxWidth: 300,
     shadowColor: '#000',

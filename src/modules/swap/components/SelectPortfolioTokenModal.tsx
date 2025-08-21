@@ -176,7 +176,7 @@ const TokenItem = memo(({
               isDisabled && { color: COLORS.errorRed + '60' }
             ]} numberOfLines={1} ellipsizeMode="tail">
               ${tokenPrice}{'   '}
-              {priceChange && (
+              {/* {priceChange && (
                 <Text style={[
                   styles.tokenChange,
                   {
@@ -187,7 +187,7 @@ const TokenItem = memo(({
                 ]}>
                   {priceChange.text}
                 </Text>
-              )}
+              )} */}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {/* {tokenBalance && (

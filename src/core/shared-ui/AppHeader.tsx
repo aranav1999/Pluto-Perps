@@ -7,7 +7,9 @@ import {
   Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
+import { styles as homeStyles } from '@/screens/Home/HomeScreen.styles';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { useWalletCustomizationRedux } from '@/shared/hooks';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
@@ -250,36 +252,22 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
     if (showWalletCircle && walletAddress && isReady) {
       return (
-        <TouchableOpacity onPress={handleWalletCirclePress} style={styles.walletCircle} activeOpacity={0.7}>
-          {/* Inner subtle dark layer */}
-          <View style={styles.walletCircleInner} />
-
-          {/* Bottom gradient: transparent to rgba(148,148,148,0.4) */}
-          <LinearGradient
-            colors={["rgba(102,102,102,0)", "rgba(148,148,148,0.4)"]}
-            start={{ x: 0.5, y: 0.0 }}
-            end={{ x: 0.5, y: 1.0 }}
-            style={styles.walletBgGradientBottom}
-          />
-
-          {/* Top feather gradient: rgba(102,102,102,0.2) to transparent */}
-          <LinearGradient
-            colors={["rgba(102,102,102,0.2)", "rgba(102,102,102,0)"]}
-            locations={[0, 0.3269]}
-            start={{ x: 0.5, y: 0.0 }}
-            end={{ x: 0.5, y: 1.0 }}
-            style={styles.walletBgGradientTop}
-          />
-
-          {/* Diagonal shine border */}
-          <LinearGradient
-            colors={["rgba(255,255,255,0.35)", "rgba(255,255,255,0)"]}
-            start={{ x: 0.0, y: 0.0 }}
-            end={{ x: 0.9, y: 0.6 }}
-            style={styles.walletShineDiagonal}
-          />
-
-          <Text style={styles.walletEmoji}>{getWalletDisplay()}</Text>
+        <TouchableOpacity style={styles.walletButton} onPress={handleWalletCirclePress} activeOpacity={0.7}>
+          <View style={styles.walletIcon}>
+            <View style={styles.walletBorder} />
+            <View style={styles.walletSharpShine} />
+            <BlurView intensity={10} style={styles.walletBlurView} />
+            <View style={styles.walletShineContainer}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                locations={[0, 0.3, 0.6, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0.7, y: 0.7 }}
+                style={styles.walletShineGradient}
+              />
+            </View>
+            <Text style={styles.walletEmoji}>{getWalletDisplay()}</Text>
+          </View>
         </TouchableOpacity>
       );
     }
@@ -315,8 +303,22 @@ const AppHeader: React.FC<AppHeaderProps> = ({
             </TouchableOpacity>
           )} */}
           {showQrScanner && (
-            <TouchableOpacity onPress={handleQrScannerPress} style={styles.iconButtonBackground}>
-              <Icons.QRScannerIcon width={26} height={26} color={COLORS.white} />
+            <TouchableOpacity onPress={handleQrScannerPress} style={styles.qrScannerButton} activeOpacity={0.7}>
+              <View style={styles.qrScannerIcon}>
+                <View style={styles.qrScannerBorder} />
+                <View style={styles.qrScannerSharpShine} />
+                <BlurView intensity={10} style={styles.qrScannerBlurView} />
+                <View style={styles.qrScannerShineContainer}>
+                  <LinearGradient
+                    colors={['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0.05)', 'transparent']}
+                    locations={[0, 0.3, 0.6, 1]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0.7, y: 0.7 }}
+                    style={styles.qrScannerShineGradient}
+                  />
+                </View>
+                <Icons.QRScannerIcon width={26} height={26} color={COLORS.white} />
+              </View>
             </TouchableOpacity>
           )}
         </View>
@@ -380,7 +382,7 @@ const styles = StyleSheet.create({
     elevation: getElevationFromZIndex(Z_INDEX_LAYERS.HEADER_CONTENT),
   },
   leftContainer: {
-    width: 40,
+    width: 50,
     justifyContent: 'center',
     alignItems: 'flex-start',
   },
@@ -400,7 +402,7 @@ const styles = StyleSheet.create({
     minWidth: 60, // Minimum space for title when custom components are present
   },
   rightContainerWrapper: {
-    width: 40,
+    width: 50,
     justifyContent: 'center',
     alignItems: 'flex-end',
   },
@@ -423,39 +425,136 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 20,
   },
-  walletCircle: {
+  walletButton: {
+    width: 50,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  walletIcon: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(20,20,20,1)',
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
     overflow: 'hidden',
   },
-  walletCircleInner: {
+  walletBorder: {
+    position: 'absolute',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.5)',
+    borderBottomColor: 'transparent',
+    borderRightColor: 'transparent',
+    transform: [{rotate: '45deg'}],
+  },
+  walletSharpShine: {
+    position: 'absolute',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    borderBottomColor: 'transparent',
+    borderRightColor: 'transparent',
+    transform: [{rotate: '45deg'}],
+    shadowColor: '#FFFFFF',
+    shadowOffset: {width: 0, height: 0},
+    shadowOpacity: 0.8,
+    shadowRadius: 4,
+    elevation: 5,
+  },
+  walletBlurView: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
     borderRadius: 20,
-    backgroundColor: 'rgba(29,29,29,0.2)',
+  },
+  walletShineContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     overflow: 'hidden',
   },
-  walletBgGradientBottom: {
-    ...StyleSheet.absoluteFillObject,
+  walletShineGradient: {
+    width: '100%',
+    height: '100%',
     borderRadius: 20,
-    pointerEvents: 'none',
   },
-  walletBgGradientTop: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 20,
-    pointerEvents: 'none',
+  // QR Scanner styles - exact copy of wallet button styles
+  qrScannerButton: {
+    width: 50,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
   },
-  walletShineDiagonal: {
-    ...StyleSheet.absoluteFillObject,
+  qrScannerIcon: {
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    pointerEvents: 'none',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  qrScannerBorder: {
+    position: 'absolute',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.5)',
+    borderBottomColor: 'transparent',
+    borderRightColor: 'transparent',
+    transform: [{rotate: '45deg'}],
+  },
+  qrScannerSharpShine: {
+    position: 'absolute',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    borderBottomColor: 'transparent',
+    borderRightColor: 'transparent',
+    transform: [{rotate: '45deg'}],
+    shadowColor: '#FFFFFF',
+    shadowOffset: {width: 0, height: 0},
+    shadowOpacity: 0.8,
+    shadowRadius: 4,
+    elevation: 5,
+  },
+  qrScannerBlurView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 20,
+  },
+  qrScannerShineContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  qrScannerShineGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 20,
   },
   iconButtonBackground: {
     width: 40,

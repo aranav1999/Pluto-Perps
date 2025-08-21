@@ -260,7 +260,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     style={styles.transferButton}
                                     onPress={onTransferToPerps}
                                 >
-                                    <Icons.arrowRIght width={12} height={12} color={COLORS.neonGreen} />
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.neonGreen} style={{ transform: [{ rotate: '180deg' }] }} />
                                     <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                                 </TouchableOpacity>
                             ) : solBalance < 0.035 ? (
@@ -317,9 +317,9 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                 (!driftServiceReady || availableCollateral <= 0) ? (
                                     // Disabled state - no container
                                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                        <Icons.arrowRIght
-                                            width={12}
-                                            height={12}
+                                        <Icons.arrow_holdings
+                                            width={16}
+                                            height={16}
                                             color={COLORS.greyMid}
                                             style={styles.rotatedArrow}
                                         />
@@ -336,11 +336,11 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                         style={styles.transferButton}
                                         onPress={onTransferToSpot}
                                     >
-                                        <Icons.arrowRIght
-                                            width={12}
-                                            height={12}
+                                        <Icons.arrow_holdings
+                                            width={16}
+                                            height={16}
                                             color={COLORS.neonGreen}
-                                            style={styles.rotatedArrow}
+                                            // style={styles.rotatedArrow}
                                         />
                                         <Text style={[
                                             styles.transferButtonText,
@@ -364,99 +364,99 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 BalanceSection.displayName = 'BalanceSection';
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: 8,
-    marginBottom: 8,
-    paddingHorizontal: 0,
-  },
-  balanceCard: {
-    backgroundColor: 'rgba(0, 19, 29, 1)',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
-    shadowColor: 'rgba(0, 0, 0, 0.4)',
-    shadowOffset: {width: 0, height: 8},
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  // NEW: Cross-fade content container with proper height
-  contentContainer: {
-    position: 'relative',
-  },
-  animatedContent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  balanceContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  balanceInfo: {
-    flex: 1,
-  },
-  balanceLabel: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.regular,
-    marginBottom: 2,
-    letterSpacing: 0.1,
-  },
-  balanceAmount: {
-    color: COLORS.white,
-    fontSize: 22,
-    fontWeight: '600',
-    lineHeight: 26,
-  },
-  transferButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    paddingHorizontal: 0,
-    paddingVertical: 4,
-  },
-  transferButtonText: {
-    color: COLORS.neonGreen,
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    marginLeft: 5,
-  },
-  rotatedArrow: {
-    transform: [{rotate: '180deg'}],
-  },
-  blurView: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 16,
-  },
-  // NEW: Smart button styles
-  disabledButton: {
-    opacity: 0.6,
-    backgroundColor: COLORS.greyDark,
-  },
-  warningButton: {
-    backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
-    borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  warningText: {
-    color: '#FF6B6B', // Softer red text
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  loadingButton: {
-    opacity: 0.8,
-  },
+    container: {
+        marginTop: 8,
+        marginBottom: 8,
+        paddingHorizontal: 0,
+    },
+    balanceCard: {
+        backgroundColor: 'rgba(0, 19, 29, 1)',
+        borderRadius: 16,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+        shadowColor: 'rgba(0, 0, 0, 0.4)',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.2,
+        shadowRadius: 24,
+        elevation: 12,
+    },
+    // NEW: Cross-fade content container with proper height
+    contentContainer: {
+        position: 'relative',
+    },
+    animatedContent: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+    },
+    balanceContent: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    balanceInfo: {
+        flex: 1,
+    },
+    balanceLabel: {
+        color: 'rgba(255, 255, 255, 0.6)',
+        fontSize: TYPOGRAPHY.size.xs,
+        fontWeight: TYPOGRAPHY.weights.regular,
+        marginBottom: 2,
+        letterSpacing: 0.1,
+    },
+    balanceAmount: {
+        color: COLORS.white,
+        fontSize: 22,
+        fontWeight: '600',
+        lineHeight: 26,
+    },
+    transferButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'transparent',
+        paddingHorizontal: 0,
+        paddingVertical: 4,
+    },
+    transferButtonText: {
+        color: COLORS.neonGreen,
+        fontSize: TYPOGRAPHY.size.sm,
+        fontWeight: TYPOGRAPHY.weights.semiBold,
+        marginLeft: 5,
+    },
+    rotatedArrow: {
+        transform: [{ rotate: '180deg' }],
+    },
+    blurView: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 16,
+    },
+    // NEW: Smart button styles
+    disabledButton: {
+        opacity: 0.6,
+        backgroundColor: COLORS.greyDark,
+    },
+    warningButton: {
+        backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
+        borderWidth: 1,
+        borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+    },
+    warningText: {
+        color: '#FF6B6B', // Softer red text
+        fontWeight: TYPOGRAPHY.weights.medium,
+    },
+    loadingButton: {
+        opacity: 0.8,
+    },
 }); 
