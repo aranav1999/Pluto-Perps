@@ -790,6 +790,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                 completedText="Processing Withdrawal..."
                 resultMsg={withdrawStateDescription || ''}
                 errorMsg={''}
+                rollingStatuses={['Processing', 'Withdraw in Progress', 'Finalising']}
               />
             </View>
           </View>

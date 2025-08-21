@@ -571,6 +571,12 @@ export const fetchTPSLOrders = createAsyncThunk(
         return rejectWithValue('Drift service not available');
       }
 
+      // Check if user has drift account before fetching orders
+      const hasAccount = await driftService.hasUserAccount();
+      if (!hasAccount) {
+        return rejectWithValue('No drift account found');
+      }
+
       // Fetch fresh orders from API
       const ordersResponse = await driftService.getUserOrdersFromApi('perp');
       

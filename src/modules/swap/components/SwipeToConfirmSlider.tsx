@@ -281,7 +281,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
             };
 
             // Start the interval
-            rollingIntervalRef.current = setInterval(performRollingAnimation, 1000);
+            rollingIntervalRef.current = setInterval(performRollingAnimation, 2000);
             console.log('[SwipeToConfirmSlider] Interval started:', rollingIntervalRef.current);
         }
 

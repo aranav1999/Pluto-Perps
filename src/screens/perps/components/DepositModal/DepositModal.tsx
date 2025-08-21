@@ -923,6 +923,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 completedText="Processing Deposit..."
                 resultMsg={depositStateDescription || ''}
                 errorMsg={''}
+                rollingStatuses={['Processing', 'Deposit in Progress', 'Finalising']}
               />
             </View>
           </View>

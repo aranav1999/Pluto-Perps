@@ -1963,6 +1963,12 @@ export class DriftService {
     symbol?: string,
   ): Promise<any> {
     try {
+      // Check if user account exists before attempting to fetch orders
+      const userExists = await this.hasUserAccount();
+      if (!userExists) {
+        throw new Error('No drift account found. Cannot fetch user orders.');
+      }
+
       const accountId = this.getUser().userAccountPublicKey;
       let url = `${DATA_API_URL}/user/${accountId}/orders/${marketFilter}`;
       if (symbol) {
@@ -1986,6 +1992,12 @@ export class DriftService {
    */
   public async getUserPositionsFromApi(): Promise<any> {
     try {
+      // Check if user account exists before attempting to fetch positions
+      const userExists = await this.hasUserAccount();
+      if (!userExists) {
+        throw new Error('No drift account found. Cannot fetch user positions.');
+      }
+
       const accountId = this.getUser().userAccountPublicKey;
       const url = `${DATA_API_URL}/user/${accountId}/positions`;
       console.log(`🌐 Positions API URL: ${url}`);

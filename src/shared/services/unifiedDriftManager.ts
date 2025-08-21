@@ -13,6 +13,7 @@ import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handle
 import { simplePositionPoller } from '@/shared/services/simplePositionPoller';
 import { ordersPollingService } from '@/shared/services/ordersPollingService';
 import { driftServiceAutoRecovery } from '@/shared/services/driftServiceAutoRecovery';
+import { FinalAuthApiService } from '@/shared/services/finalAuthApiService';
 // ✅ SIMPLIFIED: No complex polling states needed
 import { batchDriftActions } from '@/shared/state/middleware/driftOptimizationMiddleware';
 import { batch } from 'react-redux';
@@ -1301,26 +1302,13 @@ class UnifiedDriftManager {
     try {
       console.log('📤 Syncing account deletion with backend using wallet address...');
       
-      const response = await fetch(`${SERVER_URL}/api/drift/account-status`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          walletAddress: data.walletAddress,  // User's main wallet address
-          accountExists: false,
-          action: 'account_deleted'
-        })
+      const response = await FinalAuthApiService.post('/api/drift/account-status', {
+        walletAddress: data.walletAddress,  // User's main wallet address
+        accountExists: false,
+        action: 'account_deleted'
       });
       
-      if (response.ok) {
-        const result = await response.json();
-        console.log('✅ Successfully synced account deletion with backend:', result.message);
-      } else {
-        console.error('❌ Backend sync failed with status:', response.status);
-        const errorText = await response.text();
-        console.error('❌ Backend error details:', errorText);
-      }
+      console.log('✅ Successfully synced account deletion with backend:', response.data?.message);
     } catch (error) {
       console.error('❌ Failed to sync account deletion with backend:', error);
     }
@@ -1486,17 +1474,13 @@ class UnifiedDriftManager {
         return; // Skip backend sync if we can't get the drift account address
       }
       
-      fetch(`${SERVER_URL}/api/drift/account-status`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          walletAddress: data.walletAddress,        // User's main wallet address
-          driftAccountAddress: driftAccountAddress, // Drift protocol account address
-          accountExists: true,
-          action: 'account_created'
-        })
+      FinalAuthApiService.post('/api/drift/account-status', {
+        walletAddress: data.walletAddress,        // User's main wallet address
+        driftAccountAddress: driftAccountAddress, // Drift protocol account address
+        accountExists: true,
+        action: 'account_created'
+      }).then(response => {
+        console.log('✅ Successfully synced account creation with backend:', response.data?.message);
       }).catch(error => {
         console.warn('⚠️ Failed to sync account creation with backend:', error);
       });
@@ -1546,14 +1530,9 @@ class UnifiedDriftManager {
       });
 
       // Step 1: Check if account exists in backend
-      const response = await fetch(`${SERVER_URL}/api/drift/account/${this.walletAddress}`);
+      const response = await FinalAuthApiService.get(`/api/drift/account/${this.walletAddress}`);
       
-      if (!response.ok) {
-        console.warn('⚠️ Could not check backend account status:', response.status);
-        return;
-      }
-
-      const backendData = await response.json();
+      const backendData = response.data;
       const hasBackendAccount = backendData.hasAnyAccount || false;
 
       console.log('📊 Account status comparison:', {
@@ -1570,24 +1549,14 @@ class UnifiedDriftManager {
         try {
           const driftAccountAddress = this.driftService.getDriftAccountAddress();
           
-          const syncResponse = await fetch(`${SERVER_URL}/api/drift/account-status`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              walletAddress: this.walletAddress,
-              driftAccountAddress: driftAccountAddress,
-              accountExists: true,
-              action: 'account_sync_initialization'
-            })
+          const syncResponse = await FinalAuthApiService.post('/api/drift/account-status', {
+            walletAddress: this.walletAddress,
+            driftAccountAddress: driftAccountAddress,
+            accountExists: true,
+            action: 'account_sync_initialization'
           });
 
-          if (syncResponse.ok) {
-            console.log('✅ Successfully synced existing account to backend');
-          } else {
-            console.warn('⚠️ Failed to sync existing account to backend:', syncResponse.status);
-          }
+          console.log('✅ Successfully synced existing account to backend:', syncResponse.data?.message);
         } catch (syncError) {
           console.warn('⚠️ Error syncing existing account to backend:', syncError);
         }
@@ -1979,7 +1948,19 @@ class UnifiedDriftManager {
       
       console.log(`📊 Found ${activeMarkets.size} active markets:`, Array.from(activeMarkets));
       
-      // Step 2: Get all TP/SL orders with timeout
+      // Step 2: Check if user has account before fetching orders
+      const hasAccount = await driftService.hasUserAccount();
+      if (!hasAccount) {
+        console.log('⏭️ Skipping TP/SL cleanup - no drift account exists');
+        return { 
+          success: true, 
+          cancelledCount: 0, 
+          affectedMarkets: [], 
+          duration: Date.now() - startTime 
+        };
+      }
+
+      // Step 3: Get all TP/SL orders with timeout
       let allOrders: any[] = [];
       try {
         const ordersResponse = await Promise.race([
@@ -2348,6 +2329,13 @@ if (process.env.NODE_ENV === 'development') {
           const driftService = await unifiedDriftManager.waitForDriftService();
           if (!driftService) {
             console.error('🔧 DEBUG: Drift service not available');
+            return null;
+          }
+          
+          // Check if user has account before fetching orders
+          const hasAccount = await driftService.hasUserAccount();
+          if (!hasAccount) {
+            console.log('🔧 DEBUG: No drift account exists, skipping orders check');
             return null;
           }
           

@@ -1252,8 +1252,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         style={[styles.tabContainer, { position: 'relative' }]}
         onLayout={handleLayout}>
         <Animated.View style={[styles.activeTab, animatedStyle]}>
-          {/* Tab Button Blur View */}
-          <BlurView intensity={10} style={styles.tabButtonBlurView} />
           {/* Left to Right Gradient Shine */}
           <LinearGradient
             colors={[
