@@ -100,7 +100,7 @@ const SettingsScreen: React.FC = () => {
                     </View>
                 )}
 
-                <View style={styles.row}>
+                {/* <View style={styles.row}>
                     <View style={styles.rowLeft}>
                         <Icons.TranslateIcon width={18} height={18} color={COLORS.white} />
                         <Text style={styles.rowText}>Switch to Chinese</Text>
@@ -113,7 +113,7 @@ const SettingsScreen: React.FC = () => {
                         ios_backgroundColor={'rgba(255,255,255,0.12)'}
                         style={styles.switch}
                     />
-                </View>
+                </View> */}
 
                 <TouchableOpacity style={styles.row} onPress={handlePrivacyPolicy} activeOpacity={0.7}>
                     <View style={styles.rowLeft}>

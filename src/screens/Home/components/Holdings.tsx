@@ -115,7 +115,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useAppNavigation();
-  
+
   // ✅ OPTIMIZED: Use optimized state hook instead of multiple selectors
   const perpsState = useOptimizedPerpsState({
     activeTab,
@@ -123,7 +123,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     perpBalance,
     balanceSectionLoading
   });
-  
+
   // ✅ COORDINATED: Use unified coordinator instead of scattered useEffect hooks
   const perpsCoordinator = usePerpsCoordinator({
     walletAddress: perpsState.walletAddress,
@@ -730,11 +730,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             onPress={onManageTokens}
           >
             <View style={styles.manageTokensIcon}>
-              <View style={styles.listIcon}>
-                <View style={styles.listLine} />
-                <View style={styles.listLine} />
-                <View style={styles.listLine} />
-              </View>
+              <Icons.manage width={16} height={16} />
             </View>
             <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
           </TouchableOpacity>
@@ -1057,7 +1053,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ REMOVED: Loading states no longer needed for positions
 
   // ✅ STABLE: Position list rendering with minimal dependencies
-  const positionCards = useMemo(() => 
+  const positionCards = useMemo(() =>
     positions?.map((position: any, index: number) => (
       <PerpPositionCard
         key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
@@ -1080,7 +1076,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         isAutoRefreshing={isDriftInitializing}
         chartRef={chartRef}
       />
-    )) || [], 
+    )) || [],
     [positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, chartRef]
   );
 
@@ -1160,10 +1156,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     scaleOnPress: true
                   }}
                   customStates={[
-                    { id: 'checking', text: 'Checking Requirements...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'preparing', text: 'Preparing Account...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'creating', text: 'Creating Account...', duration: 1800, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'finalizing', text: 'Finalizing Setup...', duration: 1200, hapticFeedback: false, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }}
+                    { id: 'checking', text: 'Checking Requirements...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'preparing', text: 'Preparing Account...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'creating', text: 'Creating Account...', duration: 1800, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'finalizing', text: 'Finalizing Setup...', duration: 1200, hapticFeedback: false, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } }
                   ]}
                   hapticFeedback={true}
                 />

@@ -30,7 +30,7 @@ const SendshotLaunchDrawer: React.FC<Props> = ({ visible, onClose }) => {
             <View style={{ alignItems: 'center', marginTop: 8, paddingVertical: 8, backgroundColor: 'transparent' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Text style={styles.poweredBy}>powered by </Text>
-                    <Icons.SendshotGlobeBlue width={18} height={17} />
+                    <Icons.SendAI width={18} height={17} />
                     <Text style={styles.poweredByBrand}>SendShot</Text>
                 </View>
             </View>
@@ -41,7 +41,7 @@ const SendshotLaunchDrawer: React.FC<Props> = ({ visible, onClose }) => {
 const styles = StyleSheet.create({
     poweredBy: { color: COLORS.textHint, fontSize: 12 },
     poweredByBrand: {
-        color: COLORS.brandPrimary,
+        color: COLORS.white,
         fontWeight: '600',
     },
 });

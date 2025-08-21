@@ -40,6 +40,7 @@ import CheckCircle from './check.svg';
 import Lightning from './lightening.svg';
 import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
+import manage from './manage.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -96,6 +97,7 @@ import StarFilled from './star-filled.svg';
 import Trending from './trending.svg';
 import EstFees from './est_fees.svg';
 import MinOrder from './min_order.svg';
+import SendAI from './sendAI.svg';
 
 export default {
   Google,
@@ -195,4 +197,6 @@ export default {
   Trending,
   EstFees,
   MinOrder,
+  SendAI,
+  manage
 };
