@@ -59,7 +59,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   const walletAddress = useAppSelector((state) => state.auth.address);
   const portfolioState = useAppSelector((state) => state.portfolio);
   const { totalPortfolioValue, birdeyeData } = portfolioState;
-  const { tokens } = useLaunchedTokens();
+  const { tokens, fetchUserTokens } = useLaunchedTokens();
 
   // Use Birdeye total if available, otherwise fall back to computed value
   const displayTotalValue = birdeyeData.totalValueInUSD > 0 ? birdeyeData.totalValueInUSD : totalPortfolioValue;
@@ -93,6 +93,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
 
     initBiometricSettings();
   }, []);
+
 
   const handleBiometricToggle = async (enabled: boolean) => {
     // Disable flicker by locking the switch and using optimistic UI
@@ -245,18 +246,36 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   };
 
   // Launch Token: navigate conditionally based on launched tokens
-  const handleOpenTokenOptionsDrawer = () => {
-    // Check if user has launched tokens
-    if (tokens.length > 0) {
-      // Navigate to LaunchedTokensScreen if they have tokens
-      // Close the side drawer first for smooth UX
-      animateDrawerClose(() => onClose());
-      // @ts-ignore - generic navigation
-      navigation.navigate('LaunchedTokens');
-    } else {
-      // Show SendshotLaunchDrawer if they have no tokens
-      // Don't close the side drawer yet, let SendshotLaunchDrawer handle it
-      setShowSendshotLaunchDrawer(true);
+  const handleOpenTokenOptionsDrawer = async () => {
+    try {
+      // First, try to fetch the latest tokens to get fresh data
+      const result = await fetchUserTokens();
+      
+      // The result contains the tokens array from the API
+      const fetchedTokens = result || [];
+      
+      // Check if user has launched tokens based on fresh data
+      if (fetchedTokens.length > 0) {
+        // Navigate to LaunchedTokensScreen if they have tokens
+        // Close the side drawer first for smooth UX
+        animateDrawerClose(() => onClose());
+        // @ts-ignore - generic navigation
+        navigation.navigate('LaunchedTokens');
+      } else {
+        // Show SendshotLaunchDrawer if they have no tokens
+        // Don't close the side drawer yet, let SendshotLaunchDrawer handle it
+        setShowSendshotLaunchDrawer(true);
+      }
+    } catch (error) {
+      // If fetch fails, fall back to current tokens state
+      console.warn('Failed to fetch tokens, using cached state:', error);
+      if (tokens.length > 0) {
+        animateDrawerClose(() => onClose());
+        // @ts-ignore - generic navigation
+        navigation.navigate('LaunchedTokens');
+      } else {
+        setShowSendshotLaunchDrawer(true);
+      }
     }
   };
 
