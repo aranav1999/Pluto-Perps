@@ -107,31 +107,18 @@ const AppStateHandler: React.FC = () => {
       // App has come to the foreground
       console.log('[AppStateHandler] App coming to foreground');
 
-      // ✅ SKIP: Don't authenticate on first app launch (cold start)
-      if (isFirstRun.current) {
-        console.log('[AppStateHandler] First app launch - skipping Face ID authentication');
-        isFirstRun.current = false;
-        privacyBlurOverlayController.hide(); // Hide any overlay from preparation
-        return;
-      }
+      // ✅ SKIP: Don't authenticate on resume from background
+      if (!isFirstRun.current) {
+        console.log('[AppStateHandler] App resumed from background - skipping Face ID authentication');
+        
+        // Simply hide the privacy overlay without authentication
+        privacyBlurOverlayController.hide();
 
-      // ✅ RESET: Clear navigation flags when app becomes active
-      setHasNavigatedToIntro(false);
-      setIsBiometricAuthInProgress(false);
-
-      if (isLoggedIn && walletAddress) {
-        try {
+        if (isLoggedIn && walletAddress) {
           const now = Date.now();
           const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
 
           console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
-
-          // ✅ MODIFIED: Skip biometric authentication on app resume
-          // Only handle privacy blur removal - no Face ID required
-          console.log('[AppStateHandler] App resumed - removing privacy blur without biometric auth');
-
-          // Simply hide the privacy overlay without authentication
-          privacyBlurOverlayController.hide();
 
           // ✅ ENHANCED CLEANUP: Trigger for any background period over 10 seconds
           if (timeSinceBackground > 10000) { // Reduced from 30 seconds to 10 seconds
@@ -159,13 +146,39 @@ const AppStateHandler: React.FC = () => {
               }
             }, 1000);
           }
-        } catch (error) {
-          console.error('[AppStateHandler] Error during app resume authentication:', error);
         }
-      } else {
-        // User not logged in, just hide any privacy overlay
+
+        backgroundTime.current = null;
+        return;
+      }
+
+      // ✅ NEW: Trigger Face ID authentication on initial app launch
+      if (isFirstRun.current && isLoggedIn && walletAddress) {
+        console.log('[AppStateHandler] First app launch - triggering Face ID authentication');
+        isFirstRun.current = false;
+        
+        try {
+          // Trigger Face ID authentication on app start
+          const authResult = await authenticationOrchestrator.authenticate('app_start');
+          
+          if (authResult.success) {
+            console.log('[AppStateHandler] Initial Face ID authentication successful');
+          } else {
+            console.log('[AppStateHandler] Initial Face ID authentication failed:', authResult.error);
+          }
+        } catch (error) {
+          console.error('[AppStateHandler] Error during initial Face ID authentication:', error);
+        }
+      } else if (isFirstRun.current) {
+        // First run but user not logged in
+        console.log('[AppStateHandler] First app launch - user not logged in, skipping Face ID');
+        isFirstRun.current = false;
         privacyBlurOverlayController.hide();
       }
+
+      // ✅ RESET: Clear navigation flags when app becomes active
+      setHasNavigatedToIntro(false);
+      setIsBiometricAuthInProgress(false);
 
       backgroundTime.current = null;
     } else if (nextAppState.match(/inactive|background/)) {
@@ -181,9 +194,6 @@ const AppStateHandler: React.FC = () => {
         // Show overlay immediately - no delays or conditions
         privacyBlurOverlayController.show();
         console.log('[AppStateHandler] Privacy blur overlay shown immediately on background');
-
-        // ✅ MODIFIED: No authentication preparation needed since we won't require auth on resume
-        // Just show the privacy blur - no state capture or auth preparation
       }
     }
 
@@ -197,6 +207,8 @@ const AppStateHandler: React.FC = () => {
     updateManager.initialize().catch(error => {
       console.error('[AppStateHandler] Failed to initialize update manager:', error);
     });
+
+    // ✅ REMOVED: Initial Face ID authentication now handled by IntroScreen
 
     return () => {
       subscription?.remove();

@@ -181,14 +181,27 @@ export default function IntroScreen() {
     const checkAuthStatus = async () => {
       console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
 
-      // ✅ PERFORMANCE: Defer biometric auth to avoid blocking initial render
-      setBiometricAuthCompleted(true); // Always allow UI to proceed
-
       // Determine authentication status quickly
       const isAuthenticated = isLoggedIn && !!walletAddress;
       let finalDestination: 'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' = 'LoginOptions';
 
       if (isAuthenticated && walletAddress) {
+        // ✅ NEW: Check if Face ID authentication is required
+        const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+        
+        if (shouldRequireBiometric && !biometricAuthCompleted) {
+          console.log('[IntroScreen] Face ID authentication required, prompting user');
+          const authSuccess = await handleBiometricAuth();
+          setBiometricAuthCompleted(authSuccess);
+          
+          if (!authSuccess) {
+            console.log('[IntroScreen] Face ID authentication failed, staying on intro screen');
+            return; // Stay on intro screen until authentication succeeds
+          }
+        } else {
+          // Either biometric not required or already completed
+          setBiometricAuthCompleted(true);
+        }
         // ✅ PERFORMANCE: Defer heavy network requests using InteractionManager
         const checkInviteCodeStatus = async () => {
           try {
