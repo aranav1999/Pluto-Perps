@@ -20,7 +20,7 @@ import meanPluto from '@/assets/images/mean_pluto.png';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
-import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
+import { HoldingsListShimmer, PerpsCashShimmer, Shimmer } from '@/shared/components';
 import { UnifiedButton } from '@/shared/components/UnifiedButton';
 import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
 
@@ -1127,7 +1127,48 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
         {walletAddress && (
-          !hasDriftUserAccount && driftServiceReady ? (
+          !driftServiceReady ? (
+            // Show shimmer while drift service is initializing
+            <View style={[styles.noPositionsCard, { flex: 1 }]}>
+              <BlurView intensity={20} tint="dark" style={[styles.noPositionsContainer, { flex: 1 }]}>
+                <View style={{
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  flex: 1,
+                  gap: 16
+                }}>
+                  {/* Icon shimmer */}
+                  <View style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 30,
+                    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                    overflow: 'hidden'
+                  }}>
+                    <Shimmer width={60} height={60} borderRadius={30} />
+                  </View>
+                  
+                  {/* Title shimmer */}
+                  <View style={{ alignItems: 'center', gap: 8 }}>
+                    <Shimmer width={140} height={16} borderRadius={8} />
+                    <Shimmer width={180} height={12} borderRadius={6} />
+                  </View>
+                  
+                  {/* Button shimmer */}
+                  <View style={{
+                    width: 160,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                    overflow: 'hidden',
+                    marginTop: 8
+                  }}>
+                    <Shimmer width={160} height={44} borderRadius={22} />
+                  </View>
+                </View>
+              </BlurView>
+            </View>
+          ) : !hasDriftUserAccount ? (
             // Show Create Account section when no account exists - styled like no positions card
             <View style={styles.noPositionsCard}>
               <BlurView intensity={20} tint="dark" style={styles.createAccountContainer}>
