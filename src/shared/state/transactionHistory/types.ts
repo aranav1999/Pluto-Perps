@@ -32,6 +32,13 @@ export interface TransactionHistoryState {
   error: Record<string, string | null>;
   lastFetched: Record<string, number>;
   hasMore: Record<string, boolean>; // For pagination
+  endReached: Record<string, boolean>; // Track if pagination end has been reached
+  paginationState: Record<string, { 
+    lastSwapTimestamp?: number, 
+    lastTransferTimestamp?: number,
+    stuckCount?: number,
+    lastStuckTimestamp?: number 
+  }>; // Timestamp-based pagination cursors with safety tracking
 }
 
 export interface FetchTransactionHistoryPayload {

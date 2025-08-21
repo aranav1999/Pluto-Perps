@@ -25,6 +25,7 @@ export const useTransactionHistory = (walletAddress?: string, accountId?: string
   const error = walletAddress ? (transactionHistory.error[walletAddress] || null) : null;
   const hasMore = walletAddress ? (transactionHistory.hasMore[walletAddress] || false) : false;
   const lastFetched = walletAddress ? (transactionHistory.lastFetched[walletAddress] || 0) : 0;
+  const endReached = walletAddress ? (transactionHistory.endReached?.[walletAddress] || false) : false;
 
   // Actions
   const fetchHistory = useCallback((forceRefresh: boolean = false, limit: number = 50, dataSource: 'wallet' | 'perps' = 'wallet') => {
@@ -74,6 +75,7 @@ export const useTransactionHistory = (walletAddress?: string, accountId?: string
     loadingMore,
     error,
     hasMore,
+    endReached,
     isStale,
     lastFetched,
     
@@ -110,6 +112,7 @@ export const useFilteredTransactionHistory = (
   const error = cacheKey ? (transactionHistory.error[cacheKey] || null) : null;
   const hasMore = cacheKey ? (transactionHistory.hasMore[cacheKey] || false) : false;
   const lastFetched = cacheKey ? (transactionHistory.lastFetched[cacheKey] || 0) : 0;
+  const endReached = cacheKey ? (transactionHistory.endReached?.[cacheKey] || false) : false;
 
   // Actions
   const fetchHistory = useCallback((forceRefresh: boolean = false, limit: number = 50) => {
@@ -159,6 +162,7 @@ export const useFilteredTransactionHistory = (
     loadingMore,
     error,
     hasMore,
+    endReached,
     isStale,
     lastFetched,
     
