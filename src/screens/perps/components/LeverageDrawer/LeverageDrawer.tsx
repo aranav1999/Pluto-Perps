@@ -256,6 +256,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Ref for debouncing leverage updates to prevent stuck values
     const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
+    
+    // Ref for tracking previous scroll position to detect center line crossings
+    const previousScrollPosition = useRef<number>(0);
+    const lastHapticLeverage = useRef<number>(1.0);
 
     // Single source of truth function for scrolling to leverage value
     const scrollToLeverageValue = useCallback((targetLeverage: number, animated: boolean = true) => {
@@ -282,6 +286,13 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
         const newLeverage = leverageValues[clampedIndex];
 
+        // ✅ IMPROVED: More accurate haptic feedback that only triggers once per leverage value
+        if (newLeverage && newLeverage !== lastHapticLeverage.current) {
+            // Single subtle haptic when crossing to a new leverage value
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            lastHapticLeverage.current = newLeverage;
+        }
+
         if (newLeverage && newLeverage !== leverage) {
             const constrainedLeverage = Math.min(newLeverage, maxLeverage);
 
@@ -293,10 +304,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // Debounce leverage updates to prevent rapid changes
             leverageUpdateTimeoutRef.current = setTimeout(() => {
                 setLeverage(constrainedLeverage);
-                if (constrainedLeverage !== previousLeverage.current) {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    previousLeverage.current = constrainedLeverage;
-                }
+                previousLeverage.current = constrainedLeverage;
             }, 30); // Optimized delay for responsive yet stable updates
         }
     }, [leverage, leverageValues, maxLeverage]);
@@ -490,6 +498,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             setLeverage(1.0);
             setRealtimeLeverage(1.0);
             previousLeverage.current = 1.0;
+            lastHapticLeverage.current = 1.0; // Reset haptic tracking
+            previousScrollPosition.current = 0; // Reset scroll position tracking
             scrollToLeverageValue(1.0, false);
         }
     }, [visible, scrollToLeverageValue]);
