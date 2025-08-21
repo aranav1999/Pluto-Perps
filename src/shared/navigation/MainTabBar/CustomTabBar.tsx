@@ -614,8 +614,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
             </>
           )}
 
-          {/* Inner glow border effect */}
-          <View style={styles.innerGlow} />
           {isSearchExpanded ? (
             // Collapsed state - show previous tab's icon
             <TouchableOpacity
@@ -785,8 +783,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
               </>
             )}
 
-            {/* Inner glow border effect */}
-            <View style={styles.searchInnerGlow} />
             {isSearchExpanded ? (
               // Expanded search bar
               <View style={styles.expandedSearchContent}>
@@ -967,26 +963,6 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     opacity: 1,
   },
-  innerGlow: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
-    borderRadius: 27,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  searchInnerGlow: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
-    borderRadius: 27,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
   dockContent: {
     flexDirection: 'row',
     paddingHorizontal: 10,
@@ -1124,8 +1100,6 @@ const styles = StyleSheet.create({
     bottom: 4,
     borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   bubbleContent: {
     ...StyleSheet.absoluteFillObject,
