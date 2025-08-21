@@ -51,16 +51,63 @@ const shouldFilterSmallTransfer = (transferData: any): boolean => {
 };
 
 /**
- * Fetch swap transactions from Birdeye API
+ * Fetch swap transactions from Birdeye API with pagination support
  */
 const fetchBirdeyeSwapTransactions = async (
   walletAddress: string,
-  limit: number = 30
-): Promise<any[]> => {
+  limit: number = 30,
+  offset: number = 0,
+  retryCount: number = 0,
+  beforeTimestamp?: number, // Add timestamp-based pagination
+  lastCallTimestamp?: number // Track last call to detect stuck pagination
+): Promise<{ items: any[], hasMore: boolean, lastTimestamp?: number }> => {
+  const maxRetries = 3;
+  const retryDelay = 1000 * Math.pow(2, retryCount); // Exponential backoff: 1s, 2s, 4s
+  
   try {
-    console.log('Fetching swap transactions from Birdeye...');
+    // Ensure parameters are valid integers with strict validation
+    const inputLimit = Number(limit);
+    const inputOffset = Number(offset);
     
-    const url = `${BIRDEYE_BASE_URL}/trader/txs/seek_by_time?address=${walletAddress}&limit=${limit}`;
+    // Check for NaN or invalid inputs
+    if (!Number.isFinite(inputLimit) || !Number.isFinite(inputOffset)) {
+      throw new Error(`Invalid numeric parameters: limit=${limit}, offset=${offset}`);
+    }
+    
+    const validLimit = Math.max(1, Math.min(100, Math.floor(Math.abs(inputLimit))));
+    const validOffset = Math.max(0, Math.floor(Math.abs(inputOffset)));
+    
+    console.log(`Fetching swap transactions from Birdeye... limit: ${validLimit}, offset: ${validOffset}, retry: ${retryCount}`);
+    console.log(`📊 Input validation: limit=${limit}→${validLimit}, offset=${offset}→${validOffset}`);
+    
+    // Validate inputs
+    if (!walletAddress || walletAddress.length < 32) {
+      throw new Error('Invalid wallet address provided');
+    }
+    
+    if (!BIRDEYE_API_KEY) {
+      throw new Error('Birdeye API key not configured');
+    }
+    
+    // Birdeye API supports time-based pagination with `before_time` parameter
+    // Use timestamp-based pagination instead of offset simulation
+    const maxApiFetchLimit = 100; // Safe API limit for Birdeye
+    const fetchLimit = Math.floor(Math.max(1, Math.min(validLimit, maxApiFetchLimit))); // Use actual limit, not inflated
+    
+    // Build URL with time-based pagination
+    let url = `${BIRDEYE_BASE_URL}/trader/txs/seek_by_time?address=${walletAddress}&limit=${fetchLimit}`;
+    
+    // Add `before_time` parameter for pagination (timestamp in seconds)
+    if (beforeTimestamp && beforeTimestamp > 0) {
+      url += `&before_time=${beforeTimestamp}`;
+      console.log(`🕒 Using time-based pagination: before_time=${beforeTimestamp} (${new Date(beforeTimestamp * 1000).toISOString()})`);
+    }
+    
+    console.log(`🔢 URL construction: fetchLimit=${fetchLimit}, beforeTimestamp=${beforeTimestamp || 'none'}`);
+    console.log(`🌐 Final URL: ${url}`);
+    
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
     
     const response = await fetch(url, {
       method: 'GET',
@@ -69,47 +116,135 @@ const fetchBirdeyeSwapTransactions = async (
         'Accept': 'application/json',
         'Content-Type': 'application/json',
       },
+      signal: controller.signal,
     });
+    
+    clearTimeout(timeoutId);
 
     if (!response.ok) {
-      throw new Error(`Birdeye API error: ${response.status} - ${response.statusText}`);
+      const responseText = await response.text().catch(() => 'No response body');
+      const errorMessage = `Birdeye API error: ${response.status} - ${response.statusText}. Response: ${responseText}`;
+      
+      // Retry on server errors (5xx) or rate limiting (429), but not on client errors (4xx except 429)
+      if ((response.status >= 500 || response.status === 429) && retryCount < maxRetries) {
+        console.warn(`${errorMessage}. Retrying in ${retryDelay}ms...`);
+        await new Promise(resolve => setTimeout(resolve, retryDelay));
+        return fetchBirdeyeSwapTransactions(walletAddress, limit, offset, retryCount + 1, beforeTimestamp, lastCallTimestamp);
+      }
+      
+      throw new Error(errorMessage);
     }
 
     const data = await response.json();
     
-    if (!data.success) {
-      throw new Error('Birdeye API returned unsuccessful response');
+    if (!data.success || !data.data || !Array.isArray(data.data.items)) {
+      throw new Error(`Birdeye API returned unsuccessful response or invalid data format. Success: ${data.success}`);
+    }
+    
+    // Debug: Log first and last transaction timestamps
+    if (data.data.items.length > 0) {
+      const firstTx = data.data.items[0];
+      const lastTx = data.data.items[data.data.items.length - 1];
+      console.log(`📊 API Response: ${data.data.items.length} items`);
+      console.log(`  First tx: ${firstTx.block_unix_time} (${new Date(firstTx.block_unix_time * 1000).toISOString()})`);
+      console.log(`  Last tx: ${lastTx.block_unix_time} (${new Date(lastTx.block_unix_time * 1000).toISOString()})`);
+      console.log(`  Requested before_time: ${beforeTimestamp} (${beforeTimestamp ? new Date(beforeTimestamp * 1000).toISOString() : 'none'})`);
+      
+      // Check if API is respecting the before_time parameter
+      const newestTimestamp = Math.max(...data.data.items.map((item: any) => item.block_unix_time));
+      if (beforeTimestamp && newestTimestamp >= beforeTimestamp) {
+        console.warn(`⚠️ API ISSUE: Returned data with timestamp ${newestTimestamp} >= requested before_time ${beforeTimestamp}`);
+      }
     }
 
     // Filter out unwanted transactions (like USDT)
     const filteredItems = data.data.items.filter((transaction: any) => !shouldFilterTransaction(transaction));
     
-    console.log(`Birdeye swaps fetched: ${data.data.items.length}, filtered: ${filteredItems.length}`);
-    return filteredItems;
+    // For time-based pagination, return all filtered items (no manual slicing)
+    // The API already handles the pagination with the `before` parameter
+    const hasMore = data.data.has_next || filteredItems.length >= fetchLimit;
+    
+    // Extract the last timestamp for next pagination call (timestamp is in seconds)
+    let lastTimestamp: number | undefined;
+    if (filteredItems.length > 0) {
+      // CRITICAL FIX: Find the oldest unique timestamp to avoid getting stuck
+      // When all transactions have the same timestamp, we need to skip past them
+      const timestamps: number[] = filteredItems.map((item: any) => item.block_unix_time as number).filter(Boolean);
+      const uniqueTimestamps: number[] = Array.from(new Set(timestamps)).sort((a, b) => a - b);
+      
+      if (uniqueTimestamps.length > 0) {
+        // Use the oldest timestamp minus 1 to ensure we get older data
+        const oldestTimestamp = uniqueTimestamps[0];
+        
+        // Normal pagination: use the oldest timestamp minus 1 second
+        lastTimestamp = oldestTimestamp - 1;
+        console.log(`✅ Normal pagination: ${timestamps.length} transactions, ${uniqueTimestamps.length} unique timestamps, oldest: ${oldestTimestamp}, next cursor: ${lastTimestamp}`);
+      } else {
+        // Fallback to last transaction timestamp
+        const lastTransaction = filteredItems[filteredItems.length - 1];
+        lastTimestamp = lastTransaction.block_unix_time - 1;
+      }
+    }
+    
+    console.log(`Birdeye swaps: ${data.data.items.length} total, ${filteredItems.length} filtered, returning ${filteredItems.length}, hasMore: ${hasMore}, lastTimestamp: ${lastTimestamp}`);
+    
+    return {
+      items: filteredItems,
+      hasMore: hasMore,
+      lastTimestamp: lastTimestamp
+    };
     
   } catch (error: any) {
-    console.error('Error fetching Birdeye transactions:', error);
-    return []; // Return empty array instead of throwing to allow other sources
+    if (error.name === 'AbortError') {
+      console.error('Birdeye API request timed out');
+    } else {
+      console.error('Error fetching Birdeye transactions:', error);
+    }
+    
+    // Retry on network errors but not on API errors
+    if (retryCount < maxRetries && (error.name === 'AbortError' || error.name === 'TypeError' || error.message.includes('Failed to fetch'))) {
+      console.warn(`Network error, retrying in ${retryDelay}ms...`);
+      await new Promise(resolve => setTimeout(resolve, retryDelay));
+      return fetchBirdeyeSwapTransactions(walletAddress, limit, offset, retryCount + 1, beforeTimestamp, lastCallTimestamp);
+    }
+    
+    return { items: [], hasMore: false, lastTimestamp: undefined }; // Return empty array instead of throwing to allow other sources
   }
 };
 
 /**
- * Fetch transfer transactions from Helius API
+ * Fetch transfer transactions from Helius API with pagination support
  */
 const fetchHeliusTransferTransactions = async (
   walletAddress: string,
-  limit: number = 20
-): Promise<any[]> => {
+  limit: number = 20,
+  offset: number = 0
+): Promise<{ items: any[], hasMore: boolean }> => {
   try {
+    // Ensure parameters are valid integers with strict validation
+    const inputLimit = Number(limit);
+    const inputOffset = Number(offset);
+    
+    // Check for NaN or invalid inputs
+    if (!Number.isFinite(inputLimit) || !Number.isFinite(inputOffset)) {
+      throw new Error(`Invalid numeric parameters: limit=${limit}, offset=${offset}`);
+    }
+    
+    const validLimit = Math.max(1, Math.min(100, Math.floor(Math.abs(inputLimit))));
+    const validOffset = Math.max(0, Math.floor(Math.abs(inputOffset)));
+    
     const heliusApiKey = HELIUS_STAKED_API_KEY || HELIUS_API_KEY;
     if (!heliusApiKey) {
       console.warn('Helius API key not configured, skipping transfer transactions');
-      return [];
+      return { items: [], hasMore: false };
     }
 
-    console.log('Fetching transfer transactions from Helius...');
+    console.log(`Fetching transfer transactions from Helius... limit: ${validLimit}, offset: ${validOffset}`);
     
-    const heliusUrl = `https://api.helius.xyz/v0/addresses/${walletAddress}/transactions?api-key=${heliusApiKey}&limit=${limit}`;
+    // Helius API supports pagination with before parameter, but we'll fetch more and paginate manually
+    const rawFetchLimit = validLimit + validOffset + 30;
+    const fetchLimit = Math.floor(Math.max(1, Math.min(rawFetchLimit, 500))); // Strict integer enforcement
+    const heliusUrl = `https://api.helius.xyz/v0/addresses/${walletAddress}/transactions?api-key=${heliusApiKey}&limit=${fetchLimit}`;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
@@ -162,7 +297,6 @@ const fetchHeliusTransferTransactions = async (
                               (!hasNativeTransfers && hasTokenTransfers);
         
         if (!isPureTransfer) {
-          console.log(`🚫 Filtering out mixed transfer transaction: ${tx.signature}`);
           return false;
         }
         
@@ -178,12 +312,22 @@ const fetchHeliusTransferTransactions = async (
       .map((tx: any) => convertHeliusToTransferTransaction(tx, walletAddress))
       .filter(Boolean); // Remove null values
 
-    console.log(`Helius transfers fetched: ${data.length}, after strict filtering: ${transferTransactions.length}`);
-    return transferTransactions;
+    // Apply pagination manually using validated parameters
+    const startIndex = validOffset;
+    const endIndex = validOffset + validLimit;
+    const paginatedItems = transferTransactions.slice(startIndex, endIndex);
+    const hasMore = transferTransactions.length > endIndex;
+
+    console.log(`Helius transfers: ${data.length} total, ${transferTransactions.length} filtered, returning ${paginatedItems.length} (offset: ${validOffset}), hasMore: ${hasMore}`);
+    
+    return {
+      items: paginatedItems,
+      hasMore: hasMore
+    };
     
   } catch (error: any) {
     console.error('Error fetching Helius transactions:', error);
-    return []; // Return empty array instead of throwing
+    return { items: [], hasMore: false }; // Return empty array instead of throwing
   }
 };
 
@@ -846,8 +990,21 @@ export const fetchWalletTransactionHistory = async (
   limit: number = 50,
   offset: number = 0,
   dataSource: 'wallet' | 'perps' = 'wallet',
-  accountId?: string // Optional accountId for perps transactions
-): Promise<TransactionHistoryResponse> => {
+  accountId?: string, // Optional accountId for perps transactions
+  paginationState?: { 
+    lastSwapTimestamp?: number, 
+    lastTransferTimestamp?: number,
+    stuckCount?: number,
+    lastStuckTimestamp?: number 
+  } // Track pagination timestamps with safety
+): Promise<TransactionHistoryResponse & { 
+  paginationState?: { 
+    lastSwapTimestamp?: number, 
+    lastTransferTimestamp?: number,
+    stuckCount?: number,
+    lastStuckTimestamp?: number 
+  } 
+}> => {
   try {
     console.log(`Fetching ${dataSource} transaction history for wallet: ${walletAddress}, limit: ${limit}, offset: ${offset}`);
     
@@ -875,32 +1032,80 @@ export const fetchWalletTransactionHistory = async (
     }
     
     // Default: fetch wallet transactions (swaps and transfers)
-    // For pagination, we need to adjust our approach since APIs might have different pagination methods
-    // For now, we'll fetch more data and skip the offset locally
-    const adjustedLimit = limit + offset;
+    // TIME-BASED PAGINATION: Use timestamps from pagination state for proper cursor-based pagination
     
-    // Fetch both swaps and transfers in parallel
-    const [swapTransactions, transferTransactions] = await Promise.all([
-      fetchBirdeyeSwapTransactions(walletAddress, Math.floor(adjustedLimit * 0.7)), // 70% for swaps
-      fetchHeliusTransferTransactions(walletAddress, Math.floor(adjustedLimit * 0.3)) // 30% for transfers
+    // For time-based pagination, use direct limits without multipliers
+    const swapLimit = Math.min(limit, 50); // Direct limit for swaps (most transactions)
+    const transferLimit = Math.min(Math.floor(limit * 0.3), 20); // Smaller limit for transfers
+    
+    // Extract timestamps from pagination state for cursor-based pagination
+    const beforeSwapTimestamp = paginationState?.lastSwapTimestamp;
+    const beforeTransferTimestamp = paginationState?.lastTransferTimestamp;
+    
+    const isInitialLoad = offset === 0 && !beforeSwapTimestamp;
+    
+    console.log(`🎯 Time-based pagination: limit=${limit}, offset=${offset}, isInitialLoad=${isInitialLoad}`);
+    console.log(`🕒 Pagination cursors: swapTimestamp=${beforeSwapTimestamp}, transferTimestamp=${beforeTransferTimestamp}`);
+    console.log(`🔒 Safety state: stuckCount=${paginationState?.stuckCount || 0}, lastStuckTimestamp=${paginationState?.lastStuckTimestamp || 'none'}`);
+    
+    // Safety check: if we've been stuck too many times, stop trying
+    const MAX_STUCK_ATTEMPTS = 5;
+    if (paginationState?.stuckCount && paginationState.stuckCount >= MAX_STUCK_ATTEMPTS) {
+      console.warn(`🛑 SAFETY LIMIT: Stuck ${paginationState.stuckCount} times, stopping pagination`);
+      return {
+        data: { items: [], has_next: false },
+        success: true,
+        paginationState: {
+          ...paginationState,
+          stuckCount: MAX_STUCK_ATTEMPTS
+        }
+      };
+    }
+    
+    const [swapResult, transferResult] = await Promise.all([
+      fetchBirdeyeSwapTransactions(walletAddress, swapLimit, 0, 0, beforeSwapTimestamp, undefined), // offset=0 for time-based
+      fetchHeliusTransferTransactions(walletAddress, transferLimit, offset > 0 ? offset : 0) // Keep offset for transfers (different API)
     ]);
 
     // Combine and sort by timestamp
-    const allTransactions = [...swapTransactions, ...transferTransactions]
+    const allTransactions = [...swapResult.items, ...transferResult.items]
       .sort((a, b) => b.block_unix_time - a.block_unix_time);
 
-    // Apply pagination by slicing the results
-    const paginatedTransactions = allTransactions.slice(offset, offset + limit);
-    const hasMore = allTransactions.length > offset + limit;
+    // For time-based pagination, return all transactions (no artificial slicing)
+    // Each API call gets fresh data based on timestamps
+    const finalTransactions = allTransactions.slice(0, limit); // Only limit to requested amount
+    
+    // Determine if there are more transactions available
+    const hasMore = swapResult.hasMore || transferResult.hasMore;
+    
+    // Check if we're stuck on the same timestamp
+    const isStuck = beforeSwapTimestamp && 
+                    swapResult.lastTimestamp && 
+                    swapResult.lastTimestamp === beforeSwapTimestamp &&
+                    swapResult.items.length === 0;
+    
+    // Prepare pagination state for next call
+    const newPaginationState = {
+      lastSwapTimestamp: swapResult.lastTimestamp,
+      lastTransferTimestamp: beforeTransferTimestamp, // Keep existing for transfers (different API)
+      stuckCount: isStuck ? (paginationState?.stuckCount || 0) + 1 : 0,
+      lastStuckTimestamp: isStuck ? swapResult.lastTimestamp : undefined
+    };
+    
+    if (isStuck) {
+      console.warn(`⚠️ STUCK DETECTED: Same timestamp ${swapResult.lastTimestamp}, stuckCount: ${newPaginationState.stuckCount}`);
+    }
 
-    console.log(`Combined transaction history: ${swapTransactions.length} swaps + ${transferTransactions.length} transfers = ${allTransactions.length} total, returning ${paginatedTransactions.length} (offset: ${offset})`);
+    console.log(`Time-based combined data: ${swapResult.items.length} swaps + ${transferResult.items.length} transfers = ${allTransactions.length} total, returning ${finalTransactions.length} (limit: ${limit}), hasMore: ${hasMore}`);
+    console.log(`📊 New pagination state: swapTimestamp=${newPaginationState.lastSwapTimestamp}, transferTimestamp=${newPaginationState.lastTransferTimestamp}, stuckCount=${newPaginationState.stuckCount}`);
     
     return {
       data: {
-        items: paginatedTransactions,
+        items: finalTransactions,
         has_next: hasMore,
       },
       success: true,
+      paginationState: newPaginationState,
     };
     
   } catch (error: any) {

@@ -265,6 +265,7 @@ export default function HistoryScreen() {
     autoFetch: autoFetchWallet,
     loadMore,
     hasMore,
+    endReached,
     loadingMore,
   } = useTransactionHistory(walletAddress || undefined, accountId);
 
@@ -398,34 +399,49 @@ export default function HistoryScreen() {
   }, [isDriftServiceReady, walletAddress, fetchPerpOrders, isDriftInitializing, hasDriftUserAccount]);
 
   const onRefresh = useCallback(async () => {
-    if (!walletAddress) return;
+    if (!walletAddress || refreshing) return;
+    
+    console.log('🔄 HistoryScreen: Starting refresh...');
     setRefreshing(true);
+    
     try {
-      const promises = [refreshWalletHistory()];
+      // Always refresh wallet history
+      await refreshWalletHistory();
+      
       // Fetch perp orders if drift service is ready
       if (isDriftServiceReady) {
-        promises.push(fetchPerpOrders() as any);
+        await fetchPerpOrders();
       }
-      await Promise.all(promises);
+      
+      console.log('✅ HistoryScreen: Refresh completed successfully');
     } catch (error) {
-      console.error('HistoryScreen: Error refreshing transactions:', error);
+      console.error('❌ HistoryScreen: Error refreshing transactions:', error);
     } finally {
-      setTimeout(() => setRefreshing(false), 500);
+      // Small delay to prevent rapid refresh calls
+      setTimeout(() => {
+        setRefreshing(false);
+        console.log('🔄 HistoryScreen: Refresh state cleared');
+      }, 300);
     }
-  }, [refreshWalletHistory, walletAddress, isDriftServiceReady, fetchPerpOrders]);
+  }, [refreshWalletHistory, walletAddress, isDriftServiceReady, fetchPerpOrders, refreshing]);
 
   // --- Data Conversion ---
   const walletActions = useMemo(() => {
+    if (!transactions || transactions.length === 0) return [];
     return convertBirdeyeTransactionsToActions(transactions);
   }, [transactions]);
 
   const perpActions = useMemo(() => {
-    if (perpOrders.length === 0) return [];
+    if (!perpOrders || perpOrders.length === 0) return [];
 
-    const actions = perpOrders.map((rawPosition: any) => {
-      // Just pass raw data without any enrichment
+    const actions = perpOrders.map((rawPosition: any, index: number) => {
+      // Use a more stable ID generation
+      const uniqueId = rawPosition.txSig || 
+                      rawPosition.fillRecordId || 
+                      `drift_${rawPosition.ts || Date.now()}_${index}`;
+      
       const action: Action & { drift_data?: any } = {
-        id: rawPosition.txSig || rawPosition.fillRecordId || `drift_${Date.now()}`,
+        id: uniqueId,
         signature: rawPosition.txSig || '',
         timestamp: rawPosition.ts ? rawPosition.ts * 1000 : Date.now(),
         type: 'perp_position',
@@ -440,13 +456,11 @@ export default function HistoryScreen() {
     });
 
     // Sort actions by timestamp descending (latest first)
-    const sortedActions = actions.sort((a, b) => {
+    return actions.sort((a, b) => {
       const timestampA = a.timestamp || 0;
       const timestampB = b.timestamp || 0;
       return timestampB - timestampA;
     });
-
-    return sortedActions;
   }, [perpOrders]);
 
   // Tab animation effect

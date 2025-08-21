@@ -659,4 +659,108 @@ export const styles = StyleSheet.create({
     letterSpacing: TYPOGRAPHY.letterSpacing,
     marginTop: 2,
   },
+
+  // Shimmer Loading Styles (matching newWalletCard exactly)
+  shimmerContainer: {
+    paddingVertical: 8,
+  },
+  shimmerItem: {
+    // Match newWalletCard dimensions exactly
+    backgroundColor: COLORS.bgBlue,
+    borderRadius: 12, // Same as newWalletCard
+    marginVertical: 4, // Same as newWalletCard
+    padding: 16, // Same as newWalletCard
+    borderWidth: 1,
+    borderColor: COLORS.borderDarkColor,
+    ...Platform.select({
+      ios: {
+        shadowColor: 'rgba(0,0,0,0.1)',
+        shadowOffset: {width: 0, height: 2},
+        shadowOpacity: 1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  shimmerHeader: {
+    // Match newWalletCardHeader exactly
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8, // Same as newWalletCardHeader
+    marginTop: -5, // Same as newWalletCardHeader
+  },
+  shimmerBadge: {
+    // Match newWalletActionBadge size
+    width: 70,
+    height: 22,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 11,
+  },
+  shimmerTime: {
+    // Match newWalletTime text size
+    width: 35,
+    height: 12,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 6,
+  },
+  shimmerContent: {
+    // Match newWalletCardContent exactly
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  shimmerLeft: {
+    // Match newWalletLeftContent exactly
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 12, // Same as newWalletLeftContent
+  },
+  shimmerTokenIcon: {
+    // Token images are usually 32x32 for single tokens
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.greyBorder,
+  },
+  shimmerTextContainer: {
+    flex: 1,
+  },
+  shimmerTitle: {
+    // Match newWalletConversion text size (TYPOGRAPHY.size.md)
+    width: 100,
+    height: 16,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 8,
+    marginBottom: 2, // Same spacing as real text
+  },
+  shimmerSubtitle: {
+    // Match newWalletAmountDetails text size (TYPOGRAPHY.size.xs)
+    width: 70,
+    height: 12,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 6,
+  },
+  shimmerRight: {
+    // Match newWalletAmountContainer
+    alignItems: 'flex-end',
+  },
+  shimmerAmount: {
+    // Match newWalletAmount text size (TYPOGRAPHY.size.lg)
+    width: 80,
+    height: 18,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 9,
+    marginBottom: 2, // Same spacing as real text
+  },
+  shimmerUSD: {
+    // Match newWalletUsdValue text size (TYPOGRAPHY.size.xs)
+    width: 50,
+    height: 12,
+    backgroundColor: COLORS.greyBorder,
+    borderRadius: 6,
+  },
 }); 
