@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 import AppHeader from '@/core/shared-ui/AppHeader';
 import COLORS from '@/assets/colors';
@@ -9,6 +9,8 @@ import styles from './styles';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { getMarketIndexBySymbol } from '@/shared/config/markets';
 
 interface PerpsHeaderProps {
   selectedMarket: DriftMarket | null;
@@ -43,6 +45,8 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   const initial24hPercentageRef = useRef<number>(0);
   const walletAddress = useAppSelector((state) => state.auth.address);
   const [maxLeverage, setMaxLeverage] = useState<number | null>(null);
+  const [sdkOraclePrice, setSdkOraclePrice] = useState<number | null>(null);
+  const lastOraclePriceRef = useRef<number | null>(null);
   
   // Animation for chevron rotation
   const chevronRotationAnim = useRef(new Animated.Value(0)).current;
@@ -83,6 +87,58 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
     };
     run();
   }, [walletAddress, selectedMarket?.contract_index]);
+
+  // Optimized Oracle price fetch function
+  const fetchOraclePriceFromSDK = useCallback(async () => {
+    if (!selectedMarket) {
+      if (sdkOraclePrice !== null) {
+        setSdkOraclePrice(null);
+        lastOraclePriceRef.current = null;
+      }
+      return;
+    }
+
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (!driftService) {
+        return;
+      }
+
+      // Get market index from symbol
+      const marketIndex = getMarketIndexBySymbol(selectedMarket.ticker_id);
+      if (marketIndex === undefined) {
+        return;
+      }
+
+      // Get oracle data from SDK
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      if (!oracleInfo?.price) {
+        return;
+      }
+
+      // Extract oracle price from SDK
+      const newOraclePrice = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
+
+      // Only update state if price has actually changed (avoid unnecessary re-renders)
+      if (lastOraclePriceRef.current === null || Math.abs(lastOraclePriceRef.current - newOraclePrice) > 0.0001) {
+        setSdkOraclePrice(newOraclePrice);
+        lastOraclePriceRef.current = newOraclePrice;
+      }
+
+    } catch (error) {
+      console.error('❌ Error fetching oracle price for header:', error);
+    }
+  }, [selectedMarket, sdkOraclePrice]);
+
+  // Fetch oracle price from Drift SDK every 2 seconds
+  useEffect(() => {
+    // Initial fetch
+    fetchOraclePriceFromSDK();
+    
+    // Update price every 2 seconds (same as PriceInfoModal for consistency)
+    const interval = setInterval(fetchOraclePriceFromSDK, 2000);
+    return () => clearInterval(interval);
+  }, [fetchOraclePriceFromSDK]);
 
   const renderHeaderLeftComponent = () => {
     // Only show loading if we don't have a selected market
@@ -130,10 +186,12 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
       return null;
     }
 
-    // Use current price from chart if available, otherwise use market data (US style, up to 2 decimals)
-    const rawPrice = currentPrice !== null && currentPrice !== undefined
-      ? currentPrice
-      : parseFloat(selectedMarket.last_price);
+    // Priority: SDK oracle price > current price from chart > market data (US style, up to 2 decimals)
+    const rawPrice = sdkOraclePrice !== null 
+      ? sdkOraclePrice  // Use SDK oracle price (highest priority)
+      : currentPrice !== null && currentPrice !== undefined
+      ? currentPrice    // Fallback to chart price
+      : parseFloat(selectedMarket.last_price); // Final fallback to market data
     const displayPrice = formatUsdNumber(rawPrice);
 
     // Combine initial 24h percentage with real-time session change

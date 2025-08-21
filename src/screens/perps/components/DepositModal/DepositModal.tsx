@@ -639,15 +639,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const tolerance = 0.01;
     const meetsRequirement = usdValue >= (minRequired - tolerance);
 
-    console.log('🔍 Minimum requirement check:', {
-      depositAmount,
-      usdValue,
-      minRequired,
-      tolerance,
-      threshold: minRequired - tolerance,
-      meetsRequirement
-    });
-
     return meetsRequirement;
   };
 

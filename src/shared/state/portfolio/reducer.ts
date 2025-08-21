@@ -553,14 +553,9 @@ const refreshPerpBalance = createAsyncThunk(
         }
         
         return rejectWithValue('Drift service not available');
-      }
-      
-      console.log('✅ Got drift service, attempting balance fetch with robust strategy...');
-      
+      }      
       // ✅ ENHANCED STRATEGY: Try to fetch balances directly first, then check account existence
       try {
-        console.log('💰 Strategy 1: Attempting direct balance fetch...');
-        
         // Try to get balance data directly - if this succeeds, account definitely exists
         const [
           totalCollateral,

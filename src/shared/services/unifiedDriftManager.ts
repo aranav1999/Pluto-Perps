@@ -9,10 +9,11 @@ import { store } from '@/shared/state/store';
 import { setPerpBalance, setPerpBalanceLoading, handleAccountDeletion as handlePortfolioAccountDeletion, refreshPerpBalance, fetchAllPortfolioData, refreshAllDataComprehensive, refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 import { setDriftServiceReady, fetchUserPositions, handleAccountDeletion as handlePositionsAccountDeletion, updatePositionCount } from '@/shared/state/perpsPositions/reducer';
 import type { Position } from '@/shared/state/perpsPositions/types';
-import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion } from '@/shared/state/driftService/reducer';
-import { updatePollingState } from '@/shared/state/perpsPositions/reducer';
-import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
-import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+import { forceSetReady, updateUserAccountStatus, handleAccountDeletion as handleDriftServiceAccountDeletion, setServiceStatus } from '@/shared/state/driftService/reducer';
+import { simplePositionPoller } from '@/shared/services/simplePositionPoller';
+import { ordersPollingService } from '@/shared/services/ordersPollingService';
+import { driftServiceAutoRecovery } from '@/shared/services/driftServiceAutoRecovery';
+// ✅ SIMPLIFIED: No complex polling states needed
 import { batchDriftActions } from '@/shared/state/middleware/driftOptimizationMiddleware';
 import { batch } from 'react-redux';
 import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
@@ -93,6 +94,11 @@ class UnifiedDriftManager {
   }> = {};
   private lastStateUpdate = 0;
   private readonly STATE_UPDATE_DEBOUNCE_MS = 100; // Debounce rapid state changes
+  
+  // ✅ NEW: Periodic health check system for orphaned TPSL orders
+  private healthCheckInterval: NodeJS.Timeout | null = null;
+  private lastHealthCheck: number = 0;
+  private readonly HEALTH_CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
   // ✅ NEW: Account creation coordination
   private accountCreationCallbacks: Set<(success: boolean, error?: any) => void> = new Set();
@@ -591,11 +597,15 @@ class UnifiedDriftManager {
             isValid: true,
           },
           accounts: {
+            discovered: [0], // Default to primary subaccount
             hasUserAccount,
             hasSwiftAccount,
             lastVerified: Date.now(),
+            lastDiscovery: Date.now(),
           },
           subscription: {
+            subscribedMarkets: [], // Will be populated by market subscriptions
+            subscriptionConfig: null,
             isSubscribed: this.driftService.getDriftClient().isSubscribed,
             lastSubscriptionTime: Date.now(),
           },
@@ -723,13 +733,13 @@ class UnifiedDriftManager {
           }));
           
           const positionFetchTime = performance.now() - positionFetchStart;
-          console.log(`⚡ Position fetch completed in ${positionFetchTime.toFixed(0)}ms`);
+          // Position fetch completed
           
           // Log the fetch result for debugging
           if (fetchUserPositions.fulfilled.match(resultAction)) {
             const positions = resultAction.payload.positions || [];
             const realPositionCount = positions.filter((pos: Position) => !pos.isOptimistic).length;
-            console.log(`📊 UnifiedDriftManager: Initial position fetch completed - ${realPositionCount} positions found`);
+            // Initial position fetch completed
           }
         }
         
@@ -795,14 +805,32 @@ class UnifiedDriftManager {
         
 
         
-        // Trigger startup cleanup in background
-        setTimeout(async () => {
+        // ✅ ENHANCED: Immediate and delayed startup cleanup for comprehensive coverage
+        // Immediate cleanup (no delay) for critical cases
+        setImmediate(async () => {
           try {
+            console.log('🚀 Immediate startup TPSL cleanup...');
             await this.cleanupOrphanedTPSLOrders('startup');
           } catch (error) {
-            // Silent fail for background cleanup
+            console.warn('⚠️ Immediate startup cleanup failed (non-critical):', error);
           }
-        }, 1000);
+        });
+        
+        // Additional delayed cleanup to catch any missed cases
+        setTimeout(async () => {
+          try {
+            console.log('🚀 Secondary startup TPSL cleanup...');
+            await this.cleanupOrphanedTPSLOrders('startup');
+          } catch (error) {
+            console.warn('⚠️ Secondary startup cleanup failed (non-critical):', error);
+          }
+        }, 3000); // 3 seconds to allow for full initialization
+        
+        // ✅ NEW: Start periodic health checks for orphaned TPSL orders
+        this.startPeriodicHealthChecks();
+        
+        // ✅ NEW: Start comprehensive auto-recovery monitoring
+        driftServiceAutoRecovery.startHealthMonitoring();
         
         return this.driftService;
       } else {
@@ -1105,6 +1133,14 @@ class UnifiedDriftManager {
     }
     
     return null;
+  }
+
+  /**
+   * Get the current wallet address
+   * Returns null if not initialized
+   */
+  getWalletAddress(): string | null {
+    return this.walletAddress;
   }
 
   /**
@@ -1478,7 +1514,7 @@ class UnifiedDriftManager {
       
       // ✅ CRITICAL FIX: Explicitly fetch positions data to update hasUserAccount
       // triggerPositionsRefresh only invalidates cache - we need actual fetch
-      console.log('🔄 UnifiedDriftManager: Explicitly fetching positions to update account status...');
+      // Explicitly fetching positions to update account status
       await store.dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'background' }));
       
       console.log('✅ Account creation handling completed');
@@ -1645,10 +1681,10 @@ class UnifiedDriftManager {
    */
   clear(): void {
     if (this.walletAddress) {
-      simplePositionPollingManager.stopMonitoring(this.walletAddress);
+      simplePositionPoller.stopPolling(this.walletAddress);
+      // ✅ FIXED: Clean up event-driven orders service
+      ordersPollingService.cleanupWallet(this.walletAddress);
     }
-    
-    simplePositionPollingManager.cleanup();
     
     if (this.stateUpdateTimeout) {
       clearTimeout(this.stateUpdateTimeout);
@@ -1660,6 +1696,9 @@ class UnifiedDriftManager {
       this.driftService.cleanup();
       this.driftService = null;
     }
+    
+    // ✅ NEW: Stop auto-recovery monitoring
+    driftServiceAutoRecovery.stopHealthMonitoring();
     
     if (this.walletAddress) {
       driftBalanceCache.clearCache(this.walletAddress).catch(() => {});
@@ -1790,20 +1829,20 @@ class UnifiedDriftManager {
   }
 
   /**
-   * ✅ NEW: Initialize SimplePositionPollingManager with drift integration
+   * ✅ SIMPLIFIED: Initialize simple 100ms position poller
    */
   private initializePositionPollingManager(): void {
     if (!this.walletAddress) {
-      console.warn('Cannot initialize SimplePositionPollingManager: no wallet address');
+      console.warn('Cannot initialize SimplePositionPoller: no wallet address');
       return;
     }
 
-    // Check if we have existing positions to start monitoring
+    // Check if we have existing positions to start 100ms polling
     const checkExistingPositions = async () => {
       try {
         const resultAction = await store.dispatch(fetchUserPositions({
           walletAddress: this.walletAddress!,
-          forceRefresh: true, // Force refresh to get fresh data
+          forceRefresh: true,
           source: 'initial'
         }));
         
@@ -1812,14 +1851,14 @@ class UnifiedDriftManager {
           const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
           
           if (realPositionCount > 0) {
-            simplePositionPollingManager.startMonitoring(this.walletAddress!, realPositionCount);
-          } else {
+            // Starting 100ms polling for positions
+            simplePositionPoller.startPolling(this.walletAddress!, realPositionCount);
             
-            // Reset any stale Redux polling state
-            store.dispatch(updatePollingState({ 
-              walletAddress: this.walletAddress!,
-              state: PollingState.IDLE 
-            }));
+            // ✅ FIXED: Use event-driven TPSL fetch on startup
+            const { ordersPollingService } = require('@/shared/services/ordersPollingService');
+            ordersPollingService.fetchTPSLOrders(this.walletAddress!, 'startup', false);
+          } else {
+            // No positions found, polling not started
             
             // Check for orphaned TP/SL orders
             setTimeout(async () => {
@@ -1839,19 +1878,19 @@ class UnifiedDriftManager {
       }
     };
 
-    // ✅ FIX: Immediate check if drift service is ready, otherwise delayed check
+    // Start immediately if drift service is ready
     if (this.driftService && this.isReady()) {
-      console.log('🚀 SimplePositionPollingManager: Drift service ready, checking positions immediately');
+      console.log('🚀 SimplePositionPoller: Drift service ready, checking positions immediately');
       checkExistingPositions();
     } else {
-      console.log('⏳ SimplePositionPollingManager: Drift service not ready, scheduling delayed check');
+      console.log('⏳ SimplePositionPoller: Drift service not ready, scheduling delayed check');
       setTimeout(() => {
-        console.log('🔄 SimplePositionPollingManager: Executing delayed position check');
+        console.log('🔄 SimplePositionPoller: Executing delayed position check');
         checkExistingPositions();
       }, 1000);
     }
     
-    console.log('✅ SimplePositionPollingManager initialized successfully');
+    console.log('✅ SimplePositionPoller initialized successfully');
   }
 
   /**
@@ -1963,9 +2002,11 @@ class UnifiedDriftManager {
         };
       }
       
-      // Step 3: Identify orphaned TP/SL orders
+      // Step 3: Identify orphaned TP/SL orders with enhanced detection
       const orphanedMarkets = new Set<number>();
       const orphanedOrdersDetails: any[] = [];
+      
+      console.log(`🔍 Checking ${allOrders.length} total orders for orphaned TPSL orders...`);
       
       allOrders.forEach((order: any) => {
         const isTPSLOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
@@ -1974,13 +2015,21 @@ class UnifiedDriftManager {
         const isNotCancelled = !['cancelled', 'filled'].includes(order.lastActionStatus);
         const hasNoPosition = !activeMarkets.has(order.marketIndex);
         
-        if (isTPSLOrder && isActive && isReduceOnly && isNotCancelled && hasNoPosition) {
+        // ✅ ENHANCED: Also check for reduce-only orders even if not explicitly TPSL
+        const couldBeOrphanedTPSL = isReduceOnly && isActive && isNotCancelled && hasNoPosition;
+        
+        if ((isTPSLOrder && isActive && isReduceOnly && isNotCancelled && hasNoPosition) || couldBeOrphanedTPSL) {
+          console.log(`🚨 Found orphaned order: ${order.orderId} on market ${order.marketIndex} (type: ${order.orderType}, status: ${order.status})`);
+          
           orphanedMarkets.add(order.marketIndex);
           orphanedOrdersDetails.push({
             orderId: order.orderId,
             marketIndex: order.marketIndex,
             orderType: order.orderType,
-            triggerPrice: order.triggerPrice
+            triggerPrice: order.triggerPrice,
+            status: order.status,
+            lastActionStatus: order.lastActionStatus,
+            reduceOnly: order.reduceOnly
           });
         }
       });
@@ -1990,27 +2039,59 @@ class UnifiedDriftManager {
         orderDetails: orphanedOrdersDetails
       });
       
-      // Step 4: Cancel orphaned orders in parallel
+      // Step 4: Cancel orphaned orders with fallback strategies
       let totalCancelled = 0;
       const affectedMarkets: number[] = [];
       
       if (orphanedMarkets.size > 0) {
+        // ✅ ENHANCED: Try normal cleanup first, then force cleanup for stubborn orders
         const cleanupPromises = Array.from(orphanedMarkets).map(async (marketIndex) => {
           try {
+            console.log(`🧹 Attempting standard cleanup for market ${marketIndex}...`);
+            
+            // First attempt: Standard TPSL cleanup
             const result = await driftService.cancelTPSLOrdersOptimized(
               marketIndex, 
-              false, // non-blocking
+              true, // blocking for immediate feedback
               'cleanup'
             );
             
             if (result.success && result.cancelledCount > 0) {
-              console.log(`✅ Cleaned up ${result.cancelledCount} orders on market ${marketIndex}`);
+              console.log(`✅ Standard cleanup: ${result.cancelledCount} orders cancelled on market ${marketIndex}`);
               affectedMarkets.push(marketIndex);
               return result.cancelledCount;
             }
+            
+            // Second attempt: Force cancel all reduce-only orders
+            console.log(`🔨 Standard cleanup ineffective, trying force cancel for market ${marketIndex}...`);
+            const forceResult = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
+            
+            if (forceResult.success && forceResult.cancelledCount > 0) {
+              console.log(`✅ Force cleanup: ${forceResult.cancelledCount} orders cancelled on market ${marketIndex}`);
+              affectedMarkets.push(marketIndex);
+              return forceResult.cancelledCount;
+            }
+            
+            console.log(`⚠️ No orders found to cancel on market ${marketIndex}`);
             return 0;
+            
           } catch (error) {
             console.error(`❌ Failed to cleanup market ${marketIndex}:`, error);
+            
+            // Third attempt: Last resort force cleanup
+            try {
+              console.log(`🆘 Last resort cleanup attempt for market ${marketIndex}...`);
+              const lastResortResult = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
+              
+              if (lastResortResult.success && lastResortResult.cancelledCount > 0) {
+                console.log(`✅ Last resort: ${lastResortResult.cancelledCount} orders cancelled on market ${marketIndex}`);
+                affectedMarkets.push(marketIndex);
+                return lastResortResult.cancelledCount;
+              }
+            } catch (lastResortError) {
+              console.error(`❌ Last resort cleanup also failed for market ${marketIndex}:`, lastResortError);
+            }
+            
             return 0;
           }
         });
@@ -2060,6 +2141,72 @@ class UnifiedDriftManager {
   }
 
   /**
+   * ✅ NEW: Start periodic health checks for orphaned TPSL orders
+   */
+  private startPeriodicHealthChecks(): void {
+    // Clear any existing health check interval
+    this.stopPeriodicHealthChecks();
+    
+    console.log(`🏥 Starting periodic TPSL health checks every ${this.HEALTH_CHECK_INTERVAL_MS / 60000} minutes`);
+    
+    this.healthCheckInterval = setInterval(async () => {
+      try {
+        // Only run health checks if we have an active wallet and drift service
+        if (this.walletAddress && this.hasRealWallet && this.isReady()) {
+          console.log(`🏥 Running periodic TPSL health check for ${this.walletAddress.substring(0, 8)}...`);
+          
+          const result = await this.cleanupOrphanedTPSLOrders('periodic_health_check');
+          this.lastHealthCheck = Date.now();
+          
+          if (result.success && result.cancelledCount > 0) {
+            console.log(`🏥 Periodic health check found and cleaned ${result.cancelledCount} orphaned orders`);
+          }
+        } else {
+          console.log(`🏥 Skipping health check - wallet not ready (${this.walletAddress ? 'has wallet' : 'no wallet'}, ${this.hasRealWallet ? 'real wallet' : 'not real'}, ${this.isReady() ? 'ready' : 'not ready'})`);
+        }
+      } catch (error) {
+        console.warn('⚠️ Periodic TPSL health check failed:', error);
+      }
+    }, this.HEALTH_CHECK_INTERVAL_MS);
+  }
+
+  /**
+   * ✅ NEW: Stop periodic health checks
+   */
+  private stopPeriodicHealthChecks(): void {
+    if (this.healthCheckInterval) {
+      clearInterval(this.healthCheckInterval);
+      this.healthCheckInterval = null;
+      console.log('🏥 Stopped periodic TPSL health checks');
+    }
+  }
+
+  /**
+   * ✅ NEW: Manual trigger for immediate health check (for testing/debugging)
+   */
+  public async triggerImmediateHealthCheck(): Promise<{
+    success: boolean;
+    cancelledCount: number;
+    error?: string;
+  }> {
+    try {
+      console.log('🏥 Manual health check triggered');
+      const result = await this.cleanupOrphanedTPSLOrders('periodic_health_check');
+      return {
+        success: result.success,
+        cancelledCount: result.cancelledCount,
+        error: result.error
+      };
+    } catch (error) {
+      return {
+        success: false,
+        cancelledCount: 0,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
    * Get status for debugging
    */
   getStatus() {
@@ -2070,9 +2217,177 @@ class UnifiedDriftManager {
       walletAddress: this.walletAddress,
       retryCount: this.retryCount,
       hasPendingUpdates: Object.keys(this.pendingStateUpdates).length > 0,
-      lastStateUpdate: this.lastStateUpdate
+      lastStateUpdate: this.lastStateUpdate,
+      // ✅ NEW: Health check status
+      healthCheckActive: !!this.healthCheckInterval,
+      lastHealthCheck: this.lastHealthCheck,
+      nextHealthCheck: this.lastHealthCheck + this.HEALTH_CHECK_INTERVAL_MS
     };
+  }
+
+  /**
+   * ✅ NEW: Auto-recovery support methods
+   * These methods are used by the auto-recovery service to manage the drift service
+   */
+
+
+
+  /**
+   * Force cleanup for auto-recovery (used by auto-recovery)
+   */
+  async forceCleanupForRecovery(): Promise<void> {
+    console.log('🧹 Auto-recovery triggered force cleanup');
+    
+    // Use the existing clear method but also stop auto-recovery monitoring
+    await this.clear();
+    
+    console.log('✅ Auto-recovery force cleanup completed');
+  }
+
+  /**
+   * Check if service is available for recovery operations
+   */
+  canAttemptRecovery(): boolean {
+    // Don't attempt recovery if already initializing
+    if (this.isInitializing) {
+      return false;
+    }
+    
+    // Check circuit breaker
+    const state = store.getState();
+    if (state.driftService.circuitBreakerOpen && state.driftService.circuitBreakerOpenUntil) {
+      if (Date.now() < state.driftService.circuitBreakerOpenUntil) {
+        return false;
+      }
+    }
+    
+    // Check retry limits
+    if (this.retryCount >= this.maxRetries) {
+      return false;
+    }
+    
+    return true;
   }
 }
 
-export const unifiedDriftManager = UnifiedDriftManager.getInstance(); 
+export const unifiedDriftManager = UnifiedDriftManager.getInstance();
+
+// ✅ NEW: Global debug helpers for TPSL cleanup testing (development only)
+if (process.env.NODE_ENV === 'development') {
+  try {
+    (global as any).debugTPSLCleanup = {
+      // Trigger immediate health check
+      triggerHealthCheck: async () => {
+        console.log('🔧 DEBUG: Triggering immediate TPSL health check...');
+        const result = await unifiedDriftManager.triggerImmediateHealthCheck();
+        console.log('🔧 DEBUG: Health check result:', result);
+        return result;
+      },
+      
+      // Get current status including health check info
+      getStatus: () => {
+        const status = unifiedDriftManager.getStatus();
+        console.log('🔧 DEBUG: UnifiedDriftManager status:', status);
+        return status;
+      },
+      
+      // Manual cleanup with specific trigger
+      manualCleanup: async (trigger: 'app_resume' | 'startup' | 'periodic_health_check' = 'periodic_health_check') => {
+        console.log(`🔧 DEBUG: Manual TPSL cleanup with trigger: ${trigger}`);
+        const result = await unifiedDriftManager.cleanupOrphanedTPSLOrders(trigger);
+        console.log('🔧 DEBUG: Manual cleanup result:', result);
+        return result;
+      },
+      
+      // Test position monitoring
+      testPositionMonitoring: () => {
+        const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+        const status = simplePositionPoller.getPollingStatus();
+        console.log('🔧 DEBUG: Position poller status:', status);
+        return status;
+      },
+      
+      // ✅ NEW: Test orders polling
+      testOrdersPolling: () => {
+        const status = ordersPollingService.getPollingStatus();
+        console.log('🔧 DEBUG: Orders poller status:', status);
+        return status;
+      },
+      
+      // ✅ NEW: Force cleanup all reduce-only orders for testing
+      forceCleanupAllReduceOrders: async (marketIndex?: number) => {
+        console.log(`🔧 DEBUG: Force cleaning up ${marketIndex ? `market ${marketIndex}` : 'all markets'}...`);
+        
+        try {
+          const driftService = await unifiedDriftManager.waitForDriftService();
+          if (!driftService) {
+            console.error('🔧 DEBUG: Drift service not available');
+            return { success: false, error: 'Service not available' };
+          }
+          
+          if (marketIndex) {
+            // Clean specific market
+            const result = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
+            console.log('🔧 DEBUG: Force cleanup result:', result);
+            return result;
+          } else {
+            // Clean all markets
+            const result = await unifiedDriftManager.cleanupOrphanedTPSLOrders('periodic_health_check');
+            console.log('🔧 DEBUG: General cleanup result:', result);
+            return result;
+          }
+        } catch (error) {
+          console.error('🔧 DEBUG: Force cleanup error:', error);
+          return { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      
+      // ✅ NEW: Check current orders status
+      checkOrdersStatus: async () => {
+        try {
+          const driftService = await unifiedDriftManager.waitForDriftService();
+          if (!driftService) {
+            console.error('🔧 DEBUG: Drift service not available');
+            return null;
+          }
+          
+          const ordersResponse = await driftService.getUserOrdersFromApi('perp');
+          const orders = ordersResponse?.records || ordersResponse?.orders || [];
+          
+          const reduceOnlyOrders = orders.filter((order: any) => order.reduceOnly === true);
+          const tpslOrders = orders.filter((order: any) => 
+            (order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit') && 
+            order.reduceOnly === true
+          );
+          
+          console.log('🔧 DEBUG: Current orders status:', {
+            totalOrders: orders.length,
+            reduceOnlyOrders: reduceOnlyOrders.length,
+            tpslOrders: tpslOrders.length,
+            orderDetails: tpslOrders.map((o: any) => ({
+              orderId: o.orderId,
+              marketIndex: o.marketIndex,
+              orderType: o.orderType,
+              status: o.status,
+              triggerPrice: o.triggerPrice
+            }))
+          });
+          
+          return {
+            totalOrders: orders.length,
+            reduceOnlyOrders: reduceOnlyOrders.length,
+            tpslOrders: tpslOrders.length,
+            details: tpslOrders
+          };
+        } catch (error) {
+          console.error('🔧 DEBUG: Check orders error:', error);
+          return null;
+        }
+      }
+    };
+    
+    console.log('🔧 DEBUG: TPSL cleanup debug tools available at global.debugTPSLCleanup');
+  } catch (error) {
+    console.warn('Could not set up TPSL cleanup debug helpers:', error);
+  }
+} 

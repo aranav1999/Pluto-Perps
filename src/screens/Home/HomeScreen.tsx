@@ -235,7 +235,7 @@ export default function HomeScreen() {
   const {
     handleClosePosition: handleClosePositionHook,
     positions,
-    pollingState,
+    isPollingActive,
     positionCount,
     realPositionCount
   } = usePerpsPositions();
@@ -907,10 +907,11 @@ export default function HomeScreen() {
 
           console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
 
-          if (realPositionCount > 0) {
-            console.log(`🚀 HomeScreen: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
-            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          const totalPositionCount = positions.length;
+          if (totalPositionCount > 0) {
+            console.log(`🚀 HomeScreen: Auto-starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic) after auto-fetch`);
+            const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+            simplePositionPoller.startPolling(walletAddress, totalPositionCount);
           } else {
             console.log('ℹ️ HomeScreen: No positions found after auto-fetch, polling not started');
           }
@@ -943,9 +944,11 @@ export default function HomeScreen() {
 
           console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
 
-          if (realPositionCount > 0) {
-            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          const totalPositionCount = positions.length;
+          if (totalPositionCount > 0) {
+            console.log(`🚀 HomeScreen: Starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic) after transition`);
+            const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+            simplePositionPoller.startPolling(walletAddress, totalPositionCount);
           }
         }
       });

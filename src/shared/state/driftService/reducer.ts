@@ -339,6 +339,38 @@ const driftServiceSlice = createSlice({
         txSignature
       });
     },
+    
+    // ✅ NEW: Set service status for auto-recovery
+    setServiceStatus: (state, action: PayloadAction<DriftServiceStatus>) => {
+      state.status = action.payload;
+      
+      // Update related flags based on status
+      switch (action.payload) {
+        case 'reconnecting':
+          state.isInitializing = true;
+          state.isReady = false;
+          state.error = null; // Clear errors during reconnection
+          break;
+        case 'ready':
+          state.isInitializing = false;
+          state.isReady = true;
+          state.error = null;
+          state.errorCount = 0;
+          break;
+        case 'error':
+          state.isInitializing = false;
+          state.isReady = false;
+          break;
+        case 'initializing':
+          state.isInitializing = true;
+          state.isReady = false;
+          break;
+        case 'idle':
+          state.isInitializing = false;
+          state.isReady = false;
+          break;
+      }
+    },
   },
   extraReducers: (builder) => {
     // Initialize drift service
@@ -482,7 +514,8 @@ export const {
   forceSetReady,
   startAccountDeletion,
   endAccountDeletion,
-  handleAccountDeletion
+  handleAccountDeletion,
+  setServiceStatus
 } = driftServiceSlice.actions;
 
 // Async thunks are already exported with 'export const' declarations above

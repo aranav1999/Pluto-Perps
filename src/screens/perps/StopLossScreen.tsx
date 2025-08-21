@@ -335,8 +335,35 @@ export default function StopLossScreen() {
       return;
     }
 
+    // ✅ NEW: Generate optimistic ID in outer scope for error handling
+    const optimisticId = `tpsl_${marketIndex}_${Date.now()}`;
+    
     try {
       setIsProcessing(true);
+      
+      // ✅ NEW: Optimistic TPSL update for immediate UI feedback
+      if (walletAddress) {
+        const { addOptimisticTPSL } = require('@/shared/state/perpsPositions');
+        dispatch(addOptimisticTPSL({
+          walletAddress,
+          marketIndex,
+          stopLossPrice: stopLossPrice || undefined,
+          takeProfitPrice: takeProfitPrice || undefined,
+          optimisticId
+        }));
+        console.log(`⚡ Added optimistic TPSL update for immediate UI feedback`);
+        
+        // ✅ IMMEDIATE CALLBACK: Call onPricesSet immediately for instant UI updates
+        if (onPricesSet) {
+          onPricesSet(stopLossPrice, takeProfitPrice);
+          console.log(`⚡ Called onPricesSet immediately with optimistic data:`, {
+            stopLossPrice,
+            takeProfitPrice,
+            marketIndex,
+            timestamp: Date.now()
+          });
+        }
+      }
       
       // Use the same readiness check as the reducer - check unifiedDriftManager directly
       const driftService = unifiedDriftManager.isReady() 
@@ -374,31 +401,48 @@ export default function StopLossScreen() {
         throw new Error(results.error || 'Unknown error in TPSL update');
       }
 
-      // ✅ IMMEDIATE CHART UPDATE: Force position refresh and wait for completion
-      console.log('🔄 StopLossScreen: Triggering immediate position refresh for chart update');
+      // ✅ CRITICAL FIX: Delay optimistic confirmation to keep optimistic state during propagation
       if (walletAddress) {
-        const refreshPromise = dispatch(fetchUserPositions({ 
-          walletAddress, 
-          forceRefresh: true, 
-          source: 'manual' 
-        }));
-        
-        // ✅ CRITICAL FIX: Wait for Redux update before calling callback
-        // This ensures chart gets updated position data WITH TP/SL prices
-        refreshPromise.then(() => {
-          console.log('📤 StopLossScreen: Redux updated, now calling onPricesSet for chart update');
-          if (onPricesSet) {
-            onPricesSet(stopLossPrice, takeProfitPrice);
+        setTimeout(() => {
+          const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+          dispatch(confirmOptimisticTPSL({
+            walletAddress,
+            marketIndex,
+            optimisticId,
+            success: true
+          }));
+          console.log(`✅ Confirmed optimistic TPSL update ${optimisticId} (delayed for propagation)`);
+        }, 1500); // 1.5 second delay to keep optimistic state during blockchain propagation
+      }
+
+      // ✅ ENHANCED: Dual-track updates - immediate callback + background refresh
+      if (walletAddress) {
+        // ✅ CRITICAL FIX: Longer delay for background refresh to allow blockchain propagation
+        setTimeout(async () => {
+          try {
+            console.log('🔄 StopLossScreen: Background TPSL cache refresh (delayed for propagation)...');
+            
+            // Fetch fresh TPSL orders in background
+            const { fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+            const tpslResultAction = await dispatch(fetchTPSLOrders({ 
+              walletAddress, 
+              forceRefresh: true 
+            }));
+            
+            if (fetchTPSLOrders.fulfilled.match(tpslResultAction)) {
+              console.log('✅ Background TPSL orders refresh completed');
+              
+              // Optional: trigger positions refresh to ensure full integration
+              dispatch(fetchUserPositions({ 
+                walletAddress, 
+                forceRefresh: true, 
+                source: 'background' 
+              }));
+            }
+          } catch (error) {
+            console.warn('⚠️ Background TPSL refresh failed (non-critical):', error);
           }
-        }).catch((error) => {
-          console.error('❌ Position refresh failed, calling callback anyway:', error);
-          if (onPricesSet) {
-            onPricesSet(stopLossPrice, takeProfitPrice);
-          }
-        });
-      } else if (onPricesSet) {
-        // No wallet address, call callback immediately
-        onPricesSet(stopLossPrice, takeProfitPrice);
+        }, 3000); // 3 second delay to ensure blockchain propagation
       }
 
       // Generate appropriate success message based on the action
@@ -461,14 +505,26 @@ export default function StopLossScreen() {
       setToastVisible(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-      // Navigate back after toast is shown (callback already called above for immediate chart update)
-      setTimeout(() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        navigation.goBack();
-      }, 2000);
+      // ✅ CRITICAL UX FIX: Navigate back IMMEDIATELY after TPSL order confirmed
+      // Don't wait - user expects instant feedback after successful API call
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      navigation.goBack();
     } catch (error) {
       console.error('Error updating TPSL orders:', error);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+
+      // ✅ NEW: Rollback optimistic TPSL update on error
+      if (walletAddress && optimisticId) {
+        const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+        dispatch(confirmOptimisticTPSL({
+          walletAddress,
+          marketIndex,
+          optimisticId,
+          success: false,
+          errorMessage: error instanceof Error ? error.message : 'Unknown error'
+        }));
+        console.log(`❌ Rolled back optimistic TPSL update ${optimisticId}`);
+      }
 
       let errorMessage = 'Failed to update TPSL orders';
       if (error instanceof Error) {

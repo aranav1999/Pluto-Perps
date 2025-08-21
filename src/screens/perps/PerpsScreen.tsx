@@ -21,7 +21,7 @@ import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
-import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
+// ✅ SIMPLIFIED: Simple poller is managed automatically by hooks
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -189,7 +189,7 @@ const PerpsScreen = () => {
     isManualRefreshLoading,
     fetchUserPositions,
     handleClosePosition: handleClosePositionHook,
-    pollingState,
+    isPollingActive,
     positionCount,
     realPositionCount,
     isDriftServiceReady
@@ -390,10 +390,8 @@ const PerpsScreen = () => {
 
   // ✅ NEW: Redux-based modal close handler
   const handlePnLModalClose = () => {
-    if (walletAddress) {
-      dispatch(hidePnLModal({ walletAddress }));
-      console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
-    }
+    dispatch(hidePnLModal());
+    console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
 
     // ✅ Clear closing status when user manually closes the celebration modal
     setClosingPositionInfo(undefined);
@@ -907,14 +905,14 @@ const PerpsScreen = () => {
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
 
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
-        // ✅ Start order verification with simple polling manager
+        // ✅ SIMPLIFIED: Refresh TPSL cache after order placed
         if (walletAddress) {
-          simplePositionPollingManager.startOrderVerification(
-            `order_${Date.now()}`,
-            walletAddress,
-            { optimisticId }
-          );
-          console.log('✅ Order verification started with SimplePositionPollingManager');
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.refreshTPSLCache(walletAddress, 'order_placed');
+          
+          // ✅ CRITICAL FIX: Start 100ms polling immediately after optimistic position is added
+          console.log(`🚀 PerpsScreen: Starting 100ms polling immediately after order placed`);
+          simplePositionPoller.startPolling(walletAddress, 1); // Start with 1 position (the optimistic one)
         }
 
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
@@ -1312,8 +1310,8 @@ const PerpsScreen = () => {
                   closingPositionInfo={closingPositionInfo}
                   onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
                   onRefreshClosingStatus={handleRefreshClosingStatus}
-                  // ✅ NEW: Polling state and format functions for PnL modal
-                  pollingState={pollingState}
+                  // ✅ SIMPLIFIED: Polling state for PnL modal
+                  isPollingActive={isPollingActive}
                   formatUsd={formatUsd}
                   getProfitColor={getProfitColor}
                   getProfitPrefix={getProfitPrefix}

@@ -30,9 +30,8 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { usePerpsCoordinator } from '@/shared/hooks/usePerpsCoordinator';
 import { useOptimizedPerpsState } from '@/shared/hooks/useOptimizedPerpsState';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
 import { balanceRefreshCoordinator } from '@/shared/utils/balanceRefreshCoordinator';
-import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+// ✅ SIMPLIFIED: No complex polling states needed
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
@@ -160,7 +159,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     error: null as string | null
   });
 
-  // ✅ OPTIMIZED: Extract stable values from optimized state
+  // ✅ OPTIMIZED: Extract stable values from optimized state (removed loading states)
   const {
     walletAddress,
     driftServiceReady,
@@ -170,9 +169,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     positions,
     realPositionCount,
     isLoadingPositions,
-    pollingState,
-    showPerpsTabSkeleton,
-    showPositionsLoadingShimmer
+    isPollingActive
   } = perpsState;
 
   // Get balance refresh functions
@@ -222,7 +219,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       async () => {
         await fetchUserPositionsFromHook(true, 'manual');
         if (positions && positions.length > 0) {
-          simplePositionPollingManager.startMonitoring(walletAddress, positions.length);
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.startPolling(walletAddress, positions.length);
         }
       }
     );
@@ -243,34 +241,34 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }, [dispatch, walletAddress, activeTab, driftServiceReady, hasDriftUserAccountFromService])
   );
 
-  // ✅ NEW: Get polling status message for UI feedback (reserved for future use)
+  // ✅ SIMPLIFIED: Basic polling status message 
   const getPollingStatusMessage = useCallback(() => {
     if (!hasDriftUserAccount || !driftServiceReady) return null;
-
-    switch (pollingState) {
-      case PollingState.ORDER_VERIFICATION:
-        return 'Verifying new order...';
-      case PollingState.CLOSE_VERIFICATION:
-        return 'Verifying position closure...';
-      case PollingState.POSITION_MONITORING:
-        return realPositionCount > 0 ? `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''}` : null;
-      case PollingState.IDLE:
-      default:
-        return null;
+    
+    if (realPositionCount > 0) {
+      return `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''} (100ms)`;
     }
-  }, [pollingState, realPositionCount, hasDriftUserAccount, driftServiceReady]);
+    
+    return null;
+  }, [realPositionCount, hasDriftUserAccount, driftServiceReady]);
 
   // Silence unused variable warning - keeping for future UI enhancements
   void getPollingStatusMessage;
 
-  // ✅ OPTIMIZED: Smart position monitoring coordination
+  // ✅ FIXED: Basic 100ms polling coordination (including optimistic positions)
   useEffect(() => {
-    if (realPositionCount > 0 && walletAddress) {
-      simplePositionPollingManager.startMonitoring(walletAddress, realPositionCount);
-    } else if (realPositionCount === 0 && walletAddress) {
-      simplePositionPollingManager.stopMonitoring(walletAddress);
+    const totalPositionCount = positions?.length || 0;
+    
+    if (totalPositionCount > 0 && walletAddress) {
+      const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+      console.log(`🚀 Holdings: Starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic)`);
+      simplePositionPoller.startPolling(walletAddress, totalPositionCount);
+    } else if (totalPositionCount === 0 && walletAddress) {
+      const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+      console.log(`🛑 Holdings: Stopping 100ms polling (no positions)`);
+      simplePositionPoller.stopPolling(walletAddress);
     }
-  }, [realPositionCount, walletAddress]);
+  }, [positions?.length, realPositionCount, walletAddress]);
 
   // ✅ OPTIMIZED: BalanceSection animation trigger
   useEffect(() => {
@@ -773,10 +771,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     navigation.navigate('MainTabs', { screen: 'Perps' });
   }, [navigation]);
 
-  // ✅ NEW: Animation values for smooth transitions
-  const shimmerOpacity = useRef(new Animated.Value(1)).current;
-  const contentOpacity = useRef(new Animated.Value(0)).current;
-  const contentScale = useRef(new Animated.Value(0.95)).current;
+  // ✅ REMOVED: Animation values for shimmer transitions no longer needed
 
   // ✅ NEW: Button text animation values for cross dissolve bottom-to-top sliding
   const buttonTextOpacity = useRef(new Animated.Value(1)).current;
@@ -1048,68 +1043,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [solBalance, showToast, animateButtonTextTransition, dispatch, walletAddress]);
 
-  // ✅ NEW: Animation function for smooth transitions
-  const animateTransition = useCallback((showContent: boolean) => {
-    const duration = 300;
-    const easing = Easing.out(Easing.cubic);
-
-    if (showContent) {
-      // Fade out shimmer and fade in content
-      Animated.parallel([
-        Animated.timing(shimmerOpacity, {
-          toValue: 0,
-          duration: duration * 0.6, // Shimmer fades out faster
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.sequence([
-          Animated.delay(duration * 0.3), // Start content animation slightly after shimmer starts fading
-          Animated.parallel([
-            Animated.timing(contentOpacity, {
-              toValue: 1,
-              duration: duration * 0.8,
-              easing,
-              useNativeDriver: true,
-            }),
-            Animated.timing(contentScale, {
-              toValue: 1,
-              duration: duration * 0.8,
-              easing,
-              useNativeDriver: true,
-            }),
-          ]),
-        ]),
-      ]).start();
-    } else {
-      // Show shimmer, hide content
-      Animated.parallel([
-        Animated.timing(shimmerOpacity, {
-          toValue: 1,
-          duration: duration * 0.5,
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.timing(contentOpacity, {
-          toValue: 0,
-          duration: duration * 0.3,
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.timing(contentScale, {
-          toValue: 0.95,
-          duration: duration * 0.3,
-          easing,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [shimmerOpacity, contentOpacity, contentScale]);
-
-  // ✅ NEW: Trigger animations based on loading state, but not during polling
-  useEffect(() => {
-    const shouldShowContent = (!isLoadingPositions || pollingState !== PollingState.IDLE) && hasDriftUserAccount && driftServiceReady;
-    animateTransition(shouldShowContent);
-  }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, pollingState, animateTransition]);
+  // ✅ REMOVED: Animation functions for shimmer transitions no longer needed
 
   // ✅ REMOVED: Conflicting getButtonText system that was overriding cycling animation
 
@@ -1120,11 +1054,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     isEmpty: !positions || positions.length === 0
   }), [positions?.length]);
 
-  const loadingStates = useMemo(() => ({
-    showSkeleton: showPerpsTabSkeleton,
-    showShimmer: showPositionsLoadingShimmer && positionMetrics.isEmpty && pollingState === PollingState.IDLE,
-    isIdle: pollingState === PollingState.IDLE
-  }), [showPerpsTabSkeleton, showPositionsLoadingShimmer, positionMetrics.isEmpty, pollingState]);
+  // ✅ REMOVED: Loading states no longer needed for positions
 
   // ✅ STABLE: Position list rendering with minimal dependencies
   const positionCards = useMemo(() => 
@@ -1154,21 +1084,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     [positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, chartRef]
   );
 
-  // ✅ LIGHTWEIGHT: Final content assembly with minimal recalculation
+  // ✅ SIMPLIFIED: Final content assembly without loading shimmers
   const perpsPositionsContent = useMemo(() => {
-    if (loadingStates.showSkeleton) {
-      return (
-        <View style={styles.tokensContainer}>
-          <PerpsCashShimmer />
-          <HoldingsListShimmer />
-        </View>
-      );
-    }
-
-    if (loadingStates.showShimmer) {
-      return <HoldingsListShimmer />;
-    }
-
+    // ✅ REMOVED: No loading shimmers for positions
+    
     if (positionMetrics.hasPositions) {
       return <View style={[styles.perpPositionCard, { flex: 1 }]}>{positionCards}</View>;
     }
@@ -1202,20 +1121,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         />
       </View>
     );
-  }, [loadingStates.showSkeleton, loadingStates.showShimmer, positionMetrics.hasPositions, positionCards, driftAvailableCollateral, onDriftDeposit, handleMakeTrade]);
+  }, [positionMetrics.hasPositions, positionCards, driftAvailableCollateral, onDriftDeposit, handleMakeTrade]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
-    // Show skeleton during drift initialization
-    if (showPerpsTabSkeleton) {
-      return (
-        <View style={styles.perpsContent}>
-          <PerpsCashShimmer />
-          <HoldingsListShimmer />
-        </View>
-      );
-    }
-
+    // ✅ REMOVED: No loading skeleton for perps tab
+    
     return (
       <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
@@ -1260,55 +1171,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             </View>
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
-              {/* ✅ SHIMMER LAYER: Always render but animate opacity, hide during polling */}
-              <Animated.View
-                style={[
-                  {
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    opacity: shimmerOpacity,
-                    zIndex: isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 2 : 0,
-                  }
-                ]}
-                pointerEvents={isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 'auto' : 'none'}
-              >
-                <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
-                  <View style={styles.cashHeader}>
-                    <Text style={styles.cashTitle}>Open Positions</Text>
-                    <TouchableOpacity
-                      style={styles.refreshButton}
-                      onPress={handleRefreshPositions}
-                      disabled={isLoadingPositions}
-                    >
-                      <Text style={[
-                        styles.refreshButtonText,
-                        { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                      ]}>
-                        ↻
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                  <View style={{ marginTop: 16, flex: 1 }}>
-                    <HoldingsListShimmer />
-                  </View>
-                </View>
-              </Animated.View>
-
-              {/* ✅ CONTENT LAYER: Animated content that appears when loading completes or during polling */}
-              <Animated.View
-                style={[
-                  {
-                    flex: 1,
-                    opacity: contentOpacity,
-                    transform: [{ scale: contentScale }],
-                    zIndex: (!isLoadingPositions || pollingState !== PollingState.IDLE) ? 2 : 0,
-                  }
-                ]}
-                pointerEvents={(!isLoadingPositions || pollingState !== PollingState.IDLE) ? 'auto' : 'none'}
-              >
+              {/* ✅ REMOVED: No loading shimmers for positions section */}
+              
+              {/* ✅ CONTENT LAYER: Always visible content with no loading animations */}
+              <View style={{ flex: 1 }}>
                 {positions && positions.length > 0 ? (
                   // Show Open Positions section when there are positions
                   <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
@@ -1367,15 +1233,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     </BlurView>
                   </View>
                 )}
-              </Animated.View>
+              </View>
             </View>
           ) : null
         )}
       </View>
     );
   }, [
-    // ✅ OPTIMIZED: Minimal stable dependencies
-    loadingStates.showSkeleton, // Already optimized
+    // ✅ OPTIMIZED: Minimal stable dependencies (removed loading states)
     walletAddress,
     hasDriftUserAccount,
     driftServiceReady,

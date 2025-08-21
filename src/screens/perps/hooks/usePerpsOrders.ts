@@ -9,10 +9,11 @@ import {
   selectHasUserAccountByWallet
 } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { simplePositionPollingManager } from '@/shared/services/simplePositionPollingManager';
-import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
+// ✅ SIMPLIFIED: TPSL orders now managed through Redux cache
+import { invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { store } from '@/shared/state/store';
 
 interface OrderDetails {
   feeTier: string;
@@ -119,19 +120,25 @@ export const usePerpsOrders = (
 
     try {
       setIsLoadingOrders(true);
-      console.log(`🔍 Fetching perp orders for user...`);
+      console.log(`🔍 Fetching perp orders from Redux cache...`);
 
-      // Fetch perp orders from the Data API (since we're in perps screen)
-      const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
-
-      // Parse the orders array from response
+      // ✅ NEW: Use Redux cached TPSL orders instead of direct API call
+      if (!walletAddress) {
+        throw new Error('Wallet address not available');
+      }
+      
+      const { fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+      const resultAction = await (store.dispatch as any)(fetchTPSLOrders({ 
+        walletAddress, 
+        forceRefresh: false // Use cache if available
+      }));
+      
       let allOrders = [];
-      if (ordersData && ordersData.orders) {
-        allOrders = ordersData.orders;
-      } else if (ordersData && Array.isArray(ordersData)) {
-        allOrders = ordersData;
+      if (resultAction.type?.includes('fulfilled')) {
+        allOrders = resultAction.payload?.orders || [];
+        console.log(`✅ Got ${allOrders.length} orders from cache for orders screen`);
       } else {
-        console.log('⚠️ No orders found in response');
+        console.log('⚠️ No orders found in cache');
         allOrders = [];
       }
 
@@ -438,12 +445,8 @@ export const usePerpsOrders = (
         // ✅ NEW: Start order verification polling to detect when position is created
         if (walletAddress) {
           console.log('🔄 Starting order verification polling...');
-          
-          // Update order timestamp in Redux for tracking
-          dispatch(updateOrderTimestamp({ 
-            walletAddress, 
-            timestamp: Date.now() 
-          }));
+                    
+          // ✅ SIMPLIFIED: No need for complex order timestamp tracking
 
           // ✅ NEW: Invalidate positions cache to ensure fresh data during verification
           dispatch(invalidatePositionsCache({ 
@@ -451,16 +454,9 @@ export const usePerpsOrders = (
             reason: 'Order placed - need fresh verification data' 
           }));
           
-          // Start order verification polling with 1-second intervals
-          simplePositionPollingManager.startOrderVerification(
-            `order_${Date.now()}`,
-            walletAddress,
-            {
-              marketIndex,
-              triggeredBy: 'order_placement',
-              expectedChange: 'increase'
-            }
-          );
+          // ✅ SIMPLIFIED: Invalidate TPSL cache after order placed
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.refreshTPSLCache(walletAddress, 'order_placed');
         }
         
         // Optionally refresh orders in background (non-blocking)

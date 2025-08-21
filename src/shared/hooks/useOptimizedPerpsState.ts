@@ -7,7 +7,7 @@
 import { useMemo } from 'react';
 import { useAppSelector } from './useReduxHooks';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
-import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+// ✅ SIMPLIFIED: No complex polling states needed
 import { 
   selectIsDriftServiceReady, 
   selectHasDriftUserAccount, 
@@ -27,7 +27,7 @@ interface OptimizedPerpsState {
   positions: any[];
   realPositionCount: number;
   isLoadingPositions: boolean;
-  pollingState: string;
+  isPollingActive: boolean;
   
   // Loading states (computed)
   showPerpsTabSkeleton: boolean;
@@ -67,7 +67,7 @@ export const useOptimizedPerpsState = ({
     positions,
     isLoadingPositions,
     realPositionCount,
-    pollingState
+    isPollingActive
   } = usePerpsPositions();
 
   // ✅ COMPUTED: Stable loading states
@@ -76,14 +76,14 @@ export const useOptimizedPerpsState = ({
     const showPositionsLoadingShimmer = activeTab === 'perps' && 
       driftServiceReady && 
       hasDriftUserAccount && 
-      pollingState === PollingState.IDLE && 
+      !isPollingActive && 
       (!positions || positions.length === 0);
 
     return {
       showPerpsTabSkeleton,
       showPositionsLoadingShimmer
     };
-  }, [activeTab, isDriftInitializing, driftServiceReady, hasDriftUserAccount, pollingState, positions?.length]);
+  }, [activeTab, isDriftInitializing, driftServiceReady, hasDriftUserAccount, isPollingActive, positions?.length]);
 
   // ✅ MEMOIZED: Return stable state object
   return useMemo(() => ({
@@ -98,7 +98,7 @@ export const useOptimizedPerpsState = ({
     positions,
     realPositionCount,
     isLoadingPositions,
-    pollingState,
+    isPollingActive,
     
     // Loading states
     showPerpsTabSkeleton: loadingStates.showPerpsTabSkeleton,
@@ -118,7 +118,7 @@ export const useOptimizedPerpsState = ({
     positions?.length, // Only length, not full array
     realPositionCount,
     isLoadingPositions,
-    pollingState,
+    isPollingActive,
     loadingStates.showPerpsTabSkeleton,
     loadingStates.showPositionsLoadingShimmer,
     spotBalance,

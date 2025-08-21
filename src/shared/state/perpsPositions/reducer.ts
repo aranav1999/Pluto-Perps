@@ -9,7 +9,6 @@ import {
   ConfirmOptimisticPositionPayload,
   UpdateOptimisticStatusPayload,
   UpdatePositionCountPayload,
-  UpdatePollingStatePayload,
   UpdateOrderTimestampPayload,
   PnLModalState,
   ShowPnLModalPayload,
@@ -17,7 +16,22 @@ import {
   UpdatePositionClosingStatePayload,
   ConfirmPositionClosePayload,
   MarkPositionAsClosingPayload,
-  RollbackPositionClosePayload
+  RollbackPositionClosePayload,
+  TPSLOrder,
+  TPSLOrdersState,
+  FetchTPSLOrdersPayload,
+  CacheTPSLOrdersPayload,
+  InvalidateTPSLCachePayload,
+  UpdatePollingActivePayload,
+  // ✅ NEW: Position Close Polling types
+  StartPositionClosePollingPayload,
+  StopPositionClosePollingPayload,
+  PositionClosePollingTickPayload,
+  PositionClosePollingState,
+  // ✅ NEW: Optimistic TPSL types
+  AddOptimisticTPSLPayload,
+  ConfirmOptimisticTPSLPayload,
+  UpdateOptimisticTPSLStatusPayload
 } from './types';
 import { PositionClosingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -35,6 +49,11 @@ import {
   TEN_THOUSAND,
   BN
 } from '@drift-labs/sdk';
+import { 
+  processDriftPositionApiResponse,
+  findNewPositionEntries,
+  isPositionCloseEntry 
+} from '@/shared/utils/driftPositionUtils';
 
 const initialState: PerpsPositionsState = {
   positions: {},
@@ -45,13 +64,17 @@ const initialState: PerpsPositionsState = {
   lastFetchContext: {}, // ✅ NEW: Fetch context tracking
   isDriftServiceReady: false,
   hasUserAccount: {},
-  // ✅ NEW: Enhanced polling support
+  // ✅ NEW: TPSL Orders caching
+  tpslOrders: {},
+  // ✅ NEW: Optimistic TPSL updates for immediate UI feedback
+  optimisticTPSL: {},
+  // ✅ SIMPLIFIED: Basic polling support  
+  isPollingActive: {},
   positionCounts: {},
-  pollingStates: {},
-  lastOrderTimestamp: {},
-  // ✅ NEW: Position Closing State Management
+  // ✅ NEW: Position Close Polling for PnL Modal
+  positionClosePolling: {},
+  // ✅ KEEP: Essential states
   positionClosingStates: {},
-  // ✅ NEW: PnL Modal State
   pnlModal: {
     isVisible: false,
     positionData: null,
@@ -69,12 +92,17 @@ const createClosingStateKey = (walletAddress: string, marketIndex: number): stri
   return `${walletAddress}:${marketIndex}`;
 };
 
-// Cache duration (2 minutes)
+// Cache duration (2 minutes for positions, 15 seconds for TPSL orders - optimized for real-time UX)
 const CACHE_DURATION = 2 * 60 * 1000;
+const TPSL_CACHE_DURATION = 15 * 1000; // ✅ REDUCED: 15 seconds for immediate TPSL updates
 
 // Helper to check if cache is valid
 const isCacheValid = (lastFetched: number): boolean => {
   return Date.now() - lastFetched < CACHE_DURATION;
+};
+
+const isTPSLCacheValid = (lastFetched: number): boolean => {
+  return Date.now() - lastFetched < TPSL_CACHE_DURATION;
 };
 
 // Async thunk to fetch user positions
@@ -264,9 +292,37 @@ export const fetchUserPositions = createAsyncThunk(
           let takeProfitOrderId = 0;
 
           try {
-            // Use API to get orders since it shows trigger orders more reliably
-            const ordersResponse = await driftService.getUserOrdersFromApi('perp');
-            const apiOrders = ordersResponse?.records || [];
+            // ✅ NEW: First check for optimistic TPSL updates (highest priority)
+            const currentState = getState() as RootState;
+            const optimisticTPSL = currentState.perpsPositions.optimisticTPSL[walletAddress];
+            
+            const optimisticUpdate = optimisticTPSL?.find(opt => 
+              opt.marketIndex === marketIndex && 
+              ['placing', 'confirming'].includes(opt.status)
+            );
+            
+            if (optimisticUpdate) {
+              // Use optimistic data for immediate UI feedback
+              actualStopLossPrice = optimisticUpdate.stopLossPrice || null;
+              actualTakeProfitPrice = optimisticUpdate.takeProfitPrice || null;
+              console.log(`⚡ Using optimistic TPSL for position ${marketIndex}:`, { 
+                actualStopLossPrice, 
+                actualTakeProfitPrice,
+                status: optimisticUpdate.status 
+              });
+            } else {
+              // ✅ ENHANCED: Use cached TPSL orders from Redux state
+              const tpslState = currentState.perpsPositions.tpslOrders[walletAddress];
+              
+              let apiOrders: any[] = [];
+              
+              if (tpslState && isTPSLCacheValid(tpslState.lastFetched) && tpslState.orders.length > 0) {
+                // Use cached orders
+                apiOrders = tpslState.orders;
+              } else {
+                // No valid cache - use empty array, TPSL will be fetched separately
+                apiOrders = [];
+              }
             
             
             // ✅ FIXED: Unified filter logic matching driftService.cancelTPSLOrdersForMarket
@@ -281,19 +337,43 @@ export const fetchUserPositions = createAsyncThunk(
               return isCorrectMarket && isActiveStatus && isTriggerOrder && isReduceOnly && isNotCancelled;
             });
 
-
             for (const order of relevantOrders) {
               const triggerPrice = parseFloat((order as any).triggerPrice);
               const orderId = (order as any).orderId;
               const isLongPosition = baseAssetAmount > 0;
-              const orderDirection = (order as any).direction; // "long" or "short"
+              // ✅ FIXED: Handle case sensitivity - cached orders use 'LONG'/'SHORT', need lowercase
+              const orderDirection = (order as any).direction?.toLowerCase(); // "long" or "short"
               const triggerCondition = (order as any).triggerCondition; // "above" or "below"
-
-
-              // Check if this is a closing order for the position
-              const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
-              
-              if (isClosingOrder) {
+                          // ✅ ENHANCED: Check if this is a closing order OR an orphaned TPSL order
+            const isClosingOrder = (isLongPosition && orderDirection === 'short') || (!isLongPosition && orderDirection === 'long');
+            
+            // ✅ NEW: Also process TPSL orders when position is closed (orphaned orders)
+            const isTriggerOrder = (order as any).orderType === 'triggerMarket' || (order as any).orderType === 'triggerLimit';
+            const isReduceOnly = (order as any).reduceOnly === true;
+            const isOrphanedTPSLOrder = baseAssetAmount === 0 && isTriggerOrder && isReduceOnly;
+            
+            if (isClosingOrder || isOrphanedTPSLOrder) {
+              if (isOrphanedTPSLOrder) {
+                console.log(`🚨 Order ${orderId} is an ORPHANED TPSL order - triggering immediate cleanup...`);
+                
+                // ✅ IMMEDIATE CLEANUP: Trigger orphaned order cleanup with zero delay
+                setImmediate(async () => {
+                  try {
+                    console.log(`🚨 IMMEDIATE orphaned order cleanup for market ${marketIndex}...`);
+                    const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+                    const result = await unifiedDriftManager.triggerImmediateHealthCheck();
+                    
+                    if (result.success && result.cancelledCount > 0) {
+                      console.log(`🧹 Orphaned order cleanup: removed ${result.cancelledCount} orders from market ${marketIndex}`);
+                    }
+                  } catch (error) {
+                    console.warn('⚠️ Orphaned TPSL cleanup failed:', error);
+                  }
+                });
+                
+                // Don't set TP/SL prices for orphaned orders, just trigger cleanup
+                return;
+              }
                 
                 // --- CORRECTED LOGIC ---
                 // Use triggerCondition for accurate identification, not current price.
@@ -321,14 +401,17 @@ export const fetchUserPositions = createAsyncThunk(
                   // For a SHORT position, a LONG order triggered BELOW is a TAKE PROFIT.
                   } else if (triggerCondition === 'below') {
                     if (!actualTakeProfitPrice || orderId > takeProfitOrderId) {
+                      console.log(`🟢 Setting TAKE PROFIT for SHORT position: $${triggerPrice}`);
                       actualTakeProfitPrice = triggerPrice;
                       takeProfitOrderId = orderId;
                     }
                   }
                 }
+              } else {
+                console.log(`❌ Order ${orderId} is NOT a closing order - skipping`);
               }
             }
-
+            }
 
           } catch (error) {
             console.warn(`⚠️ Could not fetch trigger orders for position ${marketIndex}:`, error);
@@ -458,6 +541,204 @@ export const closePosition = createAsyncThunk(
     } catch (error: any) {
       console.error('Error closing position:', error);
       return rejectWithValue(error.message || 'An error occurred while closing the position');
+    }
+  }
+);
+
+// ✅ NEW: Async thunk to fetch TPSL orders with global caching
+export const fetchTPSLOrders = createAsyncThunk(
+  'perpsPositions/fetchTPSLOrders',
+  async (
+    { walletAddress, forceRefresh = false }: FetchTPSLOrdersPayload,
+    { getState, rejectWithValue }
+  ) => {
+    try {
+      const state = getState() as RootState;
+      const tpslState = state.perpsPositions.tpslOrders[walletAddress];
+      
+      // Check cache unless force refresh
+      if (!forceRefresh && tpslState && isTPSLCacheValid(tpslState.lastFetched)) {
+        return {
+          walletAddress,
+          orders: tpslState.orders,
+          fromCache: true,
+        };
+      }
+
+      // Get drift service
+      const driftService = await unifiedDriftManager.waitForDriftService();
+      if (!driftService) {
+        return rejectWithValue('Drift service not available');
+      }
+
+      // Fetch fresh orders from API
+      const ordersResponse = await driftService.getUserOrdersFromApi('perp');
+      
+      if (!ordersResponse || !ordersResponse.success) {
+        return rejectWithValue('Failed to fetch orders from API');
+      }
+
+      const allOrders = ordersResponse.records || [];
+      
+      // Filter for TPSL orders and convert to our format
+      const tpslOrders: TPSLOrder[] = allOrders
+        .filter((order: any) => {
+          const isActiveStatus = order.status === 'open' || order.status === 'init' || order.status === 'pending';
+          const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
+          const isReduceOnly = order.reduceOnly === true;
+          const isNotCancelled = order.lastActionStatus !== 'cancelled' && order.lastActionStatus !== 'filled';
+          
+          return isActiveStatus && isTriggerOrder && isReduceOnly && isNotCancelled;
+        })
+        .map((order: any) => ({
+          orderId: order.orderId,
+          marketIndex: order.marketIndex,
+          orderType: order.orderType,
+          triggerPrice: parseFloat(order.triggerPrice || '0'),
+          direction: order.direction?.toUpperCase() === 'LONG' ? 'LONG' : 'SHORT',
+          triggerCondition: order.triggerCondition,
+          reduceOnly: order.reduceOnly,
+          status: order.status,
+          baseAssetAmount: parseFloat(order.baseAssetAmount || '0'),
+          createdAt: order.ts || Date.now(),
+          lastActionStatus: order.lastActionStatus,
+        }));
+
+      // Fetched TPSL orders from API
+
+      return {
+        walletAddress,
+        orders: tpslOrders,
+        fromCache: false,
+      };
+
+    } catch (error: any) {
+      console.error('❌ Error fetching TPSL orders:', error);
+      return rejectWithValue(error.message || 'Failed to fetch TPSL orders');
+    }
+  }
+);
+
+// ✅ NEW: Position Close Polling - polls drift positions API until new closed position entry is found
+export const pollForClosedPosition = createAsyncThunk(
+  'perpsPositions/pollForClosedPosition',
+  async (
+    { walletAddress, marketIndex }: PositionClosePollingTickPayload,
+    { getState, dispatch, rejectWithValue }
+  ) => {
+    try {
+      const state = getState() as RootState;
+      const pollingKey = `${walletAddress}:${marketIndex}`;
+      const pollingState = state.perpsPositions.positionClosePolling[pollingKey];
+      
+      if (!pollingState || !pollingState.isPolling) {
+        return rejectWithValue('Polling not active for this position');
+      }
+      
+      // Check if we've exceeded max polling duration (30 seconds)
+      const now = Date.now();
+      if (now - pollingState.startTime > pollingState.maxPollingDuration) {
+        console.log(`⏰ Position close polling timeout for market ${marketIndex}`);
+        dispatch(stopPositionClosePolling({
+          walletAddress,
+          marketIndex,
+          reason: 'timeout'
+        }));
+        return rejectWithValue('Polling timeout - no new position entry found');
+      }
+      
+      // Get drift service
+      const driftService = await unifiedDriftManager.waitForDriftService();
+      if (!driftService) {
+        dispatch(stopPositionClosePolling({
+          walletAddress,
+          marketIndex,
+          reason: 'error'
+        }));
+        return rejectWithValue('Drift service not available');
+      }
+      
+      console.log(`🔍 Polling for closed position entry (market ${marketIndex}, attempt ${Math.floor((now - pollingState.startTime) / 500)})`);
+      
+      // Call the same API that HistoryScreen uses
+      const positionsApiResponse = await driftService.getUserPositionsFromApi();
+      
+      if (!positionsApiResponse || !positionsApiResponse.success) {
+        return rejectWithValue('Failed to fetch positions from API');
+      }
+      
+      // Look for new position entries after the close was initiated
+      const newEntries = findNewPositionEntries(
+        positionsApiResponse,
+        pollingState.closeInitiatedTimestamp,
+        marketIndex
+      );
+      
+      // Check if any of the new entries represent a position closure
+      const closedPositionEntry = newEntries.find(entry => isPositionCloseEntry(entry));
+      
+      if (closedPositionEntry) {
+        console.log(`✅ Found closed position entry for market ${marketIndex}`);
+        
+        // Stop polling - we found what we were looking for
+        dispatch(stopPositionClosePolling({
+          walletAddress,
+          marketIndex,
+          reason: 'found_entry'
+        }));
+        
+        // Process the position data using the same logic as HistoryScreen
+        const { action, modalPosition: positionData } = processDriftPositionApiResponse(closedPositionEntry);
+        
+        if (positionData) {
+          console.log(`🎉 Showing PnL modal with accurate API data for market ${marketIndex}`);
+          
+          // Show PnL modal with the actual position data
+          dispatch(showPnLModal({
+            walletAddress,
+            positionData,
+            successMessage: `${positionData.market} ${positionData.direction} position closed successfully!`,
+            sourceComponent: 'PositionClosePolling',
+            displayMode: 'celebration',
+            isRealizedPnL: true
+          }));
+        }
+        
+        return {
+          walletAddress,
+          marketIndex,
+          foundEntry: true,
+          positionData,
+          apiEntry: closedPositionEntry
+        };
+      }
+      
+      // No new closed position found yet, update last checked timestamp
+      const updatedPollingState = {
+        ...pollingState,
+        lastCheckedTimestamp: now
+      };
+      
+      // Continue polling
+      return {
+        walletAddress,
+        marketIndex,
+        foundEntry: false,
+        continuePolling: true,
+        nextCheckTime: now + 500
+      };
+      
+    } catch (error: any) {
+      console.error(`❌ Error in position close polling for market ${marketIndex}:`, error);
+      
+      // Stop polling on error
+      dispatch(stopPositionClosePolling({
+        walletAddress,
+        marketIndex,
+        reason: 'error'
+      }));
+      
+      return rejectWithValue(error.message || 'Position close polling failed');
     }
   }
 );
@@ -618,10 +899,20 @@ const perpsPositionsSlice = createSlice({
       delete state.error[walletAddress];
       delete state.lastFetched[walletAddress];
       delete state.hasUserAccount[walletAddress];
-      // Clear new polling-related state
+      // Clear TPSL orders cache
+      delete state.tpslOrders[walletAddress];
+      // ✅ NEW: Clear optimistic TPSL
+      delete state.optimisticTPSL[walletAddress];
+      // Clear simplified polling state
       delete state.positionCounts[walletAddress];
-      delete state.pollingStates[walletAddress];
-      delete state.lastOrderTimestamp[walletAddress];
+      delete state.isPollingActive[walletAddress];
+      
+      // ✅ NEW: Clear position close polling states
+      Object.keys(state.positionClosePolling).forEach(key => {
+        if (key.startsWith(`${walletAddress}:`)) {
+          delete state.positionClosePolling[key];
+        }
+      });
       
       // Clear position closing states for this wallet
       Object.keys(state.positionClosingStates).forEach(key => {
@@ -638,10 +929,15 @@ const perpsPositionsSlice = createSlice({
       state.error = {};
       state.lastFetched = {};
       state.hasUserAccount = {};
-      // Clear new polling-related state
+      // Clear TPSL orders cache
+      state.tpslOrders = {};
+      // ✅ NEW: Clear optimistic TPSL
+      state.optimisticTPSL = {};
+      // Clear simplified polling state
       state.positionCounts = {};
-      state.pollingStates = {};
-      state.lastOrderTimestamp = {};
+      state.isPollingActive = {};
+      // ✅ NEW: Clear position close polling
+      state.positionClosePolling = {};
       // Clear position closing states
       state.positionClosingStates = {};
       // Clear PnL modal state
@@ -762,10 +1058,20 @@ const perpsPositionsSlice = createSlice({
       delete state.error[walletAddress];
       delete state.lastFetched[walletAddress];
       state.hasUserAccount[walletAddress] = false;
-      // Clear new polling-related state
+      // Clear TPSL orders cache
+      delete state.tpslOrders[walletAddress];
+      // ✅ NEW: Clear optimistic TPSL
+      delete state.optimisticTPSL[walletAddress];
+      // Clear simplified polling state
       delete state.positionCounts[walletAddress];
-      delete state.pollingStates[walletAddress];
-      delete state.lastOrderTimestamp[walletAddress];
+      delete state.isPollingActive[walletAddress];
+      
+      // ✅ NEW: Clear position close polling states
+      Object.keys(state.positionClosePolling).forEach(key => {
+        if (key.startsWith(`${walletAddress}:`)) {
+          delete state.positionClosePolling[key];
+        }
+      });
       
       // Clear position closing states for this wallet
       Object.keys(state.positionClosingStates).forEach(key => {
@@ -795,16 +1101,161 @@ const perpsPositionsSlice = createSlice({
       state.positionCounts[walletAddress] = count;
     },
 
-    // ✅ NEW: Update polling state
-    updatePollingState: (state, action: PayloadAction<UpdatePollingStatePayload>) => {
-      const { walletAddress, state: pollingState } = action.payload;
-      state.pollingStates[walletAddress] = pollingState;
+    // ✅ NEW: Optimistic TPSL actions for immediate UI feedback
+    addOptimisticTPSL: (state, action: PayloadAction<AddOptimisticTPSLPayload>) => {
+      const { walletAddress, marketIndex, stopLossPrice, takeProfitPrice, optimisticId } = action.payload;
+      
+      if (!state.optimisticTPSL[walletAddress]) {
+        state.optimisticTPSL[walletAddress] = [];
+      }
+      
+      // Remove any existing optimistic TPSL for this market
+      state.optimisticTPSL[walletAddress] = state.optimisticTPSL[walletAddress].filter(
+        opt => opt.marketIndex !== marketIndex
+      );
+      
+      // Add new optimistic TPSL
+      state.optimisticTPSL[walletAddress].push({
+        marketIndex,
+        stopLossPrice,
+        takeProfitPrice,
+        optimisticId,
+        status: 'placing',
+        timestamp: Date.now(),
+      });
+      
+      console.log(`✅ Added optimistic TPSL for market ${marketIndex}:`, { stopLossPrice, takeProfitPrice });
     },
 
-    // ✅ NEW: Update order timestamp
-    updateOrderTimestamp: (state, action: PayloadAction<UpdateOrderTimestampPayload>) => {
-      const { walletAddress, timestamp } = action.payload;
-      state.lastOrderTimestamp[walletAddress] = timestamp;
+    confirmOptimisticTPSL: (state, action: PayloadAction<ConfirmOptimisticTPSLPayload>) => {
+      const { walletAddress, optimisticId, success, errorMessage } = action.payload;
+      
+      if (!state.optimisticTPSL[walletAddress]) return;
+      
+      const optimisticIndex = state.optimisticTPSL[walletAddress].findIndex(
+        opt => opt.optimisticId === optimisticId
+      );
+      
+      if (optimisticIndex !== -1) {
+        if (success) {
+          // Remove optimistic entry - real data will come from polling
+          state.optimisticTPSL[walletAddress].splice(optimisticIndex, 1);
+          console.log(`✅ Confirmed optimistic TPSL ${optimisticId}`);
+        } else {
+          // Mark as failed
+          state.optimisticTPSL[walletAddress][optimisticIndex].status = 'failed';
+          console.log(`❌ Failed optimistic TPSL ${optimisticId}:`, errorMessage);
+        }
+      }
+    },
+
+    updateOptimisticTPSLStatus: (state, action: PayloadAction<UpdateOptimisticTPSLStatusPayload>) => {
+      const { walletAddress, optimisticId, status } = action.payload;
+      
+      if (!state.optimisticTPSL[walletAddress]) return;
+      
+      const optimistic = state.optimisticTPSL[walletAddress].find(
+        opt => opt.optimisticId === optimisticId
+      );
+      
+      if (optimistic) {
+        optimistic.status = status;
+      }
+    },
+
+    // ✅ NEW: Clean up stale optimistic TPSL entries
+    cleanupStaleOptimisticTPSL: (state, action: PayloadAction<string>) => {
+      const walletAddress = action.payload;
+      
+      if (!state.optimisticTPSL[walletAddress]) return;
+      
+      const now = Date.now();
+      const OPTIMISTIC_TIMEOUT = 30000; // 30 seconds
+      
+      state.optimisticTPSL[walletAddress] = state.optimisticTPSL[walletAddress].filter(opt => {
+        const age = now - opt.timestamp;
+        return age <= OPTIMISTIC_TIMEOUT;
+      });
+    },
+
+    // ✅ NEW: TPSL Orders caching actions
+    cacheTPSLOrders: (state, action: PayloadAction<CacheTPSLOrdersPayload>) => {
+      const { walletAddress, orders } = action.payload;
+      
+      state.tpslOrders[walletAddress] = {
+        orders,
+        loading: false,
+        lastFetched: Date.now(),
+        error: null,
+      };
+      
+      // Cached TPSL orders
+    },
+
+    invalidateTPSLCache: (state, action: PayloadAction<InvalidateTPSLCachePayload>) => {
+      const { walletAddress, reason } = action.payload;
+      
+      if (state.tpslOrders[walletAddress]) {
+        state.tpslOrders[walletAddress].lastFetched = 0; // Force refresh on next fetch
+      }
+      
+      // Invalidated TPSL cache
+    },
+
+    // ✅ SIMPLIFIED: Basic polling state  
+    updatePollingActive: (state, action: PayloadAction<UpdatePollingActivePayload>) => {
+      const { walletAddress, isActive } = action.payload;
+      state.isPollingActive[walletAddress] = isActive;
+    },
+
+    // ✅ NEW: Position Close Polling Actions
+    startPositionClosePolling: (state, action: PayloadAction<StartPositionClosePollingPayload>) => {
+      const { walletAddress, marketIndex, closeInitiatedTimestamp } = action.payload;
+      const pollingKey = `${walletAddress}:${marketIndex}`;
+      
+      // Create unique interval ID for tracking
+      const intervalId = `poll_${walletAddress}_${marketIndex}_${Date.now()}`;
+      
+      state.positionClosePolling[pollingKey] = {
+        marketIndex,
+        isPolling: true,
+        startTime: Date.now(),
+        closeInitiatedTimestamp,
+        intervalId,
+        lastCheckedTimestamp: Date.now(),
+        maxPollingDuration: 30000, // 30 seconds max
+      };
+      
+      // Started position close polling
+    },
+
+    stopPositionClosePolling: (state, action: PayloadAction<StopPositionClosePollingPayload>) => {
+      const { walletAddress, marketIndex, reason } = action.payload;
+      const pollingKey = `${walletAddress}:${marketIndex}`;
+      
+      if (state.positionClosePolling[pollingKey]) {
+        delete state.positionClosePolling[pollingKey];
+        // Stopped position close polling
+      }
+    },
+
+    // Clean up stale position close polling states
+    cleanupStalePositionClosePolling: (state, action: PayloadAction<{ walletAddress: string }>) => {
+      const { walletAddress } = action.payload;
+      const now = Date.now();
+      const STALE_THRESHOLD = 60000; // 60 seconds
+      
+      Object.keys(state.positionClosePolling).forEach(key => {
+        if (key.startsWith(`${walletAddress}:`)) {
+          const pollingState = state.positionClosePolling[key];
+          const age = now - pollingState.startTime;
+          
+          if (age > STALE_THRESHOLD) {
+            delete state.positionClosePolling[key];
+            // Cleaned up stale position close polling
+          }
+        }
+      });
     },
 
     // ✅ NEW: Enhanced PnL Modal Actions
@@ -1135,17 +1586,19 @@ const perpsPositionsSlice = createSlice({
         const newCount = nonOptimisticPositions.length;
         state.positionCounts[walletAddress] = newCount;
         
-        // Notify PollingManager of position count changes for successfully closed positions
+        // ✅ SIMPLIFIED: Notify simple poller of position count changes
         if (successfullyClosedPositions.length > 0 && oldCount !== newCount) {
-          // Defer PollingManager sync to avoid Redux state errors
+          // Defer polling updates to avoid Redux state errors
           setTimeout(() => {
             try {
-              // Import at the top level would cause circular dependency, so we import here
-              const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-              positionPollingManager.updatePositionCount(walletAddress, newCount)
-                .catch((error: any) => console.error('Error in async updatePositionCount:', error));
+              const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+              if (newCount > 0) {
+                simplePositionPoller.startPolling(walletAddress, newCount);
+              } else {
+                simplePositionPoller.stopPolling(walletAddress);
+              }
             } catch (error) {
-              console.error('Error syncing position count with PollingManager:', error);
+              console.error('Error syncing position count with SimplePoller:', error);
             }
           }, 0);
         }
@@ -1198,6 +1651,33 @@ const perpsPositionsSlice = createSlice({
           }
         }
         
+        // ✅ NEW: Start position close polling immediately after successful close
+        const closeInitiatedTimestamp = Date.now();
+        const pollingKey = `${walletAddress}:${marketIndex}`;
+        
+        // Initialize polling state in Redux
+        state.positionClosePolling[pollingKey] = {
+          marketIndex,
+          isPolling: true,
+          startTime: closeInitiatedTimestamp,
+          closeInitiatedTimestamp,
+          intervalId: `poll_${walletAddress}_${marketIndex}_${closeInitiatedTimestamp}`,
+          lastCheckedTimestamp: closeInitiatedTimestamp,
+          maxPollingDuration: 30000, // 30 seconds max
+        };
+        
+        console.log(`🚀 Position close successful - starting polling for market ${marketIndex}`);
+        
+        // ✅ NEW: Start actual polling service
+        setTimeout(() => {
+          try {
+            const { positionClosePollingService } = require('@/shared/services/positionClosePollingService');
+            positionClosePollingService.startPolling(walletAddress, marketIndex, closeInitiatedTimestamp);
+          } catch (error) {
+            console.error('❌ Failed to start position close polling service:', error);
+          }
+        }, 0);
+        
         // Force cache invalidation to ensure fresh polling data
         state.lastFetched[walletAddress] = 0;
       })
@@ -1216,6 +1696,100 @@ const perpsPositionsSlice = createSlice({
         
         state.error[walletAddress] = action.payload as string;
       });
+
+    // ✅ NEW: TPSL Orders fetching
+    builder
+      .addCase(fetchTPSLOrders.pending, (state, action) => {
+        const { walletAddress } = action.meta.arg;
+        
+        if (!state.tpslOrders[walletAddress]) {
+          state.tpslOrders[walletAddress] = {
+            orders: [],
+            loading: false,
+            lastFetched: 0,
+            error: null,
+          };
+        }
+        
+        state.tpslOrders[walletAddress].loading = true;
+        state.tpslOrders[walletAddress].error = null;
+      })
+      .addCase(fetchTPSLOrders.fulfilled, (state, action) => {
+        const { walletAddress, orders, fromCache } = action.payload;
+        
+        if (!state.tpslOrders[walletAddress]) {
+          state.tpslOrders[walletAddress] = {
+            orders: [],
+            loading: false,
+            lastFetched: 0,
+            error: null,
+          };
+        }
+        
+        state.tpslOrders[walletAddress].orders = orders;
+        state.tpslOrders[walletAddress].loading = false;
+        
+        if (!fromCache) {
+          state.tpslOrders[walletAddress].lastFetched = Date.now();
+        }
+        
+        // Updated TPSL orders cache
+        
+        // ✅ CRITICAL FIX: Trigger position re-processing when TPSL orders are updated
+        // This ensures positions get updated with fresh TPSL data
+        if (orders.length > 0 && !fromCache) {
+          // Don't immediately invalidate cache - let current optimistic state persist
+          // The delayed refresh will naturally pick up the new TPSL data without disrupting optimistic state
+        }
+      })
+      .addCase(fetchTPSLOrders.rejected, (state, action) => {
+        const { walletAddress } = action.meta.arg;
+        
+        if (!state.tpslOrders[walletAddress]) {
+          state.tpslOrders[walletAddress] = {
+            orders: [],
+            loading: false,
+            lastFetched: 0,
+            error: null,
+          };
+        }
+        
+        state.tpslOrders[walletAddress].loading = false;
+        state.tpslOrders[walletAddress].error = action.payload as string;
+        
+        console.error(`❌ TPSL orders fetch failed for ${walletAddress.substring(0, 8)}...:`, action.payload);
+      });
+
+    // ✅ NEW: Position Close Polling
+    builder
+      .addCase(pollForClosedPosition.pending, (state, action) => {
+        const { walletAddress, marketIndex } = action.meta.arg;
+        const pollingKey = `${walletAddress}:${marketIndex}`;
+        
+        // Update last checked timestamp
+        if (state.positionClosePolling[pollingKey]) {
+          state.positionClosePolling[pollingKey].lastCheckedTimestamp = Date.now();
+        }
+      })
+      .addCase(pollForClosedPosition.fulfilled, (state, action) => {
+        const { walletAddress, marketIndex, foundEntry } = action.payload;
+        
+        if (foundEntry) {
+          // Position close polling completed - found entry
+          // Polling is stopped by the thunk itself when entry is found
+        } else {
+          // Continue polling - update timestamp
+          const pollingKey = `${walletAddress}:${marketIndex}`;
+          if (state.positionClosePolling[pollingKey]) {
+            state.positionClosePolling[pollingKey].lastCheckedTimestamp = Date.now();
+          }
+        }
+      })
+      .addCase(pollForClosedPosition.rejected, (state, action) => {
+        const { walletAddress, marketIndex } = action.meta.arg;
+        console.warn(`⚠️ Position close polling error for market ${marketIndex}:`, action.payload);
+        // Polling is stopped by the thunk itself on error
+      });
   },
 });
 
@@ -1233,10 +1807,17 @@ export const {
   // ✅ NEW: Optimistic position closing actions
   markPositionAsClosing,
   rollbackPositionClose,
-  // ✅ NEW: Polling-related actions
+  // ✅ NEW: Optimistic TPSL actions
+  addOptimisticTPSL,
+  confirmOptimisticTPSL,
+  updateOptimisticTPSLStatus,
+  cleanupStaleOptimisticTPSL,
+  // ✅ NEW: TPSL Orders caching actions
+  cacheTPSLOrders,
+  invalidateTPSLCache,
+  // ✅ SIMPLIFIED: Basic polling actions
   updatePositionCount,
-  updatePollingState,
-  updateOrderTimestamp,
+  updatePollingActive,
   invalidatePositionsCache,
   // ✅ NEW: PnL Modal actions
   showPnLModal,
@@ -1247,6 +1828,10 @@ export const {
   updatePositionClosingState,
   cleanupStaleClosingStates,
   confirmPositionClose,
+  // ✅ NEW: Position close polling actions
+  startPositionClosePolling,
+  stopPositionClosePolling,
+  cleanupStalePositionClosePolling,
 } = perpsPositionsSlice.actions;
 
 export default perpsPositionsSlice.reducer; 

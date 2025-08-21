@@ -533,7 +533,6 @@ export class AnalyticsService {
    */
   trackPerpsScreenInteraction(properties: PerpsScreenInteractionProperties) {
     try {
-      console.log('[Analytics] Tracking perps screen interaction:', properties);
       this.posthog?.capture('perps_screen_interaction', {
         ...properties,
         timestamp: new Date().toISOString(),

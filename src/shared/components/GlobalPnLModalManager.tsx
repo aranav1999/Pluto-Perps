@@ -35,10 +35,8 @@ export const GlobalPnLModalManager: React.FC<GlobalPnLModalManagerProps> = ({
   );
 
   const handlePnLModalClose = () => {
-    if (walletAddress) {
-      dispatch(hidePnLModal({ walletAddress }));
-      console.log('🎯 GlobalPnLModalManager: PnL modal closed by user via Redux action');
-    }
+    dispatch(hidePnLModal());
+    console.log('🎯 GlobalPnLModalManager: PnL modal closed by user via Redux action');
   };
 
   return (

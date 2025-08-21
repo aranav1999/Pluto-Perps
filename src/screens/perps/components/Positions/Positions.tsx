@@ -61,8 +61,8 @@ interface PositionsProps {
   };
   onDismissClosingStatus?: () => void;
   onRefreshClosingStatus?: () => Promise<void>;
-  // ✅ NEW: Polling state for PnL modal timing
-  pollingState?: string;
+  // ✅ SIMPLIFIED: Polling active state
+  isPollingActive?: boolean;
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
@@ -110,8 +110,8 @@ const Positions: React.FC<PositionsProps> = ({
   closingPositionInfo,
   onDismissClosingStatus,
   onRefreshClosingStatus,
-  // ✅ NEW: Polling state and modal props
-  pollingState = 'idle',
+  // ✅ SIMPLIFIED: Polling active state
+  isPollingActive = false,
   formatUsd,
   getProfitColor,
   getProfitPrefix,
@@ -129,66 +129,20 @@ const Positions: React.FC<PositionsProps> = ({
     onRefresh(); // Just call the parent refresh function
   };
 
-  // 🔍 LOG: Positions data in Positions component
-  console.log(`🔍 Positions.render - Positions data for UI:`, {
-    positionsCount: positions.length,
-    isLoadingPositions,
-    isManualRefreshLoading, // ✅ NEW: Manual refresh loading state
-    isWaitingForNewPosition,
-    showToastType: typeof showToast,
-    showToastDefined: !!showToast,
-    positions: positions.map(pos => ({
-      marketIndex: pos.marketIndex,
-      market: pos.market,
-      direction: pos.direction,
-      pnlValue: pos.pnlValue,
-      collateral: pos.collateral,
-      leverage: pos.leverage
-    })),
-    // ✅ REMOVED: pendingOrderInfo - now handled via optimistic positions in Redux
-    closingPositionInfo: closingPositionInfo ? {
-      marketIndex: closingPositionInfo.marketIndex,
-      direction: closingPositionInfo.direction,
-      status: closingPositionInfo.status
-    } : null,
-    dataFlow: 'Redux state → Positions component → PerpPositionCard (manual refresh isolated)'
-  });
-
   // ✅ REMOVED: Helper functions now received as props
 
   const hasPositions = positions.length > 0;
   const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
   const hasOnlyOptimisticPositions = hasPositions && positions.every(pos => pos.isOptimistic);
 
-  // ✅ FIXED: Only show skeleton for:
-  // 1. Manual refresh when no positions
-  // 2. Waiting for new position (optimistic flow)
-  // 3. Initial load ONLY when drift service isn't ready yet (first time opening app)
-  const showStableLoading = (isManualRefreshLoading && !hasPositions) ||
-    (isWaitingForNewPosition && !hasPositions) ||
-    (isLoadingPositions && !hasPositions && !isDriftServiceReady); // Initial load only
-  // Background fetches with ready service = silent updates, no skeleton
-
-  console.log('🔍 Positions loading state:', {
-    hasPositions,
-    hasOptimisticPositions,
-    hasOnlyOptimisticPositions,
-    isLoadingPositions: isLoadingPositions, // Global loading (background + manual)
-    isManualRefreshLoading: isManualRefreshLoading, // Manual only
-    isWaitingForNewPosition,
-    isDriftServiceReady,
-    showStableLoading,
-    skeletonTrigger: showStableLoading ? 
-      (isManualRefreshLoading ? 'manual_refresh' : 
-       isWaitingForNewPosition ? 'new_position' : 'initial_load') : 'none'
-  });
-
+  // ✅ REMOVED: No loading shimmers for positions section
+  const showStableLoading = false; // Always false - no loading shimmers
   return (
     <View style={styles.positionsSection}>
       {/* Positions Header */}
       <View style={styles.positionsSectionHeader}>
-        <Text style={styles.positionsSectionTitle}>Positions</Text>
-        <TouchableOpacity
+        <Text style={styles.positionsSectionTitle}>Open Positions</Text>
+        {/* <TouchableOpacity
           style={styles.refreshButton}
           onPress={handleManualRefresh}
           disabled={isManualRefreshLoading}
@@ -198,7 +152,7 @@ const Positions: React.FC<PositionsProps> = ({
           ) : (
             <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>
           )}
-        </TouchableOpacity>
+        </TouchableOpacity> */}
       </View>
 
       {showStableLoading ? (

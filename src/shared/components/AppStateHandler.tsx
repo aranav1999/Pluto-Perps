@@ -133,14 +133,31 @@ const AppStateHandler: React.FC = () => {
           // Simply hide the privacy overlay without authentication
           privacyBlurOverlayController.hide();
 
-          // ✅ SCHEDULE CLEANUP: Only for longer background periods (30+ seconds)
-          if (timeSinceBackground > 30000) {
+          // ✅ ENHANCED CLEANUP: Trigger for any background period over 10 seconds
+          if (timeSinceBackground > 10000) { // Reduced from 30 seconds to 10 seconds
             // Schedule cleanup after brief delay
             setTimeout(async () => {
               if (walletAddress) {
                 await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
               }
             }, 2000);
+          } else if (timeSinceBackground > 5000) {
+            // ✅ NEW: Quick health check for shorter background periods (5-10 seconds)
+            setTimeout(async () => {
+              try {
+                console.log('🔍 Quick health check after short background period');
+                const result = await unifiedDriftManager.triggerImmediateHealthCheck();
+                if (result.success && result.cancelledCount > 0) {
+                  showToast(
+                    `Quick cleanup: ${result.cancelledCount} orphaned orders removed`,
+                    false,
+                    true
+                  );
+                }
+              } catch (error) {
+                console.warn('⚠️ Quick health check failed:', error);
+              }
+            }, 1000);
           }
         } catch (error) {
           console.error('[AppStateHandler] Error during app resume authentication:', error);

@@ -145,8 +145,7 @@ export class DriftService {
       connection: this.connection,
       wallet: this.wallet,
       env: 'mainnet-beta',
-      // ✅ Let SDK handle subaccount discovery and management
-      activeSubAccountId: 0, // Start with 0, SDK will manage properly
+      activeSubAccountId: 0,
       perpMarketIndexes: SUPPORTED_PERP_MARKET_INDICES,
       spotMarketIndexes: SUPPORTED_PERP_MARKET_INDICES,
     });
@@ -2027,7 +2026,7 @@ export class DriftService {
     }
   }
 
-  public async getUnrealizedPerpPnl(marketIndex?: number, includeFunding: boolean = true): Promise<BN> {
+  public async getUnrealizedPerpPnl(marketIndex?: number, includeFunding: boolean = false): Promise<BN> {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
     }
@@ -2037,15 +2036,6 @@ export class DriftService {
     }
     // ✅ CENTRALIZED: Single source of truth for PnL calculations with configurable funding inclusion
     const unrealizedPnl = user.getUnrealizedPNL(includeFunding, marketIndex);
-    
-    // 🔍 LOG: Raw unrealized PnL from Drift SDK (centralized)
-    console.log(`🔍 DriftService.getUnrealizedPerpPnl(${marketIndex}) - CENTRALIZED:`, {
-      rawBN: unrealizedPnl.toString(),
-      humanReadableUSD: (unrealizedPnl.toNumber() / 1e6).toFixed(6),
-      marketIndex,
-      includesFunding: includeFunding,
-      context: includeFunding ? 'UI Display (with funding)' : 'Liquidation Calc (position only)'
-    });
     
     return unrealizedPnl;
   }
@@ -2170,27 +2160,6 @@ export class DriftService {
       const baseAssetAmount = position.baseAssetAmount.toNumber() / 1e9;
       const isLong = baseAssetAmount > 0;
 
-      console.log(
-        `🔍 Calculating liquidation price for market ${marketIndex}:`,
-        {
-          currentPrice,
-          baseAssetAmount,
-          isLong,
-          quoteAssetAmount: position.quoteAssetAmount.toNumber() / 1e6,
-        },
-      );
-      
-      // 🔍 LOG: Raw position data from Drift SDK
-      console.log(`🔍 DriftService.getLiquidationPrice(${marketIndex}) - Raw position data:`, {
-        baseAssetAmountRaw: position.baseAssetAmount.toString(),
-        baseAssetAmountHuman: baseAssetAmount,
-        quoteAssetAmountRaw: position.quoteAssetAmount.toString(), 
-        quoteAssetAmountHuman: position.quoteAssetAmount.toNumber() / 1e6,
-        direction: isLong ? 'LONG' : 'SHORT',
-        currentPriceRaw: oracleInfo.price.toString(),
-        currentPriceHuman: currentPrice
-      });
-
       // Get user's margin requirements and collateral
       const [
         totalCollateral,
@@ -2208,13 +2177,6 @@ export class DriftService {
       const marginReqUsd = marginRequirement.toNumber() / 1e6;
       const freeCollateralUsd = freeCollateral.toNumber() / 1e6;
       const unrealizedPnlUsd = unrealizedPnl.toNumber() / 1e6;
-
-      console.log(`📊 Margin calculation data:`, {
-        totalCollateralUsd,
-        marginReqUsd,
-        freeCollateralUsd,
-        unrealizedPnlUsd,
-      });
 
       // Use Drift's maintenance margin ratio from the market
       // This is typically stored in the market account
@@ -2241,12 +2203,6 @@ export class DriftService {
           `Error getting maintenance margin ratio for market ${marketIndex}, using default 3%`,
         );
       }
-
-      console.log(
-        `📈 Market margin ratio: ${maintenanceMarginRatio} (${
-          maintenanceMarginRatio * 100
-        }%)`,
-      );
 
       // Calculate liquidation price using the proper margin requirements
       // At liquidation: Total Collateral = Maintenance Margin Requirement
@@ -2281,30 +2237,6 @@ export class DriftService {
         const maxLoss = Math.max(0, collateralBuffer);
         liquidationPrice = entryPrice + maxLoss / Math.abs(baseAssetAmount);
       }
-
-      console.log(
-        `🎯 Calculated liquidation price: $${liquidationPrice.toFixed(4)} for ${
-          isLong ? 'LONG' : 'SHORT'
-        } position`,
-      );
-      console.log(
-        `📍 Entry price: $${entryPrice.toFixed(
-          4,
-        )}, Current price: $${currentPrice.toFixed(4)}`,
-      );
-
-      // 🔍 LOG: Final liquidation price calculation result
-      console.log(`🔍 DriftService.getLiquidationPrice(${marketIndex}) - Final result:`, {
-        liquidationPrice: liquidationPrice,
-        liquidationPriceFormatted: `$${liquidationPrice.toFixed(4)}`,
-        entryPrice: entryPrice,
-        currentPrice: currentPrice,
-        direction: isLong ? 'LONG' : 'SHORT',
-        collateralBuffer: totalCollateralUsd - marginReqUsd,
-        totalCollateralUsd: totalCollateralUsd,
-        marginReqUsd: marginReqUsd,
-        baseAssetAmount: baseAssetAmount
-      });
 
       // Ensure liquidation price is positive and reasonable
       if (liquidationPrice <= 0 || !isFinite(liquidationPrice)) {
@@ -2480,65 +2412,85 @@ export class DriftService {
   }
 
   /**
-   * ✅ OPTIMIZED: Bulk cancellation using cancelOrdersByIds for maximum performance
-   * This method is 70-80% faster than individual cancellations
+   * ✅ OPTIMIZED: Use cached TPSL orders from Redux for maximum performance
+   * This eliminates redundant API calls and uses centralized caching
    */
   private async cancelTPSLOrdersForMarket(marketIndex: number): Promise<number> {
     try {
-      console.log(`🚀 OPTIMIZED: Fetching TP/SL orders for market ${marketIndex}...`);
+      console.log(`🚀 OPTIMIZED: Getting cached TP/SL orders for market ${marketIndex}...`);
       
-      // ✅ REDUX CACHE: Check cache first
       const walletAddress = this.wallet.publicKey.toBase58();
+      
+      // ✅ NEW: Get TPSL orders from Redux cache
       let state;
-      if (this.getState) {
-        state = this.getState();
-      } else {
-        try {
+      try {
+        if (this.getState) {
+          state = this.getState();
+        } else {
           const { store } = require('@/shared/state/store');
           state = store.getState();
-        } catch (error) {
-          state = {};
         }
+      } catch (error) {
+        console.error('❌ Could not access Redux state, falling back to API call');
+        // Fallback to direct API call if Redux is not available
+        const ordersResponse = await this.getUserOrdersFromApi('perp');
+        const allOrders = ordersResponse?.records || [];
+        return this.processTPSLCancellation(allOrders, marketIndex);
       }
-      const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
-      const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
       
+      const tpslState = state.perpsPositions?.tpslOrders?.[walletAddress];
       let allOrders: any[] = [];
       
-      if (cachedOrders && !shouldFetch) {
-        console.log(`📦 Using cached orders for market ${marketIndex} (${cachedOrders.orders.length} orders)`);
-        allOrders = cachedOrders.orders;
+      if (tpslState && tpslState.orders && Array.isArray(tpslState.orders)) {
+        // Use cached TPSL orders
+        allOrders = tpslState.orders;
+        console.log(`📦 Using cached TPSL orders for market ${marketIndex} (${allOrders.length} total orders)`);
       } else {
-        // Fetch with optimized timeout
-        const ordersResponse = await Promise.race([
-          this.getUserOrdersFromApi('perp'),
-          new Promise((_, reject) => 
-            setTimeout(() => reject(new Error('Orders fetch timeout')), 3000) // Reduced timeout
-          )
-        ]);
+        // No cache available, trigger fresh fetch
+        console.log(`🔄 No TPSL cache available, triggering fresh fetch for ${walletAddress.substring(0, 8)}...`);
         
-        // Parse the response correctly
-        if (ordersResponse && ordersResponse.success && Array.isArray(ordersResponse.records)) {
-          allOrders = ordersResponse.records;
-        } else if (ordersResponse && ordersResponse.orders && Array.isArray(ordersResponse.orders)) {
-          allOrders = ordersResponse.orders;
-        } else if (ordersResponse && Array.isArray(ordersResponse)) {
-          allOrders = ordersResponse;
+        // Import and dispatch the action to cache orders
+        try {
+          const { store } = require('@/shared/state/store');
+          const { fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+          
+          const resultAction = await store.dispatch(fetchTPSLOrders({ 
+            walletAddress, 
+            forceRefresh: true 
+          }));
+          
+          if (fetchTPSLOrders.fulfilled.match(resultAction)) {
+            allOrders = resultAction.payload.orders || [];
+            console.log(`✅ Fetched and cached ${allOrders.length} TPSL orders`);
+          } else {
+            console.warn('⚠️ TPSL fetch failed, using empty orders array');
+            allOrders = [];
+          }
+        } catch (fetchError) {
+          console.error('❌ Error fetching TPSL orders:', fetchError);
+          allOrders = [];
         }
-        
-        // ✅ REDUX CACHE: Cache the results
-        this.cacheService.cacheOrders({
-          walletAddress,
-          marketIndex,
-          orders: allOrders,
-          source: 'api'
-        });
       }
       
+      return this.processTPSLCancellation(allOrders, marketIndex);
+      
+    } catch (error) {
+      console.error(`❌ Error in OPTIMIZED TP/SL cancellation for market ${marketIndex}:`, error);
+      return 0;
+    }
+  }
+  
+  /**
+   * ✅ NEW: Process TPSL cancellation logic separated for reusability
+   */
+  private async processTPSLCancellation(allOrders: any[], marketIndex: number): Promise<number> {
+    try {
       if (!allOrders || allOrders.length === 0) {
         console.log(`🚀 No orders found for market ${marketIndex}`);
         return 0;
       }
+
+      const walletAddress = this.wallet.publicKey.toBase58();
 
       // ✅ ENHANCED: Filter for TP/SL orders with comprehensive validation
       const tpSlOrders = allOrders.filter((order: any) => {
@@ -2566,8 +2518,17 @@ export class DriftService {
         await this.driftClient.cancelOrdersByIds(orderIds);
         console.log(`✅ BULK CANCEL SUCCESS: Cancelled ${orderIds.length} orders in one transaction`);
         
-        // ✅ REDUX CACHE: Invalidate orders cache
-        this.cacheService.invalidateOrders(walletAddress, marketIndex);
+        // ✅ NEW: Invalidate TPSL cache in Redux
+        try {
+          const { store } = require('@/shared/state/store');
+          const { invalidateTPSLCache } = require('@/shared/state/perpsPositions');
+          store.dispatch(invalidateTPSLCache({ 
+            walletAddress, 
+            reason: 'order_cancelled' 
+          }));
+        } catch (cacheError) {
+          console.warn('⚠️ Could not invalidate TPSL cache (non-critical):', cacheError);
+        }
         
         return orderIds.length;
       } catch (error) {
@@ -2585,14 +2546,76 @@ export class DriftService {
           }
         }
         
-        // ✅ REDUX CACHE: Invalidate orders cache
-        this.cacheService.invalidateOrders(walletAddress, marketIndex);
+        // ✅ NEW: Invalidate TPSL cache in Redux after individual cancellations
+        try {
+          const { store } = require('@/shared/state/store');
+          const { invalidateTPSLCache } = require('@/shared/state/perpsPositions');
+          store.dispatch(invalidateTPSLCache({ 
+            walletAddress, 
+            reason: 'order_cancelled' 
+          }));
+        } catch (cacheError) {
+          console.warn('⚠️ Could not invalidate TPSL cache (non-critical):', cacheError);
+        }
         
         return cancelledCount;
       }
     } catch (error) {
-      console.error(`❌ Error in OPTIMIZED TP/SL cancellation for market ${marketIndex}:`, error);
+      console.error(`❌ Error in processTPSLCancellation for market ${marketIndex}:`, error);
       return 0;
+    }
+  }
+
+  /**
+   * ✅ NEW: Force cancel ALL reduce-only orders for a market (for stubborn orphaned orders)
+   */
+  public async forceCancelAllReduceOnlyOrders(marketIndex: number): Promise<{
+    success: boolean;
+    cancelledCount: number;
+    error?: string;
+  }> {
+    try {
+      console.log(`🔨 FORCE CANCEL: Attempting to cancel ALL reduce-only orders for market ${marketIndex}...`);
+      
+      // Get all orders for this market
+      const allOrders = await this.getUserOrdersFromApi('perp');
+      const orders = allOrders?.records || allOrders?.orders || [];
+      
+      // Filter for reduce-only orders on this market
+      const reduceOnlyOrders = orders.filter((order: any) => {
+        return order.marketIndex === marketIndex && 
+               order.reduceOnly === true &&
+               order.status !== 'cancelled' &&
+               order.lastActionStatus !== 'cancelled';
+      });
+      
+      if (reduceOnlyOrders.length === 0) {
+        console.log(`🔨 FORCE CANCEL: No reduce-only orders found for market ${marketIndex}`);
+        return { success: true, cancelledCount: 0 };
+      }
+      
+      console.log(`🔨 FORCE CANCEL: Found ${reduceOnlyOrders.length} reduce-only orders to cancel`);
+      
+      // Cancel each order individually for maximum success rate
+      let cancelledCount = 0;
+      for (const order of reduceOnlyOrders) {
+        try {
+          const cancelInstruction = await this.driftClient.getCancelOrderIx(order.orderId);
+          await this.signAndSendTransaction([cancelInstruction]);
+          cancelledCount++;
+          console.log(`🔨 Force cancelled order ${order.orderId}`);
+        } catch (error) {
+          console.warn(`⚠️ Failed to force cancel order ${order.orderId}:`, error);
+        }
+      }
+      
+      console.log(`✅ FORCE CANCEL: Successfully cancelled ${cancelledCount}/${reduceOnlyOrders.length} orders`);
+      return { success: true, cancelledCount };
+      
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      console.error(`❌ FORCE CANCEL failed for market ${marketIndex}:`, errorMsg);
+      return { success: false, cancelledCount: 0, error: errorMsg };
     }
   }
 
@@ -2612,8 +2635,37 @@ export class DriftService {
     success: boolean;
     cancelledCount: number;
     error?: string;
+    optimisticId?: string;
   }> {
     const operation = async () => {
+      // ✅ OPTIMISTIC UPDATE: Show cancellation state immediately for manual cancellations
+      let optimisticId: string | undefined;
+      
+      if (reason === 'manual') {
+        optimisticId = `cancel_${marketIndex}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        
+        try {
+          const { addOptimisticTPSL } = require('@/shared/state/perpsPositions');
+          const { store } = require('@/shared/state/store');
+          const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+          const cancelWalletAddress = unifiedDriftManager.getWalletAddress();
+
+          if (cancelWalletAddress) {
+            // ✅ Show "cancelling" state immediately
+            store.dispatch(addOptimisticTPSL({
+              walletAddress: cancelWalletAddress,
+              marketIndex,
+              stopLossPrice: null, // Indicate cancellation
+              takeProfitPrice: null,
+              optimisticId
+            }));
+            console.log(`⚡ Added optimistic cancellation state for immediate UI feedback`);
+          }
+        } catch (error) {
+          console.warn('⚠️ Failed to add optimistic cancellation state:', error);
+        }
+      }
+
       try {
         console.log(`⚡ OPTIMIZED: Starting TP/SL cancellation for market ${marketIndex} (reason: ${reason})...`);
         const cancelledCount = await this.cancelTPSLOrdersForMarket(marketIndex);
@@ -2624,24 +2676,107 @@ export class DriftService {
           // ✅ REDUX CACHE: Clear cache for this market since orders changed
           this.clearOrderCache(marketIndex);
           
+          // ✅ EVENT-DRIVEN: Trigger TPSL orders refresh after cancellation
+          try {
+            const { ordersPollingService } = require('@/shared/services/ordersPollingService');
+            const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+            const walletAddress = unifiedDriftManager.getWalletAddress();
+            
+            if (walletAddress && ordersPollingService.isPollingActive(walletAddress)) {
+              ordersPollingService.fetchTPSLOrders(walletAddress, 'tpsl_cancelled');
+            }
+          } catch (error) {
+            console.warn('⚠️ Failed to trigger event-driven TPSL refresh after cancellation:', error);
+          }
+          
+          // ✅ OPTIMISTIC CONFIRMATION: Confirm cancellation success
+          if (optimisticId) {
+            try {
+              const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+              const { store } = require('@/shared/state/store');
+              const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+              const walletAddress = unifiedDriftManager.getWalletAddress();
+              
+              if (walletAddress) {
+                store.dispatch(confirmOptimisticTPSL({
+                  walletAddress,
+                  marketIndex,
+                  optimisticId,
+                  success: true
+                }));
+                console.log(`✅ Confirmed optimistic TPSL cancellation for market ${marketIndex}`);
+              }
+            } catch (error) {
+              console.warn('⚠️ Failed to confirm optimistic TPSL cancellation:', error);
+            }
+          }
+
           return {
             success: true,
             cancelledCount,
+            optimisticId,
           };
         } else {
           console.log(`ℹ️ OPTIMIZED: No TP/SL orders found for market ${marketIndex}`);
+          
+          // ✅ OPTIMISTIC CONFIRMATION: Confirm no orders to cancel
+          if (optimisticId) {
+            try {
+              const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+              const { store } = require('@/shared/state/store');
+              const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+              const walletAddress = unifiedDriftManager.getWalletAddress();
+              
+              if (walletAddress) {
+                store.dispatch(confirmOptimisticTPSL({
+                  walletAddress,
+                  marketIndex,
+                  optimisticId,
+                  success: true
+                }));
+              }
+            } catch (error) {
+              console.warn('⚠️ Failed to confirm optimistic TPSL cancellation (no orders):', error);
+            }
+          }
+          
           return {
             success: true,
             cancelledCount: 0,
+            optimisticId,
           };
         }
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error);
         console.warn(`⚠️ OPTIMIZED: TP/SL cancellation failed for market ${marketIndex}:`, errorMsg);
+        
+        // ✅ OPTIMISTIC FAILURE: Confirm cancellation as failed
+        if (optimisticId) {
+          try {
+            const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+            const { store } = require('@/shared/state/store');
+            const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+            const walletAddress = unifiedDriftManager.getWalletAddress();
+            
+            if (walletAddress) {
+              store.dispatch(confirmOptimisticTPSL({
+                walletAddress,
+                marketIndex,
+                optimisticId,
+                success: false,
+                errorMessage: errorMsg
+              }));
+            }
+          } catch (confirmError) {
+            console.warn('⚠️ Failed to confirm optimistic TPSL cancellation as failed:', confirmError);
+          }
+        }
+        
         return {
           success: false,
           cancelledCount: 0,
           error: errorMsg,
+          optimisticId,
         };
       }
     };
@@ -4084,6 +4219,7 @@ export class DriftService {
     takeProfitPlaced: boolean;
     success: boolean;
     error?: string;
+    optimisticId?: string;
   }> {
     console.log(`⚡ ATOMIC TPSL UPDATE for market ${marketIndex}...`);
     
@@ -4094,10 +4230,35 @@ export class DriftService {
       stopLossPlaced: false,
       takeProfitPlaced: false,
       success: false,
-      error: undefined as string | undefined
+      error: undefined as string | undefined,
+      optimisticId: undefined as string | undefined
     };
 
+    // ✅ OPTIMISTIC UPDATE: Add optimistic state before transaction
+    const optimisticId = `tpsl_${marketIndex}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    result.optimisticId = optimisticId;
+
     try {
+      // ✅ Get wallet address for optimistic updates
+      const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+      const currentWalletAddress = unifiedDriftManager.getWalletAddress();
+
+      if (currentWalletAddress) {
+        // ✅ IMMEDIATE UI FEEDBACK: Add optimistic TPSL state
+        const { addOptimisticTPSL } = require('@/shared/state/perpsPositions');
+        const { store } = require('@/shared/state/store');
+        
+        store.dispatch(addOptimisticTPSL({
+          walletAddress: currentWalletAddress,
+          marketIndex,
+          stopLossPrice,
+          takeProfitPrice,
+          optimisticId
+        }));
+
+        console.log(`⚡ Added optimistic TPSL state for immediate UI feedback`);
+      }
+
       // ✅ Ensure high leverage mode is enabled for maximum leverage
       await this.ensureHighLeverageModeEnabled();
 
@@ -4190,60 +4351,62 @@ export class DriftService {
         result.takeProfitPlaced = true;
       }
 
-      // ✅ STEP 2: Get current TPSL orders to determine cancellation strategy
+      // ✅ STEP 2: Get current TPSL orders from Redux cache
       let orderIds: number[] = [];
       try {
-        // ✅ REDUX CACHE: Use cached order data for speed
         const walletAddress = this.wallet.publicKey.toBase58();
+        
+        // ✅ NEW: Use TPSL orders from Redux cache
         let state;
-        if (this.getState) {
-          state = this.getState();
-        } else {
-          try {
+        try {
+          if (this.getState) {
+            state = this.getState();
+          } else {
             const { store } = require('@/shared/state/store');
             state = store.getState();
-          } catch (error) {
-            state = {};
           }
+        } catch (error) {
+          console.error('❌ Could not access Redux state for atomic TPSL update');
+          state = {};
         }
-        const cachedOrders = selectOrdersForMarket(state, walletAddress, marketIndex);
-        const shouldFetch = selectShouldFetchOrders(state, walletAddress, marketIndex);
         
+        const tpslState = state.perpsPositions?.tpslOrders?.[walletAddress];
         let allOrders: any[] = [];
         
-        if (cachedOrders && !shouldFetch) {
-          allOrders = cachedOrders.orders;
+        if (tpslState && tpslState.orders && Array.isArray(tpslState.orders)) {
+          // Use cached TPSL orders
+          allOrders = tpslState.orders;
+          console.log(`📦 Using cached TPSL orders for atomic update (${allOrders.length} total orders)`);
         } else {
-          const ordersResponse = await this.getUserOrdersFromApi('perp');
-          if (ordersResponse && ordersResponse.success && Array.isArray(ordersResponse.records)) {
-            allOrders = ordersResponse.records;
-          } else if (ordersResponse && Array.isArray(ordersResponse)) {
-            allOrders = ordersResponse;
+          // No cache available, fetch and cache
+          console.log(`🔄 No TPSL cache for atomic update, fetching fresh...`);
+          try {
+            const { store } = require('@/shared/state/store');
+            const { fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+            
+            const resultAction = await store.dispatch(fetchTPSLOrders({ 
+              walletAddress, 
+              forceRefresh: true 
+            }));
+            
+            if (fetchTPSLOrders.fulfilled.match(resultAction)) {
+              allOrders = resultAction.payload.orders || [];
+            }
+          } catch (fetchError) {
+            console.warn('⚠️ Could not fetch TPSL orders for atomic update:', fetchError);
+            allOrders = [];
           }
-          // Cache the fetched orders
-          this.cacheService.cacheOrders({
-            walletAddress,
-            marketIndex,
-            orders: allOrders,
-            source: 'api'
-          });
         }
 
-        // Filter for TPSL orders
+        // Filter for TPSL orders for this specific market
         const tpSlOrders = allOrders.filter((order: any) => {
-          const isCorrectMarket = order.marketIndex === marketIndex;
-          const isActiveStatus = order.status === 'open' || order.status === 'init' || order.status === 'pending';
-          const isTriggerOrder = order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit';
-          const isReduceOnly = order.reduceOnly === true;
-          const isNotCancelled = order.lastActionStatus !== 'cancelled' && order.lastActionStatus !== 'filled';
-          
-          return isCorrectMarket && isActiveStatus && isTriggerOrder && isReduceOnly && isNotCancelled;
+          return order.marketIndex === marketIndex;
         });
 
         orderIds = tpSlOrders.map((order: any) => order.orderId);
         result.cancelledOrders = orderIds.length;
       } catch (error) {
-        console.warn('⚠️ Could not fetch orders for atomic operation, proceeding without specific cancellation:', error);
+        console.warn('⚠️ Could not get cached orders for atomic operation, proceeding without specific cancellation:', error);
       }
 
       // ✅ STEP 3: Execute ATOMIC cancel + place operation
@@ -4282,9 +4445,78 @@ export class DriftService {
         console.log(`   📊 Placed: ${result.placedOrders} orders (SL: ${result.stopLossPlaced}, TP: ${result.takeProfitPlaced})`);
       }
 
-      // ✅ REDUX CACHE: Invalidate orders cache
+      // ✅ ENHANCED: Immediate cache invalidation + fresh fetch for instant UI updates
       const walletAddress = this.wallet.publicKey.toBase58();
-      this.cacheService.invalidateOrders(walletAddress, marketIndex);
+      try {
+        const { store } = require('@/shared/state/store');
+        const { invalidateTPSLCache, fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+        
+        // Immediate cache invalidation
+        store.dispatch(invalidateTPSLCache({ 
+          walletAddress, 
+          reason: 'order_placed' 
+        }));
+        console.log(`🗑️ Invalidated TPSL cache after atomic update for ${walletAddress.substring(0, 8)}...`);
+        
+        // ✅ CRITICAL FIX: Delay background refresh to allow blockchain propagation
+        // This prevents race condition where API returns old orders before new ones propagate
+        setTimeout(() => {
+          store.dispatch(fetchTPSLOrders({ 
+            walletAddress, 
+            forceRefresh: true 
+          }));
+          console.log(`⚡ Triggered delayed TPSL fetch after atomic operation (2s delay for propagation)`);
+        }, 2000); // 2 second delay to allow blockchain propagation
+        
+        // ✅ CRITICAL FIX: Also delay position refresh to avoid stale data
+        setTimeout(() => {
+          const { fetchUserPositions } = require('@/shared/state/perpsPositions/reducer');
+          store.dispatch(fetchUserPositions({ 
+            walletAddress, 
+            forceRefresh: true, 
+            source: 'background' 
+          }));
+          console.log(`⚡ Triggered delayed position refresh to integrate TPSL data (2.5s delay)`);
+        }, 2500); // Slightly longer delay to ensure TPSL data is fresh
+        
+      } catch (cacheError) {
+        console.warn('⚠️ Could not invalidate TPSL cache (non-critical):', cacheError);
+        // Fallback to old cache system
+        this.cacheService.invalidateOrders(walletAddress, marketIndex);
+      }
+
+      // ✅ OPTIMISTIC CONFIRMATION: Confirm optimistic update on success
+      try {
+        const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+        const { store } = require('@/shared/state/store');
+        const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+        const walletAddress = unifiedDriftManager.getWalletAddress();
+        
+        if (walletAddress && optimisticId) {
+          store.dispatch(confirmOptimisticTPSL({
+            walletAddress,
+            marketIndex,
+            optimisticId,
+            success: true
+          }));
+          console.log(`✅ Confirmed optimistic TPSL update for market ${marketIndex}`);
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to confirm optimistic TPSL update:', error);
+      }
+
+      // ✅ EVENT-DRIVEN: Trigger TPSL orders refresh after successful update
+      try {
+        const { ordersPollingService } = require('@/shared/services/ordersPollingService');
+        const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+        const walletAddress = unifiedDriftManager.getWalletAddress();
+        
+        if (walletAddress && ordersPollingService.isPollingActive(walletAddress)) {
+          ordersPollingService.fetchTPSLOrders(walletAddress, 'tpsl_updated');
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to trigger event-driven TPSL refresh:', error);
+      }
 
       return result;
     } catch (error) {
@@ -4292,6 +4524,28 @@ export class DriftService {
       console.error('❌ ATOMIC TPSL UPDATE failed:', errorMsg);
       result.error = errorMsg;
       result.success = false;
+
+      // ✅ OPTIMISTIC FAILURE: Confirm optimistic update as failed
+      try {
+        const { confirmOptimisticTPSL } = require('@/shared/state/perpsPositions');
+        const { store } = require('@/shared/state/store');
+        const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+        const walletAddress = unifiedDriftManager.getWalletAddress();
+        
+        if (walletAddress && optimisticId) {
+          store.dispatch(confirmOptimisticTPSL({
+            walletAddress,
+            marketIndex,
+            optimisticId,
+            success: false,
+            errorMessage: errorMsg
+          }));
+          console.log(`❌ Confirmed optimistic TPSL update as failed for market ${marketIndex}`);
+        }
+      } catch (confirmError) {
+        console.warn('⚠️ Failed to confirm optimistic TPSL update as failed:', confirmError);
+      }
+
       return result;
     }
   }

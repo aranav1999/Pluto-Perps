@@ -11,7 +11,10 @@ import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { selectPositionClosingState } from '@/shared/state/perpsPositions/selectors';
+import { 
+  selectPositionClosingState,
+  selectCombinedTPSLForMarket 
+} from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
 
@@ -117,6 +120,18 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     }
   });
 
+  // ✅ NEW: Get combined TPSL data (optimistic + real) for immediate updates
+  const combinedTPSLData = useAppSelector((state) => {
+    try {
+      return walletAddress && position?.marketIndex != null
+        ? selectCombinedTPSLForMarket(state, walletAddress, position.marketIndex)
+        : null;
+    } catch (error) {
+      console.warn('⚠️ Error accessing combined TPSL data in PerpPositionCard');
+      return null;
+    }
+  });
+
   // ✅ SIMPLIFIED: Local state only for UI feedback during API call
   const [isApiCallInProgress, setIsApiCallInProgress] = useState(false);
 
@@ -200,25 +215,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     }
     return <>{children}</>;
   };
-
-  // 🔍 LOG: Position data being rendered in UI
-  console.log(`🔍 PerpPositionCard.render - Position data for UI display:`, {
-    marketIndex: position.marketIndex,
-    market: position.market,
-    direction: position.direction,
-    isOptimistic,
-    orderStatus,
-    isPositionClosing,
-    isOptimisticBeingConfirmed,
-    positionClosingState: positionClosingState?.state,
-    closingStatus,
-    statusText: getStatusText(),
-    buttonState: isOptimistic && orderStatus === 'placing' ? 'shimmer' :
-      isOptimistic && isOptimisticBeingConfirmed ? 'confirming' :
-        isPositionClosing ? 'closing' : 'normal',
-    dataFlow: 'Redux state → UI component'
-  });
-
   // Handler for editing stop loss and take profit
   const handleEditPrices = () => {
     (navigation as any).navigate('StopLossScreen', {
@@ -506,8 +502,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <Text style={styles.perpDetailLabel}>Take Profit</Text>
               <View style={styles.perpEditableValue}>
                 <ShimmerValue width={60}>
-                  <Text style={styles.perpDetailValue}>
-                    {position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--'}
+                  <Text style={[
+                    styles.perpDetailValue,
+                    // ✅ NEW: Visual indicator for optimistic updates
+                    combinedTPSLData?.isOptimistic && { opacity: 0.8 }
+                  ]}>
+                    {(combinedTPSLData?.takeProfitPrice || position.takeProfitPrice) ? 
+                      formatUsd((combinedTPSLData?.takeProfitPrice || position.takeProfitPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity
@@ -523,8 +524,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <Text style={styles.perpDetailLabel}>Stop Loss</Text>
               <View style={styles.perpEditableValue}>
                 <ShimmerValue width={60}>
-                  <Text style={styles.perpDetailValue}>
-                    {position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'}
+                  <Text style={[
+                    styles.perpDetailValue,
+                    // ✅ NEW: Visual indicator for optimistic updates
+                    combinedTPSLData?.isOptimistic && { opacity: 0.8 }
+                  ]}>
+                    {(combinedTPSLData?.stopLossPrice || position.stopLossPrice) ? 
+                      formatUsd((combinedTPSLData?.stopLossPrice || position.stopLossPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity

@@ -4,7 +4,7 @@ import COLORS from '@/assets/colors';
 const styles = StyleSheet.create({
     positionsSection: {
         padding: 16,
-        paddingTop: 12,
+        paddingTop: 24,
         paddingBottom: 60,
     },
     positionsSectionHeader: {
