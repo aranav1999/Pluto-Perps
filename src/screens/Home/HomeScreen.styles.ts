@@ -214,42 +214,23 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: 12,
     paddingHorizontal: 16,
     position: 'relative',
-    backgroundColor: 'transparent',
-  },
-  tokenGradientBackground: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 0,
-  },
-  tokensContainer: {
-    marginTop: 16,
-    borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
     shadowColor: 'rgba(0, 0, 0, 0.4)',
     shadowOffset: {width: 0, height: 8},
     shadowOpacity: 0.2,
     shadowRadius: 24,
     elevation: 12,
+    overflow: 'hidden',
   },
-  tokenSeparator: {
-    position: 'absolute',
-    bottom: 0,
-    left: 68,
-    right: 16,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  lastTokenItem: {
-    borderBottomWidth: 0,
+  tokensContainer: {
+    marginTop: 16,
+    gap: 8, // Reduced space between individual cards
   },
   tokenLeft: {
     flexDirection: 'row',
@@ -281,7 +262,7 @@ export const styles = StyleSheet.create({
   tokenNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   tokenName: {
     fontSize: TYPOGRAPHY.size.lg,
@@ -295,7 +276,7 @@ export const styles = StyleSheet.create({
   tokenPriceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   tokenPrice: {
     fontSize: TYPOGRAPHY.size.md,

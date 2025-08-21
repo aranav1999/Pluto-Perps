@@ -710,7 +710,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 key={token._stableKey || token.address || index}
                 token={token}
                 index={index}
-                isLast={index === visibleTokens.length - 1}
                 onTokenPress={onTokenPress}
               />
             ))}
