@@ -41,6 +41,7 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
 import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
+import { browserSessionManager } from '@/shared/services/browserSessionManager';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -616,30 +617,87 @@ export default function HomeScreen() {
     setIsReceiveModalVisible(true);
   };
 
-  // Handle deposit - directly open Privy's funding UI
+  // Handle deposit - directly open Privy's funding UI with browser session management
   const handleDeposit = useCallback(async () => {
     if (!walletAddress) {
       console.warn('No wallet address available for funding');
       return;
     }
 
+    // Check if we can start a funding session
+    if (!browserSessionManager.canStartSession('funding')) {
+      const status = browserSessionManager.getStatus();
+      console.warn('Cannot start funding session due to conflicts:', status);
+      showToast('Please close any open browsers and try again', true, false);
+      return;
+    }
+
+    // Register the funding session
+    const sessionId = `funding-${Date.now()}`;
+    console.log('[HomeScreen] Attempting to register funding session:', sessionId);
+    if (!browserSessionManager.registerSession(sessionId, 'funding', 'HomeScreen')) {
+      console.warn('[HomeScreen] Failed to register funding session');
+      showToast('Another process is using the browser. Please try again.', true, false);
+      return;
+    }
+    console.log('[HomeScreen] Successfully registered funding session:', sessionId);
+
     try {
       console.log('Opening Privy funding UI for wallet:', walletAddress);
 
-      await fundWallet({
+      // Add a small delay to ensure session is properly registered
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const result = await fundWallet({
         address: walletAddress,
         amount: '0.1', // Default amount, user can change in Privy's UI
       });
 
-      console.log('Funding flow completed');
+      console.log('Funding flow completed successfully:', result);
+      showToast('Funding completed successfully', false, true);
     } catch (error: any) {
       console.error('Funding error:', error);
-      // Log error instead of showing disruptive alert
+      
+      // Handle browser session conflicts specifically
+      if (error.message?.includes('Another web browser is already open') || 
+          error.message?.includes('openAuthSessionAsync')) {
+        console.log('Browser conflict detected, attempting retry after delay...');
+        
+        // Show user-friendly message
+        showToast('Please wait, preparing funding flow...', false, false);
+        
+        // Wait for any active browser sessions to close
+        setTimeout(async () => {
+          try {
+            console.log('Retrying Privy funding flow...');
+            await fundWallet({
+              address: walletAddress,
+              amount: '0.1',
+            });
+            console.log('Retry funding flow completed');
+            showToast('Funding flow opened successfully', false, true);
+          } catch (retryError: any) {
+            console.error('Retry funding error:', retryError);
+            if (!retryError.message?.includes('cancelled') && !retryError.message?.includes('canceled')) {
+              showToast('Unable to open funding flow. Please try again in a moment.', true, false);
+            }
+          }
+        }, 2000); // Wait 2 seconds for other browser sessions to close
+        
+        return; // Don't show the generic error message below
+      }
+      
+      // Log error instead of showing disruptive alert for other errors
       if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
         console.warn('Funding failed:', error.message || 'Failed to open funding flow');
+        showToast('Funding flow failed. Please try again.', true, false);
       }
+    } finally {
+      // Always unregister the session when done
+      console.log('[HomeScreen] Unregistering funding session:', sessionId);
+      browserSessionManager.unregisterSession(sessionId);
     }
-  }, [walletAddress, fundWallet]);
+  }, [walletAddress, fundWallet, showToast]);
 
   // Handle token press - open token details sheet - optimized with stable references
   const handleTokenPress = useCallback((token: any) => {

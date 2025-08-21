@@ -23,6 +23,7 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { HELIUS_STAKED_URL } from '@env';
+import { browserSessionManager } from '@/shared/services/browserSessionManager';
 
 type BrowserScreenRouteProp = RouteProp<RootStackParamList, 'BrowserScreen'>;
 
@@ -47,6 +48,19 @@ function BrowserScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isUrlBarFocused, setIsUrlBarFocused] = useState(false);
   const [progress, setProgress] = useState(0);
+
+  // Register browser session for conflict management
+  useEffect(() => {
+    const sessionId = `browser-${Date.now()}`;
+    
+    // Register WebView session
+    browserSessionManager.registerSession(sessionId, 'webview', 'BrowserScreen');
+    
+    // Cleanup on unmount
+    return () => {
+      browserSessionManager.unregisterSession(sessionId);
+    };
+  }, []);
 
   // Debug wallet state
   useEffect(() => {
