@@ -682,7 +682,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                   </View>
                   <View style={(styles as any).centerTokenInnerRing}>
                     <Animated.View style={{ transform: [{ rotate: tokenRotation }] }}>
-                      <TokenImage symbol={marketSymbol} tokenAddress={marketTokenAddress} size={42} />
+                      <TokenImage symbol={marketSymbol} tokenAddress={marketTokenAddress} size={50} />
                     </Animated.View>
                   </View>
                 </View>
