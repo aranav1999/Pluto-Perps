@@ -5,7 +5,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import ImageColors from 'react-native-image-colors';
 import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
@@ -133,12 +132,11 @@ const TokenImageSkeleton = () => {
 interface SwipeableTokenItemProps {
   token: any;
   index: number;
-  isLast: boolean;
   onTokenPress: (token: any) => void;
 }
 
 // SwipeableTokenItem component with optimized re-render prevention
-export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPress }: SwipeableTokenItemProps) => {
+export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: SwipeableTokenItemProps) => {
   const navigation = useNavigation<HomeScreenNavigationProp>();
 
   // Swipe gesture state
@@ -149,16 +147,9 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
   const [isSwipeActive, setIsSwipeActive] = useState(false);
   const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
-  // Image and gradient state - initialize with loaded state for better UX
+  // Image state - initialize with loaded state for better UX
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
-    'transparent',
-    'rgba(255, 255, 255, 0.02)',
-    'rgba(255, 255, 255, 0.04)',
-    'rgba(255, 255, 255, 0.02)',
-    'transparent'
-  ]);
 
   // Animation values for smooth skeleton to image transition
   const skeletonOpacity = useRef(new Animated.Value(1)).current;
@@ -190,62 +181,6 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
   const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
   const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
 
-  // Extract dominant colors from token image - optimized
-  const extractImageColors = useCallback(async (imageUri: string) => {
-    try {
-      console.log(`[SwipeableTokenItem] Extracting colors for ${stableTokenData.symbol}:`, imageUri);
-
-      const result = await ImageColors.getColors(imageUri, {
-        fallback: '#FFFFFF',
-        cache: true,
-        key: imageUri,
-      });
-
-      let primaryColor = '#FFFFFF';
-      let secondaryColor = '#FFFFFF';
-
-      if (Platform.OS === 'android') {
-        const androidResult = result as any;
-        primaryColor = androidResult.dominant || '#FFFFFF';
-        secondaryColor = androidResult.vibrant || androidResult.dominant || '#FFFFFF';
-      } else {
-        const iosResult = result as any;
-        primaryColor = iosResult.primary || '#FFFFFF';
-        secondaryColor = iosResult.secondary || iosResult.primary || '#FFFFFF';
-      }
-
-      console.log(`[SwipeableTokenItem] Colors for ${stableTokenData.symbol}:`, { primaryColor, secondaryColor });
-
-      // Create more subtle gradient colors centered in the card
-      const gradientColors: [string, string, ...string[]] = [
-        'transparent', // Fully transparent at edges
-        `${primaryColor}08`, // Very subtle at 3.1% opacity
-        `${primaryColor}12`, // Slightly more visible at 7% opacity in center
-        `${secondaryColor}08`, // Back to subtle at 3.1% opacity
-        'transparent' // Fade to transparent at other edge
-      ];
-
-      // Update colors
-      setDominantColors(gradientColors);
-    } catch (error) {
-      console.warn(`[SwipeableTokenItem] Failed to extract colors for ${stableTokenData.symbol}:`, error);
-      // Keep default gradient on error
-    }
-  }, [stableTokenData.symbol]);
-
-  // Extract colors when token image is available - optimized to reduce re-renders
-  useEffect(() => {
-    if (stableTokenData.logoURI && !imageError) {
-      let imageUrl = stableTokenData.logoURI;
-
-      // Ensure HTTPS for better compatibility
-      if (imageUrl.startsWith('http://')) {
-        imageUrl = imageUrl.replace('http://', 'https://');
-      }
-
-      extractImageColors(imageUrl);
-    }
-  }, [stableTokenData.logoURI, imageError, extractImageColors]); // Added extractImageColors dependency
 
   // Reset animation values when token changes - optimized
   useEffect(() => {
@@ -491,10 +426,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
           ]}
         >
           <TouchableOpacity
-            style={[
-              styles.tokenItem,
-              isLast && styles.lastTokenItem
-            ]}
+            style={styles.tokenItem}
             // Disable press while swipe is active to avoid conflicting actions
             onPress={() => {
               if (!isSwipeActive) {
@@ -504,13 +436,6 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
             disabled={isSwipeActive}
             activeOpacity={0.7}
           >
-            {/* Dynamic Gradient Background */}
-            <LinearGradient
-              colors={dominantColors}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={styles.tokenGradientBackground}
-            />
 
             <View style={styles.tokenLeft}>
               <View style={styles.tokenIconContainer}>
@@ -577,9 +502,9 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
                   {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
                     <Text style={[
                       styles.tokenChange,
-                      { color: stableTokenData.change24hPercent >= 0 ? COLORS.brandPrimary : '#FF5252' }
+                      { color: stableTokenData.change24hPercent >= 0 ? COLORS.neonGreen : COLORS.neonRed }
                     ]}>
-                      {stableTokenData.change24hPercent >= 0 ? '+' : ''}{stableTokenData.change24hPercent.toFixed(2)}%
+                      {stableTokenData.change24hPercent >= 0 ? '▲' : '▼'} {Math.abs(stableTokenData.change24hPercent).toFixed(2)}%
                     </Text>
                   )}
                 </View>
@@ -606,10 +531,6 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
               </Text>
             </View>
 
-            {/* Abstract Separator */}
-            {!isLast && (
-              <View style={styles.tokenSeparator} />
-            )}
           </TouchableOpacity>
         </Animated.View>
       </PanGestureHandler>
@@ -623,8 +544,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
     prevProps.token._stableBalance === nextProps.token._stableBalance &&
     prevProps.token.balanceInUSD === nextProps.token.balanceInUSD &&
     prevProps.token.change24hPercent === nextProps.token.change24hPercent &&
-    prevProps.index === nextProps.index &&
-    prevProps.isLast === nextProps.isLast
+    prevProps.index === nextProps.index
   );
 });
 
