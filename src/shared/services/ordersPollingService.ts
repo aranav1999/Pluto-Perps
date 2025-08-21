@@ -66,6 +66,43 @@ export class OrdersPollingService {
       return;
     }
 
+    // ✅ CRITICAL OPERATION COORDINATION: Defer TPSL fetching during critical operations
+    try {
+      const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
+      
+      if (criticalOperationCoordinator.hasCriticalOperations() && reason !== 'manual') {
+        // Defer non-manual TPSL fetches during critical operations
+        criticalOperationCoordinator.deferOperation(
+          `tpsl_fetch_${walletAddress.substring(0, 8)}_${reason}`,
+          () => this.performTPSLFetch(walletAddress, reason, forceRefresh),
+          reason === 'startup' ? 'medium' : 'low', // Startup has medium priority
+          5000  // Max 5 second delay
+        );
+        console.log(`⏸️ Deferred TPSL fetch for ${walletAddress.substring(0, 8)}... (reason: ${reason})`);
+        return;
+      }
+    } catch (error) {
+      // If coordinator is not available, continue with normal fetching
+    }
+
+    // Perform fetch immediately if no critical operations or manual request
+    await this.performTPSLFetch(walletAddress, reason, forceRefresh);
+  }
+
+  /**
+   * ✅ NEW: Extracted TPSL fetch logic for reuse by deferred operations
+   */
+  private async performTPSLFetch(
+    walletAddress: string,
+    reason: 'startup' | 'tpsl_placed' | 'tpsl_updated' | 'tpsl_cancelled' | 'position_closed' | 'manual',
+    forceRefresh: boolean
+  ): Promise<void> {
+    const walletState = this.walletStates.get(walletAddress);
+    if (!walletState) {
+      console.warn(`⚠️ Wallet ${walletAddress.substring(0, 8)}... not initialized for deferred TPSL fetch`);
+      return;
+    }
+
     try {
       console.log(`🔄 Fetching TPSL orders for ${walletAddress.substring(0, 8)}... (reason: ${reason})`);
 

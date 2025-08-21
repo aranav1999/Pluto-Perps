@@ -1,16 +1,16 @@
 <svg width="21" height="21" viewBox="0 0 21 21" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_391_702)">
-<mask id="mask0_391_702" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="21" height="21">
-<rect x="0.751465" y="0.431641" width="20" height="20" fill="white"/>
+<g clip-path="url(#clip0_6411_3090)">
+<mask id="mask0_6411_3090" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="21" height="21">
+<rect x="0.824219" y="0.161621" width="20" height="20" fill="white"/>
 </mask>
-<g mask="url(#mask0_391_702)">
-<path d="M14.5015 14.8066H18.8765V10.4316" stroke="#FF4D4D" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M2.62646 6.05664L7.36748 10.7977C7.61157 11.0418 7.90623 11.1639 8.25146 11.1639C8.5967 11.1639 8.89136 11.0418 9.13545 10.7977L11.1175 8.81562C11.3616 8.57148 11.6562 8.44941 12.0015 8.44941C12.3467 8.44941 12.6414 8.57148 12.8854 8.81562L18.2515 14.1816" stroke="#FF4D4D" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<g mask="url(#mask0_6411_3090)">
+<path d="M14.5742 14.5366H18.9492V10.1616" stroke="#FF4D4D" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2.69922 5.78662L7.44023 10.5276C7.68432 10.7718 7.97899 10.8939 8.32422 10.8939C8.66945 10.8939 8.96411 10.7718 9.2082 10.5276L11.1902 8.54561C11.4343 8.30146 11.729 8.17939 12.0742 8.17939C12.4195 8.17939 12.7141 8.30146 12.9582 8.54561L18.3242 13.9116" stroke="#FF4D4D" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 </g>
 <defs>
-<clipPath id="clip0_391_702">
-<rect width="20" height="20" fill="white" transform="translate(0.751465 0.431641)"/>
+<clipPath id="clip0_6411_3090">
+<rect width="20" height="20" fill="white" transform="translate(0.824219 0.161621)"/>
 </clipPath>
 </defs>
 </svg>

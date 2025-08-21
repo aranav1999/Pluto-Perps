@@ -1217,18 +1217,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
                     <View style={styles.cashHeader}>
                       <Text style={styles.cashTitle}>Open Positions</Text>
-                      <TouchableOpacity
-                        style={styles.refreshButton}
-                        onPress={handleRefreshPositions}
-                        disabled={isLoadingPositions}
-                      >
-                        <Text style={[
-                          styles.refreshButtonText,
-                          { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                        ]}>
-                          ↻
-                        </Text>
-                      </TouchableOpacity>
                     </View>
 
                     <View style={{ marginTop: 16, flex: 1 }}>

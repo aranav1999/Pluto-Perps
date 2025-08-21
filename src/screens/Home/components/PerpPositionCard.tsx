@@ -352,7 +352,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const ArrowIcon = position.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = position.direction === 'LONG';
   const directionColor = isLongPosition ? COLORS.successGreen : COLORS.errorRed;
-  const directionBackgroundColor = isLongPosition ? COLORS.successGreenLight : `${COLORS.errorRed}15`;
 
   // Dynamic gradient colors
   const gradientColors: [string, string, ...string[]] = [

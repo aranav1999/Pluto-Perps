@@ -464,6 +464,47 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             .filter((position): position is PositionData => position !== null);
     }, [reduxPositions, walletAddress, convertReduxPositionToPositionData]);
 
+    // ✅ NEW: Conversion function that includes ALL positions for removal detection
+    const convertReduxPositionForRemovalDetection = useCallback((reduxPosition: Position, combinedTPSLData: any): PositionData | null => {
+        // ✅ CRITICAL: Don't filter out ANY positions for removal detection
+        // This ensures TP/SL executions and closing positions are tracked
+        
+        const convertedPosition: PositionData = {
+            id: `position-${reduxPosition.marketIndex}`,
+            entryPrice: reduxPosition.entryPrice,
+            currentPrice: reduxPosition.currentPrice,
+            side: reduxPosition.direction === 'LONG' ? 'long' as const : 'short' as const,
+            size: reduxPosition.baseAssetAmount,
+            pnl: reduxPosition.pnlValue,
+            unrealizedPnl: reduxPosition.pnlValue,
+            symbol: `${reduxPosition.market}-PERP`,
+            pnlPercentage: reduxPosition.pnlPercentage,
+            pnlColor: getProfitColor(reduxPosition.pnlValue),
+            stopLossPrice: (combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice) || null,
+            takeProfitPrice: (combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice) || null
+        };
+
+        return convertedPosition;
+    }, [getProfitColor]);
+
+    // ✅ NEW: All positions including closing ones for removal detection
+    const allPositionsForRemovalDetection = React.useMemo(() => {
+        if (!walletAddress) return [];
+        
+        return reduxPositions
+            // Don't filter out ANY positions for removal detection
+            .map(reduxPosition => {
+                const combinedTPSLData = selectCombinedTPSLForMarket(
+                    store.getState(), 
+                    walletAddress, 
+                    reduxPosition.marketIndex
+                );
+                
+                return convertReduxPositionForRemovalDetection(reduxPosition, combinedTPSLData);
+            })
+            .filter((position): position is PositionData => position !== null);
+    }, [reduxPositions, walletAddress, convertReduxPositionForRemovalDetection]);
+
     // ✅ NEW: Combine prop positions with Redux positions (Redux takes priority)
     const allPositions = React.useMemo(() => {
         return [...allUserPositions, ...positions];
@@ -769,7 +810,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'INTERVAL_CHANGED':
-                    // ✅ CRITICAL FIX: Enhanced timeframe change handling with proper web chart coordination
+                    // ✅ CRITICAL FIX: Enhanced timeframe change handling with proper web chart coordination and stale line cleanup
                     const chartFullyReady = message.payload?.chartFullyReady || false;
                     console.log('⚡ Chart timeframe changed:', {
                         interval: message.payload?.interval,
@@ -782,80 +823,83 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         clearTimeout(timeframeChangeTimeoutRef.current);
                     }
 
-                    // ✅ ENHANCED: Wait for chart to be fully ready before restoring positions
-                    const restorePositions = () => {
+                    // ✅ ENHANCED: Clear stale position lines first to prevent multiple price labels
+                    const clearStaleAndRestorePositions = () => {
                         if (webViewRef.current && isChartReady) {
-                            const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
+                            console.log('🧹 [INTERVAL_CHANGED] Clearing stale position lines before restoration');
+                            
+                            // Step 1: Clear all existing position lines to prevent duplicates
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'CLEAR_ALL_LINES',
+                                payload: {},
+                                reason: 'timeframe_change_cleanup',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                            
+                            // Step 2: Wait for cleanup then restore positions
+                            setTimeout(() => {
+                                if (webViewRef.current && isChartReady) {
+                                    const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
 
-                            if (validPositions.length > 0) {
-                                console.log(`🔄 [INTERVAL_CHANGED] Restoring ${validPositions.length} position lines after timeframe change:`, {
-                                    chartFullyReady,
-                                    interval: message.payload?.interval,
-                                    positions: validPositions.map(p => ({ 
-                                        id: p.id, 
-                                        market: p.symbol, 
-                                        side: p.side,
-                                        entryPrice: p.entryPrice,
-                                        stopLoss: p.stopLossPrice,
-                                        takeProfit: p.takeProfitPrice 
-                                    }))
-                                });
+                                    if (validPositions.length > 0) {
+                                        console.log(`🔄 [INTERVAL_CHANGED] Restoring ${validPositions.length} position lines after timeframe change:`, {
+                                            chartFullyReady,
+                                            interval: message.payload?.interval,
+                                            positions: validPositions.map(p => ({ 
+                                                id: p.id, 
+                                                market: p.symbol, 
+                                                side: p.side,
+                                                entryPrice: p.entryPrice,
+                                                stopLoss: p.stopLossPrice,
+                                                takeProfit: p.takeProfitPrice 
+                                            }))
+                                        });
 
-                                const timeframeMessage = {
-                                    type: 'SET_POSITION_LINES',
-                                    payload: { positions: validPositions },
-                                    timestamp: Date.now(),
-                                    reason: 'enhanced_timeframe_restore_all_positions',
-                                    forceUpdate: true, // Bypass throttling
-                                    forceRecreate: true, // ✅ NEW: Force recreation for timeframe changes too
-                                    sequenceId: Date.now() + 15000 // Highest priority
-                                };
-                                
-                                console.log('📡 [INTERVAL_CHANGED] Sending position restoration message to web chart:', {
-                                    messageType: timeframeMessage.type,
-                                    reason: timeframeMessage.reason,
-                                    forceRecreate: timeframeMessage.forceRecreate,
-                                    positionsCount: validPositions.length,
-                                    interval: message.payload?.interval,
-                                    chartFullyReady,
-                                    webViewReady: !!webViewRef.current,
-                                    chartReady: isChartReady
-                                });
-                                
-                                webViewRef.current.postMessage(JSON.stringify(timeframeMessage));
-                                
-                                console.log('✅ [INTERVAL_CHANGED] Position restoration message sent successfully');
-                            } else {
-                                console.log('🔄 No positions to restore after timeframe change');
-                            }
+                                        const timeframeMessage = {
+                                            type: 'SET_POSITION_LINES',
+                                            payload: { positions: validPositions },
+                                            timestamp: Date.now(),
+                                            reason: 'enhanced_timeframe_restore_clean_positions',
+                                            forceUpdate: true, // Bypass throttling
+                                            forceRecreate: true, // ✅ NEW: Force recreation for timeframe changes
+                                            clearFirst: true, // ✅ NEW: Ensure web chart clears before creating
+                                            sequenceId: Date.now() + 15000 // Highest priority
+                                        };
+                                        
+                                        console.log('📡 [INTERVAL_CHANGED] Sending clean position restoration message to web chart:', {
+                                            messageType: timeframeMessage.type,
+                                            reason: timeframeMessage.reason,
+                                            forceRecreate: timeframeMessage.forceRecreate,
+                                            clearFirst: timeframeMessage.clearFirst,
+                                            positionsCount: validPositions.length,
+                                            interval: message.payload?.interval,
+                                            chartFullyReady,
+                                            webViewReady: !!webViewRef.current,
+                                            chartReady: isChartReady
+                                        });
+                                        
+                                        webViewRef.current.postMessage(JSON.stringify(timeframeMessage));
+                                        
+                                        console.log('✅ [INTERVAL_CHANGED] Clean position restoration message sent successfully');
+                                    } else {
+                                        console.log('🔄 No positions to restore after timeframe change');
+                                    }
+                                }
+                            }, 150); // Wait for cleanup to complete
                         }
                     };
 
                     if (chartFullyReady) {
-                        // Web chart is ready, restore immediately
-                        setTimeout(restorePositions, 50); // Small delay for safety
+                        // Web chart is ready, clear and restore immediately
+                        setTimeout(clearStaleAndRestorePositions, 50); // Small delay for safety
                     } else {
                         // Wait longer for chart to be ready
-                        timeframeChangeTimeoutRef.current = setTimeout(restorePositions, 500);
+                        timeframeChangeTimeoutRef.current = setTimeout(clearStaleAndRestorePositions, 500);
                     }
                     
-                    // ✅ FALLBACK: Additional restoration attempt for timeframe changes
-                    setTimeout(() => {
-                        const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
-                        if (validPositions.length > 0 && webViewRef.current && isChartReady) {
-                            console.log('🔄 [INTERVAL_CHANGED] Fallback: Sending positions again in case web chart missed first message');
-                            
-                            webViewRef.current.postMessage(JSON.stringify({
-                                type: 'SET_POSITION_LINES',
-                                payload: { positions: validPositions },
-                                timestamp: Date.now(),
-                                reason: 'timeframe_change_fallback_restore',
-                                forceUpdate: true,
-                                forceRecreate: true,
-                                sequenceId: Date.now() + 20000 // Even higher priority
-                            }));
-                        }
-                    }, 1000); // 1 second fallback for timeframes too
+                    // ✅ REMOVED: Fallback can cause multiple overlapping position lines
+                    // The cleanup + restore approach above should be sufficient
                     break;
 
                 case 'SYMBOL_CHANGED':
@@ -1538,19 +1582,73 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         [sendPositionsToChart, isChartFullyReady]
     );
 
-    // ✅ ENHANCED POSITION EFFECT: Track both count and content changes
+    // ✅ ENHANCED POSITION EFFECT: Track both count and content changes + TP/SL execution detection
     const positionCountRef = useRef(0);
     const lastPositionSignatureRef = useRef('');
+    const previousPositionsRef = useRef<PositionData[]>([]);
+    
+    // ✅ CRITICAL FIX: Track raw Redux positions to detect TP/SL executions
+    const previousRawPositionsRef = useRef<any[]>([]);
     
     React.useEffect(() => {
         const currentPositionCount = allUserPositions.length;
         const previousPositionCount = positionCountRef.current;
+        const previousPositions = previousPositionsRef.current;
         
         // Create signature from position data (including TPSL)
         const currentPositionSignature = allUserPositions.map(p => 
             `${p.id}:${p.stopLossPrice || 'null'}:${p.takeProfitPrice || 'null'}`
         ).join('|');
         const previousPositionSignature = lastPositionSignatureRef.current;
+        
+        // ✅ CRITICAL FIX: Use comprehensive position detection including closing positions
+        const previousAllPositions = previousPositionsRef.current;
+        const currentAllPositionsForDetection = allPositionsForRemovalDetection;
+        
+        // Detect positions that were completely removed (including TP/SL executions)
+        const removedPositions = previousAllPositions.filter(prevPos => 
+            !currentAllPositionsForDetection.some(currentPos => currentPos.id === prevPos.id)
+        );
+        
+        // ✅ ENHANCED: Immediately remove chart lines for any removed positions (including TP/SL executions)
+        if (removedPositions.length > 0 && isChartReady && webViewRef.current) {
+            console.log('🧹 [POSITION REMOVAL] Detected removed positions (including TP/SL executions):', {
+                removedCount: removedPositions.length,
+                removedPositions: removedPositions.map(p => ({ id: p.id, market: p.symbol, side: p.side })),
+                reason: 'position_execution_or_close'
+            });
+            
+            removedPositions.forEach(removedPos => {
+                const marketIndex = parseInt(removedPos.id.replace('position-', ''), 10);
+                if (!isNaN(marketIndex)) {
+                    console.log(`🗑️ [POSITION REMOVAL] Removing chart lines for ${removedPos.id}`);
+                    
+                    // Send immediate removal command
+                    webViewRef.current!.postMessage(JSON.stringify({
+                        type: 'REMOVE_POSITION_LINES',
+                        payload: { positionId: removedPos.id },
+                        reason: 'position_removal_detected',
+                        timestamp: Date.now(),
+                        forceClear: true,
+                        immediate: true
+                    }));
+                    
+                    // ✅ ADDITIONAL: Send a follow-up comprehensive clear for this specific position
+                    setTimeout(() => {
+                        if (webViewRef.current) {
+                            console.log(`🧹 [POSITION REMOVAL] Follow-up clear for ${removedPos.id}`);
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'NUCLEAR_CLEAR_POSITION',
+                                payload: { positionId: removedPos.id, marketIndex },
+                                reason: 'tpsl_execution_cleanup',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    }, 100);
+                }
+            });
+        }
         
         // Trigger on count change OR content change
         const hasCountChanged = currentPositionCount !== previousPositionCount;
@@ -1559,6 +1657,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         if (hasCountChanged || hasContentChanged) {
             positionCountRef.current = currentPositionCount;
             lastPositionSignatureRef.current = currentPositionSignature;
+            previousPositionsRef.current = [...allUserPositions]; // Store current positions for next comparison
             
             console.log('📊 [CHART DATA CHANGE] Position data changed, updating chart with detailed analysis:', {
                 previousCount: previousPositionCount,
@@ -1613,39 +1712,17 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
             if (isChartFullyReady() && webViewRef.current) {
                 if (currentPositionCount === 0) {
-                    // All positions closed - comprehensive chart clearing
+                    // All positions closed - comprehensive chart clearing (including TP/SL executions)
                     console.log('🧹 [CHART DATA CHANGE] All positions closed, performing comprehensive chart clearing');
                     
                     // ✅ ENHANCED: Send multiple clear commands to ensure complete removal
                     sendPositionsToChart([], 'all_positions_closed');
                     
-                    // ✅ ADDITIONAL: Send specific clear command for any persistent lines
-                    setTimeout(() => {
-                        if (webViewRef.current) {
-                            console.log('🧹 [ADDITIONAL CLEAR] Sending secondary clear command for persistent lines');
-                            webViewRef.current.postMessage(JSON.stringify({
-                                type: 'CLEAR_ALL_LINES',
-                                payload: {},
-                                reason: 'secondary_clear_after_position_close',
-                                timestamp: Date.now(),
-                                forceClear: true
-                            }));
-                        }
-                    }, 100);
-                    
-                    // ✅ NUCLEAR: Final clear command in case lines still persist
-                    setTimeout(() => {
-                        if (webViewRef.current) {
-                            console.log('🚨 [NUCLEAR CLEAR] Sending nuclear clear command for any remaining lines');
-                            webViewRef.current.postMessage(JSON.stringify({
-                                type: 'NUCLEAR_CLEAR_ALL',
-                                payload: {},
-                                reason: 'nuclear_clear_persistent_lines',
-                                timestamp: Date.now(),
-                                forceClear: true
-                            }));
-                        }
-                    }, 500);
+                    // ✅ IMMEDIATE: Send nuclear clear for any positions that might have been closed via TP/SL
+                    if (previousPositionCount > 0) {
+                        console.log('🚨 [CHART DATA CHANGE] Position count dropped from', previousPositionCount, 'to 0 - likely TP/SL execution');
+                        
+                        setTimeout(() => {\n                            if (webViewRef.current) {\n                                console.log('🚨 [TP/SL EXECUTION] Sending immediate nuclear clear for TP/SL execution');\n                                webViewRef.current.postMessage(JSON.stringify({\n                                    type: 'NUCLEAR_CLEAR_ALL',\n                                    payload: {},\n                                    reason: 'tpsl_execution_comprehensive_clear',\n                                    timestamp: Date.now(),\n                                    forceClear: true\n                                }));\n                            }\n                        }, 50);\n                    }\n                    \n                    // ✅ ADDITIONAL: Send specific clear command for any persistent lines\n                    setTimeout(() => {\n                        if (webViewRef.current) {\n                            console.log('🧹 [ADDITIONAL CLEAR] Sending secondary clear command for persistent lines');\n                            webViewRef.current.postMessage(JSON.stringify({\n                                type: 'CLEAR_ALL_LINES',\n                                payload: {},\n                                reason: 'secondary_clear_after_position_close',\n                                timestamp: Date.now(),\n                                forceClear: true\n                            }));\n                        }\n                    }, 150);\n                    \n                    // ✅ NUCLEAR: Final clear command in case lines still persist\n                    setTimeout(() => {\n                        if (webViewRef.current) {\n                            console.log('🚨 [NUCLEAR CLEAR] Sending final nuclear clear command for any remaining lines');\n                            webViewRef.current.postMessage(JSON.stringify({\n                                type: 'NUCLEAR_CLEAR_ALL',\n                                payload: {},\n                                reason: 'nuclear_clear_persistent_lines',\n                                timestamp: Date.now(),\n                                forceClear: true\n                            }));\n                        }\n                    }, 500);"
                 } else {
                     // Positions added or changed - update chart
                     console.log('📊 [CHART DATA CHANGE] Sending updated positions to chart');
@@ -1654,8 +1731,24 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             } else {
                 console.log('⏳ [CHART DATA CHANGE] Chart not ready, will retry when ready');
             }
+        } else {
+            // Update references even if no changes to track removals
+            previousPositionsRef.current = [...allUserPositions];
         }
-    }, [allUserPositions, isChartFullyReady, sendPositionsToChart]);
+        
+        // ✅ CRITICAL: Always update all position references for TP/SL detection
+        previousRawPositionsRef.current = [...reduxPositions];
+        
+        // ✅ NEW: Update comprehensive position tracking for removal detection
+        if (hasCountChanged || hasContentChanged || removedPositions.length > 0) {
+            // Use comprehensive position list for tracking (includes closing positions)
+            previousPositionsRef.current = [...currentAllPositionsForDetection];
+        } else {
+            // ✅ CRITICAL: Always update tracking even if no UI changes to catch TP/SL executions
+            previousPositionsRef.current = [...currentAllPositionsForDetection];
+        }
+        
+    }, [allUserPositions, allPositionsForRemovalDetection, reduxPositions, isChartFullyReady, sendPositionsToChart, isChartReady]);
 
     // ✅ NEW: Effect to retry pending positions when chart becomes ready
     React.useEffect(() => {
@@ -1709,8 +1802,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         };
     }, []);
 
-    // ✅ ENHANCED: Handle position removal when positions change to closing state
+    // ✅ ENHANCED: Handle position removal when positions change to closing state + comprehensive TP/SL cleanup
     const previousPositionStatesRef = useRef<Map<number, boolean>>(new Map());
+    const previousReduxPositionCountRef = useRef(0);
 
     useEffect(() => {
         if (!isChartReady || !webViewRef.current) return;
@@ -1718,6 +1812,8 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         // Track which positions just changed to closing state
         const currentPositionStates = new Map<number, boolean>();
         const newlyClosingPositions: number[] = [];
+        const currentReduxPositionCount = reduxPositions.length;
+        const previousReduxPositionCount = previousReduxPositionCountRef.current;
 
         reduxPositions.forEach(pos => {
             const isClosing = (pos as any).isClosing || pos.isClosingOptimistically;
@@ -1730,6 +1826,42 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 newlyClosingPositions.push(pos.marketIndex);
             }
         });
+
+        // ✅ CRITICAL FIX: Detect when Redux position count drops to zero (TP/SL execution)
+        if (previousReduxPositionCount > 0 && currentReduxPositionCount === 0) {
+            console.log('😨 [TP/SL EXECUTION] All positions removed from Redux - triggering comprehensive chart clear');
+            
+            // Send comprehensive clear for all position lines
+            webViewRef.current.postMessage(JSON.stringify({
+                type: 'NUCLEAR_CLEAR_ALL',
+                payload: {},
+                reason: 'all_positions_removed_tpsl_execution',
+                timestamp: Date.now(),
+                forceClear: true
+            }));
+            
+            // Also send individual removal commands for any tracked positions
+            setTimeout(() => {
+                if (webViewRef.current) {
+                    console.log('🧹 [TP/SL EXECUTION] Sending individual removal commands as backup');
+                    
+                    // Send nuclear clear for all possible position IDs based on previous Redux state
+                    previousAllPositions.forEach(prevPos => {
+                        const positionId = prevPos.id;
+                        const marketIndex = parseInt(positionId.replace('position-', ''), 10);
+                        if (!isNaN(marketIndex)) {
+                            webViewRef.current!.postMessage(JSON.stringify({
+                                type: 'NUCLEAR_CLEAR_POSITION',
+                                payload: { positionId, marketIndex },
+                                reason: 'tpsl_execution_individual_cleanup',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    });
+                }
+            }, 50);
+        }
 
         // ✅ ENHANCED: Immediate removal for newly closing positions with comprehensive clearing
         if (newlyClosingPositions.length > 0) {
@@ -1772,8 +1904,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             }
         }
 
-        // Update the reference for next comparison
+        // Update the references for next comparison
         previousPositionStatesRef.current = currentPositionStates;
+        previousReduxPositionCountRef.current = currentReduxPositionCount;
 
     }, [reduxPositions, isChartReady]);
 

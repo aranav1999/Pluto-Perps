@@ -32,6 +32,8 @@ export interface DriftServicePersistentState {
     discovered: number[];
     hasUserAccount: boolean;
     hasSwiftAccount: boolean;
+    hasHighLeverageMode: boolean; // ✅ NEW: Cache high leverage mode status
+    highLeverageModeLastVerified: number; // ✅ NEW: Timestamp of last verification
     lastVerified: number;
     lastDiscovery: number;
   };

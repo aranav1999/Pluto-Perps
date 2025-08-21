@@ -574,13 +574,31 @@ export default function SearchScreen() {
 
   // Removed auto-show for QuickBuyDrawer when amount is 0
 
-  // Initialize trending data on component mount
+  // ✅ FIXED: Smart initialization prioritizing WebSocket
   useEffect(() => {
-    console.log('🚀 SearchScreen mounted - initializing trending data');
-    // This will trigger the hybrid data loading effect above
+    console.log('🚀 SearchScreen mounted - WebSocket will connect automatically');
+    
+    // ✅ STRATEGY: Only trigger API as fallback, not proactively
     if (selectedFilter === 'trending') {
-      // The hybrid loading effect will handle the actual data fetching
+      // ✅ PATIENT APPROACH: Give WebSocket time to connect and provide data
+      // Only fallback to API if WebSocket fails after a reasonable timeout
+      const fallbackApiTimer = setTimeout(() => {
+        console.log('📡 SearchScreen: Checking if API fallback is needed...');
+        
+        // Only fetch API data if we have no data from WebSocket after timeout
+        if (trendingTokens.length === 0 && !lastWebSocketUpdate && !isWebSocketConnected) {
+          console.log('📡 WebSocket timeout - fetching from API as fallback...');
+          dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+        } else {
+          console.log('⚡ WebSocket data available - no API fallback needed');
+        }
+      }, 3000); // 3 second timeout for WebSocket
+      
+      return () => clearTimeout(fallbackApiTimer);
     }
+    
+    // ✅ NOTE: The useSearchWebSocket hook handles WebSocket connection immediately
+    // with autoConnect=true, giving WebSocket full priority
   }, []); // Run only on mount
 
   // Initialize dropdown animations
@@ -658,45 +676,35 @@ export default function SearchScreen() {
     }
   }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
-  // ✅ IMPROVED: Data loading with proper Birdeye-first, then WebSocket approach
+  // ✅ FIXED: Only fetch API data when no WebSocket data exists
   useEffect(() => {
-    const initializeTrendingData = async () => {
-      if (selectedFilter !== 'trending') return;
+    // ✅ STRATEGY: Only fetch API data if we have no tokens AND no recent WebSocket update
+    if (selectedFilter === 'trending' && 
+        trendingTokens.length === 0 && 
+        !trendingLoading && 
+        !lastWebSocketUpdate && // Don't fetch if WebSocket already provided data
+        !isWebSocketConnected) { // Don't fetch if WebSocket is connected (it will provide data)
       
-      console.log('🚀 Initializing trending data with Birdeye-first approach');
+      console.log('📡 No WebSocket data available - fetching from Birdeye API as fallback...');
       
-      // ✅ PRIORITY 1: Always load Birdeye API data first for reliable baseline
-      if (trendingTokens.length === 0 && !trendingLoading) {
-        console.log('📡 Fetching initial data from Birdeye API (primary source)...');
-        try {
-          await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false })).unwrap();
-          console.log('✅ Birdeye API data loaded - baseline established');
-        } catch (apiError) {
-          console.error('❌ Birdeye API fetch failed:', apiError);
-          // Try cache as fallback
+      dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }))
+        .unwrap()
+        .then(() => {
+          console.log('✅ Birdeye API fallback data loaded');
+        })
+        .catch(apiError => {
+          console.error('❌ Birdeye API fallback failed:', apiError);
+          // Try cache as final fallback
           if (cacheValid) {
-            console.log('📦 Falling back to cached data');
-            await dispatch(fetchTrendingTokens({ source: 'cache' })).unwrap();
+            console.log('📦 Using cached data as final fallback');
+            dispatch(fetchTrendingTokens({ source: 'cache' }));
           }
-        }
-      }
-      
-      // ✅ PRIORITY 2: WebSocket provides real-time updates on top of Birdeye data
-      // The unified WebSocket manager will automatically enhance the API data with live updates
-      console.log('🔌 WebSocket will enhance Birdeye data with real-time updates');
-    };
-
-    // Only initialize once when filter changes to trending
-    if (selectedFilter === 'trending') {
-      initializeTrendingData();
+        });
     }
-  }, [
-    dispatch, 
-    selectedFilter, 
-    trendingTokens.length, 
-    trendingLoading,
-    cacheValid
-  ]);
+    
+    // ✅ NOTE: WebSocket connection happens immediately via useSearchWebSocket
+    // This effect only provides fallback when WebSocket is unavailable
+  }, [dispatch, selectedFilter, trendingTokens.length, trendingLoading, cacheValid, lastWebSocketUpdate, isWebSocketConnected]);
 
   // Handle API search when no local results are found
   useEffect(() => {
@@ -831,10 +839,19 @@ export default function SearchScreen() {
       return;
     }
 
+    // ✅ ADDITIONAL VALIDATION: Ensure wallet is fully ready
+    if (typeof signTransaction !== 'function') {
+      console.error('[SearchScreen] signTransaction is not a function');
+      return;
+    }
+
     console.log('[SearchScreen] ⚡ Starting quick buy:', token.symbol, 'for', quickBuyAmount, 'SOL');
     
     // Add this token to swapping set
     setSwappingTokens(prev => new Set(prev).add(token.address));
+
+    // ✅ WALLET READINESS: Small delay to ensure wallet state is stable
+    await new Promise(resolve => setTimeout(resolve, 100));
 
     try {
       // Convert DisplayToken to TokenInfo format
@@ -938,8 +955,8 @@ export default function SearchScreen() {
 
   // moved above with useCallback for stability
 
-  // Helper function to determine when to show skeletons
-      const shouldShowSkeletons = useCallback(() => {
+  // ✅ FIXED: Helper function to determine when to show skeletons
+  const shouldShowSkeletons = useCallback(() => {
     // Search loading conditions (check first to prioritize search)
     if (searchQuery.trim()) {
       return (
@@ -950,17 +967,17 @@ export default function SearchScreen() {
 
     // Trending tokens loading conditions
     if (selectedFilter === 'trending') {
+      // ✅ SIMPLIFIED: Only show loading when we have no data AND something is actively loading
       return (
-        trendingLoading || 
-        (isWebSocketConnected && !lastWebSocketUpdate) ||
-        (!isWebSocketConnected && trendingTokens.length === 0) ||
+        (trendingLoading && trendingTokens.length === 0) || // API is loading and we have no data
+        (displayTokens.length === 0 && !lastWebSocketUpdate && !isWebSocketConnected) || // No data, no WebSocket, no recent updates
         fallbackInProgress
       );
     }
 
     // Watchlist loading conditions
     if (selectedFilter === 'watchlist') {
-      return watchlistDataLoading;
+      return watchlistDataLoading && displayTokens.length === 0;
     }
 
     return false;
@@ -971,8 +988,8 @@ export default function SearchScreen() {
     displayTokens.length,
     selectedFilter, 
     trendingLoading, 
-    isWebSocketConnected, 
     lastWebSocketUpdate, 
+    isWebSocketConnected,
     trendingTokens.length, 
     fallbackInProgress,
     watchlistDataLoading

@@ -158,6 +158,19 @@ export class SimplePositionPoller {
    * Core polling function - fetches positions and manages TPSL cache
    */
   private async pollPositions(walletAddress: string): Promise<void> {
+    // ✅ CRITICAL OPERATION COORDINATION: Defer polling during critical operations
+    try {
+      const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
+      
+      if (criticalOperationCoordinator.hasCriticalOperations()) {
+        // Skip this polling cycle during critical operations to reduce system load
+        console.log(`⏸️ Skipping position polling for ${walletAddress.substring(0, 8)}... due to critical operation`);
+        return;
+      }
+    } catch (error) {
+      // If coordinator is not available, continue with normal polling
+    }
+
     try {
       // 1. Fetch positions (this is the primary purpose of 100ms polling)
       const resultAction = await store.dispatch(fetchUserPositions({

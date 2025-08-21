@@ -810,8 +810,21 @@ class UnifiedDriftManager {
         // Immediate cleanup (no delay) for critical cases
         setImmediate(async () => {
           try {
-            console.log('🚀 Immediate startup TPSL cleanup...');
-            await this.cleanupOrphanedTPSLOrders('startup');
+            // ✅ CRITICAL OPERATION COORDINATION: Defer cleanup if critical operations are active
+            const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
+            
+            if (criticalOperationCoordinator.hasCriticalOperations()) {
+              criticalOperationCoordinator.deferOperation(
+                'startup_tpsl_cleanup_immediate',
+                () => this.cleanupOrphanedTPSLOrders('startup'),
+                'medium', // Medium priority for cleanup
+                10000 // Max 10 second delay
+              );
+              console.log('⏸️ Deferred immediate startup TPSL cleanup due to critical operation');
+            } else {
+              console.log('🚀 Immediate startup TPSL cleanup...');
+              await this.cleanupOrphanedTPSLOrders('startup');
+            }
           } catch (error) {
             console.warn('⚠️ Immediate startup cleanup failed (non-critical):', error);
           }
@@ -820,8 +833,21 @@ class UnifiedDriftManager {
         // Additional delayed cleanup to catch any missed cases
         setTimeout(async () => {
           try {
-            console.log('🚀 Secondary startup TPSL cleanup...');
-            await this.cleanupOrphanedTPSLOrders('startup');
+            // ✅ CRITICAL OPERATION COORDINATION: Defer secondary cleanup if needed
+            const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
+            
+            if (criticalOperationCoordinator.hasCriticalOperations()) {
+              criticalOperationCoordinator.deferOperation(
+                'startup_tpsl_cleanup_delayed',
+                () => this.cleanupOrphanedTPSLOrders('startup'),
+                'low', // Low priority for delayed cleanup
+                15000 // Max 15 second delay
+              );
+              console.log('⏸️ Deferred secondary startup TPSL cleanup due to critical operation');
+            } else {
+              console.log('🚀 Secondary startup TPSL cleanup...');
+              await this.cleanupOrphanedTPSLOrders('startup');
+            }
           } catch (error) {
             console.warn('⚠️ Secondary startup cleanup failed (non-critical):', error);
           }
@@ -1216,8 +1242,25 @@ class UnifiedDriftManager {
   async refreshBalances(): Promise<void> {
     if (!this.driftService || !this.walletAddress || !this.hasRealWallet) return;
     
-    console.log('🔄 Refreshing drift balances...');
-    await this.loadInitialData();
+    // ✅ COORDINATED REFRESH: Use balance refresh coordinator
+    try {
+      const { balanceRefreshCoordinator } = await import('@/shared/services/balanceRefreshCoordinator');
+      
+      await balanceRefreshCoordinator.coordinateRefresh(
+        this.walletAddress,
+        'comprehensive',
+        async () => {
+          console.log('🔄 Refreshing drift balances...');
+          return this.loadInitialData();
+        },
+        'manual_refresh'
+      );
+    } catch (error) {
+      console.error('❌ Coordinated balance refresh failed:', error);
+      // Fallback to direct refresh
+      console.log('🔄 Fallback: Refreshing drift balances...');
+      await this.loadInitialData();
+    }
   }
 
   /**
@@ -1600,7 +1643,7 @@ class UnifiedDriftManager {
   }
 
   /**
-   * ✅ ENHANCED: Handle perp operation completion with comprehensive balance refresh
+   * ✅ ENHANCED: Handle perp operation completion with coordinated balance refresh
    */
   private async handlePerpOperationCompleted(
     operationType: 'deposit' | 'withdraw' | 'position_closed' | 'order_placed',
@@ -1612,12 +1655,20 @@ class UnifiedDriftManager {
     console.log(`💰 UnifiedDriftManager: Handling ${operationType} completion...`);
 
     try {
-      // ✅ FIXED: Use comprehensive refresh for ALL operations including deposits
-      // This ensures both spot wallet and perp balances are updated immediately
-      console.log(`💰 Triggering comprehensive balance refresh for ${operationType}...`);
+      // ✅ COORDINATED REFRESH: Use balance refresh coordinator to avoid overlap
+      const { balanceRefreshCoordinator } = await import('@/shared/services/balanceRefreshCoordinator');
       
-      // Use the imported refreshAllBalancesAfterPerpOperation for comprehensive refresh
-      store.dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+      console.log(`💰 Triggering coordinated comprehensive balance refresh for ${operationType}...`);
+      
+      await balanceRefreshCoordinator.coordinateRefresh(
+        walletAddress,
+        'comprehensive',
+        async () => {
+          // Use the imported refreshAllBalancesAfterPerpOperation for comprehensive refresh
+          return store.dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+        },
+        `perp_operation_${operationType}`
+      );
       
       // Log additional context for specific operations
       if (operationType === 'deposit') {

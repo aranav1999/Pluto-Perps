@@ -320,8 +320,25 @@ export const usePerpsOrders = (
     // ✅ ANALYTICS: Track order execution time (re-render safe - only fires on button press)
     const orderStartTime = Date.now();
     
-    // Get the single drift service instance
-    const effectiveDriftService = getActiveDriftService();
+    // ✅ CRITICAL OPERATION COORDINATION: Start critical operation mode to defer background processing
+    const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
+    const operationId = `order_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    
+    try {
+      criticalOperationCoordinator.startCriticalOperation(
+        operationId,
+        'order_placement',
+        walletAddress,
+        {
+          leverage,
+          explicitIsLong,
+          selectedMarket: selectedMarket?.ticker_id,
+          amount: parseFloat(amount)
+        }
+      );
+    
+      // Get the single drift service instance
+      const effectiveDriftService = getActiveDriftService();
     
     // Detailed debugging for service readiness
     console.log('🔍 handlePlaceOrder called with detailed state:', {
@@ -562,6 +579,18 @@ export const usePerpsOrders = (
       
       setIsProcessingOrder(false); // Reset loading state on error
       return { success: false, message: errorMessage };
+    }
+    } catch (criticalOpError) {
+      console.error('❌ Critical operation coordination error:', criticalOpError);
+      setIsProcessingOrder(false);
+      return { success: false, message: 'Order placement failed due to system error. Please try again.' };
+    } finally {
+      // ✅ CRITICAL OPERATION COORDINATION: Always end critical operation mode
+      try {
+        criticalOperationCoordinator.endCriticalOperation(operationId);
+      } catch (coordinatorError) {
+        console.warn('⚠️ Failed to end critical operation:', coordinatorError);
+      }
     }
   }, [
     getActiveDriftService,

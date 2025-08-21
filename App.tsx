@@ -21,6 +21,7 @@ import { PrivyElements } from '@privy-io/expo/ui';
 import { PostHogProvider } from 'posthog-react-native';
 
 import CustomToast from './src/shared/components/CustomToast';
+import MultiToastManager from './src/shared/components/MultiToastManager';
 import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
 import { GlobalPnLModalManager } from './src/shared/components';
 import { DrawerProvider } from './src/shared/contexts/DrawerContext';
@@ -247,6 +248,9 @@ export default function App() {
       toastIsSuccess,
       toastMarketLogo,
       hideToast,
+      // ✅ NEW: Multi-toast support
+      toasts,
+      removeToast,
     } = useToast();
 
     // ✅ Helper functions for PnL modal - shared across entire app
@@ -271,14 +275,14 @@ export default function App() {
 
     return (
       <>
-        <CustomToast
-          isVisible={toastVisible}
-          message={toastMessage}
-          isError={toastIsError}
-          isSuccess={toastIsSuccess}
-          onHide={hideToast}
-          marketLogo={toastMarketLogo}
+        {/* ✅ ENHANCED: Multi-toast support - always use MultiToastManager */}
+        <MultiToastManager
+          toasts={toasts}
+          onRemoveToast={removeToast}
+          maxVisible={3}
+          stackSpacing={8}
         />
+        
         {/* ✅ NEW: Global PnL Modal Manager - single instance for entire app */}
         <GlobalPnLModalManager
           formatUsd={formatUsd}

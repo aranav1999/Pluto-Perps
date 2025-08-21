@@ -383,30 +383,51 @@ const searchTokensSlice = createSlice({
       state.cacheValid = true;
     },
     
-    // ✅ IMPROVED: WebSocket enhances Birdeye data rather than replacing it
+    // ✅ IMPROVED: WebSocket enhances trending data intelligently
     updateTrendingTokensFromWebSocket: (state, action: PayloadAction<TrendingToken[]>) => {
       const now = Date.now();
-      console.log('🔄 Redux: WebSocket enhancing trending data with', action.payload.length, 'tokens');
+      console.log('🔄 Redux: WebSocket updating trending data with', action.payload.length, 'tokens');
       
-      // ✅ STRATEGY: Only update if we have existing Birdeye data to enhance
-      if (state.trendingTokens.length === 0 || state.trendingDataSource === null) {
-        console.log('⏭️ No Birdeye baseline data yet - waiting for API data first');
-        return; // Don't accept WebSocket data before Birdeye baseline
+      // ✅ FIX: Accept WebSocket data even without Birdeye baseline to prevent blocking
+      if (state.trendingTokens.length === 0) {
+        console.log('📦 Using WebSocket data as initial trending tokens');
+        // Use WebSocket data as initial data if no Birdeye data yet
+        const wsTokens = action.payload.map(token => ({
+          ...token,
+          dataSource: 'websocket' as const,
+          lastUpdated: now,
+          dataQuality: 'realtime' as const,
+        }));
+        
+        state.trendingTokens = wsTokens;
+        state.lastWebSocketUpdate = now;
+        state.webSocketHealthy = true;
+        state.trendingDataSource = 'websocket';
+        state.trendingLastUpdate = now;
+        
+        // Update filtered tokens if no search query
+        if (!state.hasSearched) {
+          state.filteredTokens = wsTokens;
+        }
+        
+        console.log(`✅ Set ${wsTokens.length} WebSocket tokens as initial trending data`);
+        return;
       }
       
-      // ✅ ENHANCE: Merge WebSocket updates with existing Birdeye data
+      // ✅ ENHANCED: Merge WebSocket updates with existing data (Birdeye or WebSocket)
       const enhancedTokens = state.trendingTokens.map(existingToken => {
         const wsUpdate = action.payload.find(wsToken => wsToken.address === existingToken.address);
         
         if (wsUpdate) {
-          
+          // ✅ CRITICAL: Use WebSocket data for price updates while preserving metadata
           return {
-            ...existingToken, // Keep Birdeye metadata (name, rank, etc.)
-            // Update with WebSocket real-time data
-            price: wsUpdate.price || existingToken.price,
-            priceChange24h: wsUpdate.priceChange24h ?? existingToken.priceChange24h,
-            liquidity: wsUpdate.liquidity || existingToken.liquidity,
-            marketcap: wsUpdate.marketcap || existingToken.marketcap,
+            ...existingToken, // Keep existing metadata (name, rank, etc.)
+            // Update with fresh WebSocket real-time data
+            price: typeof wsUpdate.price === 'number' ? wsUpdate.price : existingToken.price,
+            priceChange24h: typeof wsUpdate.priceChange24h === 'number' ? wsUpdate.priceChange24h : existingToken.priceChange24h,
+            liquidity: typeof wsUpdate.liquidity === 'number' ? wsUpdate.liquidity : existingToken.liquidity,
+            marketcap: typeof wsUpdate.marketcap === 'number' ? wsUpdate.marketcap : existingToken.marketcap,
+            volume24hUSD: typeof wsUpdate.volume24hUSD === 'number' ? wsUpdate.volume24hUSD : existingToken.volume24hUSD,
             // Mark as enhanced with WebSocket
             dataSource: 'websocket' as const,
             lastUpdated: now,
@@ -417,17 +438,32 @@ const searchTokensSlice = createSlice({
         return existingToken; // Keep unchanged if no WebSocket update
       });
       
-      state.trendingTokens = enhancedTokens;
+      // ✅ FIX: Add new tokens from WebSocket that aren't in existing list
+      const existingAddresses = new Set(state.trendingTokens.map(token => token.address));
+      const newWebSocketTokens = action.payload
+        .filter(wsToken => !existingAddresses.has(wsToken.address))
+        .map(token => ({
+          ...token,
+          dataSource: 'websocket' as const,
+          lastUpdated: now,
+          dataQuality: 'realtime' as const,
+        }));
+      
+      const finalTokens = [...enhancedTokens, ...newWebSocketTokens];
+      
+      state.trendingTokens = finalTokens;
       state.lastWebSocketUpdate = now;
       state.webSocketHealthy = true;
+      state.trendingDataSource = 'websocket'; // Mark as WebSocket enhanced
+      state.trendingLastUpdate = now;
       
       // Update filtered tokens if no search query
       if (!state.hasSearched) {
-        state.filteredTokens = enhancedTokens;
+        state.filteredTokens = finalTokens;
       } else {
         // Re-apply search filter with enhanced data
         const query = state.searchQuery.toLowerCase();
-        const filtered = enhancedTokens.filter(token =>
+        const filtered = finalTokens.filter(token =>
           token.name.toLowerCase().includes(query) ||
           token.symbol.toLowerCase().includes(query)
         );
@@ -523,28 +559,76 @@ const searchTokensSlice = createSlice({
           return;
         }
         
-        // Check if we should accept this data
-        if (shouldReplaceData(state.trendingDataSource, source, state.trendingLastUpdate, timestamp)) {
-          state.trendingTokens = tokens;
+        // ✅ FIX: Enhanced logic to handle WebSocket vs API data properly
+        const canReplaceData = shouldReplaceData(state.trendingDataSource, source, state.trendingLastUpdate, timestamp);
+        
+        if (canReplaceData) {
+          // ✅ SMART MERGE: If we already have WebSocket data, enhance API data rather than replace
+          if (state.trendingDataSource === 'websocket' && source === 'api' && state.trendingTokens.length > 0) {
+            console.log('🔄 Merging API metadata with existing WebSocket real-time data');
+            
+            // Create a map of existing WebSocket data for quick lookup
+            const wsTokenMap = new Map(state.trendingTokens.map(token => [token.address, token]));
+            
+            // Enhance API tokens with WebSocket real-time data where available
+            const enhancedTokens = tokens.map(apiToken => {
+              const wsToken = wsTokenMap.get(apiToken.address);
+              if (wsToken && wsToken.dataSource === 'websocket') {
+                // Use WebSocket real-time data for prices, but API for metadata
+                return {
+                  ...apiToken, // API metadata (name, rank, etc.)
+                  // Keep WebSocket real-time data
+                  price: wsToken.price,
+                  priceChange24h: wsToken.priceChange24h,
+                  liquidity: wsToken.liquidity,
+                  marketcap: wsToken.marketcap,
+                  volume24hUSD: wsToken.volume24hUSD,
+                  // Mark as WebSocket enhanced
+                  dataSource: 'websocket' as const,
+                  lastUpdated: wsToken.lastUpdated,
+                  dataQuality: 'realtime' as const,
+                };
+              }
+              return {
+                ...apiToken,
+                dataSource: source as const,
+                lastUpdated: timestamp,
+                dataQuality: 'recent' as const,
+              };
+            });
+            
+            state.trendingTokens = enhancedTokens;
+            console.log(`✅ Enhanced ${enhancedTokens.length} API tokens with WebSocket data`);
+          } else {
+            // Standard replacement for new data or higher priority
+            const enhancedTokens = tokens.map(token => ({
+              ...token,
+              dataSource: source as const,
+              lastUpdated: timestamp,
+              dataQuality: source === 'websocket' ? 'realtime' as const : 'recent' as const,
+            }));
+            
+            state.trendingTokens = enhancedTokens;
+            console.log(`✅ Updated trending tokens from ${source}: ${enhancedTokens.length} tokens`);
+          }
+          
           state.trendingDataSource = source;
           state.trendingLastUpdate = timestamp;
           state.trendingError = null;
           
           // Update cache if this is fresh data
           if (source !== 'cache') {
-            state.cachedTrendingTokens = tokens;
+            state.cachedTrendingTokens = state.trendingTokens;
             state.cacheLastUpdate = timestamp;
             state.cacheValid = true;
           }
           
           // Update filtered tokens if no search
           if (!state.hasSearched) {
-            state.filteredTokens = tokens;
+            state.filteredTokens = state.trendingTokens;
           }
-          
-          console.log(`✅ Updated trending tokens from ${source}: ${tokens.length} tokens`);
         } else {
-          console.log(`⏭️ Rejected ${source} update - lower priority than current data`);
+          console.log(`⏭️ Keeping existing ${state.trendingDataSource} data over ${source} update`);
         }
         
         state.trendingLoading = false;

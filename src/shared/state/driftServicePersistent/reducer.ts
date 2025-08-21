@@ -29,6 +29,8 @@ const initialState: DriftServicePersistentState = {
     discovered: [],
     hasUserAccount: false,
     hasSwiftAccount: false,
+    hasHighLeverageMode: false, // ✅ NEW: Initialize high leverage mode cache
+    highLeverageModeLastVerified: 0, // ✅ NEW: Initialize timestamp
     lastVerified: 0,
     lastDiscovery: 0,
   },

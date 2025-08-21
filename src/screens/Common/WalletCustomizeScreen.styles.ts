@@ -11,6 +11,7 @@ export const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 20,
     paddingTop: 40,
+    paddingBottom: 10,
   },
   loadingContainer: {
     flex: 1,
@@ -119,6 +120,7 @@ export const styles = StyleSheet.create({
   },
   emojiSection: {
     marginBottom: 20,
+    flex: 1,
   },
   nameInput: {
     backgroundColor: COLORS.drawerBg,
@@ -168,16 +170,18 @@ export const styles = StyleSheet.create({
   activeCategoryText: {
     color: COLORS.brandBlue,
   },
-  emojiGrid: {
+  emojiGridContainer: {
     backgroundColor: COLORS.drawerBg,
     borderRadius: 16,
-    padding: 16,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
+    height: 'auto', // Fixed height for consistent scrollable area - shows about 4 rows
+  },
+  emojiGrid: {
+    padding: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignSelf: 'stretch',
   },
   emojiButton: {
     width: '11.5%', // Slightly smaller to fit 8 per row with margins

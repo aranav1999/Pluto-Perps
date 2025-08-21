@@ -127,6 +127,30 @@ export const useUnifiedTrending = ({
   const handleTrendingUpdate = useCallback((tokens: TrendingToken[]) => {
     if (!isMountedRef.current) return;
     
+    // ✅ CRITICAL OPERATION DEFERRAL: Check if critical operations are active
+    try {
+      const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
+      
+      if (criticalOperationCoordinator.hasCriticalOperations()) {
+        // Defer trending processing during critical operations
+        criticalOperationCoordinator.deferOperation(
+          `trending_unified_${Date.now()}`,
+          () => {
+            wsLogger.debug('Deferred trending update', 'UnifiedTrending', { tokenCount: tokens.length });
+            dispatch(updateTrendingTokensFromWebSocket(tokens));
+            setIsConnected(true);
+            dispatch(setWebSocketStatus('connected'));
+          },
+          'low', // Low priority
+          3000  // Max 3 second delay
+        );
+        return;
+      }
+    } catch (error) {
+      console.warn('⚠️ Critical operation check failed, processing immediately:', error);
+    }
+
+    // Process immediately if no critical operations
     wsLogger.debug('Received trending update', 'UnifiedTrending', { tokenCount: tokens.length });
     dispatch(updateTrendingTokensFromWebSocket(tokens));
     
@@ -211,7 +235,7 @@ export const useUnifiedTrending = ({
     unifiedWebSocketManager.forceReconnect();
   }, []);
 
-  // Setup event listeners and auto-connect
+  // Setup event listeners and auto-connect with immediate subscription
   useEffect(() => {
     wsLogger.debug('Setting up unified trending WebSocket', 'UnifiedTrending');
     
@@ -219,9 +243,23 @@ export const useUnifiedTrending = ({
     unifiedWebSocketManager.addEventListener('trending_update', handleTrendingUpdate);
     unifiedWebSocketManager.addEventListener('connection', handleConnectionChange);
     
-    // Auto-connect if enabled
+    // ✅ CRITICAL FIX: Immediate connection and subscription on mount
     if (autoConnect) {
-      connect();
+      console.log('🚀 UnifiedTrending: Immediately connecting and subscribing...');
+      
+      // Connect and immediately subscribe to trending
+      unifiedWebSocketManager.connect()
+        .then(() => {
+          // Subscribe to trending stream immediately after connection
+          unifiedWebSocketManager.subscribeToTrending();
+          wsLogger.info('Subscribed to trending stream immediately', 'UnifiedTrending');
+        })
+        .catch(error => {
+          wsLogger.error('Failed to connect to trending', 'UnifiedTrending', error);
+          if (enableFallbackToRest) {
+            fallbackToRestApi();
+          }
+        });
       
       // Setup fallback timer
       if (enableFallbackToRest) {
@@ -252,7 +290,7 @@ export const useUnifiedTrending = ({
       // Disconnect from trending (but keep shared connection alive)
       disconnect();
     };
-  }, [autoConnect, enableFallbackToRest, fallbackDelay, connect, disconnect, handleTrendingUpdate, handleConnectionChange, isConnected, fallbackToRestApi]);
+  }, [autoConnect, enableFallbackToRest, fallbackDelay, disconnect, handleTrendingUpdate, handleConnectionChange, fallbackToRestApi]);
 
   return {
     isConnected,
@@ -717,6 +755,29 @@ export const useSearchWebSocket = ({
   const handleTrendingUpdate = useCallback((tokens: TrendingToken[]) => {
     if (!isMountedRef.current || !batchedDispatchRef.current) return;
     
+    // ✅ CRITICAL OPERATION DEFERRAL: Check if critical operations are active
+    try {
+      const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
+      
+      if (criticalOperationCoordinator.hasCriticalOperations()) {
+        // Defer trending processing during critical operations
+        criticalOperationCoordinator.deferOperation(
+          `trending_search_${Date.now()}`,
+          () => {
+            wsLogger.debug('Deferred trending update', 'SearchWebSocket', { tokenCount: tokens.length });
+            batchedDispatchRef.current!.dispatch(updateTrendingTokensFromWebSocket(tokens));
+            wsLogger.debug('Deferred trending data batched for dispatch', 'SearchWebSocket');
+          },
+          'low', // Low priority
+          3000  // Max 3 second delay
+        );
+        return;
+      }
+    } catch (error) {
+      console.warn('⚠️ Critical operation check failed, processing immediately:', error);
+    }
+    
+    // Process immediately if no critical operations
     wsLogger.debug('Received trending update', 'SearchWebSocket', { tokenCount: tokens.length });
     
     // ✅ OPTIMIZATION: Use batched dispatch for trending updates
@@ -796,7 +857,7 @@ export const useSearchWebSocket = ({
     unifiedWebSocketManager.forceReconnect();
   }, []);
 
-  // ✅ FIX: Setup unified WebSocket integration with stable dependencies
+  // ✅ FIX: Setup unified WebSocket integration with immediate connection
   useEffect(() => {
     wsLogger.debug('Setting up unified search WebSocket', 'SearchWebSocket');
     
@@ -805,18 +866,21 @@ export const useSearchWebSocket = ({
     unifiedWebSocketManager.addEventListener('trending_update', handleTrendingUpdate);
     unifiedWebSocketManager.addEventListener('token_update', handleTokenDetailsUpdate);
     
-    // Auto-connect if needed
+    // ✅ CRITICAL FIX: Always connect immediately on mount
     if (autoConnect) {
-      // Check if already connected to avoid duplicate connections
-      if (!unifiedWebSocketManager.isWebSocketConnected()) {
-        unifiedWebSocketManager.connect().then(() => {
-          wsLogger.info('Unified WebSocket connected successfully', 'SearchWebSocket');
-        }).catch(error => {
-          wsLogger.error('Failed to setup unified search WebSocket', 'SearchWebSocket', error);
-        });
-      } else {
-        wsLogger.debug('WebSocket already connecting or connected', 'SearchWebSocket');
-      }
+      console.log('🚀 SearchWebSocket: Immediately connecting and subscribing to trending...');
+      
+      // Immediately connect and subscribe to trending
+      unifiedWebSocketManager.connect().then(() => {
+        wsLogger.info('Unified WebSocket connected successfully', 'SearchWebSocket');
+        
+        // ✅ CRITICAL: Immediately subscribe to trending on connection
+        unifiedWebSocketManager.subscribeToTrending();
+        wsLogger.info('Subscribed to trending stream immediately', 'SearchWebSocket');
+        
+      }).catch(error => {
+        wsLogger.error('Failed to setup unified search WebSocket', 'SearchWebSocket', error);
+      });
     }
     
     return () => {
@@ -843,12 +907,19 @@ export const useSearchWebSocket = ({
         batchedDispatchRef.current = null;
       }
     };
-  }, []); // ✅ FIX: Empty dependency array to prevent constant re-initialization
+  }, [autoConnect]); // ✅ FIX: Include autoConnect to ensure proper initialization
 
-  // ✅ FIXED: Consolidated filter and connection change handling (removed duplicate effect)
+  // ✅ IMPROVED: Enhanced filter and connection handling with immediate subscription
   useEffect(() => {
     if (isConnected) {
       wsLogger.info(`Updating subscription: ${selectedFilter} (${watchlistTokens.length} tokens)`, 'SearchWebSocket');
+      
+      // ✅ CRITICAL: Ensure trending is always subscribed immediately when connected
+      if (selectedFilter === 'trending') {
+        console.log('🔄 SearchWebSocket: Ensuring trending subscription is active...');
+        unifiedWebSocketManager.subscribeToTrending();
+      }
+      
       debouncedFilterSwitch(selectedFilter, watchlistTokens);
     } else {
       wsLogger.debug(`WebSocket not connected, will retry ${selectedFilter} subscription when ready`, 'SearchWebSocket');

@@ -241,8 +241,8 @@ const PerpsScreen = () => {
   };
   const getProfitColor = (value: number): string => {
     if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
-    if (value > 0) return '#34C759';
-    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    if (value > 0) return COLORS.neonGreen;
+    if (value < 0) return COLORS.neonRed; // Brighter red for better visibility
     return COLORS.greyMid;
   };
   const getProfitPrefix = (value: number): string => {

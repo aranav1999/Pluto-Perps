@@ -175,6 +175,11 @@ export class UnifiedWebSocketManager {
       // ✅ NEW: Process any queued subscriptions
       this.processQueuedSubscriptions();
       
+      // ✅ CRITICAL FIX: Always subscribe to trending immediately on connection
+      // This ensures trending data flows immediately when SearchScreen is open
+      console.log('🚀 WebSocket connected - immediately subscribing to trending...');
+      this.subscribeToTrending();
+      
       // Start health monitoring
       this.startHealthMonitoring();
       
@@ -230,16 +235,6 @@ export class UnifiedWebSocketManager {
 
       // Convert to standard TrendingToken format
       const trendingTokens = data.map((tokenData, index) => {
-        // ✅ DEBUG: Log the raw data to understand the structure
-        console.log(`🔍 Processing trending token ${index}:`, {
-          symbol: tokenData.symbol,
-          price: tokenData.price,
-          rawPriceChange: tokenData.priceChange24h,
-          price24hChangePercent: tokenData.price24hChangePercent,
-          change24h: tokenData.change24h,
-          available_fields: Object.keys(tokenData)
-        });
-        
         return {
           address: tokenData.address || tokenData.mint,
           name: tokenData.name || tokenData.symbol || 'Unknown',
@@ -255,8 +250,16 @@ export class UnifiedWebSocketManager {
           volume24hChangePercent: tokenData.volume24hChangePercent || 0,
           fdv: tokenData.fdv || 0,
           marketcap: tokenData.marketcap || tokenData.mcap || 0,
+          // ✅ NEW: Add WebSocket metadata
+          dataSource: 'websocket' as const,
+          lastUpdated: Date.now(),
+          dataQuality: 'realtime' as const,
         };
       });
+      
+      // ✅ IMPROVED: Cache trending data for immediate responses
+      this.trendingCache = trendingTokens;
+      this.lastCacheUpdate = Date.now();
       
       // Notify trending listeners
       this.notifyListeners('trending_update', trendingTokens);

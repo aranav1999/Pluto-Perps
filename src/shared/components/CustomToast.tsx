@@ -25,6 +25,10 @@ interface CustomToastProps {
   onHide?: () => void;
   autoHide?: boolean;
   marketLogo?: string;
+  // ✅ NEW: Multi-toast support
+  stackIndex?: number;
+  stackScale?: number;
+  animationDelay?: number;
 }
 
 const CustomToast: React.FC<CustomToastProps> = ({
@@ -35,6 +39,10 @@ const CustomToast: React.FC<CustomToastProps> = ({
   onHide,
   autoHide = true,
   marketLogo,
+  // ✅ NEW: Multi-toast support
+  stackIndex = 0,
+  stackScale = 1,
+  animationDelay = 0,
 }) => {
   const translateY = useRef(new Animated.Value(-200)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -85,28 +93,50 @@ const CustomToast: React.FC<CustomToastProps> = ({
   useEffect(() => {
     if (isVisible) {
       setIsRendered(true);
-      // Trigger light haptic feedback when toast appears
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      // Show toast with elegant easing animation
-      Animated.parallel([
-        Animated.timing(translateY, {
-          toValue: 0,
-          duration: 400,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 400,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scale, {
-          toValue: 1,
-          duration: 400,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]).start();
+      // Trigger light haptic feedback when toast appears (only for primary toast)
+      if (stackIndex === 0) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      
+      // ✅ STAGGER: Delay animation for smooth sequential entrance
+      const startAnimation = () => {
+        // ✅ ULTRA-SMOOTH: Enhanced spring-like entrance animation
+        Animated.parallel([
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver: true,
+            damping: 20,
+            mass: 0.8,
+            stiffness: 200,
+            overshootClamping: false,
+            restDisplacementThreshold: 0.01,
+            restSpeedThreshold: 0.01,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: 350,
+            easing: Easing.bezier(0.25, 0.46, 0.45, 0.94), // easeOutQuart for ultra-smooth
+            useNativeDriver: true,
+          }),
+          Animated.spring(scale, {
+            toValue: stackScale, // ✅ NEW: Use provided stack scale
+            useNativeDriver: true,
+            damping: 18,
+            mass: 0.7,
+            stiffness: 180,
+            overshootClamping: false,
+            restDisplacementThreshold: 0.01,
+            restSpeedThreshold: 0.01,
+          }),
+        ]).start();
+      };
+
+      // ✅ STAGGER: Apply delay for sequential entrance
+      if (animationDelay > 0) {
+        setTimeout(startAnimation, animationDelay);
+      } else {
+        startAnimation();
+      }
 
       // Auto hide after delay if autoHide is true
       if (autoHide) {
@@ -117,30 +147,39 @@ const CustomToast: React.FC<CustomToastProps> = ({
         return () => clearTimeout(timer);
       }
     } else {
-      // Hide toast
+      // ✅ ULTRA-SMOOTH: Enhanced exit animation with spring physics
       Animated.parallel([
-        Animated.timing(translateY, {
-          toValue: -200,
-          duration: 400,
-          easing: Easing.in(Easing.quad),
+        Animated.spring(translateY, {
+          toValue: -120, // Reduced exit distance for smoother feel
           useNativeDriver: true,
+          damping: 15,
+          mass: 0.6,
+          stiffness: 250,
+          overshootClamping: true, // No overshoot on exit
+          restDisplacementThreshold: 0.01,
+          restSpeedThreshold: 0.01,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 400,
+          duration: 300, // Faster fade for snappier feel
+          easing: Easing.bezier(0.55, 0.085, 0.68, 0.53), // easeInQuart for smooth exit
           useNativeDriver: true,
         }),
-        Animated.timing(scale, {
-          toValue: 0.8,
-          duration: 400,
-          easing: Easing.in(Easing.quad),
+        Animated.spring(scale, {
+          toValue: 0.85, // Less dramatic scale change
           useNativeDriver: true,
+          damping: 12,
+          mass: 0.5,
+          stiffness: 300,
+          overshootClamping: true,
+          restDisplacementThreshold: 0.01,
+          restSpeedThreshold: 0.01,
         }),
       ]).start(() => {
         setIsRendered(false);
       });
     }
-  }, [isVisible, autoHide, onHide]);
+  }, [isVisible, autoHide, onHide, stackIndex, stackScale, animationDelay]);
 
 
   // Icon component based on state
@@ -151,7 +190,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       return (
         <View style={[styles.iconContainer, styles.tokenLogoContainer]}>
           {isSvg ? (
-            <SvgUri uri={marketLogo} width={28} height={28} />
+            <SvgUri uri={marketLogo} width={24} height={24} />
           ) : (
             <Image
               source={{ uri: marketLogo }}
@@ -204,8 +243,9 @@ const CustomToast: React.FC<CustomToastProps> = ({
     <Animated.View
       style={[
         styles.container,
+        // ✅ NEW: Remove top positioning when used in MultiToastManager
+        stackIndex === undefined && { top: top + 15 },
         {
-          top: top + 15,
           opacity,
           transform: [{ translateY }, { scale }],
         },
@@ -244,19 +284,19 @@ const styles = StyleSheet.create({
     zIndex: Z_INDEX_LAYERS.TAB_BAR_MAX + 1,
   },
   touchableContainer: {
-    borderRadius: 24, // More rounded corners like the image
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    minHeight: 56,
+    borderRadius: 20, // Slightly more compact rounded corners
+    paddingVertical: 12, // Reduced vertical padding for more compact feel
+    paddingHorizontal: 18, // Slightly reduced horizontal padding
+    minHeight: 52, // Reduced minimum height
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 3 }, // Subtler shadow
+        shadowOpacity: 0.12, // Softer shadow
+        shadowRadius: 6, // Tighter shadow radius
       },
       android: {
-        elevation: 12,
+        elevation: 8, // Reduced elevation for cleaner look
       },
     }),
   },
@@ -265,13 +305,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   iconContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24, // Reduced icon size for more compact feel
+    height: 24,
+    borderRadius: 12,
     backgroundColor: COLORS.background, // Dark circle for contrast
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 10, // Reduced margin for tighter spacing
   },
   successIcon: {
     backgroundColor: COLORS.background,
@@ -280,7 +320,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   iconText: {
-    fontSize: 12,
+    fontSize: 11, // Slightly smaller for proportional look
     fontWeight: 'bold',
   },
   textContainer: {
@@ -297,9 +337,9 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   marketLogo: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24, // Match reduced icon container size
+    height: 24,
+    borderRadius: 12,
     backgroundColor: COLORS.background, // Fallback background
   },
 });

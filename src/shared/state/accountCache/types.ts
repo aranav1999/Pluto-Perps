@@ -4,7 +4,7 @@ export interface AccountVerificationResult {
   hasAccount: boolean;
   hasSwiftAccount?: boolean;
   timestamp: number;
-  source: 'rpc' | 'sdk' | 'discovery';
+  source: 'rpc' | 'sdk' | 'discovery' | 'redux_state' | 'persistent_state';
 }
 
 export interface SubAccountDiscovery {
@@ -52,7 +52,7 @@ export interface CacheVerificationPayload {
   subAccountId: number;
   hasAccount: boolean;
   hasSwiftAccount?: boolean;
-  source: 'rpc' | 'sdk' | 'discovery';
+  source: 'rpc' | 'sdk' | 'discovery' | 'redux_state' | 'persistent_state';
 }
 
 export interface CacheOrdersPayload {

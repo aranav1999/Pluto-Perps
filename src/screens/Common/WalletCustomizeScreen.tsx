@@ -115,7 +115,11 @@ const WalletCustomizeScreen: React.FC = () => {
                 showDefaultRightIcons={false}
             />
 
-            <View style={styles.content}>
+            <ScrollView 
+                style={styles.content}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+            >
                 {/* Preview Section */}
                 <View style={styles.previewSection}>
                     <Text style={styles.sectionTitle}>Preview</Text>
@@ -201,23 +205,29 @@ const WalletCustomizeScreen: React.FC = () => {
                     </ScrollView>
 
                     {/* Emoji Grid */}
-                    <View style={styles.emojiGrid}>
-                        {filteredEmojis.map((emoji: string, index: number) => (
-                            <TouchableOpacity
-                                key={`${emoji}-${index}`}
-                                style={[
-                                    styles.emojiButton,
-                                    selectedEmoji === emoji && styles.selectedEmojiButton
-                                ]}
-                                onPress={() => handleEmojiSelect(emoji)}
-                            >
-                                <Text style={styles.emojiText}>{emoji}</Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
+                    <ScrollView 
+                        style={styles.emojiGridContainer}
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled={true}
+                    >
+                        <View style={styles.emojiGrid}>
+                            {filteredEmojis.map((emoji: string, index: number) => (
+                                <TouchableOpacity
+                                    key={`${emoji}-${index}`}
+                                    style={[
+                                        styles.emojiButton,
+                                        selectedEmoji === emoji && styles.selectedEmojiButton
+                                    ]}
+                                    onPress={() => handleEmojiSelect(emoji)}
+                                >
+                                    <Text style={styles.emojiText}>{emoji}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    </ScrollView>
                 </View>
 
-            </View>
+            </ScrollView>
 
             {/* Fixed Save Button - Always Visible */}
             <View style={styles.saveButtonContainer}>

@@ -275,6 +275,27 @@ const CustomTabBar = ({ state, navigation }: any) => {
     }
   }, [state.index, tabLayouts, isSearchExpanded, isCollapsing]);
 
+  // ✅ FIX: Auto-collapse search when navigating away from Search tab programmatically
+  useEffect(() => {
+    const currentRoute = state.routes[state.index];
+    const isCurrentlyOnSearch = currentRoute?.name === 'Search';
+    
+    // If search is expanded but we're no longer on the Search tab, collapse it
+    if (isSearchExpanded && !isCurrentlyOnSearch && !isCollapsing) {
+      console.log('[CustomTabBar] Auto-collapsing search - navigated to:', currentRoute?.name);
+      
+      // Update the previous tab index to the current tab for proper state management
+      setPreviousTabIndex(state.index);
+      
+      // Trigger appropriate animations based on the destination tab
+      if (currentRoute?.name === 'Swap') {
+        setSwapTrigger(t => t + 1);
+      }
+      
+      collapseSearch();
+    }
+  }, [state.index, isSearchExpanded, isCollapsing, collapseSearch]);
+
   // Perps auto-collapse logic removed - no longer needed
 
   const handleTabPress = (routeName: string, index: number) => {
