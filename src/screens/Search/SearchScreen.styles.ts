@@ -204,7 +204,7 @@ export const styles = StyleSheet.create({
 
   tokenAgeText: {
     fontSize: TYPOGRAPHY.size.xs,
-    color: COLORS.greyMid,
+    color: COLORS.brandBlue,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   priceColumn: {

@@ -536,25 +536,25 @@ const CustomTabBar = ({ state, navigation }: any) => {
               {/* Circular top-left shine */}
               <LinearGradient
                 colors={[
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.4)',
+                  'rgba(255, 255, 255, 0.3)',
+                  'rgba(255, 255, 255, 0.2)',
                   'transparent',
                 ]}
-                start={{ x: -0.5, y: -0.5 }}
-                end={{ x: 0.2, y: 0.5 }}
+                start={{ x: -0.3, y: -0.3 }}
+                end={{ x: 0.3, y: 0.6 }}
                 style={styles.circularTopLeftShine}
               />
               {/* Circular bottom-right shine */}
               <LinearGradient
                 colors={[
                   'transparent',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.2)',
+                  'rgba(255, 255, 255, 0.3)',
+                  'rgba(255, 255, 255, 0.4)',
                 ]}
-                start={{ x: 0.5, y: 0.5 }}
-                end={{ x: 1.5, y: 1.8 }}
+                start={{ x: 0.7, y: 0.4 }}
+                end={{ x: 1.3, y: 1.3 }}
                 style={styles.circularBottomRightShine}
               />
               <LinearGradient
@@ -575,24 +575,24 @@ const CustomTabBar = ({ state, navigation }: any) => {
               {/* Top-left corner shine */}
               <LinearGradient
                 colors={[
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 0.8)',
+                  'rgba(255, 255, 255, 0.3)',
                   'rgba(255, 255, 255, 0.2)',
+                  'rgba(255, 255, 255, 0.1)',
                   'transparent',
                 ]}
                 start={{ x: 0, y: 0 }}
-                end={{ x: 0.05, y: 0.5 }}
+                end={{ x: 0.08, y: 0.6 }}
                 style={styles.topLeftShine}
               />
               {/* Bottom-right corner shine */}
               <LinearGradient
                 colors={[
                   'transparent',
+                  'rgba(255, 255, 255, 0.1)',
                   'rgba(255, 255, 255, 0.2)',
-                  'rgba(255, 255, 255, 0.8)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.3)',
                 ]}
-                start={{ x: 0.95, y: 0.5 }}
+                start={{ x: 0.92, y: 0.4 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.bottomRightShine}
               />
@@ -707,24 +707,24 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 {/* Expanded Top-left corner shine */}
                 <LinearGradient
                   colors={[
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 0.8)',
+                    'rgba(255, 255, 255, 0.3)',
                     'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.1)',
                     'transparent',
                   ]}
                   start={{ x: 0, y: 0 }}
-                  end={{ x: 0.05, y: 0.5 }}
+                  end={{ x: 0.08, y: 0.6 }}
                   style={styles.topLeftShine}
                 />
                 {/* Expanded Bottom-right corner shine */}
                 <LinearGradient
                   colors={[
                     'transparent',
+                    'rgba(255, 255, 255, 0.1)',
                     'rgba(255, 255, 255, 0.2)',
-                    'rgba(255, 255, 255, 0.8)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.3)',
                   ]}
-                  start={{ x: 0.95, y: 0.5 }}
+                  start={{ x: 0.92, y: 0.4 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.bottomRightShine}
                 />
@@ -745,25 +745,25 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 {/* Circular top-left shine */}
                 <LinearGradient
                   colors={[
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.4)',
+                    'rgba(255, 255, 255, 0.3)',
+                    'rgba(255, 255, 255, 0.2)',
                     'transparent',
                   ]}
-                  start={{ x: -0.5, y: -0.5 }}
-                  end={{ x: 0.2, y: 0.5 }}
+                  start={{ x: -0.3, y: -0.3 }}
+                  end={{ x: 0.3, y: 0.6 }}
                   style={styles.circularTopLeftShine}
                 />
                 {/* Circular bottom-right shine */}
                 <LinearGradient
                   colors={[
                     'transparent',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.3)',
+                    'rgba(255, 255, 255, 0.4)',
                   ]}
-                  start={{ x: 0.5, y: 0.5 }}
-                  end={{ x: 1.5, y: 1.8 }}
+                  start={{ x: 0.7, y: 0.4 }}
+                  end={{ x: 1.3, y: 1.3 }}
                   style={styles.circularBottomRightShine}
                 />
                 <LinearGradient
