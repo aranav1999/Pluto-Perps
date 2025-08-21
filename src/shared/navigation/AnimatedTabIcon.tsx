@@ -11,6 +11,7 @@ type AnimatedTabIconProps = {
   style?: object;
   lottieSource?: any; // Lottie animation source
   useLottie?: boolean; // Whether to use Lottie instead of SVG
+  userActivated?: boolean; // Whether this tab was just activated by user
 };
 
 function AnimatedTabIcon({
@@ -21,13 +22,14 @@ function AnimatedTabIcon({
   style,
   lottieSource,
   useLottie = false,
+  userActivated = false,
 }: AnimatedTabIconProps) {
   const animation = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const lottieRef = useRef<LottieView>(null);
 
-  // Direct animation trigger when focused changes
-  if (useLottie && focused && lottieRef.current) {
-    console.log('Direct animation trigger');
+  // Direct animation trigger when user activates (not just focus changes)
+  if (useLottie && userActivated && lottieRef.current) {
+    console.log('User activation trigger');
     lottieRef.current.reset();
     lottieRef.current.play();
   }
@@ -41,23 +43,14 @@ function AnimatedTabIcon({
     }).start();
   }, [focused, animation]);
 
-  // Test effect to see if effects run at all
+  // Play Lottie animation only when user activates the tab
   useEffect(() => {
-    console.log('TEST EFFECT RUNNING - focused changed:', focused);
-  }, [focused]);
-
-  // Play Lottie animation when focused
-  useEffect(() => {
-    console.log('Lottie effect running:', { focused, useLottie, hasRef: !!lottieRef.current });
-
-    if (useLottie && focused && lottieRef.current) {
+    if (useLottie && userActivated && lottieRef.current) {
+      console.log('User activated - playing Lottie animation');
       lottieRef.current.reset();
       lottieRef.current.play();
-    } else if (useLottie && !focused && lottieRef.current) {
-      console.log('Stopping Lottie animation');
-      lottieRef.current.reset();
     }
-  }, [focused, useLottie]);
+  }, [userActivated, useLottie]);
 
   const scale = animation.interpolate({
     inputRange: [0, 1],

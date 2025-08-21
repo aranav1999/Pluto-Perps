@@ -54,9 +54,10 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const searchDockWidth = useRef(new Animated.Value(searchDockInitialWidth)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
-  // Add trigger states after other states.
+  // Animation trigger states - only increment on user tab press
   const [searchTrigger, setSearchTrigger] = useState(0);
   const [swapTrigger, setSwapTrigger] = useState(0);
+  const [userActivatedTab, setUserActivatedTab] = useState<string | null>(null);
 
   // Keyboard-aware behavior
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -203,6 +204,16 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
   // Perps animation functions removed - no longer needed
 
+  // Reset user activation state after a short delay
+  useEffect(() => {
+    if (userActivatedTab) {
+      const timer = setTimeout(() => {
+        setUserActivatedTab(null);
+      }, 100); // Reset after animation has had time to trigger
+      return () => clearTimeout(timer);
+    }
+  }, [userActivatedTab]);
+
   // Optimized bubble animation effect with fade out/in
   useEffect(() => {
     // Don't animate bubble during collapse transition or auto-transitions
@@ -284,6 +295,9 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Add haptic feedback
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
+    // Mark this as a user-initiated tab activation
+    setUserActivatedTab(routeName);
+    
     // Handle search expansion AND navigation
     if (routeName === 'Search' && !isSearchExpanded) {
       // Store the current tab index before expanding search
@@ -295,7 +309,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
       return;
     }
 
-    // Trigger animations based on tab
+    // Trigger animations on user activation
     if (routeName === 'Search') {
       setSearchTrigger(t => t + 1);
     } else if (routeName === 'Swap') {
@@ -400,63 +414,51 @@ const CustomTabBar = ({ state, navigation }: any) => {
   };
 
   const renderTabIcon = (routeName: string, focused: boolean, size: number = 24) => {
+    // Check if this tab was just activated by user
+    const wasUserActivated = userActivatedTab === routeName && focused;
+    
     switch (routeName) {
       case 'Home':
         return (
           <AnimatedTabIcon
             focused={focused}
             size={size * 1.1}
-            // icon={Icons.HomeIcon as React.ComponentType<{ width: number; height: number }>}
-            // iconSelected={Icons.HomeIconSelected as React.ComponentType<{ width: number; height: number }>}
             style={iconStyle}
             lottieSource={homeAnimation}
             useLottie={true}
+            userActivated={wasUserActivated}
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={focused} size={size} trigger={swapTrigger} />;
+        return <AnimatedSwapIcon focused={focused} size={size} trigger={swapTrigger} userActivated={wasUserActivated} />;
       case 'History':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
             <AnimatedTabIcon
               focused={focused}
               size={size * 2.1}
-              // icon={Icons.ClockIcon as React.ComponentType<{ width: number; height: number }>}
-              // iconSelected={Icons.ClockIconSelected as React.ComponentType<{ width: number; height: number }>}
               style={iconStyle}
               lottieSource={historyAnimation}
               useLottie={true}
+              userActivated={wasUserActivated}
             />
           </View>
         );
       case 'Perps':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingLeft: 2 }}>
-
             <AnimatedTabIcon
               focused={focused}
               size={size * 2.4}
-              // icon={
-              //   Icons.CryptoIcon as React.ComponentType<{
-              //     width: number;
-              //     height: number;
-              //   }>
-              // }
-              // iconSelected={
-              //   Icons.CryptoIcon as React.ComponentType<{
-              //     width: number;
-              //     height: number;
-              //   }>
-              // }
               style={iconStyle}
               lottieSource={perpsAnimation}
               useLottie={true}
+              userActivated={wasUserActivated}
             />
           </View>
-
         );
       case 'Search':
-        return <AnimatedSearchIcon focused={focused} size={size * 0.9} trigger={searchTrigger} />;
+        return <AnimatedSearchIcon focused={focused} size={size * 0.9} trigger={searchTrigger} userActivated={wasUserActivated} />;
       default:
         return null;
     }
@@ -473,10 +475,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={homeAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={false} size={size} trigger={swapTrigger} />;
+        return <AnimatedSwapIcon focused={false} size={size} trigger={swapTrigger} userActivated={false} />;
       case 'History':
         return (
           <AnimatedTabIcon
@@ -485,6 +488,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={historyAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Perps':
@@ -495,10 +499,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={perpsAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Search':
-        return <AnimatedSearchIcon focused={false} size={size * 0.9} trigger={searchTrigger} />;
+        return <AnimatedSearchIcon focused={false} size={size * 0.9} trigger={searchTrigger} userActivated={false} />;
       default:
         return null;
     }
