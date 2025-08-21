@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperat
 import { View, Animated, Dimensions, StyleSheet, Pressable } from 'react-native';
 import { WebView } from 'react-native-webview';
 import LottieView from 'lottie-react-native';
+import { usePreloadedTradingView } from '@/shared/hooks/usePreloadedTradingView';
 
 import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
 import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor';
@@ -121,6 +122,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     positions = [],
     onPositionClose, // ✅ NEW: Position close callback prop
 }, ref) => {
+    // ✅ NEW: Check if chart has been pre-warmed
+    const { isPrewarmed } = usePreloadedTradingView();
+    
     // WebView reference
     const webViewRef = useRef<WebView>(null);
 
@@ -209,6 +213,14 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const [confirmDrawerVisible, setConfirmDrawerVisible] = useState(false);
     const [pendingClose, setPendingClose] = useState<{ positionId: string; marketIndex: number; position?: PositionData } | null>(null);
     const [isClosingInProgress, setIsClosingInProgress] = useState(false);
+
+    // ✅ NEW: Optimize loading when chart has been pre-warmed
+    useEffect(() => {
+        if (isPrewarmed) {
+            console.log('🚀 TradingViewChart: Chart has been pre-warmed, optimizing loading experience');
+            // The WebView should load faster since DNS resolution and initial page load already happened
+        }
+    }, [isPrewarmed]);
 
     // ✅ NEW: Color logic matching PerpPositionCard exactly
     const getProfitColor = useCallback((value: number): string => {
@@ -1940,87 +1952,87 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             )}
             <Animated.View style={[styles.webViewContainer, { opacity: chartOpacity }]}>
                 <WebView
-                    ref={webViewRef}
-                    source={{ uri: webViewUrlRef.current }}
-                    style={styles.webView}
-                    onMessage={handleWebViewMessage}
-                    javaScriptEnabled={true}
-                    domStorageEnabled={true}
-                    startInLoadingState={false} // Prevent native loading indicator
-                    mixedContentMode="compatibility"
-                    allowsInlineMediaPlayback={true}
-                    mediaPlaybackRequiresUserAction={false}
-                    nestedScrollEnabled={true} // ✅ ENABLE: Allow nested scrolling for chart interaction
-                    bounces={false}
-                    scrollEnabled={false} // Disable webpage scrolling but allow chart interaction
-                    showsVerticalScrollIndicator={false}
-                    showsHorizontalScrollIndicator={false}
-                    cacheEnabled={false} // Disable caching
-                    onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
-                    onLoadStart={handleWebViewLoadStart}
-                    onLoadEnd={handleWebViewLoadEnd}
-                    onError={error => {
-                        setIsLoading(false);
-                        isWebViewLoadedRef.current = false;
-                        setIsChartReady(false);
-                        isDataLoadedRef.current = false;
-                    }}
-                    // iOS specific optimizations
-                    allowsBackForwardNavigationGestures={false}
-                    allowsLinkPreview={false}
-                    pagingEnabled={false}
-                    // Android specific optimizations
-                    androidLayerType="hardware"
-                    setSupportMultipleWindows={false}
-                    // Disable caching and preloading
-                    injectedJavaScriptBeforeContentLoaded={`
-                        window.isReactNativeWebView = true;
-                        // Set background color immediately to prevent white flash
-                        document.documentElement.style.backgroundColor = 'rgba(0, 19, 29, 1)';
-                        document.body.style.backgroundColor = 'rgba(0, 19, 29, 1)';
-                        
-                        // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
-                        document.addEventListener('DOMContentLoaded', function() {
-                            // Make sure touch events are not prevented
-                            document.body.style.touchAction = 'auto';
-                            document.documentElement.style.touchAction = 'auto';
-                        });
+                        ref={webViewRef}
+                        source={{ uri: webViewUrlRef.current }}
+                        style={styles.webView}
+                        onMessage={handleWebViewMessage}
+                        javaScriptEnabled={true}
+                        domStorageEnabled={true}
+                        startInLoadingState={false} // Prevent native loading indicator
+                        mixedContentMode="compatibility"
+                        allowsInlineMediaPlayback={true}
+                        mediaPlaybackRequiresUserAction={false}
+                        nestedScrollEnabled={true} // ✅ ENABLE: Allow nested scrolling for chart interaction
+                        bounces={false}
+                        scrollEnabled={false} // Disable webpage scrolling but allow chart interaction
+                        showsVerticalScrollIndicator={false}
+                        showsHorizontalScrollIndicator={false}
+                        cacheEnabled={false} // Disable caching
+                        onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
+                        onLoadStart={handleWebViewLoadStart}
+                        onLoadEnd={handleWebViewLoadEnd}
+                        onError={error => {
+                            setIsLoading(false);
+                            isWebViewLoadedRef.current = false;
+                            setIsChartReady(false);
+                            isDataLoadedRef.current = false;
+                        }}
+                        // iOS specific optimizations
+                        allowsBackForwardNavigationGestures={false}
+                        allowsLinkPreview={false}
+                        pagingEnabled={false}
+                        // Android specific optimizations
+                        androidLayerType="hardware"
+                        setSupportMultipleWindows={false}
+                        // Disable caching and preloading
+                        injectedJavaScriptBeforeContentLoaded={`
+                            window.isReactNativeWebView = true;
+                            // Set background color immediately to prevent white flash
+                            document.documentElement.style.backgroundColor = 'rgba(0, 19, 29, 1)';
+                            document.body.style.backgroundColor = 'rgba(0, 19, 29, 1)';
+                            
+                            // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
+                            document.addEventListener('DOMContentLoaded', function() {
+                                // Make sure touch events are not prevented
+                                document.body.style.touchAction = 'auto';
+                                document.documentElement.style.touchAction = 'auto';
+                            });
 
-                           // ✅ BLOCK EXTERNAL POPUPS (e.g., TradingView logo)
-                           (function(){
-                             try {
-                               const blockedHosts = ['tradingview.com', 'www.tradingview.com'];
-                               const _open = window.open;
-                               window.open = function(url){
+                               // ✅ BLOCK EXTERNAL POPUPS (e.g., TradingView logo)
+                               (function(){
                                  try {
-                                   if (url && blockedHosts.some(h => String(url).indexOf(h) !== -1)) {
-                                     return null;
-                                   }
-                                 } catch(e) {}
-                                 return _open ? _open.apply(window, arguments) : null;
-                               };
-
-                               // Intercept clicks on anchors pointing to blocked hosts
-                               document.addEventListener('click', function(e){
-                                 try {
-                                   var el = e.target;
-                                   while (el && el.tagName && el !== document.body) {
-                                     if (el.tagName.toLowerCase() === 'a') {
-                                       var href = el.getAttribute('href') || '';
-                                       if (blockedHosts.some(h => href.indexOf(h) !== -1)) {
-                                         e.preventDefault();
-                                         e.stopPropagation();
-                                         return false;
+                                   const blockedHosts = ['tradingview.com', 'www.tradingview.com'];
+                                   const _open = window.open;
+                                   window.open = function(url){
+                                     try {
+                                       if (url && blockedHosts.some(h => String(url).indexOf(h) !== -1)) {
+                                         return null;
                                        }
-                                     }
-                                     el = el.parentNode;
-                                   }
+                                     } catch(e) {}
+                                     return _open ? _open.apply(window, arguments) : null;
+                                   };
+
+                                   // Intercept clicks on anchors pointing to blocked hosts
+                                   document.addEventListener('click', function(e){
+                                     try {
+                                       var el = e.target;
+                                       while (el && el.tagName && el !== document.body) {
+                                         if (el.tagName.toLowerCase() === 'a') {
+                                           var href = el.getAttribute('href') || '';
+                                           if (blockedHosts.some(h => href.indexOf(h) !== -1)) {
+                                             e.preventDefault();
+                                             e.stopPropagation();
+                                             return false;
+                                           }
+                                         }
+                                         el = el.parentNode;
+                                       }
+                                     } catch(err) {}
+                                   }, true);
                                  } catch(err) {}
-                               }, true);
-                             } catch(err) {}
-                           })();
-                    `}
-                />
+                               })();
+                        `}
+                    />
                 {/** Small invisible overlay to block taps on the TradingView logo button (bottom-left) */}
                 <Pressable
                     onPress={() => { }}

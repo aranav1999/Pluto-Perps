@@ -27,6 +27,7 @@ import { DrawerProvider } from './src/shared/contexts/DrawerContext';
 import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
 import { PrivacyBlurOverlayManager } from './src/shared/components/PrivacyBlurOverlay';
 import AutoUpdateManager from './src/shared/components/AutoUpdateManager';
+import TradingViewPreloader from './src/shared/components/TradingViewPreloader';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -288,6 +289,8 @@ export default function App() {
         <PrivacyBlurOverlayManager />
         {/* ✅ NEW: Auto-update manager - silently handles updates without UI */}
         <AutoUpdateManager />
+        {/* ✅ NEW: TradingView preloader - loads WebView as soon as drift service is ready */}
+        <TradingViewPreloader />
       </>
     );
   };
