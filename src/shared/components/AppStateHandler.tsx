@@ -152,26 +152,9 @@ const AppStateHandler: React.FC = () => {
         return;
       }
 
-      // ✅ NEW: Trigger Face ID authentication on initial app launch
-      if (isFirstRun.current && isLoggedIn && walletAddress) {
-        console.log('[AppStateHandler] First app launch - triggering Face ID authentication');
-        isFirstRun.current = false;
-        
-        try {
-          // Trigger Face ID authentication on app start
-          const authResult = await authenticationOrchestrator.authenticate('app_start');
-          
-          if (authResult.success) {
-            console.log('[AppStateHandler] Initial Face ID authentication successful');
-          } else {
-            console.log('[AppStateHandler] Initial Face ID authentication failed:', authResult.error);
-          }
-        } catch (error) {
-          console.error('[AppStateHandler] Error during initial Face ID authentication:', error);
-        }
-      } else if (isFirstRun.current) {
-        // First run but user not logged in
-        console.log('[AppStateHandler] First app launch - user not logged in, skipping Face ID');
+      // ✅ SKIP: Face ID authentication is now handled by IntroScreen on initial launch
+      if (isFirstRun.current) {
+        console.log('[AppStateHandler] First app launch - Face ID handled by IntroScreen');
         isFirstRun.current = false;
         privacyBlurOverlayController.hide();
       }
