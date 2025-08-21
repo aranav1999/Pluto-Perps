@@ -253,43 +253,43 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
-    
+
     // Ref for debouncing leverage updates to prevent stuck values
     const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
-    
+
     // Single source of truth function for scrolling to leverage value
     const scrollToLeverageValue = useCallback((targetLeverage: number, animated: boolean = true) => {
         const targetIndex = leverageValues.findIndex(v => v === targetLeverage);
         if (targetIndex !== -1 && flatListRef.current) {
             const targetOffset = targetIndex * ITEM_WIDTH;
-            
+
             // Update shared value immediately for UI consistency
             scrollX.value = targetOffset;
-            
+
             // Scroll to position with proper timing
             requestAnimationFrame(() => {
-                flatListRef.current?.scrollToOffset({ 
-                    offset: targetOffset, 
-                    animated 
+                flatListRef.current?.scrollToOffset({
+                    offset: targetOffset,
+                    animated
                 });
             });
         }
     }, [leverageValues, scrollX]);
-    
+
     // Debounced leverage update function to prevent rapid state changes
     const updateLeverageFromScroll = useCallback((offsetX: number) => {
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
         const newLeverage = leverageValues[clampedIndex];
-        
+
         if (newLeverage && newLeverage !== leverage) {
             const constrainedLeverage = Math.min(newLeverage, maxLeverage);
-            
+
             // Clear existing timeout to debounce updates
             if (leverageUpdateTimeoutRef.current) {
                 clearTimeout(leverageUpdateTimeoutRef.current);
             }
-            
+
             // Debounce leverage updates to prevent rapid changes
             leverageUpdateTimeoutRef.current = setTimeout(() => {
                 setLeverage(constrainedLeverage);
@@ -334,12 +334,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             // If current leverage exceeds new max leverage, reset to 1.0
             if (leverage > maxLeverage) {
                 console.log(`📊 LeverageDrawer: Current leverage ${leverage}x exceeds new max ${maxLeverage}x, resetting to 1.0x`);
-                
+
                 // Clear any pending updates
                 if (leverageUpdateTimeoutRef.current) {
                     clearTimeout(leverageUpdateTimeoutRef.current);
                 }
-                
+
                 setLeverage(1.0);
                 setRealtimeLeverage(1.0);
                 previousLeverage.current = 1.0;
@@ -481,12 +481,12 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     useEffect(() => {
         if (visible) {
             console.log('📊 LeverageDrawer: Resetting leverage to 1.0x on drawer open');
-            
+
             // Clear any pending updates
             if (leverageUpdateTimeoutRef.current) {
                 clearTimeout(leverageUpdateTimeoutRef.current);
             }
-            
+
             setLeverage(1.0);
             setRealtimeLeverage(1.0);
             previousLeverage.current = 1.0;
@@ -498,7 +498,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const handleScroll = useCallback((event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
         scrollX.value = offsetX;
-        
+
         // Update real-time leverage display immediately
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
@@ -506,7 +506,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         if (newRealtimeLeverage) {
             setRealtimeLeverage(Math.min(newRealtimeLeverage, maxLeverage));
         }
-        
+
         updateLeverageFromScroll(offsetX);
     }, [scrollX, updateLeverageFromScroll, leverageValues, maxLeverage]);
 
@@ -515,23 +515,23 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         const offsetX = event.nativeEvent.contentOffset.x;
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
-        
+
         // Force snap to exact position for perfect alignment
         const exactOffset = clampedIndex * ITEM_WIDTH;
         scrollX.value = exactOffset;
-        
+
         // Ensure perfect snapping to center position
         if (flatListRef.current) {
-            flatListRef.current.scrollToOffset({ 
-                offset: exactOffset, 
-                animated: true 
+            flatListRef.current.scrollToOffset({
+                offset: exactOffset,
+                animated: true
             });
         }
-        
+
         // Update leverage based on snapped position
         updateLeverageFromScroll(exactOffset);
     }, [leverageValues, scrollX, updateLeverageFromScroll]);
-    
+
     // Cleanup function to prevent memory leaks
     useEffect(() => {
         return () => {
