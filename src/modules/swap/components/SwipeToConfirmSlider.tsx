@@ -78,6 +78,9 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     const [hasRollingStatuses, setHasRollingStatuses] = useState(false);
     const statusTranslateY = useRef(new Animated.Value(0)).current;
     const nextStatusTranslateY = useRef(new Animated.Value(30)).current; // Start below the container
+    const currentIndexRef = useRef(0); // Fix for stale closure issue
+    const rollingStartTimeRef = useRef<number>(0); // Track when rolling animation started
+    const rollingIntervalRef = useRef<NodeJS.Timeout | null>(null); // Store interval reference
 
     // Wave animation values
     const wave1 = useRef(new Animated.Value(0)).current;
@@ -209,73 +212,102 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         }
     }, [loading, isCompleted, wave1, wave2, wave3]);
 
-    // Rolling status animation effect
+    // Rolling status animation effect - simplified and more reliable
     useEffect(() => {
-        const shouldUseRollingStatuses = loading && rollingStatuses && rollingStatuses.length > 0;
         console.log('[SwipeToConfirmSlider] Rolling status check:', {
             loading,
             rollingStatusesLength: rollingStatuses?.length || 0,
-            shouldUseRollingStatuses,
+            hasRollingStatuses,
+            hasInterval: !!rollingIntervalRef.current,
             rollingStatuses
         });
-        setHasRollingStatuses(shouldUseRollingStatuses);
 
-        if (shouldUseRollingStatuses) {
-            // Reset to first status when rolling starts
+        // Start rolling animation when loading begins and we have multiple statuses
+        if (loading && rollingStatuses && rollingStatuses.length > 1 && !rollingIntervalRef.current) {
+            console.log('[SwipeToConfirmSlider] Starting rolling animation');
+
+            // Reset state
             setCurrentStatusIndex(0);
+            currentIndexRef.current = 0;
             statusTranslateY.setValue(0);
             nextStatusTranslateY.setValue(30);
+            setHasRollingStatuses(true);
 
-            // Only start rolling animation if there are multiple statuses
-            if (rollingStatuses.length > 1) {
-                let currentIndex = 0;
+            const performRollingAnimation = () => {
+                const currentIndex = currentIndexRef.current;
+                const nextIndex = (currentIndex + 1) % rollingStatuses.length;
 
-                const performRollingAnimation = () => {
-                    const nextIndex = (currentIndex + 1) % rollingStatuses.length;
+                console.log('[SwipeToConfirmSlider] Rolling animation:', {
+                    currentIndex,
+                    nextIndex,
+                    currentStatus: rollingStatuses[currentIndex],
+                    nextStatus: rollingStatuses[nextIndex],
+                    rollingStatusesLength: rollingStatuses.length
+                });
 
-                    // Trigger haptic feedback on status change
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                // Trigger haptic feedback on status change
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-                    // First, set up the next status position
+                // First, set up the next status position
+                nextStatusTranslateY.setValue(30);
+
+                // Animate the rolling transition
+                Animated.parallel([
+                    // Current status rolls up and out
+                    Animated.timing(statusTranslateY, {
+                        toValue: -30,
+                        duration: 250,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                    // Next status rolls up from below
+                    Animated.timing(nextStatusTranslateY, {
+                        toValue: 0,
+                        duration: 250,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                ]).start(() => {
+                    // After animation completes, update the ref and state
+                    currentIndexRef.current = nextIndex;
+                    setCurrentStatusIndex(nextIndex);
+
+                    console.log('[SwipeToConfirmSlider] Animation completed - updated to index:', nextIndex, 'status:', rollingStatuses[nextIndex]);
+
+                    // Reset positions immediately for next animation
+                    statusTranslateY.setValue(0);
                     nextStatusTranslateY.setValue(30);
+                });
+            };
 
-                    // Animate the rolling transition
-                    Animated.parallel([
-                        // Current status rolls up and out
-                        Animated.timing(statusTranslateY, {
-                            toValue: -30,
-                            duration: 250,
-                            easing: Easing.out(Easing.cubic),
-                            useNativeDriver: true,
-                        }),
-                        // Next status rolls up from below
-                        Animated.timing(nextStatusTranslateY, {
-                            toValue: 0,
-                            duration: 250,
-                            easing: Easing.out(Easing.cubic),
-                            useNativeDriver: true,
-                        }),
-                    ]).start(() => {
-                        // After animation completes, update the state and reset positions
-                        currentIndex = nextIndex;
-                        setCurrentStatusIndex(currentIndex);
-
-                        // Reset positions immediately for next animation
-                        statusTranslateY.setValue(0);
-                        nextStatusTranslateY.setValue(30);
-                    });
-                };
-
-                const interval = setInterval(performRollingAnimation, 1000);
-                return () => clearInterval(interval);
-            }
-        } else {
-            // Reset rolling status state when not in use
-            setCurrentStatusIndex(0);
-            statusTranslateY.setValue(0);
-            nextStatusTranslateY.setValue(30);
+            // Start the interval
+            rollingIntervalRef.current = setInterval(performRollingAnimation, 1000);
+            console.log('[SwipeToConfirmSlider] Interval started:', rollingIntervalRef.current);
         }
-    }, [loading, rollingStatuses, statusTranslateY, nextStatusTranslateY]);
+
+        // Stop rolling animation when loading ends (with a delay to ensure at least one full cycle)
+        if (!loading && rollingIntervalRef.current) {
+            console.log('[SwipeToConfirmSlider] Scheduling stop of rolling animation');
+            setTimeout(() => {
+                if (rollingIntervalRef.current) {
+                    console.log('[SwipeToConfirmSlider] Stopping rolling animation');
+                    clearInterval(rollingIntervalRef.current);
+                    rollingIntervalRef.current = null;
+                    setHasRollingStatuses(false);
+                }
+            }, 2000); // 2 second delay to ensure at least 2 more cycles
+        }
+    }, [loading, rollingStatuses]);
+
+    // Cleanup rolling animation interval on unmount
+    useEffect(() => {
+        return () => {
+            if (rollingIntervalRef.current) {
+                clearInterval(rollingIntervalRef.current);
+                rollingIntervalRef.current = null;
+            }
+        };
+    }, []);
 
     // Arrow pulse and movement animation
     useEffect(() => {
