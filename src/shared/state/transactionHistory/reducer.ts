@@ -232,12 +232,12 @@ const transactionHistorySlice = createSlice({
             
             // First, create a Set of existing transaction IDs for faster lookup
             const existingTxIds = new Set(
-              existingTransactions.map(t => t.tx_hash || t.signature || t.id).filter(Boolean)
+              existingTransactions.map(t => t.tx_hash).filter(Boolean)
             );
             
             // Filter out only truly duplicate transactions from new batch
             const genuinelyNewTransactions = newTransactions.filter(transaction => {
-              const txId = transaction.tx_hash || transaction.signature || transaction.id;
+              const txId = transaction.tx_hash;
               if (!txId) return true; // Keep transactions without identifiers
               return !existingTxIds.has(txId); // Only keep if not already in existing
             });

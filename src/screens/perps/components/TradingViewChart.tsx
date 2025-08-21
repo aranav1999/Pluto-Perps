@@ -449,20 +449,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const allUserPositions = React.useMemo(() => {
         if (!walletAddress) return [];
         
-        console.log('🔍 [CHART DATA] Converting Redux positions to chart data:', {
-            totalReduxPositions: reduxPositions.length,
-            reduxPositions: reduxPositions.map(p => ({
-                marketIndex: p.marketIndex,
-                market: p.market,
-                direction: p.direction,
-                reduxStopLoss: p.stopLossPrice,
-                reduxTakeProfit: p.takeProfitPrice,
-                isOptimistic: p.isOptimistic,
-                isClosing: (p as any).isClosing,
-                isClosingOptimistically: p.isClosingOptimistically
-            }))
-        });
-        
         return reduxPositions
             .filter(p => !p.isClosingOptimistically) // Only filter out closing positions
             .map(reduxPosition => {
@@ -472,39 +458,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     walletAddress, 
                     reduxPosition.marketIndex
                 );
-                
-                console.log(`🔍 [CHART DATA] Position ${reduxPosition.marketIndex} TPSL data comparison:`, {
-                    marketIndex: reduxPosition.marketIndex,
-                    market: reduxPosition.market,
-                    
-                    // ✅ REDUX DATA
-                    reduxData: {
-                        stopLoss: reduxPosition.stopLossPrice,
-                        takeProfit: reduxPosition.takeProfitPrice
-                    },
-                    
-                    // ✅ COMBINED DATA (what PerpPositionCard uses)
-                    combinedData: {
-                        stopLoss: combinedTPSLData?.stopLossPrice,
-                        takeProfit: combinedTPSLData?.takeProfitPrice,
-                        isOptimistic: combinedTPSLData?.isOptimistic,
-                        status: combinedTPSLData?.status
-                    },
-                    
-                    // ✅ FINAL VALUES (what will be sent to chart)
-                    finalValues: {
-                        stopLoss: (combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice) || null,
-                        takeProfit: (combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice) || null
-                    },
-                    
-                    // ✅ EXPECTED DISPLAY (what PerpPositionCard shows)
-                    expectedDisplay: {
-                        sl: (combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice) ? 
-                            `$${((combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice)!).toFixed(2)}` : '--',
-                        tp: (combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice) ? 
-                            `$${((combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice)!).toFixed(2)}` : '--'
-                    }
-                });
                 
                 return convertReduxPositionToPositionData(reduxPosition, combinedTPSLData);
             })
