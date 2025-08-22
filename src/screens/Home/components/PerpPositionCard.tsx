@@ -11,9 +11,9 @@ import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { 
+import {
   selectPositionClosingState,
-  selectCombinedTPSLForMarket 
+  selectCombinedTPSLForMarket
 } from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
@@ -252,11 +252,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
     // Generate unique ID for this close operation
     const closingOptimisticId = `close_${position.marketIndex}_${Date.now()}`;
-    
+
     try {
       // ✅ PHASE 1: Immediate UX Feedback (0ms response)
       console.log('⚡ Phase 1: Immediate optimistic updates');
-      
+
       // 1a. Mark position as closing in Redux (immediate UI state change)
       if (walletAddress) {
         dispatch(markPositionAsClosing({
@@ -297,7 +297,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       }
     } catch (error) {
       console.error('❌ Error during optimistic position close:', error);
-      
+
       // ✅ PHASE 3: Error Rollback
       const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
       await handleOptimisticRollback(closingOptimisticId, errorMessage);
@@ -337,14 +337,14 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           stopLossPrice: position.stopLossPrice,
           takeProfitPrice: position.takeProfitPrice,
         };
-        
+
         chartRef.current.rollbackPositionRemoval(position.marketIndex, positionData);
         console.log('✅ Chart position rollback completed');
       }
 
       // 3. Show error feedback
       showToast(errorMessage, true);
-      
+
     } catch (rollbackError) {
       console.error('❌ Error during rollback:', rollbackError);
       showToast('Position close failed and rollback encountered issues', true);
@@ -376,7 +376,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const tokenImageUri = getTokenImageUrl(position.market);
 
   return (
-    <TouchableOpacity 
+    <TouchableOpacity
       style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}
       onPress={handleCardPress}
       disabled={isPositionClosing || isOptimisticBeingConfirmed || !onCardPress}
@@ -453,6 +453,8 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   handleClosePosition();
                 }}
                 disabled={isPositionClosing || isOptimisticBeingConfirmed}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                activeOpacity={0.6}
               >
                 {isPositionClosing ? (
                   <Shimmer
@@ -524,7 +526,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                     // ✅ NEW: Visual indicator for optimistic updates
                     combinedTPSLData?.isOptimistic && { opacity: 0.8 }
                   ]}>
-                    {(combinedTPSLData?.takeProfitPrice || position.takeProfitPrice) ? 
+                    {(combinedTPSLData?.takeProfitPrice || position.takeProfitPrice) ?
                       formatUsd((combinedTPSLData?.takeProfitPrice || position.takeProfitPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>
@@ -551,7 +553,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                     // ✅ NEW: Visual indicator for optimistic updates
                     combinedTPSLData?.isOptimistic && { opacity: 0.8 }
                   ]}>
-                    {(combinedTPSLData?.stopLossPrice || position.stopLossPrice) ? 
+                    {(combinedTPSLData?.stopLossPrice || position.stopLossPrice) ?
                       formatUsd((combinedTPSLData?.stopLossPrice || position.stopLossPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>

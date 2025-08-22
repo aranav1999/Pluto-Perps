@@ -107,19 +107,19 @@ const ServiceInitializer = () => {
         // ✅ PHASE 2: User Experience Services (after UI renders)
         const { InteractionManager } = require('react-native');
         InteractionManager.runAfterInteractions(async () => {
-            try {
-              // Initialize swap data cache for better UX
-              await swapDataCache.initialize();
-              console.log('🔄 Phase 2: Swap data cache ready');
+          try {
+            // Initialize swap data cache for better UX
+            await swapDataCache.initialize();
+            console.log('🔄 Phase 2: Swap data cache ready');
 
-              // Initialize notifications
-              await notificationService.initialize();
-              console.log('🔔 Phase 2: Notification service ready');
-              
-            } catch (error) {
-              console.warn('⚠️ Phase 2 service initialization failed:', error);
-            }
-          });
+            // Initialize notifications
+            await notificationService.initialize();
+            console.log('🔔 Phase 2: Notification service ready');
+
+          } catch (error) {
+            console.warn('⚠️ Phase 2 service initialization failed:', error);
+          }
+        });
 
         // ✅ PHASE 3: Background Services (defer to avoid blocking)
         setTimeout(() => {
@@ -261,8 +261,8 @@ export default function App() {
 
     const getProfitColor = (value: number): string => {
       if (isNaN(value) || value === null || value === undefined) return '#8E8E93';
-      if (value > 0) return '#34C759';
-      if (value < 0) return '#FF453A';
+      if (value > 0) return COLORS.neonGreen;
+      if (value < 0) return COLORS.neonRed;
       return '#8E8E93';
     };
 
@@ -282,7 +282,7 @@ export default function App() {
           maxVisible={3}
           stackSpacing={8}
         />
-        
+
         {/* ✅ NEW: Global PnL Modal Manager - single instance for entire app */}
         <GlobalPnLModalManager
           formatUsd={formatUsd}

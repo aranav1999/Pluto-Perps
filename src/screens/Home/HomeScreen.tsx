@@ -641,15 +641,15 @@ export default function HomeScreen() {
       showToast('Funding completed successfully', false, true);
     } catch (error: any) {
       console.error('Funding error:', error);
-      
+
       // Handle browser session conflicts specifically
-      if (error.message?.includes('Another web browser is already open') || 
-          error.message?.includes('openAuthSessionAsync')) {
+      if (error.message?.includes('Another web browser is already open') ||
+        error.message?.includes('openAuthSessionAsync')) {
         console.log('Browser conflict detected, attempting retry after delay...');
-        
+
         // Show user-friendly message
         showToast('Please wait, preparing funding flow...', false, false);
-        
+
         // Wait for any active browser sessions to close
         setTimeout(async () => {
           try {
@@ -667,10 +667,10 @@ export default function HomeScreen() {
             }
           }
         }, 2000); // Wait 2 seconds for other browser sessions to close
-        
+
         return; // Don't show the generic error message below
       }
-      
+
       // Log error instead of showing disruptive alert for other errors
       if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
         console.warn('Funding failed:', error.message || 'Failed to open funding flow');
@@ -750,8 +750,8 @@ export default function HomeScreen() {
 
   const getProfitColor = (value: number): string => {
     if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
-    if (value > 0) return '#34C759';
-    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    if (value > 0) return COLORS.neonGreen;
+    if (value < 0) return COLORS.neonRed;
     return COLORS.greyMid;
   };
 
