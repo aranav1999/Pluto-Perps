@@ -16,10 +16,8 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
 
 
-import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
-import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 // TransactionNotification suppression removed - using CustomToast only
 import { useToast } from '@/shared/contexts/ToastContext';
 import {
@@ -161,13 +159,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [withdrawAmountBN, setWithdrawAmountBN] = useState<BN>(new BN(0));
   const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
 
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
-  const [toastShowLoading, setToastShowLoading] = useState(false);
-
 
 
   // Ref to track if component is mounted and operation is in progress
@@ -206,7 +197,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         clearTimeout(loadingTimeoutRef.current);
       }
       operationInProgressRef.current = false;
-      hideToast();
       setWithdrawAmount('');
       setWithdrawAmountBN(new BN(0)); // ✅ NEW: Reset BN amount
       setAmountValidationError(null); // ✅ NEW: Clear validation errors
@@ -224,12 +214,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   useEffect(() => {
     if (
       !operationInProgressRef.current &&
-      !isProcessingWithdraw &&
-      !toastShowLoading
+      !isProcessingWithdraw
     ) {
       originalBalanceRef.current = balance;
     }
-  }, [balance, isProcessingWithdraw, toastShowLoading]);
+  }, [balance, isProcessingWithdraw]);
 
   // Safe setTimeout that tracks refs for cleanup
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -245,40 +234,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     return timeoutId;
   }, []);
 
-  const showToast = useCallback(
-    (
-      message: string,
-      isError: boolean = false,
-      showLoading: boolean = false,
-      isSuccess: boolean = false,
-    ) => {
-      if (!isMountedRef.current) return;
 
-      console.log('🎯 showToast called with:', {
-        message,
-        isError,
-        showLoading,
-        isSuccess,
-      });
-      setToastMessage(message);
-      setToastIsError(isError);
-      setToastShowLoading(showLoading);
-      setToastIsSuccess(isSuccess);
-      setToastVisible(true);
-      console.log('🎯 Toast state should be updated now');
-    },
-    [],
-  );
-
-  const hideToast = useCallback(() => {
-    if (!isMountedRef.current) return;
-
-    console.log('🎯 hideToast called');
-    setToastVisible(false);
-    setToastShowLoading(false);
-    setToastIsError(false);
-    setToastIsSuccess(false);
-  }, []);
 
   // Safety mechanism to clear loading states after maximum time
   const clearLoadingStatesAfterTimeout = useCallback(() => {
@@ -287,22 +243,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     }
 
     loadingTimeoutRef.current = setTimeout(() => {
-      if (
-        isMountedRef.current &&
-        (toastShowLoading || operationInProgressRef.current)
-      ) {
+      if (isMountedRef.current && operationInProgressRef.current) {
         console.log('⏰ Safety timeout: Force clearing all loading states');
         operationInProgressRef.current = false;
-        hideToast();
-        showToast(
-          'Operation completed. Please check your balance.',
-          false,
-          false,
-          false,
-        );
+        showGlobalToast('Operation completed. Please check your balance.');
       }
     }, 90000); // 90 second absolute maximum
-  }, [toastShowLoading, hideToast, showToast]);
+  }, [showGlobalToast]);
 
   // For USDC withdrawals, amount is already USD value
   const calculateUsdValue = useCallback((amount: string) => {
@@ -471,11 +418,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const navigation = useNavigation();
 
   const handleWithdraw = async () => {
-    if (
-      isProcessingWithdraw ||
-      toastShowLoading ||
-      operationInProgressRef.current
-    ) {
+    if (isProcessingWithdraw || operationInProgressRef.current) {
       console.log('⚠️ Withdraw already in progress, ignoring request');
       return; // Prevent multiple simultaneous withdrawals
     }
@@ -483,13 +426,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     // ✅ NEW: Validate BN amount and check for validation errors
     if (amountValidationError) {
       console.log('❌ Validation failed: Invalid amount format:', amountValidationError);
-      showToast(amountValidationError, true, false, false);
+      showGlobalToast(amountValidationError, true);
       return;
     }
 
     if (withdrawAmountBN.isZero()) {
       console.log('❌ Validation failed: Amount is zero');
-      showToast('Please enter a valid amount', true, false, false);
+      showGlobalToast('Please enter a valid amount', true);
       return;
     }
 
@@ -502,7 +445,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         requestedUSD: lamportsToUsdc(withdrawAmountBN),
         availableUSD: lamportsToUsdc(balanceBN),
       });
-      showToast('Amount exceeds available balance', true, false, false);
+      showGlobalToast('Amount exceeds available balance', true);
       return;
     }
 
@@ -522,19 +465,17 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       if (isMountedRef.current && operationInProgressRef.current) {
         console.log('⏰ Primary timeout (60s) - withdraw operation taking too long');
         operationInProgressRef.current = false;
-        hideToast();
-        showToast('Operation timed out. Please check your transaction and try again.', true, false, false);
+        showGlobalToast('Operation timed out. Please check your transaction and try again.', true);
       }
     }, 60000); // 60 second timeout
     timeouts.push(primaryTimeoutId);
 
     // Backup timeout for stuck operations
     const backupTimeoutId = safeSetTimeout(() => {
-      if (isMountedRef.current && (operationInProgressRef.current || toastShowLoading)) {
+      if (isMountedRef.current && operationInProgressRef.current) {
         console.log('⏰ Backup timeout (90s) - force clearing all withdraw states');
         operationInProgressRef.current = false;
-        hideToast();
-        showToast('Operation completed. Please check your balance and transaction history.', false, false, false);
+        showGlobalToast('Operation completed. Please check your balance and transaction history.');
       }
     }, 90000); // 90 second backup timeout
     timeouts.push(backupTimeoutId);
@@ -544,15 +485,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
     try {
       console.log('🚀 Starting withdrawal process...');
-
-      // Clear any existing toast first, then show loading
-      hideToast();
-      safeSetTimeout(() => {
-        if (isMountedRef.current && operationInProgressRef.current) {
-          showToast(messages.processing, false, true, false);
-          console.log('📱 Loading toast should be visible now');
-        }
-      }, 100); // Small delay to ensure state is cleared
 
       console.log('🔄 Calling onWithdraw function...');
 
@@ -595,7 +527,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         operationInProgressRef.current = false;
 
         // Close modal first so toast is not occluded by Modal
-        hideToast();
         safeSetTimeout(() => {
           if (isMountedRef.current) {
             console.log('🏠 Closing modal immediately');
@@ -625,21 +556,11 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         // Show global success toast after closing modal (do NOT guard on isMounted)
         setTimeout(() => {
           console.log('🎉 Displaying GLOBAL success toast');
-          showGlobalToast(messages.success, false, true);
         }, 400);
 
         // TransactionNotification removed - using CustomToast only
       } else {
         console.log('❌ FAILURE PATH: success value is not true, value:', success);
-        // Clear loading toast first, then show error
-        hideToast();
-        safeSetTimeout(() => {
-          if (isMountedRef.current && operationInProgressRef.current) {
-            console.log('🚨 Displaying failure toast');
-            showToast(messages.failed, true, false, false);
-          }
-        }, 200);
-        // TransactionNotification removed - using CustomToast only
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Withdraw error in modal:', error);
@@ -655,19 +576,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
         return;
       }
 
-      // Clear loading toast first, then show parsed error
-      hideToast();
-
-      // Add delay to ensure loading state is cleared
-      safeSetTimeout(() => {
-        if (isMountedRef.current && operationInProgressRef.current) {
-          const errorMessage = parseSimulationError(error, 'withdraw');
-          console.log('🎯 Parsed error message:', errorMessage);
-          console.log('📱 About to show error toast with message:', errorMessage);
-          showToast(errorMessage, true, false, false);
-          console.log('📱 Error toast should be visible now');
-        }
-      }, 200);
+      // Show parsed error using global toast - only once after error
+      const errorMessage = parseSimulationError(error, 'withdraw');
+      console.log('🎯 Parsed error message:', errorMessage);
+      showGlobalToast(errorMessage, true);
     } finally {
       console.log('🔚 Withdraw operation finished, cleaning up');
       operationInProgressRef.current = false;
@@ -685,7 +597,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     }
 
     setWithdrawAmount('');
-    hideToast();
     // Clear all timeouts
     timeoutRefs.current.forEach(clearTimeout);
     timeoutRefs.current = [];
@@ -705,7 +616,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   // Don't show insufficient balance errors when withdrawal is processing OR has ever started
   const isWithdrawInProgress =
     isProcessingWithdraw ||
-    toastShowLoading ||
     operationInProgressRef.current ||
     hasStartedWithdrawalRef.current;
 
@@ -781,11 +691,10 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                 onSwipeComplete={handleWithdraw}
                 disabled={
                   isProcessingWithdraw ||
-                  toastShowLoading ||
                   !isValidAmount ||
                   isLoadingTokenPrice
                 }
-                loading={isProcessingWithdraw || toastShowLoading}
+                loading={isProcessingWithdraw}
                 text="Swipe to Withdraw"
                 completedText="Processing Withdrawal..."
                 resultMsg={withdrawStateDescription || ''}
@@ -888,27 +797,6 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
           </View>
 
           {/* end slider above keypad */}
-        </View>
-
-        {/* Custom Toast - Positioned inside Modal with high z-index */}
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: Z_INDEX_LAYERS.TOAST_NOTIFICATIONS,
-            pointerEvents: toastVisible ? 'auto' : 'none', // Allow interaction when toast is visible
-          }}>
-          <CustomToast
-            isVisible={toastVisible}
-            message={toastMessage}
-            isError={toastIsError}
-            isSuccess={toastIsSuccess}
-            onHide={hideToast}
-            autoHide={!toastShowLoading} // Don't auto-hide when loading
-          />
         </View>
       </View>
     </Modal>

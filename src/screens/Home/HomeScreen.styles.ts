@@ -1329,13 +1329,7 @@ export const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '600',
     color: COLORS.white,
-    marginBottom: 12,
-  },
-  noPositionsText: {
-    // fontFamily: TYPOGRAPHY.primary,
-    fontSize: 16,
-    color: COLORS.greyMid,
-    textAlign: 'center',
+    marginBottom: 6,
   },
   makeTradeButton: {
     borderRadius: 100,

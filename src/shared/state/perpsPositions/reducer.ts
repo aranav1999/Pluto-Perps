@@ -177,8 +177,25 @@ export const fetchUserPositions = createAsyncThunk(
         console.warn('⚠️ Cache validation failed, falling back to general account check:', validationError);
       }
 
-      // Check if user has account (fallback validation)
-      const hasUserAccount = await driftService.hasUserAccount();
+      // ✅ FIX: Use authoritative account state from UnifiedDriftManager
+      // Don't do independent account verification that can conflict
+      let hasUserAccount = false;
+      
+      try {
+        // First check if UnifiedDriftManager has authoritative account info
+        const driftManagerWallet = unifiedDriftManager.getWalletAddress();
+        if (driftManagerWallet === walletAddress && unifiedDriftManager.isReady()) {
+          // If UnifiedDriftManager is ready for this wallet, trust its initialization
+          hasUserAccount = true;
+        } else {
+          // Fallback to service verification only if manager isn't ready
+          hasUserAccount = await driftService.hasUserAccount();
+          console.log('🔍 Fallback account verification:', hasUserAccount);
+        }
+      } catch (accountError) {
+        console.warn('⚠️ Account verification failed, assuming no account:', accountError);
+        hasUserAccount = false;
+      }
       
       if (!hasUserAccount) {
         return {
@@ -1584,7 +1601,18 @@ const perpsPositionsSlice = createSlice({
         
         
         state.positions[walletAddress] = mergedPositions;
-        state.hasUserAccount[walletAddress] = hasUserAccount;
+        
+        // ✅ CRITICAL FIX: Only update hasUserAccount if we have authoritative information
+        // Don't override existing true state with potentially stale false state
+        const currentAccountState = state.hasUserAccount[walletAddress];
+        if (hasUserAccount || !currentAccountState) {
+          // Only update if:
+          // 1. We found account (hasUserAccount = true), OR
+          // 2. Current state is false/undefined (safe to update)
+          state.hasUserAccount[walletAddress] = hasUserAccount;
+        } else {
+          console.log(`⏭️ Preserving existing hasUserAccount state (${currentAccountState}) over potentially stale false result`);
+        }
         
         // Update position count for polling logic
         const nonOptimisticPositions = mergedPositions.filter(pos => !pos.isOptimistic);

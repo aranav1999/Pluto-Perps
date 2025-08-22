@@ -248,59 +248,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'google');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'google',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'google',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'google',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Simply handle wallet connection 
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Google wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -372,59 +322,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'apple');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'apple',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'apple',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'apple',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Apple wallet connected
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Apple wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -493,59 +393,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected successfully:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'email');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'email',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'email',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'email',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Email wallet connected
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Email wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -573,19 +423,21 @@ export function useAuth() {
       });
       
       try {
-        // Wrap the SDK call in a try/catch
+        // ✅ CLEAN: Skip orchestrator reset - using simple approach
+        
+        // SDK logout (graceful failure)
         try {
           await handlePrivyLogout(() => {});
           console.log('[useAuth] Privy SDK logout successful.');
         } catch (sdkError) {
           console.error('[useAuth] Error during Privy SDK logout (continuing anyway):', sdkError);
-          // Continue with Redux state cleanup even if SDK logout fails
+          // Continue with cleanup even if SDK logout fails
         }
         
-        // Reset PostHog user identification
+        // Analytics cleanup
         analytics.resetUser();
         
-        // Always clean up Redux state
+        // Redux state cleanup
         console.log('[useAuth] Dispatching logoutSuccess.');
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched. Resetting navigation.');
@@ -594,6 +446,12 @@ export function useAuth() {
         await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during Privy logout:', error);
+        // Ensure navigation happens even if cleanup fails
+        try {
+          await navigateAfterLogout();
+        } catch (navError) {
+          console.error('[useAuth] Navigation after logout failed:', navError);
+        }
       }
     }, [handlePrivyLogout, dispatch, navigation, analytics, storedAddress]);
 
@@ -649,12 +507,13 @@ export function useAuth() {
       });
       
       try {
-        // For MWA, just clean up Redux state since there's no SDK to log out from
-        console.log('[useAuth] Dispatching logoutSuccess for MWA.');
+        // ✅ CLEAN: Skip orchestrator reset - using simple approach
         
-        // Reset PostHog user identification
+        // Analytics cleanup
         analytics.resetUser();
         
+        // Redux state cleanup
+        console.log('[useAuth] Dispatching logoutSuccess for MWA.');
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched for MWA. Resetting navigation.');
         
@@ -662,6 +521,12 @@ export function useAuth() {
         await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during MWA logout dispatch:', error);
+        // Ensure navigation happens even if cleanup fails
+        try {
+          await navigateAfterLogout();
+        } catch (navError) {
+          console.error('[useAuth] Navigation after MWA logout failed:', navError);
+        }
       }
     }, [dispatch, navigation, analytics, storedAddress]);
 
@@ -683,13 +548,24 @@ export function useAuth() {
       wallet_address: storedAddress || undefined,
     });
     
-    // Reset PostHog user identification
-    analytics.resetUser();
-    
-    // Still dispatch logout action to ensure clean state
-    dispatch(logoutSuccess());
-    // Navigate to intro screen for safety
-    await navigateAfterLogout();
+    try {
+      // Analytics cleanup
+      analytics.resetUser();
+      
+      // Redux state cleanup
+      dispatch(logoutSuccess());
+      
+      // Navigate to intro screen for safety
+      await navigateAfterLogout();
+    } catch (error) {
+      console.error('[useAuth] Error during safe logout:', error);
+      // Ensure navigation happens even if cleanup fails
+      try {
+        await navigateAfterLogout();
+      } catch (navError) {
+        console.error('[useAuth] Navigation after safe logout failed:', navError);
+      }
+    }
   };
   
   // Create a complete empty interface with all methods that

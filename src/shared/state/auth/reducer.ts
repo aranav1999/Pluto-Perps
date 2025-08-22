@@ -394,6 +394,20 @@ const authSlice = createSlice({
         }
       }, 150);
       
+      // ✅ CRITICAL FIX: Clear account cache on logout to prevent stale cache issues
+      setTimeout(() => {
+        try {
+          const { invalidateCache } = require('@/shared/state/accountCache/reducer');
+          const { store } = require('@/shared/state/store');
+          
+          // Clear all account verification cache to prevent stale data
+          store.dispatch(invalidateCache({ reason: 'wallet_change' }));
+          console.log('[AuthReducer] ✅ Account cache cleared on logout');
+        } catch (error) {
+          console.error('[AuthReducer] Error clearing account cache:', error);
+        }
+      }, 200);
+      
       console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
     },
     updateProfilePic(state, action: PayloadAction<string>) {

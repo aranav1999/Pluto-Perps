@@ -29,6 +29,7 @@ import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { usePerpsCoordinator } from '@/shared/hooks/usePerpsCoordinator';
 import { useOptimizedPerpsState } from '@/shared/hooks/useOptimizedPerpsState';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { balanceRefreshCoordinator } from '@/shared/utils/balanceRefreshCoordinator';
 // ✅ SIMPLIFIED: No complex polling states needed
@@ -60,8 +61,6 @@ interface HoldingsProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate?: boolean) => void;
-  showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
-  hideToast: () => void;
   // BalanceSection props
   spotBalance: number;
   perpBalance: number;
@@ -96,8 +95,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   getProfitColor,
   getProfitPrefix,
   onPricesUpdated,
-  showToast,
-  hideToast,
   // BalanceSection props
   spotBalance,
   perpBalance,
@@ -115,6 +112,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useAppNavigation();
+  const { showToast, hideToast } = useToast();
 
   // ✅ OPTIMIZED: Use optimized state hook instead of multiple selectors
   const perpsState = useOptimizedPerpsState({
@@ -1095,16 +1093,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
         {driftAvailableCollateral === 0 && (
           <Text style={{
-            fontSize: TYPOGRAPHY.size.xs,
+            fontSize: TYPOGRAPHY.size.xxs,
             color: COLORS.greyMid,
             fontFamily: TYPOGRAPHY.fontFamily,
             fontWeight: TYPOGRAPHY.weights.regular,
             textAlign: 'center',
-            marginHorizontal: 20,
             marginTop: 4,
-            lineHeight: TYPOGRAPHY.lineHeight.xs
           }}>
-            Deposit funds into perps account to start trading
+            Deposit funds to start trading
           </Text>
         )}
         <UnifiedButton
@@ -1237,12 +1233,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                           fontFamily: TYPOGRAPHY.fontFamily,
                           fontWeight: TYPOGRAPHY.weights.regular,
                           textAlign: 'center',
-                          marginHorizontal: 20,
-                          marginTop: 4,
                           marginBottom: 8,
                           lineHeight: TYPOGRAPHY.lineHeight.xs
                         }}>
-                          Deposit funds into perps account to start trading
+                          Deposit funds to start trading
                         </Text>
                       )}
                       <UnifiedButton

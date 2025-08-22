@@ -64,25 +64,7 @@ export class TransactionService {
     }
   }
 
-  /**
-   * ✅ REMOVED: Transaction success notifications now handled by individual components using CustomToast
-   * This provides better contextual feedback and avoids circular dependencies
-   */
-  static showSuccess(signature: string, type?: 'swap' | 'transfer' | 'stake' | 'nft' | 'token', dispatch?: any): void {
-    // Success notifications are now handled by individual components using CustomToast
-    // Components should use their own toast context for better UX
-    console.log('[TransactionService] Success notification skipped - handled by component');
-  }
-
-  /**
-   * ✅ REMOVED: Transaction error notifications now handled by individual components using CustomToast
-   * This provides better contextual feedback and avoids circular dependencies
-   */
-  static showError(error: any, dispatch?: any): void {
-    // Error notifications are now handled by individual components using CustomToast
-    // Components should use their own toast context for better UX
-    console.log('[TransactionService] Error notification skipped - handled by component');
-  }
+  // ✅ CLEANUP: Notification methods removed - handled by components using CustomToast
 
   /**
    * Helper to filter error messages from status updates
@@ -158,7 +140,6 @@ export class TransactionService {
         transaction = txFormat.transaction;
       }
     } catch (error: any) {
-      this.showError(error);
       throw error;
     }
 
@@ -260,12 +241,10 @@ export class TransactionService {
           break;
 
         default:
-          this.showError(new Error(`Unsupported wallet provider type: ${(normalizedProvider as any).type}`));
           throw new Error(`Unsupported wallet provider type: ${(normalizedProvider as any).type}`);
       }
     } catch (error: any) {
       filteredStatusCallback?.(`Transaction signing failed: ${error.message}`);
-      this.showError(error);
       throw error;
     }
 
@@ -277,13 +256,11 @@ export class TransactionService {
         try {
           await connection.confirmTransaction(signature, 'confirmed');
           filteredStatusCallback?.('Transaction confirmed!');
-          this.showSuccess(signature, 'transfer'); // Default to transfer type for generic transactions
           break;
         } catch (error) {
           retries++;
           if (retries >= maxRetries) {
             filteredStatusCallback?.('Transaction failed');
-            this.showError(new Error('Transaction confirmation failed after maximum retries.'));
             throw new Error('Transaction confirmation failed after maximum retries.');
           }
           filteredStatusCallback?.(`Retrying confirmation (${retries}/${maxRetries})...`);
@@ -292,8 +269,7 @@ export class TransactionService {
         }
       }
     } else {
-      // Show success even if we don't wait for confirmation
-      this.showSuccess(signature, 'transfer'); // Default to transfer type for generic transactions
+      // Success - no confirmation needed
     }
 
     const totalTime = performance.now() - startTime;

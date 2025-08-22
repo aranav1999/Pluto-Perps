@@ -43,6 +43,7 @@ import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer
 import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
 import { browserSessionManager } from '@/shared/services/browserSessionManager';
 
+
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // Deposit tokens for modal
@@ -148,6 +149,8 @@ export default function HomeScreen() {
 
   // Track if this is initial app startup (first time loading) vs subsequent refreshes
   const [isInitialAppLoad, setIsInitialAppLoad] = useState(true);
+
+
 
   // Account creation state
   const [accountCreationState, setAccountCreationState] = useState<{
@@ -1183,8 +1186,6 @@ export default function HomeScreen() {
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}
               onPricesUpdated={handlePricesUpdated}
-              showToast={showToast}
-              hideToast={hideToast}
               // BalanceSection props - use stable cached values
               spotBalance={stableSpotBalance}
               perpBalance={stablePerpBalance}
