@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useIsFocused, useRoute } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
 import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
@@ -85,6 +85,7 @@ const getTokenImageUrl = (tokenSymbol: string): string => {
 
 const PerpsScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute();
   const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
   const isFocused = useIsFocused();
@@ -252,7 +253,81 @@ const PerpsScreen = () => {
     return '';
   };
 
-
+  // ✅ NEW: Handle route parameters for pre-selected market with detailed logging
+  useEffect(() => {
+    const params = route.params as any;
+    
+    console.log('🔍 PerpsScreen: Route params effect triggered:', {
+      hasParams: !!params,
+      preSelectedMarket: params?.preSelectedMarket,
+      preSelectedMarketIndex: params?.preSelectedMarketIndex,
+      marketsLoaded: !!markets,
+      marketsCount: markets?.length || 0,
+      isLoadingMarkets,
+      selectedMarket: selectedMarket?.base_currency
+    });
+    
+    // Check if we have route parameters and markets are loaded
+    if (params?.preSelectedMarket && markets && markets.length > 0 && !isLoadingMarkets) {
+      console.log('🎯 PerpsScreen: Processing market auto-selection:', {
+        preSelectedMarket: params.preSelectedMarket,
+        preSelectedMarketIndex: params.preSelectedMarketIndex,
+        currentSelectedMarket: selectedMarket?.base_currency,
+        availableMarkets: markets.map(m => m.base_currency).slice(0, 5) // Show first 5 for debugging
+      });
+      
+      // Find the market that matches the pre-selected market (try both symbol and index)
+      const targetMarket = markets.find(market => {
+        const symbolMatch = market.base_currency === params.preSelectedMarket;
+        const indexMatch = market.contract_index === params.preSelectedMarketIndex;
+        
+        console.log(`🔍 Checking market ${market.base_currency}:`, {
+          symbol: market.base_currency,
+          index: market.contract_index,
+          symbolMatch,
+          indexMatch
+        });
+        
+        return symbolMatch || indexMatch;
+      });
+      
+      if (targetMarket) {
+        console.log('✅ Found target market, auto-selecting:', {
+          targetMarket: targetMarket.base_currency,
+          targetIndex: targetMarket.contract_index,
+          currentMarket: selectedMarket?.base_currency,
+          willChange: selectedMarket?.contract_index !== targetMarket.contract_index
+        });
+        
+        // Always select the market to ensure it's properly set
+        handleSelectMarket(targetMarket, resetPriceState);
+        
+        // Clear the route params immediately to prevent re-selection
+        setTimeout(() => {
+          navigation.setParams({ 
+            preSelectedMarket: undefined, 
+            preSelectedMarketIndex: undefined 
+          } as any);
+          console.log('🧹 Cleared route params');
+        }, 100);
+      } else {
+        console.warn('❌ Could not find target market:', {
+          requestedMarket: params.preSelectedMarket,
+          requestedIndex: params.preSelectedMarketIndex,
+          availableMarkets: markets.map(m => ({ 
+            symbol: m.base_currency, 
+            index: m.contract_index 
+          })).slice(0, 10) // Show first 10 for debugging
+        });
+      }
+    } else if (params?.preSelectedMarket) {
+      console.log('⏳ PerpsScreen: Waiting for markets to load...', {
+        hasMarkets: !!markets,
+        marketsCount: markets?.length || 0,
+        isLoading: isLoadingMarkets
+      });
+    }
+  }, [route.params, markets, isLoadingMarkets, selectedMarket, handleSelectMarket, resetPriceState, navigation]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -268,6 +343,26 @@ const PerpsScreen = () => {
   useFocusEffect(
     useCallback(() => {
       screenEnterTime.current = Date.now();
+
+      // ✅ NEW: Check for route parameters on focus (for navigation from position cards)
+      const params = route.params as any;
+      if (params?.preSelectedMarket && markets && markets.length > 0) {
+        console.log('🎯 PerpsScreen focused with route params, auto-selecting market:', params.preSelectedMarket);
+        
+        const targetMarket = markets.find(market => 
+          market.base_currency === params.preSelectedMarket || 
+          market.contract_index === params.preSelectedMarketIndex
+        );
+        
+        if (targetMarket) {
+          handleSelectMarket(targetMarket, resetPriceState);
+          // Clear params after selection
+          navigation.setParams({ 
+            preSelectedMarket: undefined, 
+            preSelectedMarketIndex: undefined 
+          } as any);
+        }
+      }
 
       // Track screen entry
       analytics.trackPerpsScreenInteraction({
@@ -286,7 +381,7 @@ const PerpsScreen = () => {
           duration_seconds: Math.round(sessionDuration / 1000),
         });
       };
-    }, [analytics, positions.length, orders.length, balance]) // Only re-create when these dependencies change
+    }, [analytics, positions.length, orders.length, balance, route.params, markets, handleSelectMarket, resetPriceState, navigation]) // Only re-create when these dependencies change
   );
 
   // ✅ NEW: Price info card animation effect - similar to BalanceSection

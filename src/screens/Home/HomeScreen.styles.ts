@@ -1183,7 +1183,7 @@ export const styles = StyleSheet.create({
   },
   perpPositionGradient: {
     minHeight: 146, // 178 - 2*16 (padding)
-    padding: 16,
+    padding: 12, // Reduced from 16 to give more space for text
     gap: 16,
     borderRadius: 12,
     borderWidth: 1,

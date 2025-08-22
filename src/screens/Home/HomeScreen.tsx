@@ -33,7 +33,7 @@ import TokenSelectionModal from '@/screens/perps/components/TokenSelectionModal'
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
-import CustomToast from '@/shared/components/CustomToast';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsBalances } from '@/screens/perps/hooks/usePerpsBalances';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
@@ -135,12 +135,7 @@ export default function HomeScreen() {
 
   // Account creation state (removed - now handled in Holdings component)
 
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
-  const [toastMarketLogo, setToastMarketLogo] = useState<string | undefined>(undefined);
+  // ✅ REMOVED: Local toast state - now using global ToastContext only
 
   // Drift service initialization completion state
   const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
@@ -185,19 +180,8 @@ export default function HomeScreen() {
     }
   }, [route.params, navigation]);
 
-  // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
-    setToastMessage(message);
-    setToastIsError(isError);
-    setToastIsSuccess(isSuccess);
-    setToastMarketLogo(marketLogo);
-    setToastVisible(true);
-  }, []);
-
-  const hideToast = useCallback(() => {
-    setToastVisible(false);
-    setToastMarketLogo(undefined);
-  }, []);
+  // ✅ USE GLOBAL TOAST: Import global toast context instead of local state
+  const { showToast, hideToast } = useToast();
 
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
@@ -660,15 +644,15 @@ export default function HomeScreen() {
       showToast('Funding completed successfully', false, true);
     } catch (error: any) {
       console.error('Funding error:', error);
-      
+
       // Handle browser session conflicts specifically
-      if (error.message?.includes('Another web browser is already open') || 
-          error.message?.includes('openAuthSessionAsync')) {
+      if (error.message?.includes('Another web browser is already open') ||
+        error.message?.includes('openAuthSessionAsync')) {
         console.log('Browser conflict detected, attempting retry after delay...');
-        
+
         // Show user-friendly message
         showToast('Please wait, preparing funding flow...', false, false);
-        
+
         // Wait for any active browser sessions to close
         setTimeout(async () => {
           try {
@@ -686,10 +670,10 @@ export default function HomeScreen() {
             }
           }
         }, 2000); // Wait 2 seconds for other browser sessions to close
-        
+
         return; // Don't show the generic error message below
       }
-      
+
       // Log error instead of showing disruptive alert for other errors
       if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
         console.warn('Funding failed:', error.message || 'Failed to open funding flow');
@@ -769,8 +753,8 @@ export default function HomeScreen() {
 
   const getProfitColor = (value: number): string => {
     if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
-    if (value > 0) return '#34C759';
-    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    if (value > 0) return COLORS.neonGreen;
+    if (value < 0) return COLORS.neonRed;
     return COLORS.greyMid;
   };
 
@@ -1409,15 +1393,7 @@ export default function HomeScreen() {
         clearWithdrawState={clearWithdrawState}
       />
 
-      {/* Custom Toast */}
-      <CustomToast
-        message={toastMessage}
-        isVisible={toastVisible}
-        isError={toastIsError}
-        isSuccess={toastIsSuccess}
-        onHide={hideToast}
-        marketLogo={toastMarketLogo}
-      />
+      {/* ✅ REMOVED: Local CustomToast - now using global MultiToastManager only */}
 
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
       {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}

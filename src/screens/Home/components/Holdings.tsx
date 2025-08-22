@@ -1049,6 +1049,29 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // ✅ REMOVED: Loading states no longer needed for positions
 
+  // ✅ NEW: Handle position card press for navigation to PerpsScreen
+  const handlePositionCardPress = useCallback((market: string, marketIndex: number) => {
+    console.log('🎯 Holdings: Position card pressed, navigating to PerpsScreen:', { 
+      market, 
+      marketIndex,
+      timestamp: Date.now()
+    });
+    
+    // Navigate to PerpsScreen with the specific market pre-selected
+    navigation.navigate('MainTabs', { 
+      screen: 'Perps',
+      params: {
+        preSelectedMarket: market,
+        preSelectedMarketIndex: marketIndex
+      }
+    });
+    
+    console.log('✅ Holdings: Navigation called with params:', {
+      preSelectedMarket: market,
+      preSelectedMarketIndex: marketIndex
+    });
+  }, [navigation]);
+
   // ✅ STABLE: Position list rendering with minimal dependencies
   const positionCards = useMemo(() =>
     positions?.map((position: any, index: number) => (
@@ -1072,9 +1095,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         onRefreshClosingStatus={onRefreshClosingStatus}
         isAutoRefreshing={isDriftInitializing}
         chartRef={chartRef}
+        onCardPress={handlePositionCardPress}
       />
     )) || [],
-    [positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, chartRef]
+    [positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, chartRef, handlePositionCardPress]
   );
 
   // ✅ SIMPLIFIED: Final content assembly without loading shimmers
