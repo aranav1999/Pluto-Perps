@@ -262,9 +262,7 @@ export class UnifiedWebSocketManager {
       this.lastCacheUpdate = Date.now();
       
       // Notify trending listeners
-      this.notifyListeners('trending_update', trendingTokens);
-      
-      wsLogger.info('Processed trending update', 'UnifiedWebSocketManager', { tokenCount: trendingTokens.length });
+      this.notifyListeners('trending_update', trendingTokens);      
     } catch (error) {
       wsLogger.error('Error processing trending update', 'UnifiedWebSocketManager', error);
     }
