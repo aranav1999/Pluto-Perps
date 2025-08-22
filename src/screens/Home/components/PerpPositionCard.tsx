@@ -529,12 +529,14 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity
-                  style={styles.perpEditButton}
+                  style={[styles.perpEditButton, { padding: 6 }]}
                   onPress={(e) => {
                     e?.stopPropagation();
                     handleEditPrices();
                   }}
                   disabled={isPositionClosing}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.6}
                 >
                   <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
@@ -554,12 +556,14 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity
-                  style={styles.perpEditButton}
+                  style={[styles.perpEditButton, { padding: 6 }]}
                   onPress={(e) => {
                     e?.stopPropagation();
                     handleEditPrices();
                   }}
                   disabled={isPositionClosing}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.6}
                 >
                   <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
