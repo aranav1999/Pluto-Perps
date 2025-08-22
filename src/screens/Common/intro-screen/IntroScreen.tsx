@@ -178,8 +178,16 @@ export default function IntroScreen() {
   };
 
   useEffect(() => {
+    let isMounted = true; // Track if component is still mounted
+    
     const checkAuthStatus = async () => {
       console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
+
+      // Early exit if component unmounted
+      if (!isMounted) {
+        console.log('[IntroScreen] Component unmounted, aborting auth check');
+        return;
+      }
 
       // Determine authentication status quickly
       const isAuthenticated = isLoggedIn && !!walletAddress;
@@ -234,11 +242,21 @@ export default function IntroScreen() {
         // ✅ PERFORMANCE: Run heavy operations after interactions complete
         const { InteractionManager } = require('react-native');
         InteractionManager.runAfterInteractions(async () => {
+            // Early exit if component unmounted
+            if (!isMounted) return;
+            
             finalDestination = await checkInviteCodeStatus();
+            
+            // Early exit if component unmounted after async operation
+            if (!isMounted) return;
+            
             setDestinationScreen(finalDestination);
             
             // Start transition after data is ready
             setTimeout(() => {
+              // Early exit if component unmounted
+              if (!isMounted) return;
+              
               if (finalDestination === 'MainTabs') {
                 startTransitionToMainTabs();
               } else if (finalDestination === 'InviteCodeScreen') {
@@ -307,17 +325,34 @@ export default function IntroScreen() {
     // ✅ ULTIMATE FAILSAFE: If auth check gets completely stuck, force navigation to login
     const ultimateFailsafe = setTimeout(() => {
       console.warn('[IntroScreen] ULTIMATE FAILSAFE: Auth check took too long, forcing navigation to LoginOptions');
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'LoginOptions' }],
-      });
-    }, 5000); // 5 second ultimate timeout
+      try {
+        // Only navigate if navigation is ready and no other auth processes are running
+        if ((navigation as any)?.isReady?.() !== false && 
+            !authenticationOrchestrator.isAuthenticationInProgress() &&
+            !navigationStateManager.isFaceIDAuthInProgress()) {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'LoginOptions' }],
+          });
+        } else {
+          console.log('[IntroScreen] Skipping failsafe navigation - auth in progress or navigation not ready');
+        }
+      } catch (error) {
+        console.error('[IntroScreen] Failsafe navigation error:', error);
+      }
+    }, 8000); // Increased timeout to 8 seconds to allow more time for auth flows
     
     InteractionManager3.runAfterInteractions(() => {
       checkAuthStatus().finally(() => {
         clearTimeout(ultimateFailsafe); // Clear failsafe if auth check completes
       });
     });
+    
+    // Cleanup function to prevent memory leaks and race conditions
+    return () => {
+      isMounted = false;
+      clearTimeout(ultimateFailsafe);
+    };
   }, [navigation, isLoggedIn, walletAddress]);
 
   // Animate viewport height based on destination

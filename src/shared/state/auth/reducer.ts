@@ -340,6 +340,11 @@ const authSlice = createSlice({
     },
     logoutSuccess(state) {
       console.log('[AuthReducer] logoutSuccess: Resetting state.');
+      
+      // Store previous address for cleanup callbacks
+      const previousAddress = state.address;
+      
+      // Reset auth state
       state.provider = null;
       state.address = null;
       state.isLoggedIn = false;
@@ -347,6 +352,8 @@ const authSlice = createSlice({
       state.username = null;
       state.description = null;
       state.attachmentData = {};
+      
+      console.log('[AuthReducer] Auth state reset completed for user:', previousAddress?.substring(0, 8) + '...');
       
       // ✅ ULTRA-FAST: Clear Privy provider cache on logout
       if (clearPrivyCacheCallback) {

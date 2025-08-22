@@ -146,12 +146,31 @@ export default function LoginScreen() {
         username: info.address.slice(0, 6), // Set initial username immediately
       }));
 
-      // ✅ STEP 2: Navigate to IntroScreen to handle invite code check for fresh logins
+      // ✅ STEP 2: Wait for state to settle before navigation
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      // ✅ STEP 3: Navigate to IntroScreen with navigation readiness check
       console.log('[LoginScreen] Navigating to IntroScreen for invite code check');
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'IntroScreen' }],
-      });
+      
+      const navigationReady = (navigation as any)?.isReady?.() !== false;
+      if (navigationReady) {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'IntroScreen' }],
+        });
+      } else {
+        console.warn('[LoginScreen] Navigation not ready, waiting before retry...');
+        // Wait for navigation to be ready then retry
+        setTimeout(() => {
+          const stillNavigationReady = (navigation as any)?.isReady?.() !== false;
+          if (stillNavigationReady) {
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'IntroScreen' }],
+            });
+          }
+        }, 200);
+      }
 
       // ✅ STEP 3: Handle background operations with duplicate prevention
       if (!backgroundOperationsStartedRef.current) {

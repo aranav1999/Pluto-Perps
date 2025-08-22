@@ -58,18 +58,41 @@ export function useAuth() {
         return;
       }
 
-      // ✅ ENHANCED: Safe navigation reset with smooth transition
+      // ✅ ENHANCED: Safe navigation reset with proper readiness check
       if (navigation && typeof navigation.reset === 'function') {
-        // Use navigate first for smooth transition, then reset
-        navigation.navigate('LoginOptions');
-        // Small delay to allow the transition to start, then reset stack
-        setTimeout(() => {
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'LoginOptions' }],
-          });
-        }, 100);
-        console.log('[useAuth] Smooth navigation to LoginOptions completed');
+        // Wait for navigation to be ready before attempting reset
+        const isNavigationReady = (navigation as any)?.isReady?.() !== false;
+        
+        if (!isNavigationReady) {
+          console.log('[useAuth] Navigation not ready, waiting...');
+          // Wait up to 2 seconds for navigation to be ready
+          let attempts = 0;
+          while (!(navigation as any)?.isReady?.() && attempts < 20) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            attempts++;
+          }
+        }
+
+        if ((navigation as any)?.isReady?.() !== false) {
+          // Use navigate first for smooth transition, then reset
+          navigation.navigate('LoginOptions');
+          // Small delay to allow the transition to start, then reset stack
+          setTimeout(() => {
+            try {
+              if ((navigation as any)?.isReady?.() !== false) {
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'LoginOptions' }],
+                });
+                console.log('[useAuth] Smooth navigation to LoginOptions completed');
+              }
+            } catch (resetError) {
+              console.warn('[useAuth] Navigation reset failed, but navigate already called:', resetError);
+            }
+          }, 100);
+        } else {
+          console.log('[useAuth] Navigation still not ready after waiting');
+        }
       } else {
         console.log('[useAuth] Navigation unavailable, skipping reset');
       }
@@ -416,6 +439,15 @@ export function useAuth() {
     const logout = useCallback(async () => {
       console.log('[useAuth] Attempting Privy logout...');
       
+      // ✅ DEBOUNCE: Prevent rapid logout/login cycles
+      const now = Date.now();
+      const lastLogoutTime = await AsyncStorage.getItem('lastLogoutTime');
+      if (lastLogoutTime && (now - parseInt(lastLogoutTime)) < 2000) {
+        console.log('[useAuth] Logout debounced - too soon after previous logout');
+        return;
+      }
+      await AsyncStorage.setItem('lastLogoutTime', now.toString());
+      
       // Track logout event
       analytics.trackLogout({
         provider: 'privy',
@@ -441,6 +473,9 @@ export function useAuth() {
         console.log('[useAuth] Dispatching logoutSuccess.');
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched. Resetting navigation.');
+        
+        // Small delay to let state settle before navigation
+        await new Promise(resolve => setTimeout(resolve, 100));
         
         // Navigate immediately for smoother transition
         await navigateAfterLogout();

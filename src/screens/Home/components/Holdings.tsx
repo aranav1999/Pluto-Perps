@@ -964,7 +964,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           }
 
           // Show success toast (only CustomToast will be shown, no TransactionNotification)
-          showToast('Trading account created successfully! You can now deposit and trade.', false, true);
+          showToast('Trading account created successfully!', false, true);
 
           // Reset to normal state after success message
           setTimeout(() => {
