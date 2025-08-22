@@ -33,7 +33,7 @@ import TokenSelectionModal from '@/screens/perps/components/TokenSelectionModal'
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
-import CustomToast from '@/shared/components/CustomToast';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsBalances } from '@/screens/perps/hooks/usePerpsBalances';
 import { PnLSummaryModal } from './components/PnLSummaryModal';
@@ -134,12 +134,7 @@ export default function HomeScreen() {
 
   // Account creation state (removed - now handled in Holdings component)
 
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
-  const [toastMarketLogo, setToastMarketLogo] = useState<string | undefined>(undefined);
+  // ✅ REMOVED: Local toast state - now using global ToastContext only
 
   // Drift service initialization completion state
   const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
@@ -182,19 +177,8 @@ export default function HomeScreen() {
     }
   }, [route.params, navigation]);
 
-  // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
-    setToastMessage(message);
-    setToastIsError(isError);
-    setToastIsSuccess(isSuccess);
-    setToastMarketLogo(marketLogo);
-    setToastVisible(true);
-  }, []);
-
-  const hideToast = useCallback(() => {
-    setToastVisible(false);
-    setToastMarketLogo(undefined);
-  }, []);
+  // ✅ USE GLOBAL TOAST: Import global toast context instead of local state
+  const { showToast, hideToast } = useToast();
 
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
@@ -1408,15 +1392,7 @@ export default function HomeScreen() {
         clearWithdrawState={clearWithdrawState}
       />
 
-      {/* Custom Toast */}
-      <CustomToast
-        message={toastMessage}
-        isVisible={toastVisible}
-        isError={toastIsError}
-        isSuccess={toastIsSuccess}
-        onHide={hideToast}
-        marketLogo={toastMarketLogo}
-      />
+      {/* ✅ REMOVED: Local CustomToast - now using global MultiToastManager only */}
 
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
       {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
