@@ -65,6 +65,8 @@ interface PerpPositionCardProps {
   isAutoRefreshing?: boolean;
   // ✅ NEW: Chart ref for immediate position removal
   chartRef?: any;
+  // ✅ NEW: Card press handler for navigation
+  onCardPress?: (market: string, marketIndex: number) => void;
 }
 
 // Simple token image mapping - no API calls needed
@@ -103,6 +105,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   onRefreshClosingStatus,
   isAutoRefreshing = false,
   chartRef, // ✅ NEW: Chart ref for immediate position removal
+  onCardPress, // ✅ NEW: Card press handler for navigation
 }) => {
   const navigation = useNavigation();
   const dispatch = useAppDispatch(); // ✅ NEW: Redux dispatch for optimistic updates
@@ -348,6 +351,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     }
   };
 
+  // ✅ NEW: Handle card press for navigation
+  const handleCardPress = () => {
+    if (onCardPress && !isPositionClosing && !isOptimisticBeingConfirmed) {
+      onCardPress(position.market, position.marketIndex);
+    }
+  };
+
   // Dynamic values based on position direction
   const ArrowIcon = position.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = position.direction === 'LONG';
@@ -366,7 +376,12 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const tokenImageUri = getTokenImageUrl(position.market);
 
   return (
-    <View style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
+    <TouchableOpacity 
+      style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}
+      onPress={handleCardPress}
+      disabled={isPositionClosing || isOptimisticBeingConfirmed || !onCardPress}
+      activeOpacity={0.8}
+    >
       <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
         colors={gradientColors}
@@ -433,7 +448,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   { flex: 1, justifyContent: 'center', alignItems: 'center' },
                   (isPositionClosing || isOptimisticBeingConfirmed) && { opacity: 0.7 }
                 ]}
-                onPress={handleClosePosition}
+                onPress={(e) => {
+                  e?.stopPropagation();
+                  handleClosePosition();
+                }}
                 disabled={isPositionClosing || isOptimisticBeingConfirmed}
               >
                 {isPositionClosing ? (
@@ -512,7 +530,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 </ShimmerValue>
                 <TouchableOpacity
                   style={styles.perpEditButton}
-                  onPress={handleEditPrices}
+                  onPress={(e) => {
+                    e?.stopPropagation();
+                    handleEditPrices();
+                  }}
                   disabled={isPositionClosing}
                 >
                   <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
@@ -534,7 +555,10 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                 </ShimmerValue>
                 <TouchableOpacity
                   style={styles.perpEditButton}
-                  onPress={handleEditPrices}
+                  onPress={(e) => {
+                    e?.stopPropagation();
+                    handleEditPrices();
+                  }}
                   disabled={isPositionClosing}
                 >
                   <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
@@ -550,6 +574,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           </View>
         </View>
       </LinearGradient>
-    </View>
+    </TouchableOpacity>
   );
 }; 
