@@ -15,6 +15,7 @@ const SettingsScreen: React.FC = () => {
     const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
     const [isBiometricSupported, setIsBiometricSupported] = useState(false);
     const [isBiometricTogglePending, setIsBiometricTogglePending] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [currentLanguage, setCurrentLanguage] = useState<'en' | 'zh'>(
         (i18n?.language as 'en' | 'zh') || 'en'
     );
@@ -67,8 +68,13 @@ const SettingsScreen: React.FC = () => {
         navigation.goBack();
     };
 
-    const handleLogout = () => {
-        logout();
+    const handleLogout = async () => {
+        setIsLoggingOut(true);
+        try {
+            await logout();
+        } finally {
+            setIsLoggingOut(false);
+        }
     };
 
     return (
@@ -129,10 +135,10 @@ const SettingsScreen: React.FC = () => {
                     </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.row} onPress={handleLogout} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.row} onPress={handleLogout} activeOpacity={0.7} disabled={isLoggingOut}>
                     <View style={styles.rowLeft}>
                         <Icons.LogoutCircleIcon width={20} height={20} color={COLORS.white} />
-                        <Text style={styles.rowText}>Log Out</Text>
+                        <Text style={styles.rowText}>{isLoggingOut ? 'Logging out...' : 'Log Out'}</Text>
                     </View>
                 </TouchableOpacity>
             </View>

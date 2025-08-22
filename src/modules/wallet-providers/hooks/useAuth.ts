@@ -58,13 +58,18 @@ export function useAuth() {
         return;
       }
 
-      // ✅ ENHANCED: Safe navigation reset with error handling
+      // ✅ ENHANCED: Safe navigation reset with smooth transition
       if (navigation && typeof navigation.reset === 'function') {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'IntroScreen' }],
-        });
-        console.log('[useAuth] Navigation reset to IntroScreen completed');
+        // Use navigate first for smooth transition, then reset
+        navigation.navigate('LoginOptions');
+        // Small delay to allow the transition to start, then reset stack
+        setTimeout(() => {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'LoginOptions' }],
+          });
+        }, 100);
+        console.log('[useAuth] Smooth navigation to LoginOptions completed');
       } else {
         console.log('[useAuth] Navigation unavailable, skipping reset');
       }
@@ -585,10 +590,8 @@ export function useAuth() {
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched. Resetting navigation.');
         
-        // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(async () => {
-          await navigateAfterLogout();
-        }, 50);
+        // Navigate immediately for smoother transition
+        await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during Privy logout:', error);
       }
@@ -655,10 +658,8 @@ export function useAuth() {
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched for MWA. Resetting navigation.');
         
-        // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(async () => {
-          await navigateAfterLogout();
-        }, 50);
+        // Navigate immediately for smoother transition
+        await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during MWA logout dispatch:', error);
       }
@@ -688,9 +689,7 @@ export function useAuth() {
     // Still dispatch logout action to ensure clean state
     dispatch(logoutSuccess());
     // Navigate to intro screen for safety
-    setTimeout(async () => {
-      await navigateAfterLogout();
-    }, 50);
+    await navigateAfterLogout();
   };
   
   // Create a complete empty interface with all methods that
