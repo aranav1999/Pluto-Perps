@@ -120,7 +120,7 @@ class UpdateManager {
         console.log('✅ App is up to date');
       }
     } catch (error) {
-      console.error('❌ Error checking for updates:', error);
+      console.warn('❌ Error checking for updates:', error);
       this.setState({
         isCheckingForUpdate: false,
         error: `Check failed: ${error}`,
@@ -216,7 +216,6 @@ class UpdateManager {
    */
   getUpdateInfo() {
     return {
-      currentlyRunning: Updates.currentlyRunning,
       channel: Updates.channel,
       runtimeVersion: Updates.runtimeVersion,
       checkAutomatically: Updates.checkAutomatically,

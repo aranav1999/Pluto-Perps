@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Animated, ImageBackground } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import styles from '@/screens/Common/login-screen/LoginScreen.styles';
@@ -52,9 +52,37 @@ export default function AnimatedBackground(_props: AnimatedBackgroundProps) {
     }
   ]).current;
 
-  // ✅ PERFORMANCE: Single animation frame controller instead of multiple setTimeout chains
+  // ✅ PERFORMANCE: Simple animation frame controller with login performance boost
   const animationFrameRef = useRef<number | null>(null);
   const isAnimatingRef = useRef(false);
+  const [shouldReduceIntensity, setShouldReduceIntensity] = useState(false);
+
+  // ✅ PERFORMANCE: Temporarily reduce animation intensity during login flow
+  useEffect(() => {
+    // Check if we're in login success flow (user just logged in)
+    const handleLoginSuccess = () => {
+      console.log('[AnimatedBackground] Reducing animation intensity for smooth login');
+      setShouldReduceIntensity(true);
+      
+      // Resume normal intensity after UI settles
+      setTimeout(() => {
+        setShouldReduceIntensity(false);
+        console.log('[AnimatedBackground] Resuming normal animation intensity');
+      }, 2000); // 2 seconds for login flow to complete
+    };
+
+    // Listen for navigation events that indicate login success
+    const navigationSubscription = require('@react-navigation/native').NavigationContainer?.navigationRef?.current?.addListener?.('state', (e: any) => {
+      const currentRoute = e.data?.state?.routes?.[e.data?.state?.index];
+      if (currentRoute?.name === 'MainTabs') {
+        handleLoginSuccess();
+      }
+    });
+
+    return () => {
+      navigationSubscription?.();
+    };
+  }, []);
 
   // ✅ PERFORMANCE: Shared animation loop using requestAnimationFrame
   useEffect(() => {
@@ -66,17 +94,27 @@ export default function AnimatedBackground(_props: AnimatedBackgroundProps) {
         const time = Date.now() / 1000; // Time in seconds
         const phase = (index * 0.7) + time; // Stagger animations
         
+        // ✅ PERFORMANCE: Reduce animation intensity during login for smooth UX
+        const intensityMultiplier = shouldReduceIntensity ? 0.4 : 1.0;
+        
         // Calculate smooth opacity and scale values
-        const baseOpacity = 0.3 + Math.sin(phase * 0.8) * 0.3; // 0.0-0.6 range
-        const flickerOpacity = baseOpacity + Math.sin(phase * 3.2) * 0.15; // Add flicker
-        const scale = 0.8 + Math.sin(phase * 0.6) * 0.4; // 0.4-1.2 range
+        const baseOpacity = 0.3 + Math.sin(phase * 0.8) * 0.3 * intensityMultiplier;
+        const flickerOpacity = baseOpacity + Math.sin(phase * 3.2) * 0.15 * intensityMultiplier;
+        const scale = 0.8 + Math.sin(phase * 0.6) * 0.4 * intensityMultiplier;
         
         // Apply values directly (more performant than Animated.timing chains)
         star.opacity.setValue(Math.max(0.1, Math.min(1, flickerOpacity)));
         star.scale.setValue(Math.max(0.5, Math.min(1.5, scale)));
       });
 
-      animationFrameRef.current = requestAnimationFrame(animateStars);
+      // ✅ PERFORMANCE: Reduce frame rate during login
+      if (shouldReduceIntensity) {
+        setTimeout(() => {
+          animationFrameRef.current = requestAnimationFrame(animateStars);
+        }, 32); // ~30fps during login instead of 60fps
+      } else {
+        animationFrameRef.current = requestAnimationFrame(animateStars);
+      }
     };
 
     // Start animation with delay for smooth transition from IntroScreen
@@ -93,7 +131,7 @@ export default function AnimatedBackground(_props: AnimatedBackgroundProps) {
         animationFrameRef.current = null;
       }
     };
-  }, []);
+  }, [shouldReduceIntensity]);
 
   // ✅ PERFORMANCE: Shooting stars removed for performance optimization
 

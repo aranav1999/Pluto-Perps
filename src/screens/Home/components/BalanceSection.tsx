@@ -261,12 +261,6 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     <Icons.arrow_holdings width={16} height={16} color={COLORS.neonGreen} style={{ transform: [{ rotate: '180deg' }] }} />
                                     <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                                 </TouchableOpacity>
-                            ) : solBalance < 0.035 ? (
-                                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
-                                    <Text style={[styles.transferButtonText, styles.warningText]}>
-                                        Need 0.035 SOL for Account
-                                    </Text>
-                                </TouchableOpacity>
                             ) : onCreateAccount ? (
                                 <TouchableOpacity
                                     style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}

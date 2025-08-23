@@ -71,8 +71,13 @@ const SettingsScreen: React.FC = () => {
     const handleLogout = async () => {
         setIsLoggingOut(true);
         try {
+            // ✅ COORDINATED LOGOUT: Use smooth logout flow
             await logout();
-        } finally {
+            
+            // ✅ Note: Don't reset setIsLoggingOut here as navigation will change screen
+            // The logout function handles navigation which will unmount this component
+        } catch (error) {
+            console.error('[SettingsScreen] Logout error:', error);
             setIsLoggingOut(false);
         }
     };

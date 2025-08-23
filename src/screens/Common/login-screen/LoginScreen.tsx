@@ -32,6 +32,9 @@ export default function LoginScreen() {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [isFreshLogin, setIsFreshLogin] = useState(false);
   const analytics = useAnalytics();
+  
+  // ✅ FIX: Prevent duplicate background operations
+  const backgroundOperationsStartedRef = useRef(false);
 
   // Animation values
   const textFadeIn = useRef(new Animated.Value(0)).current;
@@ -56,6 +59,13 @@ export default function LoginScreen() {
       useNativeDriver: true,
     }).start();
   }, [analytics]);
+
+  // ✅ FIX: Reset background operations flag when component unmounts
+  useEffect(() => {
+    return () => {
+      backgroundOperationsStartedRef.current = false;
+    };
+  }, []);
 
   // Load app info on component mount
   useEffect(() => {
@@ -129,97 +139,120 @@ export default function LoginScreen() {
     });
 
     try {
-      // Use centralized user service to create or get user
-      const userResult = await createOrGetUser({
-        userId: info.address,
+      // ✅ STEP 1: Immediate Redux state update for instant UI response
+      dispatch(loginSuccess({
         provider: info.provider as 'privy' | 'mwa',
-        username: info.address.slice(0, 6), // Initially set to wallet address
-      });
+        address: info.address,
+        username: info.address.slice(0, 6), // Set initial username immediately
+      }));
 
-      if (userResult.success && userResult.user) {
-        console.log('User creation/retrieval successful:', {
-          isNewUser: userResult.isNewUser,
-          username: userResult.user.username
+      // ✅ STEP 2: Wait for state to settle before navigation
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      // ✅ STEP 3: Navigate to IntroScreen with navigation readiness check
+      console.log('[LoginScreen] Navigating to IntroScreen for invite code check');
+      
+      const navigationReady = (navigation as any)?.isReady?.() !== false;
+      if (navigationReady) {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'IntroScreen' }],
         });
-
-        // Track user registration or login based on isNewUser flag
-        if (userResult.isNewUser) {
-          analytics.trackEvent('user_registered', {
-            provider: info.provider,
-            wallet_address: info.address,
-            username: userResult.user.username,
-            registration_method: 'wallet_connection',
-          });
-
-          // Check for pending referrals ONLY for new users (after successful user creation)
-          try {
-            console.log('[LoginScreen] New user detected - checking for pending referrals for user:', info.address);
-            const referralCheck = await referralService.checkPendingReferral(info.address);
-
-            if (referralCheck.found && referralCheck.processed) {
-              console.log('[LoginScreen] Automatic referral processed successfully:', referralCheck.referralCode);
-
-              // Track successful automatic referral
-              analytics.trackEvent('automatic_referral_processed', {
-                referral_code: referralCheck.referralCode,
-                wallet_address: info.address,
-                is_new_user: true,
-              });
-            } else if (referralCheck.found) {
-              console.log('[LoginScreen] Referral found but not processed:', referralCheck.message);
-            } else {
-              console.log('[LoginScreen] No pending referral found for this device');
-            }
-          } catch (error) {
-            console.error('[LoginScreen] Error checking pending referrals:', error);
-            // Don't block login if referral check fails
-          }
-        } else {
-          analytics.trackEvent('existing_user_login', {
-            provider: info.provider,
-            wallet_address: info.address,
-            login_method: 'wallet_connection',
-          });
-          console.log('[LoginScreen] Existing user - skipping referral check');
-        }
       } else {
-        console.warn('User creation/retrieval failed, but continuing with login:', userResult.error);
-
-        // Track as existing user login since we couldn't create/verify
-        analytics.trackEvent('existing_user_login', {
-          provider: info.provider,
-          wallet_address: info.address,
-          login_method: 'wallet_connection',
-        });
-        console.log('[LoginScreen] User creation failed - skipping referral check');
+        console.warn('[LoginScreen] Navigation not ready, waiting before retry...');
+        // Wait for navigation to be ready then retry
+        setTimeout(() => {
+          const stillNavigationReady = (navigation as any)?.isReady?.() !== false;
+          if (stillNavigationReady) {
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'IntroScreen' }],
+            });
+          }
+        }, 200);
       }
 
-      // Identify user in PostHog
+      // ✅ STEP 3: Handle background operations with duplicate prevention
+      if (!backgroundOperationsStartedRef.current) {
+        backgroundOperationsStartedRef.current = true;
+        
+        setTimeout(async () => {
+          try {
+            console.log('[LoginScreen] Starting background operations...');
+            
+            // ✅ DEDUPE: Only create user once per login session
+            let userResult: any = null;
+            
+            try {
+              userResult = await createOrGetUser({
+                userId: info.address,
+                provider: info.provider as 'privy' | 'mwa',
+                username: info.address.slice(0, 6),
+              });
+            } catch (userCreationError) {
+              console.warn('[LoginScreen] User creation failed (non-critical):', userCreationError);
+            }
+
+          if (userResult && userResult.success && userResult.user) {
+            // Update Redux with complete user data
+            dispatch(loginSuccess({
+              provider: info.provider as 'privy' | 'mwa',
+              address: info.address,
+              username: userResult.user.username,
+              profilePicUrl: userResult.user.profilePicUrl,
+              description: userResult.user.description,
+            }));
+
+            // Handle referrals for new users
+            if (userResult.isNewUser) {
+              analytics.trackEvent('user_registered', {
+                provider: info.provider,
+                wallet_address: info.address,
+                username: userResult.user.username,
+                registration_method: 'wallet_connection',
+              });
+
+              // Process referrals
+              try {
+                const referralCheck = await referralService.checkPendingReferral(info.address);
+                if (referralCheck.found && referralCheck.processed) {
+                  analytics.trackEvent('automatic_referral_processed', {
+                    referral_code: referralCheck.referralCode,
+                    wallet_address: info.address,
+                    is_new_user: true,
+                  });
+                }
+              } catch (referralError) {
+                console.warn('[LoginScreen] Referral processing failed:', referralError);
+              }
+            } else {
+              analytics.trackEvent('existing_user_login', {
+                provider: info.provider,
+                wallet_address: info.address,
+                login_method: 'wallet_connection',
+              });
+            }
+          }
+
+          // Start data prefetching with additional delay to let UI settle
+          setTimeout(() => {
+            dataPrefetchService.startPrefetch(info.address).catch(error => {
+              console.warn('Data prefetch failed:', error);
+            });
+          }, 1000); // 1 second delay to let UI fully settle
+
+          } catch (backgroundError) {
+            console.warn('[LoginScreen] Background operations failed (non-critical):', backgroundError);
+          }
+        }, 500); // Longer delay to ensure navigation completes and UI settles
+      }
+
+      // Identify user in PostHog (immediate)
       analytics.identifyUser(info.address, {
         provider: info.provider as 'privy' | 'mwa',
         wallet_address: info.address,
         username: info.address.slice(0, 6),
       });
-
-      // Proceed with login regardless of whether user creation succeeded
-      // This way, existing users can still log in
-      dispatch(
-        loginSuccess({
-          provider: info.provider as 'privy' | 'mwa',
-          address: info.address,
-        }),
-      );
-
-      // Navigation will be handled by IntroScreen (restoring original flow)
-      console.log('[LoginScreen] Login successful - IntroScreen will handle navigation');
-
-      // Start data prefetching for the logged-in user with delay
-      setTimeout(() => {
-        console.log('🚀 Starting data prefetch after login');
-        dataPrefetchService.startPrefetch(info.address).catch(error => {
-          console.error('Data prefetch failed after login:', error);
-        });
-      }, 1500); // 1.5 second delay to let login process complete
 
       // Track successful login completion
       analytics.trackEvent('login_completed', {
@@ -228,11 +261,12 @@ export default function LoginScreen() {
         screen: 'LoginScreen',
       });
 
-      // Small delay to ensure smooth navigation transition
+      // Reset authentication state after navigation starts
       setTimeout(() => {
-        console.log('[LoginScreen] Login successful, resetting isAuthenticating to FALSE');
+        console.log('[LoginScreen] Resetting isAuthenticating to FALSE');
         setIsAuthenticating(false);
-      }, 300);
+      }, 100);
+
     } catch (error) {
       console.error('Error handling wallet connection:', error);
 

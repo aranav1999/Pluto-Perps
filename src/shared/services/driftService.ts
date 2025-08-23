@@ -1074,9 +1074,11 @@ export class DriftService {
       // ✅ STRATEGY 1: Try direct SDK method first (most reliable)
       const hasUserInMap = this.driftClient.hasUser(subAccountId);
       if (hasUserInMap) {
-      try {
-      const exists = await this.driftClient.getUser().exists();
-      if (exists) {
+        try {
+          // ✅ FIX: Get specific user for this subaccount, not active user
+          const specificUser = this.driftClient.getUser(subAccountId);
+          const exists = await specificUser.exists();
+          if (exists) {
             // ✅ REDUX CACHE: Cache positive result from SDK user
             this.cacheService.cacheVerification({
               walletAddress,
@@ -1084,10 +1086,11 @@ export class DriftService {
               hasAccount: true,
               source: 'sdk'
             });
-        return true;
-      }
-    } catch (error) {
-          // User loaded but exists() check failed
+            return true;
+          }
+        } catch (error) {
+          console.warn(`⚠️ User ${subAccountId} loaded but exists() check failed:`, error);
+          // Try RPC verification as fallback
         }
       }
       
@@ -2806,58 +2809,7 @@ export class DriftService {
     }
   }
 
-  /**
-   * ✅ NEW: Force cancel ALL reduce-only orders for a market (for stubborn orphaned orders)
-   */
-  public async forceCancelAllReduceOnlyOrders(marketIndex: number): Promise<{
-    success: boolean;
-    cancelledCount: number;
-    error?: string;
-  }> {
-    try {
-      console.log(`🔨 FORCE CANCEL: Attempting to cancel ALL reduce-only orders for market ${marketIndex}...`);
-      
-      // Get all orders for this market
-      const allOrders = await this.getUserOrdersFromApi('perp');
-      const orders = allOrders?.records || allOrders?.orders || [];
-      
-      // Filter for reduce-only orders on this market
-      const reduceOnlyOrders = orders.filter((order: any) => {
-        return order.marketIndex === marketIndex && 
-               order.reduceOnly === true &&
-               order.status !== 'cancelled' &&
-               order.lastActionStatus !== 'cancelled';
-      });
-      
-      if (reduceOnlyOrders.length === 0) {
-        console.log(`🔨 FORCE CANCEL: No reduce-only orders found for market ${marketIndex}`);
-        return { success: true, cancelledCount: 0 };
-      }
-      
-      console.log(`🔨 FORCE CANCEL: Found ${reduceOnlyOrders.length} reduce-only orders to cancel`);
-      
-      // Cancel each order individually for maximum success rate
-      let cancelledCount = 0;
-      for (const order of reduceOnlyOrders) {
-        try {
-          const cancelInstruction = await this.driftClient.getCancelOrderIx(order.orderId);
-          await this.signAndSendTransaction([cancelInstruction]);
-          cancelledCount++;
-          console.log(`🔨 Force cancelled order ${order.orderId}`);
-        } catch (error) {
-          console.warn(`⚠️ Failed to force cancel order ${order.orderId}:`, error);
-        }
-      }
-      
-      console.log(`✅ FORCE CANCEL: Successfully cancelled ${cancelledCount}/${reduceOnlyOrders.length} orders`);
-      return { success: true, cancelledCount };
-      
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      console.error(`❌ FORCE CANCEL failed for market ${marketIndex}:`, errorMsg);
-      return { success: false, cancelledCount: 0, error: errorMsg };
-    }
-  }
+  // ✅ CLEANUP: Removed forceCancelAllReduceOnlyOrders - redundant with cancelTPSLOrdersOptimized
 
   /**
    * ✅ OPTIMIZED: Cancel TP/SL orders with enhanced performance and flexibility

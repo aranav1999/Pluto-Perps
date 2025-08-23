@@ -94,7 +94,7 @@ class UnifiedDriftManager {
     positionCount?: { walletAddress: string; count: number; source: string };
   }> = {};
   private lastStateUpdate = 0;
-  private readonly STATE_UPDATE_DEBOUNCE_MS = 100; // Debounce rapid state changes
+  private readonly STATE_UPDATE_DEBOUNCE_MS = 50; // ✅ OPTIMIZED: Reduced debounce for responsive UI
   
   // ✅ NEW: Periodic health check system for orphaned TPSL orders
   private healthCheckInterval: NodeJS.Timeout | null = null;
@@ -682,6 +682,10 @@ class UnifiedDriftManager {
       if (success) {
         console.log('✅ DriftService parallel initialization successful');
         
+        // ✅ FIX: Set currentWallet in Redux state for auto-recovery
+        const { setCurrentWallet } = await import('@/shared/state/driftService/reducer');
+        store.dispatch(setCurrentWallet(walletAddress));
+        
         // Reset retry count on success
         this.retryCount = 0;
         
@@ -921,29 +925,33 @@ class UnifiedDriftManager {
       // ✅ ENHANCED: Use Redux cache for account detection with automatic recovery
       let hasUserAccount = false;
       try {
-        // Clear any stale cache first to ensure fresh verification
+        // ✅ CRITICAL FIX: Always clear stale cache and do fresh verification during initialization
         this.getCacheService().invalidateWallet(this.walletAddress);
+        console.log('✅ Cleared all stale cache for fresh verification');
         
-        // Check Redux cache first, then fallback to direct service call
-        const state = store.getState();
-        const currentSubAccount = this.driftService.getActiveSubAccountId();
-        const cachedResult = selectVerificationResult(state, this.walletAddress, currentSubAccount);
-        const shouldFetch = selectShouldFetchVerification(state, this.walletAddress, currentSubAccount);
+        // ✅ CRITICAL FIX: Add synchronization delay to ensure DriftClient is ready
+        console.log('⏳ Allowing time for DriftClient synchronization...');
+        await new Promise(resolve => setTimeout(resolve, 500)); // Give time for sync
         
-        if (cachedResult && !shouldFetch) {
-          hasUserAccount = cachedResult.hasAccount;
-          console.log(`📦 Using cached verification result: ${hasUserAccount}`);
-        } else {
-          hasUserAccount = await this.driftService.hasUserAccount();
-          console.log(`📊 Enhanced user account check result: ${hasUserAccount}`);
-        }
+        // Always do fresh verification during initialization to avoid stale cache issues
+        hasUserAccount = await this.driftService.hasUserAccount();
+        console.log(`📊 Fresh user account check result: ${hasUserAccount}`);
         
         // ✅ AUTOMATIC RECOVERY: If no account on current subaccount, try to find one
         if (!hasUserAccount) {
           console.log('🔍 No account on current subaccount, attempting automatic discovery...');
           
+          // ✅ CRITICAL FIX: Clear all stale cache before discovery to prevent false negatives
+          try {
+            this.getCacheService().invalidateWallet(this.walletAddress);
+            console.log('✅ Cleared stale cache before account discovery');
+          } catch (cacheError) {
+            console.warn('⚠️ Failed to clear cache before discovery:', cacheError);
+          }
+          
           try {
             // Check Redux cache for discovery results first
+            const state = store.getState();
             const discoveryResult = selectDiscoveryResult(state, this.walletAddress);
             const shouldFetchDiscovery = selectShouldFetchDiscovery(state, this.walletAddress);
             
@@ -967,7 +975,33 @@ class UnifiedDriftManager {
               
               if (switchSuccess) {
                 console.log(`✅ Successfully recovered to subaccount ${targetSubAccount}`);
-                hasUserAccount = true;
+                
+                // ✅ CRITICAL FIX: Wait for DriftClient synchronization after subaccount switch
+                console.log('⏳ Waiting for DriftClient synchronization after subaccount recovery...');
+                await new Promise(resolve => setTimeout(resolve, 800)); // Extra time for subaccount switch sync
+                
+                // ✅ VERIFY: Double-check account exists after sync
+                try {
+                  const verifyAccountExists = await this.driftService.hasUserAccount();
+                  if (verifyAccountExists) {
+                    hasUserAccount = true;
+                    
+                    // Update cache with successful verification
+                    this.getCacheService().cacheVerification({
+                      walletAddress: this.walletAddress,
+                      subAccountId: targetSubAccount,
+                      hasAccount: true,
+                      source: 'sdk'
+                    });
+                    console.log(`✅ Verified and cached successful recovery to subaccount ${targetSubAccount}`);
+                  } else {
+                    console.warn(`⚠️ Account verification failed after recovery to subaccount ${targetSubAccount}`);
+                    hasUserAccount = false;
+                  }
+                } catch (verifyError) {
+                  console.warn('⚠️ Failed to verify account after recovery:', verifyError);
+                  hasUserAccount = false;
+                }
               } else {
                 console.warn(`⚠️ Failed to switch to discovered subaccount ${targetSubAccount}`);
               }
@@ -1039,6 +1073,28 @@ class UnifiedDriftManager {
             hasSwiftAccount
           });
 
+          // ✅ CRITICAL FIX: Update account cache with authoritative state AND ensure verification cache is correct
+          try {
+            const currentSubAccount = this.driftService.getActiveSubAccountId();
+            
+            // ✅ RETROACTIVE FIX: If we successfully loaded balance but verification said false, update it
+            if (!hasUserAccount) {
+              console.log('🔧 RETROACTIVE FIX: Balance fetch succeeded but hasUserAccount was false - correcting state');
+              hasUserAccount = true; // Update local variable
+            }
+            
+            this.getCacheService().cacheVerification({
+              walletAddress: this.walletAddress,
+              subAccountId: currentSubAccount,
+              hasAccount: true, // We successfully loaded balance data - this is authoritative
+              hasSwiftAccount,
+              source: 'balance_fetch' // Mark this as coming from successful balance fetch
+            });
+            console.log('✅ Updated account cache with authoritative balance-verified state');
+          } catch (cacheError) {
+            console.warn('⚠️ Failed to update account cache:', cacheError);
+          }
+
           // Schedule comprehensive state update
           this.scheduleStateUpdate({
             loading: false,
@@ -1078,6 +1134,21 @@ class UnifiedDriftManager {
         }
       } else {
         console.log('ℹ️ No user account found, setting empty state');
+        
+        // ✅ CRITICAL FIX: Update account cache with authoritative "no account" state
+        try {
+          const currentSubAccount = this.driftService.getActiveSubAccountId();
+          this.getCacheService().cacheVerification({
+            walletAddress: this.walletAddress,
+            subAccountId: currentSubAccount,
+            hasAccount: false, // Authoritative "no account" state
+            hasSwiftAccount: false,
+            source: 'sdk'
+          });
+          console.log('✅ Updated account cache with authoritative "no account" state');
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to update account cache with no-account state:', cacheError);
+        }
         
         // Schedule state update for no account scenario
         this.scheduleStateUpdate({ 
@@ -1704,6 +1775,14 @@ class UnifiedDriftManager {
       simplePositionPoller.stopPolling(this.walletAddress);
       // ✅ FIXED: Clean up event-driven orders service
       ordersPollingService.cleanupWallet(this.walletAddress);
+      
+      // ✅ CRITICAL FIX: Clear account cache for this wallet
+      try {
+        this.getCacheService().invalidateWallet(this.walletAddress);
+        console.log('[UnifiedDriftManager] ✅ Account cache cleared for wallet on logout');
+      } catch (cacheError) {
+        console.warn('[UnifiedDriftManager] Error clearing account cache:', cacheError);
+      }
     }
     
     if (this.stateUpdateTimeout) {
@@ -2304,129 +2383,4 @@ class UnifiedDriftManager {
 
 export const unifiedDriftManager = UnifiedDriftManager.getInstance();
 
-// ✅ NEW: Global debug helpers for TPSL cleanup testing (development only)
-if (process.env.NODE_ENV === 'development') {
-  try {
-    (global as any).debugTPSLCleanup = {
-      // Trigger immediate health check
-      triggerHealthCheck: async () => {
-        console.log('🔧 DEBUG: Triggering immediate TPSL health check...');
-        const result = await unifiedDriftManager.triggerImmediateHealthCheck();
-        console.log('🔧 DEBUG: Health check result:', result);
-        return result;
-      },
-      
-      // Get current status including health check info
-      getStatus: () => {
-        const status = unifiedDriftManager.getStatus();
-        console.log('🔧 DEBUG: UnifiedDriftManager status:', status);
-        return status;
-      },
-      
-      // Manual cleanup with specific trigger
-      manualCleanup: async (trigger: 'app_resume' | 'startup' | 'periodic_health_check' = 'periodic_health_check') => {
-        console.log(`🔧 DEBUG: Manual TPSL cleanup with trigger: ${trigger}`);
-        const result = await unifiedDriftManager.cleanupOrphanedTPSLOrders(trigger);
-        console.log('🔧 DEBUG: Manual cleanup result:', result);
-        return result;
-      },
-      
-      // Test position monitoring
-      testPositionMonitoring: () => {
-        const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
-        const status = simplePositionPoller.getPollingStatus();
-        console.log('🔧 DEBUG: Position poller status:', status);
-        return status;
-      },
-      
-      // ✅ NEW: Test orders polling
-      testOrdersPolling: () => {
-        const status = ordersPollingService.getPollingStatus();
-        console.log('🔧 DEBUG: Orders poller status:', status);
-        return status;
-      },
-      
-      // ✅ NEW: Force cleanup all reduce-only orders for testing
-      forceCleanupAllReduceOrders: async (marketIndex?: number) => {
-        console.log(`🔧 DEBUG: Force cleaning up ${marketIndex ? `market ${marketIndex}` : 'all markets'}...`);
-        
-        try {
-          const driftService = await unifiedDriftManager.waitForDriftService();
-          if (!driftService) {
-            console.error('🔧 DEBUG: Drift service not available');
-            return { success: false, error: 'Service not available' };
-          }
-          
-          if (marketIndex) {
-            // Clean specific market
-            const result = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
-            console.log('🔧 DEBUG: Force cleanup result:', result);
-            return result;
-          } else {
-            // Clean all markets
-            const result = await unifiedDriftManager.cleanupOrphanedTPSLOrders('periodic_health_check');
-            console.log('🔧 DEBUG: General cleanup result:', result);
-            return result;
-          }
-        } catch (error) {
-          console.error('🔧 DEBUG: Force cleanup error:', error);
-          return { success: false, error: error instanceof Error ? error.message : String(error) };
-        }
-      },
-      
-      // ✅ NEW: Check current orders status
-      checkOrdersStatus: async () => {
-        try {
-          const driftService = await unifiedDriftManager.waitForDriftService();
-          if (!driftService) {
-            console.error('🔧 DEBUG: Drift service not available');
-            return null;
-          }
-          
-          // Check if user has account before fetching orders
-          const hasAccount = await driftService.hasUserAccount();
-          if (!hasAccount) {
-            console.log('🔧 DEBUG: No drift account exists, skipping orders check');
-            return null;
-          }
-          
-          const ordersResponse = await driftService.getUserOrdersFromApi('perp');
-          const orders = ordersResponse?.records || ordersResponse?.orders || [];
-          
-          const reduceOnlyOrders = orders.filter((order: any) => order.reduceOnly === true);
-          const tpslOrders = orders.filter((order: any) => 
-            (order.orderType === 'triggerMarket' || order.orderType === 'triggerLimit') && 
-            order.reduceOnly === true
-          );
-          
-          console.log('🔧 DEBUG: Current orders status:', {
-            totalOrders: orders.length,
-            reduceOnlyOrders: reduceOnlyOrders.length,
-            tpslOrders: tpslOrders.length,
-            orderDetails: tpslOrders.map((o: any) => ({
-              orderId: o.orderId,
-              marketIndex: o.marketIndex,
-              orderType: o.orderType,
-              status: o.status,
-              triggerPrice: o.triggerPrice
-            }))
-          });
-          
-          return {
-            totalOrders: orders.length,
-            reduceOnlyOrders: reduceOnlyOrders.length,
-            tpslOrders: tpslOrders.length,
-            details: tpslOrders
-          };
-        } catch (error) {
-          console.error('🔧 DEBUG: Check orders error:', error);
-          return null;
-        }
-      }
-    };
-    
-    console.log('🔧 DEBUG: TPSL cleanup debug tools available at global.debugTPSLCleanup');
-  } catch (error) {
-    console.warn('Could not set up TPSL cleanup debug helpers:', error);
-  }
-} 
+// ✅ CLEANUP: Debug helpers removed from production build for performance 

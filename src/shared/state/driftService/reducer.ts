@@ -300,6 +300,12 @@ const driftServiceSlice = createSlice({
       state.status = action.payload ? 'ready' : 'idle';
     },
     
+    // ✅ FIX: Set current wallet for auto-recovery
+    setCurrentWallet: (state, action: PayloadAction<string>) => {
+      state.currentWallet = action.payload;
+      console.log('[DriftService] Set currentWallet for auto-recovery:', action.payload.substring(0, 8) + '...');
+    },
+    
     // ✅ NEW: Account deletion loading management
     startAccountDeletion: (state, action: PayloadAction<{ subAccountId: number }>) => {
       state.isDeletingAccount = true;
@@ -512,6 +518,7 @@ export const {
   clearDriftServiceError,
   resetCircuitBreaker,
   forceSetReady,
+  setCurrentWallet,
   startAccountDeletion,
   endAccountDeletion,
   handleAccountDeletion,

@@ -340,6 +340,11 @@ const authSlice = createSlice({
     },
     logoutSuccess(state) {
       console.log('[AuthReducer] logoutSuccess: Resetting state.');
+      
+      // Store previous address for cleanup callbacks
+      const previousAddress = state.address;
+      
+      // Reset auth state
       state.provider = null;
       state.address = null;
       state.isLoggedIn = false;
@@ -347,6 +352,8 @@ const authSlice = createSlice({
       state.username = null;
       state.description = null;
       state.attachmentData = {};
+      
+      console.log('[AuthReducer] Auth state reset completed for user:', previousAddress?.substring(0, 8) + '...');
       
       // ✅ ULTRA-FAST: Clear Privy provider cache on logout
       if (clearPrivyCacheCallback) {
@@ -393,6 +400,20 @@ const authSlice = createSlice({
           // Silent fail for logout cleanup
         }
       }, 150);
+      
+      // ✅ CRITICAL FIX: Clear account cache on logout to prevent stale cache issues
+      setTimeout(() => {
+        try {
+          const { invalidateCache } = require('@/shared/state/accountCache/reducer');
+          const { store } = require('@/shared/state/store');
+          
+          // Clear all account verification cache to prevent stale data
+          store.dispatch(invalidateCache({ reason: 'wallet_change' }));
+          console.log('[AuthReducer] ✅ Account cache cleared on logout');
+        } catch (error) {
+          console.error('[AuthReducer] Error clearing account cache:', error);
+        }
+      }, 200);
       
       console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
     },

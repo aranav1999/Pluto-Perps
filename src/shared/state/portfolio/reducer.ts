@@ -615,6 +615,23 @@ const refreshPerpBalance = createAsyncThunk(
         // Trigger positions refresh in background - don't wait for it
         dispatch(triggerPositionsRefresh(walletAddress));
         
+        // ✅ CRITICAL FIX: Update verification cache when balance fetch succeeds
+        try {
+          const { createAccountCacheService } = await import('@/shared/hooks/useAccountCache');
+          const cacheService = createAccountCacheService(dispatch);
+          const currentSubAccount = driftService.getActiveSubAccountId();
+          
+          cacheService.cacheVerification({
+            walletAddress,
+            subAccountId: currentSubAccount,
+            hasAccount: true, // Balance fetch succeeded - account definitely exists
+            source: 'balance_fetch'
+          });
+          console.log('✅ Updated verification cache from successful balance fetch');
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to update verification cache from balance fetch:', cacheError);
+        }
+        
         return { balance: totalCollateralUsd, hasUserAccount: true, freeCollateral: freeCollateralUsd, fromCache: false };
         
       } catch (balanceError) {

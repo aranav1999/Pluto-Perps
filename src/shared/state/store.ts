@@ -39,8 +39,8 @@ import { driftPersistenceMiddleware } from './middleware/driftPersistenceMiddlew
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache', 'watchlist', 'quickBuy', 'driftServicePersistent'], // Only persist specific reducers
-  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
+  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'watchlist', 'quickBuy', 'driftServicePersistent'], // Only persist specific reducers
+  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions', 'accountCache'], // These will not be persisted
 };
 
 const rootReducer = combineReducers({

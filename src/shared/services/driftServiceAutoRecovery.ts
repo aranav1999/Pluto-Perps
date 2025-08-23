@@ -79,7 +79,11 @@ export class DriftServiceAutoRecovery {
   private readonly HEALTH_CHECK_INTERVAL = 30000; // 30 seconds
   private readonly CONNECTION_MONITOR_INTERVAL = 10000; // 10 seconds
   private readonly HEALTH_CHECK_TIMEOUT = 5000; // 5 seconds per check
-  private readonly MAX_CONSECUTIVE_FAILURES = 3;
+  private readonly MAX_CONSECUTIVE_FAILURES = 5; // ✅ FIX: Less aggressive recovery (was 3)
+  private readonly INITIALIZATION_GRACE_PERIOD = 60000; // ✅ FIX: 60 seconds grace after login
+  
+  // ✅ FIX: Track when monitoring started to provide grace period
+  private monitoringStartTime = 0;
 
   private constructor() {
     this.healthMetrics = this.initializeHealthMetrics();
@@ -118,6 +122,9 @@ export class DriftServiceAutoRecovery {
    */
   startHealthMonitoring(): void {
     console.log('🏥 Starting comprehensive Drift service health monitoring...');
+    
+    // ✅ FIX: Record monitoring start time for grace period
+    this.monitoringStartTime = Date.now();
     
     // Start periodic health checks
     this.startPeriodicHealthChecks();
@@ -175,6 +182,13 @@ export class DriftServiceAutoRecovery {
    * Perform comprehensive health check across all service aspects
    */
   async performComprehensiveHealthCheck(): Promise<void> {
+    // ✅ FIX: Respect initialization grace period
+    const timeSinceStart = Date.now() - this.monitoringStartTime;
+    if (timeSinceStart < this.INITIALIZATION_GRACE_PERIOD) {
+      console.log(`🏥 Skipping health check during initialization grace period (${Math.round(timeSinceStart/1000)}s)`);
+      return;
+    }
+    
     // Get UnifiedDriftManager from callback to avoid circular dependency
     const unifiedDriftManager = this.getUnifiedDriftManager();
     
@@ -245,7 +259,7 @@ export class DriftServiceAutoRecovery {
   }
 
   /**
-   * Perform individual health check
+   * Perform individual health check with improved reliability
    */
   private async performSingleHealthCheck(
     type: HealthCheckType, 
@@ -296,13 +310,37 @@ export class DriftServiceAutoRecovery {
         break;
         
       case 'position_fetch':
-        // Test position fetching
-        await driftService.getUserPositionsFromApi();
+        // ✅ FIX: More robust position fetch health check
+        try {
+          await driftService.getUserPositionsFromApi();
+        } catch (positionError: any) {
+          // Don't treat "No drift account found" as a critical failure during initialization
+          const errorMessage = positionError?.message || '';
+          if (errorMessage.includes('No drift account found') || errorMessage.includes('user account')) {
+            console.log('🏥 Position fetch: No account found (non-critical during initialization)');
+            // This is not a health failure - just means no account yet
+            return;
+          }
+          // Re-throw other errors as they indicate real health issues
+          throw positionError;
+        }
         break;
         
       case 'user_account':
-        // Test user account status
-        await driftService.hasUserAccount();
+        // ✅ FIX: More robust user account health check
+        try {
+          const hasAccount = await driftService.hasUserAccount();
+          // Don't fail health check if no account - this is a valid state
+          console.log(`🏥 User account check: ${hasAccount ? 'found' : 'not found'} (both are valid)`);
+        } catch (accountError: any) {
+          // Only fail if there's a real service error, not account state
+          const errorMessage = accountError?.message || '';
+          if (errorMessage.includes('DriftClient has no user') || errorMessage.includes('not subscribed')) {
+            console.log('🏥 User account: Service state issue (non-critical during initialization)');
+            return; // Don't treat as critical failure
+          }
+          throw accountError;
+        }
         break;
         
       case 'subscription':
