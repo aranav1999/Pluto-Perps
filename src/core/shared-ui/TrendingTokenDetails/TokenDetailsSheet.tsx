@@ -374,14 +374,14 @@ const TokenHeader: React.FC<{
                     opacity: priceOpacity,
                     transform: [{ scale: priceScale }],
                 }}>
-                    <Text style={styles.condensedPrice}>
-                        ${displayPrice?.toFixed(Math.min(5, displayPrice < 1 ? 5 : 2)) || '0.00'}
+                    <Text style={styles.condensedPrice} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.8}>
+                        ${displayPrice ? formatPriceWithSubscript(displayPrice) : '0.00'}
                     </Text>
                     <Text style={[
                         styles.condensedPriceChange,
                         { color: priceChangeData.isPositive ? COLORS.brandPrimary : '#FF5252' }
-                    ]} numberOfLines={1} ellipsizeMode="tail">
-                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.amount} ({priceChangeData.percentage})
+                    ]} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.7}>
+                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.percentage}
                     </Text>
                 </Animated.View>
 
@@ -419,6 +419,40 @@ const TokenHeader: React.FC<{
         </View>
     );
 });
+
+// Helper function to format price with subscript notation for small values
+const formatPriceWithSubscript = (price: number): string => {
+    if (price >= 0.01) {
+        return price.toLocaleString('en-US', { 
+            minimumFractionDigits: 2, 
+            maximumFractionDigits: price > 1 ? 2 : 4
+        });
+    }
+    
+    if (price > 0 && price < 0.01) {
+        const str = price.toString();
+        const match = str.match(/^0\.0*(\d+)/);
+        if (match) {
+            const decimalPart = str.split('.')[1];
+            if (!decimalPart) return price.toFixed(6);
+            const leadingZeros = decimalPart.match(/^0*/)?.[0]?.length || 0;
+            const significantDigits = match[1];
+            
+            const subscriptMap: { [key: string]: string } = {
+                '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+                '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+            };
+            
+            if (leadingZeros > 2) {
+                const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+                const displayDigits = significantDigits.substring(0, 4); // Show up to 4 significant digits
+                return `0.0${subscriptZeros}${displayDigits}`;
+            }
+        }
+    }
+    
+    return price.toFixed(6);
+};
 
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
