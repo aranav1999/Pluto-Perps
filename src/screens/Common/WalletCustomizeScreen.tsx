@@ -7,8 +7,8 @@ import {
     ScrollView,
     Alert,
     ActivityIndicator,
-    SafeAreaView,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -40,6 +40,7 @@ const WalletCustomizeScreen: React.FC = () => {
     const walletAddress = useAppSelector((state) => state.auth.address);
     const { walletCustomization, loading, saveCustomization } = useWalletCustomizationRedux(walletAddress);
     const { showToast } = useToast();
+    const insets = useSafeAreaInsets();
 
     // State
     const [walletName, setWalletName] = useState('My Wallet');
@@ -91,15 +92,19 @@ const WalletCustomizeScreen: React.FC = () => {
 
     const filteredEmojis = EMOJI_CATEGORIES[activeCategory as keyof typeof EMOJI_CATEGORIES] || [];
 
+    // Calculate proper top padding to avoid AppHeader overlap
+    // AppHeader height is approximately 60px, add minimal spacing
+    const contentTopPadding = 70;
+
     if (loading && !hasInitiallyLoaded) {
         return (
-            <SafeAreaView style={styles.container}>
+            <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
                 <AppHeader
                     title="Customize Wallet"
                     showBackButton={true}
                     showDefaultRightIcons={false}
                 />
-                <View style={styles.loadingContainer}>
+                <View style={[styles.loadingContainer, { paddingTop: contentTopPadding }]}>
                     <ActivityIndicator size="large" color={COLORS.brandPrimary} />
                     <Text style={styles.loadingText}>Loading wallet customization...</Text>
                 </View>
@@ -108,7 +113,7 @@ const WalletCustomizeScreen: React.FC = () => {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <AppHeader
                 title="Customize Wallet"
                 showBackButton={true}
@@ -116,7 +121,7 @@ const WalletCustomizeScreen: React.FC = () => {
             />
 
             <ScrollView 
-                style={styles.content}
+                style={[styles.content, { paddingTop: contentTopPadding }]}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
             >

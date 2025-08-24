@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
@@ -148,6 +149,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   gradientColors = ['transparent', COLORS.lightBackground] as readonly [string, string],
 }) => {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const { logout } = useAuth();
   const { walletCustomization, isReady } = useWalletCustomizationRedux(walletAddress);
@@ -330,7 +332,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <>
-      <View style={[styles.container, style]}>
+      <View style={[styles.container, { top: insets.top + 12 }, style]}>
         {/* Left: Back button, wallet circle, or custom component */}
         <View style={[
           hasCustomLeftComponent ? styles.leftContainerFlexible : styles.leftContainer
@@ -373,9 +375,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     backgroundColor: 'transparent',
-    paddingTop: Platform.OS === 'android' ? 12 : 12,
     position: 'absolute',
-    top: Platform.OS === 'android' ? 40 : 50,
     left: 0,
     right: 0,
     zIndex: Z_INDEX_LAYERS.HEADER_CONTENT,
