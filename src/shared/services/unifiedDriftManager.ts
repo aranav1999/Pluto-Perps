@@ -18,6 +18,9 @@ import { FinalAuthApiService } from '@/shared/services/finalAuthApiService';
 import { batchDriftActions } from '@/shared/state/middleware/driftOptimizationMiddleware';
 import { batch } from 'react-redux';
 import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
+import { balanceRefreshCoordinator } from '@/shared/services/balanceRefreshCoordinator';
+import { criticalOperationCoordinator } from '@/shared/services/criticalOperationCoordinator';
+import { setCurrentWallet } from '@/shared/state/driftService/reducer';
 import {
   selectVerificationResult,
   selectDiscoveryResult,
@@ -601,6 +604,8 @@ class UnifiedDriftManager {
             discovered: [0], // Default to primary subaccount
             hasUserAccount,
             hasSwiftAccount,
+            hasHighLeverageMode: false,
+            highLeverageModeLastVerified: Date.now(),
             lastVerified: Date.now(),
             lastDiscovery: Date.now(),
           },
@@ -683,7 +688,6 @@ class UnifiedDriftManager {
         console.log('✅ DriftService parallel initialization successful');
         
         // ✅ FIX: Set currentWallet in Redux state for auto-recovery
-        const { setCurrentWallet } = await import('@/shared/state/driftService/reducer');
         store.dispatch(setCurrentWallet(walletAddress));
         
         // Reset retry count on success
@@ -786,6 +790,8 @@ class UnifiedDriftManager {
               discovered: [], // Will be populated by background discovery
               hasUserAccount,
               hasSwiftAccount,
+              hasHighLeverageMode: false,
+              highLeverageModeLastVerified: Date.now(),
               lastVerified: Date.now(),
               lastDiscovery: Date.now(),
             },
@@ -815,12 +821,12 @@ class UnifiedDriftManager {
         setImmediate(async () => {
           try {
             // ✅ CRITICAL OPERATION COORDINATION: Defer cleanup if critical operations are active
-            const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
-            
             if (criticalOperationCoordinator.hasCriticalOperations()) {
               criticalOperationCoordinator.deferOperation(
                 'startup_tpsl_cleanup_immediate',
-                () => this.cleanupOrphanedTPSLOrders('startup'),
+                async () => {
+                  await this.cleanupOrphanedTPSLOrders('startup');
+                },
                 'medium', // Medium priority for cleanup
                 10000 // Max 10 second delay
               );
@@ -838,12 +844,12 @@ class UnifiedDriftManager {
         setTimeout(async () => {
           try {
             // ✅ CRITICAL OPERATION COORDINATION: Defer secondary cleanup if needed
-            const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
-            
             if (criticalOperationCoordinator.hasCriticalOperations()) {
               criticalOperationCoordinator.deferOperation(
                 'startup_tpsl_cleanup_delayed',
-                () => this.cleanupOrphanedTPSLOrders('startup'),
+                async () => {
+                  await this.cleanupOrphanedTPSLOrders('startup');
+                },
                 'low', // Low priority for delayed cleanup
                 15000 // Max 15 second delay
               );
@@ -1088,7 +1094,7 @@ class UnifiedDriftManager {
               subAccountId: currentSubAccount,
               hasAccount: true, // We successfully loaded balance data - this is authoritative
               hasSwiftAccount,
-              source: 'balance_fetch' // Mark this as coming from successful balance fetch
+              source: 'sdk' // Mark this as coming from successful balance fetch
             });
             console.log('✅ Updated account cache with authoritative balance-verified state');
           } catch (cacheError) {
@@ -1315,7 +1321,6 @@ class UnifiedDriftManager {
     
     // ✅ COORDINATED REFRESH: Use balance refresh coordinator
     try {
-      const { balanceRefreshCoordinator } = await import('@/shared/services/balanceRefreshCoordinator');
       
       await balanceRefreshCoordinator.coordinateRefresh(
         this.walletAddress,
@@ -1727,7 +1732,6 @@ class UnifiedDriftManager {
 
     try {
       // ✅ COORDINATED REFRESH: Use balance refresh coordinator to avoid overlap
-      const { balanceRefreshCoordinator } = await import('@/shared/services/balanceRefreshCoordinator');
       
       console.log(`💰 Triggering coordinated comprehensive balance refresh for ${operationType}...`);
       
@@ -2173,14 +2177,16 @@ class UnifiedDriftManager {
               return result.cancelledCount;
             }
             
-            // Second attempt: Force cancel all reduce-only orders
-            console.log(`🔨 Standard cleanup ineffective, trying force cancel for market ${marketIndex}...`);
-            const forceResult = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
-            
-            if (forceResult.success && forceResult.cancelledCount > 0) {
-              console.log(`✅ Force cleanup: ${forceResult.cancelledCount} orders cancelled on market ${marketIndex}`);
-              affectedMarkets.push(marketIndex);
-              return forceResult.cancelledCount;
+            // Second attempt: Force cancel all reduce-only orders (if method exists)
+            console.log(`🔨 Standard cleanup ineffective, trying alternative cleanup for market ${marketIndex}...`);
+            if (typeof (driftService as any).forceCancelAllReduceOnlyOrders === 'function') {
+              const forceResult = await (driftService as any).forceCancelAllReduceOnlyOrders(marketIndex);
+              
+              if (forceResult.success && forceResult.cancelledCount > 0) {
+                console.log(`✅ Force cleanup: ${forceResult.cancelledCount} orders cancelled on market ${marketIndex}`);
+                affectedMarkets.push(marketIndex);
+                return forceResult.cancelledCount;
+              }
             }
             
             console.log(`⚠️ No orders found to cancel on market ${marketIndex}`);
@@ -2192,12 +2198,14 @@ class UnifiedDriftManager {
             // Third attempt: Last resort force cleanup
             try {
               console.log(`🆘 Last resort cleanup attempt for market ${marketIndex}...`);
-              const lastResortResult = await driftService.forceCancelAllReduceOnlyOrders(marketIndex);
-              
-              if (lastResortResult.success && lastResortResult.cancelledCount > 0) {
-                console.log(`✅ Last resort: ${lastResortResult.cancelledCount} orders cancelled on market ${marketIndex}`);
-                affectedMarkets.push(marketIndex);
-                return lastResortResult.cancelledCount;
+              if (typeof (driftService as any).forceCancelAllReduceOnlyOrders === 'function') {
+                const lastResortResult = await (driftService as any).forceCancelAllReduceOnlyOrders(marketIndex);
+                
+                if (lastResortResult.success && lastResortResult.cancelledCount > 0) {
+                  console.log(`✅ Last resort: ${lastResortResult.cancelledCount} orders cancelled on market ${marketIndex}`);
+                  affectedMarkets.push(marketIndex);
+                  return lastResortResult.cancelledCount;
+                }
               }
             } catch (lastResortError) {
               console.error(`❌ Last resort cleanup also failed for market ${marketIndex}:`, lastResortError);
