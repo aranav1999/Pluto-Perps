@@ -85,7 +85,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
             try {
               animatedIntensity.removeListener(listenerRef.current);
             } catch (error) {
-              console.warn('[AnimatedBlurView] Listener cleanup warning:', error);
+              // Animation may have already been cleaned up
             }
             listenerRef.current = null;
           }
@@ -119,18 +119,11 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   // App state integration for better inactive/active handling
   useEffect(() => {
     const handleAppStateChange = (nextAppState: string) => {
-      console.log('[PrivacyBlurOverlay] App state changed to:', nextAppState);
-      
       // If app becomes active, check if we need to force-hide
       if (nextAppState === 'active') {
-        console.log('[PrivacyBlurOverlay] App became active - checking overlay state');
-        console.log('[PrivacyBlurOverlay] visible prop:', visible, 'internalVisible:', internalVisible, 'animationState:', animationState);
-        
         // CRITICAL FIX: If app becomes active and we're not supposed to be visible,
         // force hide the overlay regardless of current state
         if (!visible && (internalVisible || animationState !== 'idle')) {
-          console.log('[PrivacyBlurOverlay] FORCE HIDING: App is active but overlay should not be visible');
-          
           // Clear all timeouts
           if (animationTimeout.current) {
             clearTimeout(animationTimeout.current);
@@ -146,13 +139,9 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
           blurIntensity.setValue(0);
           setInternalVisible(false);
           setAnimationState('idle');
-          
-          console.log('[PrivacyBlurOverlay] Force hide completed');
         }
         // If we should be visible but aren't, force show
         else if (visible && (!internalVisible || animationState === 'hiding')) {
-          console.log('[PrivacyBlurOverlay] FORCE SHOWING: App is active and overlay should be visible');
-          
           // Clear all timeouts
           if (animationTimeout.current) {
             clearTimeout(animationTimeout.current);
@@ -164,8 +153,6 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
           blurIntensity.setValue(20);
           setInternalVisible(true);
           setAnimationState('idle');
-          
-          console.log('[PrivacyBlurOverlay] Force show completed');
         }
       }
     };
@@ -197,15 +184,16 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
         blurIntensity.removeAllListeners();
       } catch (error) {
         // Animation may have already been cleaned up
-        console.warn('[PrivacyBlurOverlay] Animation cleanup warning:', error);
       }
     };
   }, [overlayOpacity, blurIntensity]);
 
   // Debounced state change handler
   const handleVisibilityChange = useCallback((shouldShow: boolean) => {
-    console.log('[PrivacyBlurOverlay] handleVisibilityChange called with shouldShow:', shouldShow);
-    console.log('[PrivacyBlurOverlay] Current states - animationState:', animationState, 'internalVisible:', internalVisible);
+    // Prevent unnecessary state changes
+    if ((shouldShow && internalVisible) || (!shouldShow && !internalVisible && animationState === 'idle')) {
+      return;
+    }
     
     // Clear any pending state change
     if (stateChangeTimeout.current) {
@@ -215,17 +203,15 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
     
     // Debounce rapid state changes
     stateChangeTimeout.current = setTimeout(() => {
-      console.log('[PrivacyBlurOverlay] Executing debounced action - shouldShow:', shouldShow);
       if (shouldShow) {
         showOverlay();
       } else {
         hideOverlay();
       }
     }, 50); // 50ms debounce
-  }, [animationState, internalVisible]);
+  }, [animationState, internalVisible]); // Remove showOverlay/hideOverlay to prevent dependency loops
 
   useEffect(() => {
-    console.log('[PrivacyBlurOverlay] useEffect triggered - visible prop changed to:', visible);
     handleVisibilityChange(visible);
     
     // Cleanup on prop change
@@ -235,17 +221,15 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
         stateChangeTimeout.current = null;
       }
     };
-  }, [visible, handleVisibilityChange]);
+  }, [visible]); // Remove handleVisibilityChange from deps to prevent loops
 
 
   const showOverlay = useCallback(() => {
     // Prevent multiple show operations
     if (animationState === 'showing' || internalVisible) {
-      console.log('[PrivacyBlurOverlay] Already showing or visible, ignoring duplicate show request');
       return;
     }
 
-    console.log('[PrivacyBlurOverlay] Starting show overlay');
     setAnimationState('showing');
     setInternalVisible(true);
 
@@ -262,24 +246,15 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
     // Safety timeout to ensure state is reset
     animationTimeout.current = setTimeout(() => {
       setAnimationState('idle');
-      console.log('[PrivacyBlurOverlay] Show animation completed (safety timeout)');
     }, 100);
-
-    console.log('[PrivacyBlurOverlay] Overlay shown immediately for privacy protection');
   }, [animationState, internalVisible]);
 
   const hideOverlay = useCallback(() => {
-    console.log('[PrivacyBlurOverlay] hideOverlay called');
-    console.log('[PrivacyBlurOverlay] Current state - animationState:', animationState, 'internalVisible:', internalVisible);
-    
     // Prevent multiple hide operations or hiding when not visible
     if (animationState === 'hiding') {
-      console.log('[PrivacyBlurOverlay] Already hiding, ignoring duplicate hide request');
       return;
     }
     
-    // Allow hiding even if internalVisible is false - could be stuck
-    console.log('[PrivacyBlurOverlay] Starting hide overlay');
     setAnimationState('hiding');
 
     // Clear any existing timeout
@@ -309,9 +284,6 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       if (finished) {
         setInternalVisible(false);
         setAnimationState('idle');
-        console.log('[PrivacyBlurOverlay] Hide animation completed normally');
-      } else {
-        console.warn('[PrivacyBlurOverlay] Hide animation was interrupted');
       }
     });
 
@@ -321,10 +293,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       blurIntensity.setValue(0);
       setInternalVisible(false);
       setAnimationState('idle');
-      console.log('[PrivacyBlurOverlay] Hide animation force completed (safety timeout)');
     }, duration + 200);
-
-    console.log('[PrivacyBlurOverlay] Overlay hidden after authentication');
   }, [animationState, internalVisible, isReduceMotionEnabled]);
 
   // Don't render if user is not logged in (no need for privacy protection)
@@ -342,7 +311,6 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       presentationStyle="overFullScreen"
       onRequestClose={() => {
         // Prevent Android back button from dismissing the privacy overlay
-        console.log('[PrivacyBlurOverlay] Back button pressed - privacy overlay cannot be dismissed this way');
       }}
     >
       {/* Status Bar - Ensure it's always visible */}
@@ -557,38 +525,31 @@ class PrivacyBlurOverlayController {
   }
 
   show() {
-    console.log('[PrivacyBlurOverlayController] Showing privacy overlay');
     this.setVisibleCallback?.(true);
   }
 
   hide() {
-    console.log('[PrivacyBlurOverlayController] Hiding privacy overlay');
-    console.log('[PrivacyBlurOverlayController] setVisibleCallback exists:', !!this.setVisibleCallback);
     this.setVisibleCallback?.(false);
     this.setFaceIDPromptCallback?.(false);
     this.setFailurePromptCallback?.(false);
   }
 
   showWithFaceID(biometricType: string = 'Face ID') {
-    console.log(`[PrivacyBlurOverlayController] Showing overlay for ${biometricType} authentication`);
     this.setVisibleCallback?.(true);
     this.setFaceIDPromptCallback?.(true, biometricType);
   }
 
   hideFaceIDPrompt() {
-    console.log('[PrivacyBlurOverlayController] Hiding Face ID prompt');
     this.setFaceIDPromptCallback?.(false);
     // Keep the overlay visible. It will be explicitly hidden on successful authentication.
   }
 
   showFailurePrompt(onRetry?: () => void) {
-    console.log('[PrivacyBlurOverlayController] Showing failure prompt');
     this.setVisibleCallback?.(true);
     this.setFailurePromptCallback?.(true, onRetry);
   }
 
   hideFailurePrompt() {
-    console.log('[PrivacyBlurOverlayController] Hiding failure prompt');
     this.setFailurePromptCallback?.(false);
   }
 }
@@ -603,17 +564,17 @@ export const PrivacyBlurOverlayManager: React.FC = () => {
   const [showFailurePrompt, setShowFailurePrompt] = useState(false);
   const retryRef = React.useRef<(() => void) | undefined>(undefined);
 
-  // Enhanced setVisible with logging
-  const setVisibleWithLogging = useCallback((newVisible: boolean) => {
-    console.log('[PrivacyBlurOverlayManager] setVisible called with:', newVisible);
-    console.log('[PrivacyBlurOverlayManager] Current visible state:', visible);
-    setVisible(newVisible);
+  // Enhanced setVisible with state checking to prevent loops
+  const setVisibleWithStateCheck = useCallback((newVisible: boolean) => {
+    if (visible !== newVisible) {
+      setVisible(newVisible);
+    }
   }, [visible]);
 
   useEffect(() => {
     // Register callbacks with controller
     privacyBlurOverlayController.registerCallbacks(
-      setVisibleWithLogging,
+      setVisibleWithStateCheck,
       (show: boolean, type?: string) => {
         if (type) setBiometricType(type);
         setShowFaceIDPrompt(show);
@@ -623,7 +584,7 @@ export const PrivacyBlurOverlayManager: React.FC = () => {
         setShowFailurePrompt(show);
       },
     );
-  }, [setVisibleWithLogging]);
+  }, [setVisibleWithStateCheck]);
 
   return (
     <PrivacyBlurOverlay
