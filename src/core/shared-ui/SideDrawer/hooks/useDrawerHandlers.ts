@@ -25,7 +25,10 @@ export const useDrawerHandlers = (
   manageWalletDragY: Animated.Value,
   deleteWarningDragY: Animated.Value,
   showToast: (message: string, isError?: boolean, showLoading?: boolean, isSuccess?: boolean) => void,
-  hideToast: () => void
+  hideToast: () => void,
+  // New pan gesture handlers
+  handleDrawerPanGesture: (translationX: number, velocityX: number) => { clampedTranslation: number; progress: number },
+  handleDrawerPanEnd: (translationX: number, velocityX: number, onComplete?: () => void) => void
 ) => {
   const [isCopied, setIsCopied] = useState(false);
   const navigation = useNavigation();
@@ -454,6 +457,24 @@ export const useDrawerHandlers = (
     }
   }, [animateDeleteWarningDrawerClose, deleteWarningDragY]);
 
+  // Main drawer pan gesture handlers
+  const onDrawerGestureEvent = useCallback(
+    (event: any) => {
+      const { translationX, velocityX } = event.nativeEvent;
+      handleDrawerPanGesture(translationX, velocityX);
+    },
+    [handleDrawerPanGesture]
+  );
+
+  const onDrawerHandlerStateChange = useCallback((event: any) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      const { translationX, velocityX } = event.nativeEvent;
+      handleDrawerPanEnd(translationX, velocityX, onClose);
+    }
+  }, [handleDrawerPanEnd, onClose]);
+
+
+
   return {
     isCopied,
     handleCopyAddress,
@@ -486,5 +507,8 @@ export const useDrawerHandlers = (
     handleConfirmDelete,
     handleCloseDeleteModal,
     handleRetryDelete,
+    // Pan gesture handlers
+    onDrawerGestureEvent,
+    onDrawerHandlerStateChange,
   };
 }; 

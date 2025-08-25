@@ -5,6 +5,7 @@ import { TransactionService } from '@/modules/wallet-providers/services/transact
 import { swapDataCache } from '@/shared/services/swapDataCache';
 import { swapBalanceService } from '@/shared/services/swapBalanceService';
 import { useToast } from '@/shared/contexts/ToastContext';
+import { BirdeyePortfolioData } from '@/shared/state/portfolio/reducer';
 
 import {
   TokenInfo,
@@ -36,6 +37,7 @@ export function useSwapLogic(
   signTransaction: (transaction: Transaction | VersionedTransaction) => Promise<Transaction | VersionedTransaction>,
   navigation: any,
   analytics?: AnalyticsService,
+  portfolioData?: BirdeyePortfolioData, // Portfolio data from Redux store
   onSwapSuccess?: (signature: string, inputToken: TokenInfo, outputToken: TokenInfo, inputAmount: string, outputAmount: string) => void
 ) {
   const { showToast } = useToast();
@@ -217,9 +219,9 @@ export function useSwapLogic(
             } else {
               // No cached balance, fetch it and cache
               try {
-                const balance = await fetchTokenBalance(userPublicKey, initialInputToken);
+                const balance = await fetchBalance(initialInputToken, false); // Use our new function with portfolio lookup
                 if (isMounted.current && balance !== null) {
-                  setCurrentBalance(balance);
+                  // Don't need to set currentBalance here as fetchBalance already does it
                   swapDataCache.cacheUserBalance(userPublicKey.toString(), initialInputToken.address, balance);
                 }
               } catch (error) {
@@ -247,9 +249,55 @@ export function useSwapLogic(
       console.error('[SwapScreen] Error initializing tokens:', error);
       setPendingTokenOps({ input: false, output: false });
     }
-  }, [userPublicKey, routeParams, setPendingTokenOps, connected]);
+  }, [userPublicKey, routeParams, setPendingTokenOps, connected, fetchBalance]);
 
-  // ✅ OPTIMIZED: Fast balance fetching using cached portfolio data
+  // Helper function to get token balance from portfolio data
+  const getBalanceFromPortfolio = useCallback((token: TokenInfo): number | null => {
+    console.log(`[SwapScreen] 🔍 Looking for ${token.symbol} (${token.address}) in portfolio data...`);
+    
+    if (!portfolioData?.tokens || !Array.isArray(portfolioData.tokens)) {
+      console.log(`[SwapScreen] ❌ No portfolio data available:`, { 
+        hasPortfolioData: !!portfolioData, 
+        hasTokens: !!portfolioData?.tokens, 
+        isArray: Array.isArray(portfolioData?.tokens),
+        tokensLength: portfolioData?.tokens?.length 
+      });
+      return null;
+    }
+
+    console.log(`[SwapScreen] 📋 Portfolio has ${portfolioData.tokens.length} tokens:`, 
+      portfolioData.tokens.map((t: any) => `${t.symbol}(${t.address})`).slice(0, 5)
+    );
+
+    // Find the token in portfolio data by address
+    const portfolioToken = portfolioData.tokens.find((portfolioToken: any) => {
+      // Handle SOL address normalization
+      const tokenAddress = token.address === 'So11111111111111111111111111111111111111112' ||
+                           token.symbol === 'SOL' ? 'So11111111111111111111111111111111111111112' : token.address;
+      const portfolioAddress = portfolioToken.address === 'So11111111111111111111111111111111111111112' ||
+                               portfolioToken.symbol === 'SOL' ? 'So11111111111111111111111111111111111111112' : portfolioToken.address;
+      
+      const matches = portfolioAddress === tokenAddress || 
+                     (portfolioToken.symbol === token.symbol && portfolioToken.symbol === 'SOL');
+      
+      if (matches) {
+        console.log(`[SwapScreen] ✅ Match found: ${portfolioToken.symbol} (${portfolioToken.address}) = ${token.symbol} (${token.address})`);
+      }
+      
+      return matches;
+    });
+
+    if (portfolioToken) {
+      const balance = parseFloat(portfolioToken.balance || '0');
+      console.log(`[SwapScreen] 🎯 Found ${token.symbol} balance in portfolio: ${balance}`);
+      return balance;
+    }
+
+    console.log(`[SwapScreen] ❌ ${token.symbol} (${token.address}) not found in portfolio data`);
+    return null;
+  }, [portfolioData]);
+
+  // ✅ OPTIMIZED: Fast balance fetching using portfolio data first, then cached data, then API calls
   const fetchBalance = useCallback(async (tokenToUse?: TokenInfo | null, forceRefresh: boolean = false) => {
     if (!connected || !userPublicKey) {
       console.log("[SwapScreen] No wallet connected, cannot fetch balance");
@@ -264,13 +312,27 @@ export function useSwapLogic(
       return null;
     }
 
+    console.log(`[SwapScreen] 🔍 fetchBalance called for ${tokenForBalance.symbol} (forceRefresh: ${forceRefresh})`);
+
     try {
-      // ✅ FAST PATH: Use cached portfolio data (no API calls unless forceRefresh)
+      // ✅ PRIORITY 1: Use portfolio data from Redux (fastest, no API calls)
+      if (!forceRefresh) {
+        const portfolioBalance = getBalanceFromPortfolio(tokenForBalance);
+        if (portfolioBalance !== null) {
+          console.log(`[SwapScreen] ⚡ PORTFOLIO: Using portfolio balance for ${tokenForBalance.symbol}: ${portfolioBalance}`);
+          if (isMounted.current) {
+            setCurrentBalance(portfolioBalance);
+          }
+          return portfolioBalance;
+        }
+      }
+
+      // ✅ PRIORITY 2: Use cached balance service data (fast, no API calls)
       if (!forceRefresh) {
         const cachedBalance = swapBalanceService.getTokenBalance(tokenForBalance);
         
         if (cachedBalance !== null) {
-          console.log(`[SwapScreen] ⚡ FAST: Using cached balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
+          console.log(`[SwapScreen] ⚡ CACHE: Using cached balance for ${tokenForBalance.symbol}: ${cachedBalance}`);
           if (isMounted.current) {
             setCurrentBalance(cachedBalance);
           }
@@ -348,7 +410,7 @@ export function useSwapLogic(
       }
     }
     return 0; // Return 0 instead of null for failed fetches
-  }, [connected, userPublicKey, inputToken, currentBalance]);
+  }, [connected, userPublicKey, inputToken, getBalanceFromPortfolio]);
 
   // Fetch token price
   const getTokenPrice = useCallback(async (tokenToUse?: TokenInfo | null): Promise<number | null> => {
@@ -698,9 +760,9 @@ export function useSwapLogic(
         setTimeout(async () => {
           if (isMounted.current && userPublicKey) {
             try {
-              // ✅ Always fetch fresh balance when input token changes for accuracy
+              // ✅ Always fetch balance (portfolio first, then cache, then API) when input token changes
               if (userPublicKey && connected) {
-                const newBalance = await fetchBalance(completeToken, cachedBalance === null);
+                const newBalance = await fetchBalance(completeToken, false); // Always try portfolio first
                 if (!isMounted.current) return;
                 
                 if (newBalance !== null && newBalance >= 0) {
@@ -1531,10 +1593,8 @@ export function useSwapLogic(
 
     if (tempOutputToken && connected && userPublicKey) {
       try {
-        const balance = await fetchTokenBalance(userPublicKey, tempOutputToken);
-        if (isMounted.current && balance !== null) {
-          setCurrentBalance(balance);
-        }
+        const balance = await fetchBalance(tempOutputToken, false); // Use our new function with portfolio lookup
+        // Don't need to set currentBalance here as fetchBalance already does it
         const price = await fetchTokenPrice(tempOutputToken);
         if (isMounted.current && price !== null) {
           setCurrentTokenPrice(price);
@@ -1628,13 +1688,11 @@ export function useSwapLogic(
         if (!isMounted.current) return;
         
         try {
-          // 1. First fetch balance
-          const balance = await fetchTokenBalance(userPublicKey, inputToken);
+          // 1. First fetch balance using our new portfolio-aware function
+          const balance = await fetchBalance(inputToken, false); // Use portfolio lookup first
           if (!isMounted.current) return;
           
-          if (balance !== null) {
-            setCurrentBalance(balance);
-          }
+          // Don't need to set currentBalance here as fetchBalance already does it
           
           // 2. Next fetch input token price (with small delay)
           setTimeout(async () => {

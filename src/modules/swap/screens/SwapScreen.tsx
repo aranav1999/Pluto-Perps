@@ -170,7 +170,7 @@ export default function SwapScreen() {
     signTransaction,
     navigation,
     analytics,
-    // Add onSwapSuccess callback
+    portfolio, // Pass portfolio data for token balances
     useCallback(async (signature: string, inputToken: TokenInfo, outputToken: TokenInfo, inputAmount: string, outputAmount: string) => {
       console.log('[SwapScreen] Swap successful, triggering balance refresh', {
         signature,
@@ -219,6 +219,43 @@ export default function SwapScreen() {
     }, [refreshAllData])
   );
 
+  // Fallback tokens for automatic switching
+  const SOL_TOKEN = {
+    address: 'So11111111111111111111111111111111111111112',
+    symbol: 'SOL',
+    name: 'Solana',
+    logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+    decimals: 9,
+  };
+
+  const USDC_TOKEN = {
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    symbol: 'USDC',
+    name: 'USD Coin',
+    logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
+    decimals: 6,
+  };
+
+  // Function to get the best fallback token
+  const getFallbackToken = useCallback((selectedToken: any, currentInputToken: any, currentOutputToken: any) => {
+    // If the selected token is SOL, fallback to USDC
+    if (selectedToken.address === SOL_TOKEN.address) {
+      return USDC_TOKEN;
+    }
+    
+    // If the selected token is USDC, fallback to SOL
+    if (selectedToken.address === USDC_TOKEN.address) {
+      return SOL_TOKEN;
+    }
+    
+    // For any other token, prefer SOL first, then USDC
+    if (currentInputToken?.address !== SOL_TOKEN.address && currentOutputToken?.address !== SOL_TOKEN.address) {
+      return SOL_TOKEN;
+    }
+    
+    return USDC_TOKEN;
+  }, []);
+
   // Wrapper function to handle token selection from both modals
   const handleTokenSelectionWrapper = useCallback((token: any) => {
     // Close both modals
@@ -239,24 +276,41 @@ export default function SwapScreen() {
     });
 
     if (otherToken && token.address === otherToken.address) {
-      // Show error message for same token selection
-      const errorMessage = `Cannot select ${token.symbol} for both input and output tokens. Please select a different token.`;
-      console.log('[SwapScreen] Same token selection prevented:', errorMessage);
+      // Automatically switch the other token to a fallback instead of showing error
+      const fallbackToken = getFallbackToken(token, inputToken, outputToken);
+      
+      console.log('[SwapScreen] Same token detected, automatically switching other token to:', fallbackToken.symbol);
+      
+      // First, set the selected token
+      handleTokenSelected(token);
+      
+      // Then, switch the other token to fallback after a small delay to ensure state updates
+      setTimeout(() => {
+        // Switch to the opposite side and select the fallback token
+        const originalSide = selectingWhichSide;
+        const oppositeSide = isSelectingInput ? 'output' : 'input';
+        
+        // Temporarily switch to the opposite side
+        setSelectingWhichSide(oppositeSide);
+        
+        // Select the fallback token on the opposite side  
+        setTimeout(() => {
+          handleTokenSelected(fallbackToken);
+          
+          // Restore the original selecting side
+          setTimeout(() => {
+            setSelectingWhichSide(originalSide);
+          }, 50);
+        }, 50);
+      }, 100);
 
-      // Show error alert
-      Alert.alert(
-        'Invalid Token Selection',
-        errorMessage,
-        [{ text: 'OK', style: 'default' }]
-      );
-
-      return; // Don't proceed with token selection
+      return;
     }
 
     console.log('[SwapScreen] Token selection validated, proceeding with selection');
     // Call the original handler if validation passes
     handleTokenSelected(token);
-  }, [handleTokenSelected, setShowSelectTokenModal, selectingWhichSide, inputToken, outputToken]);
+  }, [handleTokenSelected, setShowSelectTokenModal, setSelectingWhichSide, selectingWhichSide, inputToken, outputToken, getFallbackToken]);
 
   // Reset slider when swap completes successfully
   useEffect(() => {
@@ -441,17 +495,14 @@ export default function SwapScreen() {
                           color={COLORS.greyMid}
                         />
                       </View>
-                      <AnimatedNumber
-                        value={
-                          currentBalance !== null && inputToken
-                            ? `${formatDisplayNumber(currentBalance)} ${inputToken.symbol}`
-                            : t('swap.loading')
-                        }
+                      <Text
                         style={styles.tokenBalance}
-                        animationDuration={500}
                         numberOfLines={1}
-                        ellipsizeMode="tail"
-                      />
+                        ellipsizeMode="tail">
+                        {currentBalance !== null && inputToken
+                          ? `${formatDisplayNumber(currentBalance)} ${inputToken.symbol}`
+                          : t('swap.loading')}
+                      </Text>
                     </View>
                   </TouchableOpacity>
 

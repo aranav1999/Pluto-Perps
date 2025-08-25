@@ -296,8 +296,24 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
     if (event.nativeEvent.oldState === State.ACTIVE) {
       const { translationX: tx } = event.nativeEvent;
 
-      // If swiped past threshold, navigate to swap screen
+      // If swiped past threshold, navigate to swap screen with SOL as output token
       if (tx <= SWIPE_THRESHOLD) {
+        // Determine output token: if input is SOL, use USDC; otherwise use SOL
+        const isSolToken = token.address === 'So11111111111111111111111111111111111111112' || 
+                          stableTokenData.symbol === 'SOL';
+        
+        const outputToken = isSolToken ? {
+          address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          symbol: 'USDC',
+          name: 'USD Coin',
+          logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
+        } : {
+          address: 'So11111111111111111111111111111111111111112',
+          symbol: 'SOL',
+          name: 'Solana',
+          logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+        };
+
         // Navigate to MainTabs → Swap to keep bottom navigation visible
         // @ts-ignore - navigate to nested tab
         navigation.navigate('MainTabs', {
@@ -309,6 +325,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
               name: stableTokenData.name || stableTokenData.symbol,
               logoURI: stableTokenData.logoURI,
             },
+            outputToken,
             shouldInitialize: true,
             showBackButton: false,
           },
