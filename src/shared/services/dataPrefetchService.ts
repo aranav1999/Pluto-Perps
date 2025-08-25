@@ -76,8 +76,9 @@ class DataPrefetchService {
     console.log('🚀 Starting data prefetch...');
 
     try {
-      // Add a small delay to prevent overwhelming the network immediately after login
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // ✅ OPTIMIZED: Reduce delay for faster Holdings section visibility
+      // Only add a minimal delay to prevent network congestion
+      await new Promise(resolve => setTimeout(resolve, 100));
 
       // Execute prefetch operations sequentially to avoid overwhelming the network
       const results = await Promise.allSettled([

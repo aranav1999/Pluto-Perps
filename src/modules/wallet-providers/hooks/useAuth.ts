@@ -74,22 +74,54 @@ export function useAuth() {
         }
 
         if ((navigation as any)?.isReady?.() !== false) {
-          // Use navigate first for smooth transition, then reset
-          navigation.navigate('LoginOptions');
-          // Small delay to allow the transition to start, then reset stack
-          setTimeout(() => {
-            try {
-              if ((navigation as any)?.isReady?.() !== false) {
+          try {
+            // ✅ SAFETY: Check if LoginOptions exists before navigating
+            const currentState = navigation.getState?.();
+            const hasLoginOptions = currentState?.routeNames?.includes('LoginOptions') || 
+                                  currentState?.routes?.some((route: any) => route.name === 'LoginOptions');
+            
+            if (hasLoginOptions) {
+              console.log('[useAuth] LoginOptions route available, navigating safely');
+              navigation.navigate('LoginOptions');
+              
+              // Small delay to allow the transition to start, then reset stack
+              setTimeout(() => {
+                try {
+                  if ((navigation as any)?.isReady?.() !== false) {
+                    navigation.reset({
+                      index: 0,
+                      routes: [{ name: 'LoginOptions' }],
+                    });
+                    console.log('[useAuth] Smooth navigation to LoginOptions completed');
+                  }
+                } catch (resetError) {
+                  console.warn('[useAuth] Navigation reset failed, but navigate already called:', resetError);
+                }
+              }, 200);
+            } else {
+              // LoginOptions not available, try IntroScreen as fallback
+              console.log('[useAuth] LoginOptions not available, using IntroScreen fallback');
+              try {
                 navigation.reset({
                   index: 0,
-                  routes: [{ name: 'LoginOptions' }],
+                  routes: [{ name: 'IntroScreen' }],
                 });
-                console.log('[useAuth] Smooth navigation to LoginOptions completed');
+                console.log('[useAuth] Fallback navigation to IntroScreen successful');
+              } catch (introError) {
+                console.warn('[useAuth] IntroScreen fallback failed, trying navigate only:', introError);
+                navigation.navigate('IntroScreen');
               }
-            } catch (resetError) {
-              console.warn('[useAuth] Navigation reset failed, but navigate already called:', resetError);
             }
-          }, 100);
+          } catch (navError) {
+            console.warn('[useAuth] Navigation error:', navError);
+            // Final fallback: try to navigate to any available screen
+            try {
+              navigation.navigate('IntroScreen');
+              console.log('[useAuth] Final fallback navigation to IntroScreen');
+            } catch (fallbackError) {
+              console.error('[useAuth] All navigation attempts failed:', fallbackError);
+            }
+          }
         } else {
           console.log('[useAuth] Navigation still not ready after waiting');
         }
@@ -199,6 +231,7 @@ export function useAuth() {
       monitorSolanaWallet,
       user,
       solanaWallet,
+      isReady,
     } = usePrivyWalletLogic();
     
     // Get the direct Privy OAuth login hook
@@ -439,8 +472,15 @@ export function useAuth() {
     const logout = useCallback(async () => {
       console.log('[useAuth] Attempting Privy logout...');
       
-      // ✅ DEBOUNCE: Prevent rapid logout/login cycles
+      // ✅ SAFETY: Prevent logout during active login process
+      const lastLoginTime = await AsyncStorage.getItem('lastLoginTime');
       const now = Date.now();
+      if (lastLoginTime && (now - parseInt(lastLoginTime)) < 5000) {
+        console.log('[useAuth] Logout prevented - login process active (last login:', parseInt(lastLoginTime), 'ms ago)');
+        return;
+      }
+      
+      // ✅ DEBOUNCE: Prevent rapid logout/login cycles
       const lastLogoutTime = await AsyncStorage.getItem('lastLogoutTime');
       if (lastLogoutTime && (now - parseInt(lastLogoutTime)) < 2000) {
         console.log('[useAuth] Logout debounced - too soon after previous logout');
@@ -499,6 +539,7 @@ export function useAuth() {
       user,
       solanaWallet, // Keep for backward compatibility
       wallet: standardWallet, // Add standardized wallet
+      isReady, // Add Privy ready state
     };
   }
 

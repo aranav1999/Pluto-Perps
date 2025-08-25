@@ -43,11 +43,12 @@ export function useWallet() {
     auth = useAuth();
   } catch (error) {
     console.warn('[useWallet] Error getting auth:', error);
-    auth = { wallet: null, solanaWallet: null };
+    auth = { wallet: null, solanaWallet: null, isReady: false };
   }
   
   const wallet = auth?.wallet || null;
   const solanaWallet = auth?.solanaWallet || null;
+  const isPrivyReady = auth?.isReady ?? false;
   
   // Get transaction service - must be called in all render paths
   const { 
@@ -338,5 +339,6 @@ export function useWallet() {
     signMessage,              // Sign arbitrary messages
     isPrivy,                  // Check if using Privy
     isMWA,                    // Check if using MWA
+    isPrivyReady,             // Check if Privy is ready
   };
 } 

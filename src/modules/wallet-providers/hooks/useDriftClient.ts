@@ -15,7 +15,7 @@ import { DriftService } from '@/shared/services/driftService';
 import { driftBackgroundInitializer } from '@/shared/services/driftBackgroundInitializer';
 
 export const useDrift = () => {
-  const { connected, wallet, signTransaction, signAllTransactions, signMessage, address } = useWallet();
+  const { connected, wallet, signTransaction, signAllTransactions, signMessage, address, isPrivyReady } = useWallet();
   const dispatch = useAppDispatch();
   
   // Get drift service state from Redux
@@ -38,9 +38,16 @@ export const useDrift = () => {
     }
   }, [driftServiceInfo.isReady]);
 
-  // Notify background initializer when wallet is ready
+  // Notify background initializer when wallet is ready AND Privy is ready
   useEffect(() => {
     if (!address || !connected || !wallet || !signTransaction) {
+      notifiedBackgroundInitRef.current = false;
+      return;
+    }
+
+    // ✅ NEW: Check if Privy is ready before proceeding with drift initialization
+    if (!isPrivyReady) {
+      console.log('📊 useDrift: Waiting for Privy to be ready before initializing drift...');
       notifiedBackgroundInitRef.current = false;
       return;
     }
@@ -52,7 +59,7 @@ export const useDrift = () => {
 
     // Check if wallet is a StandardWallet with publicKey
     if ('publicKey' in wallet && wallet.publicKey) {
-      console.log('📊 useDrift: Notifying background initializer of wallet readiness');
+      console.log('📊 useDrift: Privy ready, notifying background initializer of wallet readiness');
       notifiedBackgroundInitRef.current = true;
       
       // Notify background initializer
@@ -64,7 +71,7 @@ export const useDrift = () => {
         signMessage
       );
     }
-  }, [address, connected, wallet, signTransaction, signAllTransactions, signMessage]);
+  }, [address, connected, wallet, signTransaction, signAllTransactions, signMessage, isPrivyReady]);
 
   // Cleanup when wallet disconnects
   useEffect(() => {

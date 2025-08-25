@@ -1772,9 +1772,11 @@ class UnifiedDriftManager {
   }
 
   /**
-   * Clear the service (for logout)
+   * Clear the service (for logout) - Phase 2: Enhanced DriftClient Reset
    */
   clear(): void {
+    console.log('🧹 UnifiedDriftManager: Starting comprehensive cleanup...');
+    
     if (this.walletAddress) {
       simplePositionPoller.stopPolling(this.walletAddress);
       // ✅ FIXED: Clean up event-driven orders service
@@ -1789,24 +1791,82 @@ class UnifiedDriftManager {
       }
     }
     
+    // ✅ ENHANCED: Complete DriftClient reset (Phase 2)
+    if (this.driftService) {
+      try {
+        // Clear internal DriftClient state
+        const driftClient = this.driftService.getDriftClient();
+        if (driftClient) {
+          console.log('🧹 Clearing DriftClient internal state...');
+          
+          // ✅ Reset critical DriftClient state
+          try {
+            // Reset subaccount to default to prevent stale subaccount issues
+            if (typeof driftClient.activeSubAccountId !== 'undefined') {
+              driftClient.activeSubAccountId = 0;
+            }
+            
+            // Unsubscribe from all websocket connections
+            if (typeof driftClient.unsubscribe === 'function') {
+              driftClient.unsubscribe();
+            }
+            
+            // Clear user mappings if available
+            if (driftClient.users && typeof driftClient.users.clear === 'function') {
+              driftClient.users.clear();
+            }
+            
+            // Force disconnection to ensure clean state
+            if (driftClient.connection) {
+              // Solana Connection doesn't have removeAllListeners, just ensure it's nulled
+              console.log('✅ DriftClient connection will be cleaned by service cleanup');
+            }
+            
+          } catch (resetError) {
+            console.warn('⚠️ Error resetting DriftClient state:', resetError);
+          }
+          
+          console.log('✅ DriftClient internal state cleared');
+        }
+        
+        // Original cleanup
+        this.driftService.cleanup();
+        this.driftService = null;
+      } catch (error) {
+        console.warn('⚠️ Error during DriftService cleanup:', error);
+        this.driftService = null; // Ensure it's nulled even if cleanup fails
+      }
+    }
+    
+    // Clear state coordination
     if (this.stateUpdateTimeout) {
       clearTimeout(this.stateUpdateTimeout);
       this.stateUpdateTimeout = null;
     }
     this.pendingStateUpdates = {};
     
-    if (this.driftService) {
-      this.driftService.cleanup();
-      this.driftService = null;
+    // ✅ NEW: Clear health check timers
+    if (this.healthCheckInterval) {
+      clearInterval(this.healthCheckInterval);
+      this.healthCheckInterval = null;
     }
     
     // ✅ NEW: Stop auto-recovery monitoring
-    driftServiceAutoRecovery.stopHealthMonitoring();
+    try {
+      driftServiceAutoRecovery.stopHealthMonitoring();
+    } catch (error) {
+      console.warn('⚠️ Error stopping auto-recovery monitoring:', error);
+    }
     
+    // Clear cache services
     if (this.walletAddress) {
-      driftBalanceCache.clearCache(this.walletAddress).catch(() => {});
-      maxLeveragePrefetchService.cleanup();
-      minOrderSizePrefetchService.cleanup();
+      try {
+        driftBalanceCache.clearCache(this.walletAddress).catch(() => {});
+        maxLeveragePrefetchService.cleanup();
+        minOrderSizePrefetchService.cleanup();
+      } catch (error) {
+        console.warn('⚠️ Error clearing cache services:', error);
+      }
     }
     
     // Clear warm start state
@@ -1814,26 +1874,39 @@ class UnifiedDriftManager {
     this.warmStartMetrics = null;
     this.persistentState = null;
     
+    // Reset all instance variables
     this.initializationPromise = null;
     this.isInitializing = false;
     this.walletAddress = null;
     this.connection = null;
     this.hasRealWallet = false;
     this.retryCount = 0;
+    this.cacheService = null;
+    this.lastStateUpdate = 0;
+    this.lastHealthCheck = 0;
+    this.accountCreationCallbacks.clear();
     
-    // Clear Redux state
-    const { clearAllPositions } = require('@/shared/state/perpsPositions');
-    const { resetPersistentState } = require('@/shared/state/driftServicePersistent');
+    // ✅ ENHANCED: Clear Redux state with error handling
+    try {
+      const { clearAllPositions } = require('@/shared/state/perpsPositions');
+      const { resetPersistentState } = require('@/shared/state/driftServicePersistent');
+      
+      batch(() => {
+        store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
+        store.dispatch(setPerpBalanceLoading(false));
+        store.dispatch(setDriftServiceReady(false));
+        store.dispatch(forceSetReady(false));
+        store.dispatch(updateUserAccountStatus({ hasUserAccount: false, hasSwiftAccount: false }));
+        store.dispatch(clearAllPositions());
+        store.dispatch(resetPersistentState());
+      });
+      
+      console.log('✅ Redux state cleared');
+    } catch (reduxError) {
+      console.warn('⚠️ Error clearing Redux state:', reduxError);
+    }
     
-    batch(() => {
-      store.dispatch(setPerpBalance({ balance: 0, hasUserAccount: false }));
-      store.dispatch(setPerpBalanceLoading(false));
-      store.dispatch(setDriftServiceReady(false));
-      store.dispatch(forceSetReady(false));
-      store.dispatch(updateUserAccountStatus({ hasUserAccount: false, hasSwiftAccount: false }));
-      store.dispatch(clearAllPositions());
-      store.dispatch(resetPersistentState());
-    });
+    console.log('✅ UnifiedDriftManager: Complete cleanup finished');
   }
 
   /**

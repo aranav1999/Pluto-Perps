@@ -228,16 +228,16 @@ class NavigationStateManager {
     }
 
     // Then navigate to the specific tab
-    navigationRef.navigate('MainTabs' as never, {
+    navigationRef.navigate('MainTabs' as any, {
       screen: tabState.currentTab,
       params: tabState.tabParams,
-    } as never);
+    } as any);
 
     // If the current route is not a tab screen, navigate to it
     if (currentRoute.name !== tabState.currentTab) {
       // Wait a bit for tab navigation to complete
       await new Promise(resolve => setTimeout(resolve, 200));
-      navigationRef.navigate(currentRoute.name as never, currentRoute.params as never);
+      navigationRef.navigate(currentRoute.name as any, currentRoute.params as any);
     }
   }
 
@@ -245,7 +245,7 @@ class NavigationStateManager {
     const { currentRoute } = stateToRestore;
     
     // Navigate directly to the saved route
-    navigationRef.navigate(currentRoute.name as never, currentRoute.params as never);
+    navigationRef.navigate(currentRoute.name as any, currentRoute.params as any);
   }
 
   /**

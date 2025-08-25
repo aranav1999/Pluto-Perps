@@ -1031,6 +1031,8 @@ const portfolioSlice = createSlice({
         state.heliusLoading = false;
         state.heliusData = action.payload;
         state.lastUpdated = Date.now();
+        // ✅ CRITICAL FIX: Set isInitialized on ANY successful portfolio data load
+        state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
       })
       .addCase(fetchHeliusPortfolio.rejected, (state, action) => {
@@ -1048,6 +1050,8 @@ const portfolioSlice = createSlice({
         state.birdeyeLoading = false;
         state.birdeyeData = action.payload;
         state.lastUpdated = Date.now();
+        // ✅ CRITICAL FIX: Set isInitialized on ANY successful portfolio data load
+        state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
       })
       .addCase(fetchBirdeyePortfolio.rejected, (state, action) => {

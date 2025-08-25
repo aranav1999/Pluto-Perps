@@ -98,6 +98,7 @@ export default function HomeScreen() {
   const navigation = useNavigation<HomeScreenNavigationProp>();
   const route = useRoute<HomeScreenRouteProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const isLoggedIn = useAppSelector((state) => state.auth.isLoggedIn);
   const { refreshAllData } = useBalanceRefresh(); // Add comprehensive refresh hook
 
   // State for manage tokens drawer
@@ -327,6 +328,28 @@ export default function HomeScreen() {
     }
   }, [portfolioState.isInitialized, portfolioState.lastUpdated, walletAddress, loading, dispatch]);
 
+  // ✅ SAFETY CHECK: Ensure portfolio data gets loaded even if auth reducer failed
+  useEffect(() => {
+    // Wait a bit after wallet address is available, then check if we need to force refresh
+    if (walletAddress && isLoggedIn) {
+      const timeoutId = setTimeout(() => {
+        const state = store.getState();
+        const portfolioState = state.portfolio;
+        
+        // If we've been logged in for 2 seconds but still have no portfolio data, force refresh
+        if (!portfolioState.isInitialized && 
+            !portfolioState.heliusLoading && 
+            !portfolioState.birdeyeLoading &&
+            portfolioState.lastUpdated === null) {
+          console.log('🚨 HomeScreen: SAFETY CHECK - Force refreshing portfolio data after 2s delay');
+          dispatch(fetchAllPortfolioData(walletAddress));
+        }
+      }, 2000);
+      
+      return () => clearTimeout(timeoutId);
+    }
+  }, [walletAddress, isLoggedIn, dispatch]);
+
   // Note: Removed cached balance clearing effect - using Redux state directly
 
 
@@ -535,10 +558,38 @@ export default function HomeScreen() {
     }
   }, [loading, isInitialized, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
 
-  // Smooth entrance animation for holdings section - always show for both empty and populated wallets
+  // ✅ DEFENSIVE HOLDINGS RENDERING: Phase 4 - Enhanced animation trigger with fallbacks
+  const componentMountTime = useRef(Date.now());
+  
   useEffect(() => {
-    // Show holdings section when not loading and we have initialized data
-    if (!loading && isInitialized && portfolioTokensCount >= 0) {
+    // ✅ PRIMARY CONDITION: Standard initialization check
+    const standardCondition = !loading && isInitialized && portfolioTokensCount >= 0;
+    
+    // ✅ FALLBACK CONDITION: Show Holdings after reasonable delay even if initialization seems stuck
+    const fallbackCondition = !loading && walletAddress && !isInitialized;
+    const timeSinceMount = Date.now() - componentMountTime.current;
+    const shouldUseFallback = fallbackCondition && timeSinceMount > 3000; // 3 second fallback
+    
+    // ✅ EMERGENCY CONDITION: Always show Holdings after 10 seconds if user is logged in
+    const emergencyCondition = walletAddress && timeSinceMount > 10000; // 10 second emergency fallback
+    
+    // ✅ IMMEDIATE CONDITION: If we have wallet address and no obvious loading, show immediately
+    const immediateCondition = walletAddress && !loading && portfolioTokensCount === undefined;
+    
+    if (standardCondition || shouldUseFallback || emergencyCondition || immediateCondition) {
+      const reason = immediateCondition ? 'immediate' : 
+                     emergencyCondition ? 'emergency' : 
+                     (shouldUseFallback ? 'fallback' : 'standard');
+      console.log(`✅ HomeScreen: Showing Holdings section (${reason} condition)`, {
+        loading,
+        isInitialized,
+        portfolioTokensCount,
+        timeSinceMount: Math.round(timeSinceMount / 1000) + 's'
+      });
+      
+      // ✅ CRITICAL FIX: Show immediately when standard condition is met (data is ready)
+      const shouldShowImmediately = standardCondition || emergencyCondition || immediateCondition;
+      
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -553,11 +604,18 @@ export default function HomeScreen() {
             useNativeDriver: true,
           }),
         ]).start();
-      }, 300); // Delay after net worth appears
+      }, shouldShowImmediately ? 0 : 300); // No delay when data is ready
 
       return () => clearTimeout(timer);
     }
-  }, [portfolioTokensCount, loading, isInitialized, holdingsSectionOpacity, holdingsSectionTranslateY]);
+  }, [
+    portfolioTokensCount, 
+    loading, 
+    isInitialized, 
+    walletAddress,
+    holdingsSectionOpacity, 
+    holdingsSectionTranslateY
+  ]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {

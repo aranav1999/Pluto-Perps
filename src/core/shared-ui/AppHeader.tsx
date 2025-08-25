@@ -332,7 +332,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <>
-      <View style={[styles.container, { top: insets.top + 12 }, style]}>
+      <View style={[styles.container, { top: insets.top - 10 }, style]}>
         {/* Left: Back button, wallet circle, or custom component */}
         <View style={[
           hasCustomLeftComponent ? styles.leftContainerFlexible : styles.leftContainer

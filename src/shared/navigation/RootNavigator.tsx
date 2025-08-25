@@ -328,11 +328,6 @@ export default function RootNavigator() {
           overflow: isDrawerVisible ? 'hidden' : 'visible',
           borderRadius: isDrawerVisible ? 18 : 0,
         },
-        // Some RN versions require sceneContainerStyle for clipping
-        // This helps ensure the card's content is clipped to the rounded card
-        sceneContainerStyle: {
-          overflow: isDrawerVisible ? 'hidden' : 'visible',
-        },
       }}
     >
       {PrivateStack()}

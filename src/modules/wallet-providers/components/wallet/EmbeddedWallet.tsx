@@ -283,7 +283,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'MWA not supported on this platform',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -297,7 +296,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'MWA modules not available in this environment',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -370,7 +368,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'No accounts found in MWA authorization result',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
       }
     } catch (error) {
@@ -395,7 +392,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       }
       
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
@@ -460,7 +456,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     } catch (error) {
       console.log('Google login cancelled or failed:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
@@ -486,7 +481,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
             error_message: 'Apple login not available on this platform',
           });
           setConnectingButton(null);
-          setAuthStarted(false);
           onAuthError?.();
           return;
         }
@@ -501,7 +495,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       if (error instanceof Error && (error.message.includes('cancelled') || error.message.includes('cancel'))) {
         console.log('User cancelled Apple login');
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -509,7 +502,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       // For non-cancellation errors, just log and reset silently
       console.log('Apple login error:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
@@ -532,7 +524,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     } catch (error) {
       console.log('Email login cancelled or failed:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
