@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Dimensions,
+  Animated,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import COLORS from '@/assets/colors';
@@ -31,25 +32,136 @@ interface ProgressStepProps {
 }
 
 const ProgressStep: React.FC<ProgressStepProps> = ({ step, isActive, isCompleted }) => {
+  const scaleAnim = useRef(new Animated.Value(isCompleted ? 1 : 0.8)).current;
+  const opacityAnim = useRef(new Animated.Value(isCompleted ? 1 : isActive ? 0.9 : 0.4)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  
+  useEffect(() => {
+    if (isActive && !isCompleted) {
+      // Subtle pulse animation for active step
+      const pulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, {
+            toValue: 1.05,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnim, {
+            toValue: 1,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      pulse.start();
+      return () => pulse.stop();
+    }
+  }, [isActive, isCompleted, pulseAnim]);
+  
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: isCompleted ? 1 : isActive ? 0.95 : 0.8,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: isCompleted ? 1 : isActive ? 0.9 : 0.4,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [isActive, isCompleted, scaleAnim, opacityAnim]);
+  
   return (
-    <View style={styles.progressStepContainer}>
-      <View style={styles.progressStepIndicator}>
+    <Animated.View 
+      style={[
+        styles.progressStepContainer,
+        {
+          transform: [{ scale: scaleAnim }, { scale: isActive ? pulseAnim : 1 }],
+          opacity: opacityAnim,
+        }
+      ]}
+    >
+      <View style={[
+        styles.progressStepIndicator,
+        isCompleted && { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
+        isActive && !isCompleted && { 
+          borderColor: COLORS.brandPrimary, 
+          borderWidth: 2,
+          backgroundColor: 'rgba(58, 193, 225, 0.1)' 
+        },
+      ]}>
         {isCompleted ? (
-          <Icons.CheckIcon width={16} height={16} color={COLORS.brandPrimary} />
+          <Icons.CheckIcon width={16} height={16} color={COLORS.white} />
         ) : isActive ? (
-          <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+          <View style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: COLORS.brandPrimary,
+          }} />
         ) : (
-          <View style={styles.progressStepDot} />
+          <View style={{
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: COLORS.greyMid,
+          }} />
         )}
       </View>
-      <Text style={[
-        styles.progressStepText,
-        isActive && styles.progressStepTextActive,
-        isCompleted && styles.progressStepTextCompleted
-      ]}>
-        {step}
-      </Text>
-    </View>
+      
+      <View style={{ flex: 1, marginLeft: 16 }}>
+        <Text style={[
+          styles.progressStepText,
+          isActive && styles.progressStepTextActive,
+          isCompleted && styles.progressStepTextCompleted
+        ]}>
+          {step}
+        </Text>
+        
+        {/* Progress bar for active step */}
+        {isActive && !isCompleted && (
+          <View style={{
+            height: 2,
+            backgroundColor: 'rgba(255, 255, 255, 0.1)',
+            borderRadius: 1,
+            marginTop: 8,
+            overflow: 'hidden',
+          }}>
+            <Animated.View
+              style={[
+                {
+                  height: '100%',
+                  backgroundColor: COLORS.brandPrimary,
+                  borderRadius: 1,
+                },
+                {
+                  transform: [{
+                    translateX: pulseAnim.interpolate({
+                      inputRange: [1, 1.05],
+                      outputRange: [-50, 0],
+                    })
+                  }]
+                }
+              ]}
+            />
+          </View>
+        )}
+        
+        {/* Success indicator for completed step */}
+        {isCompleted && (
+          <Text style={{
+            fontSize: 12,
+            color: COLORS.brandPrimary,
+            marginTop: 4,
+            fontWeight: '500',
+          }}>
+            ✓ Complete
+          </Text>
+        )}
+      </View>
+      
+    </Animated.View>
   );
 };
 
@@ -103,7 +215,11 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
   const renderConfirmationContent = () => (
     <View style={styles.deleteModalContent}>
       <View style={styles.deleteModalWarningContainer}>
-        <View style={styles.deleteModalWarningIcon}>
+        <View style={[styles.deleteModalWarningIcon, { 
+          backgroundColor: 'rgba(251, 146, 60, 0.15)',
+          borderRadius: 8,
+          padding: 8,
+        }]}>
           <Icons.TrashIcon width={24} height={24} color="#FB923C" />
         </View>
         <Text style={styles.deleteModalWarningText}>
@@ -141,34 +257,73 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
     </View>
   );
 
-  const renderProgressContent = () => (
-    <View style={styles.deleteModalContent}>
-      <Text style={styles.deleteModalProgressSubtext}>
-        {t('sideDrawer.deletePerpsModal.progressSubtext', 'Please wait while we safely delete your account...')}
-      </Text>
-
-      <View style={styles.progressStepsContainer}>
-        {progressSteps.map((step, index) => {
-          const isActive = step === progressStep;
-          const currentStepIndex = progressSteps.indexOf(progressStep);
-          const isCompleted = index < currentStepIndex;
+  const renderProgressContent = () => {
+    const currentStepIndex = progressSteps.indexOf(progressStep);
+    const completedSteps = currentStepIndex;
+    const totalSteps = progressSteps.length;
+    const progressPercentage = (completedSteps / totalSteps) * 100;
+    
+    return (
+      <View style={styles.deleteModalContent}>
+        {/* Overall progress indicator */}
+        <View style={{ marginBottom: 24, alignItems: 'center' }}>
+          <Text style={{
+            fontSize: 14,
+            color: COLORS.greyMid,
+            marginBottom: 16,
+            textAlign: 'center',
+            lineHeight: 20,
+          }}>
+            {t('sideDrawer.deletePerpsModal.progressSubtext', 'Please wait while we safely delete your account...')}
+          </Text>
           
-          return (
-            <ProgressStep
-              key={index}
-              step={step}
-              isActive={isActive}
-              isCompleted={isCompleted}
+          {/* Progress ring or bar */}
+          <View style={{
+            width: '100%',
+            height: 4,
+            backgroundColor: 'rgba(255, 255, 255, 0.1)',
+            borderRadius: 2,
+            overflow: 'hidden',
+          }}>
+            <Animated.View
+              style={{
+                width: `${progressPercentage}%`,
+                height: '100%',
+                backgroundColor: COLORS.brandPrimary,
+                borderRadius: 2,
+              }}
             />
-          );
-        })}
-      </View>
+          </View>
+          
+          <Text style={{
+            fontSize: 12,
+            color: COLORS.brandPrimary,
+            marginTop: 8,
+            fontWeight: '600',
+          }}>
+            {Math.round(progressPercentage)}% Complete
+          </Text>
+        </View>
 
-      <View style={styles.deleteModalProgressIndicator}>
-        <ActivityIndicator size="large" color={COLORS.brandPrimary} />
+        {/* Step list */}
+        <View style={[styles.progressStepsContainer, { paddingVertical: 8 }]}>
+          {progressSteps.map((step, index) => {
+            const isActive = step === progressStep;
+            const isCompleted = index < currentStepIndex;
+            
+            return (
+              <ProgressStep
+                key={index}
+                step={step}
+                isActive={isActive}
+                isCompleted={isCompleted}
+              />
+            );
+          })}
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderSuccessContent = () => (
     <View style={styles.deleteModalContent}>
@@ -242,7 +397,7 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
       visible={isVisible}
       onClose={onClose}
       title={getTitle()}
-      height={SCREEN_HEIGHT * 0.5}
+      height={SCREEN_HEIGHT * 0.8}
       allowDragToClose={allowDragToClose}
       allowBackdropClose={allowBackdropClose}
       showHandle={allowDragToClose}
