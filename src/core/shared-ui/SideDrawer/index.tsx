@@ -248,14 +248,23 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
   // Launch Token: navigate conditionally based on launched tokens
   const handleOpenTokenOptionsDrawer = async () => {
     try {
-      // First, try to fetch the latest tokens to get fresh data
-      const result = await fetchUserTokens();
+      // Check Sendshot API for user's tokens
+      const sendshotResponse = await fetch('https://api.sendshot.ag/tokens');
+      let hasTokens = false;
       
-      // The result contains the tokens array from the API
-      const fetchedTokens = result || [];
+      if (sendshotResponse.ok) {
+        const allSendshotTokens = await sendshotResponse.json();
+        if (Array.isArray(allSendshotTokens) && walletAddress) {
+          // Filter tokens created by the current user
+          const userTokens = allSendshotTokens.filter(token => 
+            token.creatorWalletAddress && 
+            token.creatorWalletAddress.toLowerCase() === walletAddress.toLowerCase()
+          );
+          hasTokens = userTokens.length > 0;
+        }
+      }
       
-      // Check if user has launched tokens based on fresh data
-      if (fetchedTokens.length > 0) {
+      if (hasTokens) {
         // Navigate to LaunchedTokensScreen if they have tokens
         // Close the side drawer first for smooth UX
         animateDrawerClose(() => onClose());
@@ -267,15 +276,9 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
         setShowSendshotLaunchDrawer(true);
       }
     } catch (error) {
-      // If fetch fails, fall back to current tokens state
-      console.warn('Failed to fetch tokens, using cached state:', error);
-      if (tokens.length > 0) {
-        animateDrawerClose(() => onClose());
-        // @ts-ignore - generic navigation
-        navigation.navigate('LaunchedTokens');
-      } else {
-        setShowSendshotLaunchDrawer(true);
-      }
+      // If fetch fails, show launch drawer
+      console.warn('Failed to fetch Sendshot tokens:', error);
+      setShowSendshotLaunchDrawer(true);
     }
   };
 
