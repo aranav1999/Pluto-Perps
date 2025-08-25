@@ -1,18 +1,18 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
-  TouchableWithoutFeedback,
-  Animated,
   ActivityIndicator,
+  Dimensions,
 } from 'react-native';
-import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { styles } from '../SideDrawer.styles';
+import { BaseDrawer } from '@/shared/components/drawers/BaseDrawer';
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export interface DeletePerpsAccountModalProps {
   isVisible: boolean;
@@ -63,9 +63,6 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
   onRetry,
 }) => {
   const { t } = useTranslation();
-  const translateY = useRef(new Animated.Value(400)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
 
   // Progress steps definition
   const progressSteps = [
@@ -75,73 +72,6 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
     'Cleaning up account data...'
   ];
 
-  // Animation effects
-  useEffect(() => {
-    if (isVisible) {
-      // Show modal
-      Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-        Animated.spring(translateY, {
-          toValue: 0,
-          tension: 65,
-          friction: 11,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      // Hide modal
-      Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateY, {
-          toValue: 400,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [isVisible]);
-
-  // Reset drag position when modal state changes
-  useEffect(() => {
-    dragY.setValue(0);
-  }, [modalState]);
-
-  // Pan gesture handler
-  const onGestureEvent = Animated.event(
-    [{ nativeEvent: { translationY: dragY } }],
-    { useNativeDriver: true }
-  );
-
-  const onHandlerStateChange = (event: any) => {
-    if (event.nativeEvent.state === State.END) {
-      const { translationY, velocityY } = event.nativeEvent;
-      
-      // Only allow dismiss on confirmation and error states
-      if (modalState === 'confirmation' || modalState === 'error') {
-        if (translationY > 100 || velocityY > 500) {
-          onClose();
-          return;
-        }
-      }
-      
-      // Snap back to original position
-      Animated.spring(dragY, {
-        toValue: 0,
-        tension: 65,
-        friction: 11,
-        useNativeDriver: true,
-      }).start();
-    }
-  };
-
   const handleConfirmDelete = async () => {
     try {
       await onConfirmDelete();
@@ -150,27 +80,28 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
     }
   };
 
-  const getModalHeight = () => {
+  // Calculate if drag to close is allowed based on modal state
+  const allowDragToClose = modalState === 'confirmation' || modalState === 'error';
+  const allowBackdropClose = modalState === 'confirmation' || modalState === 'error';
+
+  // Get title based on modal state
+  const getTitle = () => {
     switch (modalState) {
       case 'confirmation':
-        return 480;
+        return t('sideDrawer.deletePerpsModal.title', 'Delete Perps Account');
       case 'progress':
-        return 520;
+        return t('sideDrawer.deletePerpsModal.progressTitle', 'Deleting Account');
       case 'success':
-        return 380;
+        return t('sideDrawer.deletePerpsModal.successTitle', 'Account Deleted');
       case 'error':
-        return 450;
+        return t('sideDrawer.deletePerpsModal.errorTitle', 'Deletion Failed');
       default:
-        return 480;
+        return t('sideDrawer.deletePerpsModal.title', 'Delete Perps Account');
     }
   };
 
   const renderConfirmationContent = () => (
     <View style={styles.deleteModalContent}>
-      <Text style={styles.deleteModalTitle}>
-        {t('sideDrawer.deletePerpsModal.title', 'Delete Perps Account')}
-      </Text>
-      
       <View style={styles.deleteModalWarningContainer}>
         <View style={styles.deleteModalWarningIcon}>
           <Icons.TrashIcon width={24} height={24} color="#FB923C" />
@@ -212,10 +143,6 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
 
   const renderProgressContent = () => (
     <View style={styles.deleteModalContent}>
-      <Text style={styles.deleteModalTitle}>
-        {t('sideDrawer.deletePerpsModal.progressTitle', 'Deleting Account')}
-      </Text>
-      
       <Text style={styles.deleteModalProgressSubtext}>
         {t('sideDrawer.deletePerpsModal.progressSubtext', 'Please wait while we safely delete your account...')}
       </Text>
@@ -249,10 +176,6 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
         <Icons.CheckCircle width={48} height={48} color={COLORS.brandPrimary} />
       </View>
       
-      <Text style={styles.deleteModalTitle}>
-        {t('sideDrawer.deletePerpsModal.successTitle', 'Account Deleted')}
-      </Text>
-      
       <Text style={styles.deleteModalSuccessText}>
         {t('sideDrawer.deletePerpsModal.successMessage', 
           'Your perps account has been successfully deleted. All funds have been withdrawn to your wallet.'
@@ -266,10 +189,6 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
       <View style={styles.deleteModalErrorIcon}>
         <Icons.CloseIcon size={48} color="#EF4444" />
       </View>
-      
-      <Text style={styles.deleteModalTitle}>
-        {t('sideDrawer.deletePerpsModal.errorTitle', 'Deletion Failed')}
-      </Text>
       
       <Text style={styles.deleteModalErrorText}>
         {errorMessage || t('sideDrawer.deletePerpsModal.defaultErrorMessage', 
@@ -319,52 +238,22 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
   };
 
   return (
-    <Modal
-      transparent
+    <BaseDrawer
       visible={isVisible}
-      onRequestClose={modalState === 'confirmation' || modalState === 'error' ? onClose : undefined}
-      animationType="none"
+      onClose={onClose}
+      title={getTitle()}
+      height={SCREEN_HEIGHT * 0.5}
+      allowDragToClose={allowDragToClose}
+      allowBackdropClose={allowBackdropClose}
+      showHandle={allowDragToClose}
+      springConfig={{
+        tension: 65,
+        friction: 11,
+        useNativeDriver: true,
+      }}
     >
-      {/* Backdrop */}
-      <TouchableWithoutFeedback 
-        onPress={modalState === 'confirmation' || modalState === 'error' ? onClose : undefined}
-      >
-        <Animated.View
-          style={[
-            styles.deleteModalBackdrop,
-            {
-              opacity: backdropOpacity,
-            },
-          ]}
-        />
-      </TouchableWithoutFeedback>
-
-      {/* Modal Container */}
-      <PanGestureHandler
-        onGestureEvent={onGestureEvent}
-        onHandlerStateChange={onHandlerStateChange}
-      >
-        <Animated.View
-          style={[
-            styles.deleteModalContainer,
-            {
-              height: getModalHeight(),
-              transform: [
-                { translateY: translateY },
-                { translateY: dragY },
-              ],
-            },
-          ]}
-        >
-          {/* Drag Handle - only show on dismissible states */}
-          {(modalState === 'confirmation' || modalState === 'error') && (
-            <View style={styles.deleteModalDragHandle} />
-          )}
-
-          {renderContent()}
-        </Animated.View>
-      </PanGestureHandler>
-    </Modal>
+      {renderContent()}
+    </BaseDrawer>
   );
 };
 

@@ -358,8 +358,8 @@ export const styles = StyleSheet.create({
         bottom: 0,
         left: 0,
         right: 0,
-        height: '90%',
-        backgroundColor: COLORS.background,
+        height: '80%',
+        backgroundColor: COLORS.drawerBg,
         borderTopLeftRadius: 24,
         borderTopRightRadius: 24,
         elevation: 20,
@@ -386,7 +386,7 @@ export const styles = StyleSheet.create({
         paddingBottom: 20,
         borderBottomWidth: 1,
         borderBottomColor: COLORS.borderDarkColor,
-        backgroundColor: COLORS.background,
+        backgroundColor: COLORS.drawerBg,
     },
     closeButton: {
         padding: 12,
@@ -404,12 +404,12 @@ export const styles = StyleSheet.create({
     },
     webViewContainer: {
         flex: 1,
-        backgroundColor: COLORS.background,
+        backgroundColor: COLORS.drawerBg,
         position: 'relative',
     },
     webView: {
         flex: 1,
-        backgroundColor: COLORS.background,
+        backgroundColor: COLORS.drawerBg,
     },
     loadingContainer: {
         position: 'absolute',
@@ -419,7 +419,7 @@ export const styles = StyleSheet.create({
         bottom: 0,
         justifyContent: 'center',
         alignItems: 'center',
-        backgroundColor: COLORS.background,
+        backgroundColor: COLORS.drawerBg,
         zIndex: 1,
     },
     loadingText: {
@@ -610,7 +610,7 @@ export const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.drawerBg,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     shadowColor: '#000',
