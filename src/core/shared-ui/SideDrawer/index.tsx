@@ -8,6 +8,7 @@ import {
   TouchableWithoutFeedback,
   Dimensions,
 } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
@@ -124,6 +125,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     slideAnim,
     backdropAnim,
     scaleAnim,
+    parallaxAnim,
+    drawerPanX,
     copyIconOpacity,
     checkIconOpacity,
     checkIconScale,
@@ -154,6 +157,8 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     animateDeleteWarningDrawerOpen,
     animateDeleteWarningDrawerClose,
     animateCopyButton,
+    handleDrawerPanGesture,
+    handleDrawerPanEnd,
   } = useDrawerAnimations();
 
   const {
@@ -188,6 +193,9 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     handleConfirmDelete,
     handleCloseDeleteModal,
     handleRetryDelete,
+    // Pan gesture handlers
+    onDrawerGestureEvent,
+    onDrawerHandlerStateChange,
   } = useDrawerHandlers(
     walletAddress,
     animateCopyButton,
@@ -202,7 +210,9 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     manageWalletDragY,
     deleteWarningDragY,
     showToast,
-    hideToast
+    hideToast,
+    handleDrawerPanGesture,
+    handleDrawerPanEnd
   );
 
   // Handle drawer visibility with stable reference
@@ -379,33 +389,57 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
           visible={isVisible}
           onRequestClose={handleSmoothClose}
           animationType="none">
-          <TouchableWithoutFeedback onPress={handleSmoothClose}>
-            <Animated.View
-              style={[
-                styles.backdrop,
-                {
-                  opacity: backdropAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, 1],
-                  }),
-                },
-              ]}
-            />
-          </TouchableWithoutFeedback>
-
+          {/* Background content with parallax effect */}
           <Animated.View
             style={[
-              styles.drawerContainer,
+              { flex: 1 },
               {
                 transform: [
-                  { translateX: slideAnim },
-                  { scale: scaleAnim }, // Remove mainContentScale to prevent interference
+                  {
+                    translateX: parallaxAnim.interpolate({
+                      inputRange: [0, 42], // DRAWER_WIDTH * PARALLAX_FACTOR
+                      outputRange: [0, 42],
+                      extrapolate: 'clamp',
+                    }),
+                  },
                 ],
               },
             ]}>
+            <TouchableWithoutFeedback onPress={handleSmoothClose}>
+              <Animated.View
+                style={[
+                  styles.backdrop,
+                  {
+                    opacity: backdropAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, 1],
+                    }),
+                  },
+                ]}
+              />
+            </TouchableWithoutFeedback>
+          </Animated.View>
 
-            {/* Header Section */}
-            <WalletHeader
+          {/* Main Drawer with Pan Gesture */}
+          <PanGestureHandler
+            onGestureEvent={onDrawerGestureEvent}
+            onHandlerStateChange={onDrawerHandlerStateChange}
+            activeOffsetX={[-10, 10]} // Allow slight horizontal movement before activating
+            failOffsetY={[-20, 20]} // Don't interfere with vertical scrolling
+          >
+            <Animated.View
+              style={[
+                styles.drawerContainer,
+                {
+                  transform: [
+                    { translateX: slideAnim },
+                    { scale: scaleAnim },
+                  ],
+                },
+              ]}>
+
+              {/* Header Section */}
+              <WalletHeader
               walletAddress={walletAddress}
               displayTotalValue={displayTotalValue}
               onCopyAddress={handleCopyAddress}
@@ -447,7 +481,10 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               onSocialLink={handleSocialLink}
               onOpenTwitter={handleOpenTwitterApp}
             />
-          </Animated.View>
+            </Animated.View>
+          </PanGestureHandler>
+
+
         </Modal>
       )}
 
