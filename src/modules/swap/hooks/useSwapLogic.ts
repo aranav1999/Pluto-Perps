@@ -891,7 +891,7 @@ export function useSwapLogic(
     // Validate wallet connection
     if (!connected || !userPublicKey || !inputToken) {
       if (isMounted.current) {
-        TransactionService.showError("Wallet not connected. Please connect your wallet to view your balance.");
+        showToast("Wallet not connected. Please connect your wallet to view your balance.", true);
       }
       return;
     }
@@ -910,7 +910,7 @@ export function useSwapLogic(
         if (freshBalance === 0) {
           // User has no balance for this token
           if (isMounted.current) {
-            TransactionService.showError(`You don't have any ${inputToken.symbol} in your wallet.`);
+            showToast(`You don't have any ${inputToken.symbol} in your wallet.`, true);
           }
           return;
         }
@@ -932,7 +932,7 @@ export function useSwapLogic(
         
         if (maxAmount <= 0) {
           if (isMounted.current) {
-            TransactionService.showError(`Insufficient ${inputToken.symbol} balance after accounting for transaction fees.`);
+            showToast(`Insufficient ${inputToken.symbol} balance after accounting for transaction fees.`, true);
           }
           return;
         }
@@ -952,14 +952,14 @@ export function useSwapLogic(
       } else {
         // Balance fetch failed or returned null
         if (isMounted.current) {
-          TransactionService.showError(`Unable to fetch your ${inputToken.symbol} balance. Please check your connection and try again.`);
+          showToast(`Unable to fetch your ${inputToken.symbol} balance. Please check your connection and try again.`, true);
         }
       }
       
     } catch (error) {
       console.error("[SwapScreen] Error in MAX button handler:", error);
       if (isMounted.current) {
-        TransactionService.showError(`Failed to get your ${inputToken?.symbol || 'token'} balance. Please try again.`);
+        showToast(`Failed to get your ${inputToken?.symbol || 'token'} balance. Please try again.`, true);
       }
     }
   }, [fetchBalance, inputToken, userPublicKey, connected, analytics]);
@@ -1141,7 +1141,7 @@ export function useSwapLogic(
         input_amount: inputValue,
         swap_provider: 'Jupiter',
       });
-      TransactionService.showError('Wallet not connected. Please connect your wallet first.');
+      showToast('Wallet not connected. Please connect your wallet first.', true);
       return;
     }
 
@@ -1154,7 +1154,7 @@ export function useSwapLogic(
         input_amount: inputValue,
         swap_provider: 'Jupiter',
       });
-      TransactionService.showError('Tokens not loaded. Please wait for tokens to load or select tokens first.');
+      showToast('Tokens not loaded. Please wait for tokens to load or select tokens first.', true);
       return;
     }
 
@@ -1167,7 +1167,7 @@ export function useSwapLogic(
         input_amount: inputValue,
         swap_provider: 'Jupiter',
       });
-      TransactionService.showError('Invalid amount. Please enter a valid amount to swap.');
+      showToast('Invalid amount. Please enter a valid amount to swap.', true);
       return;
     }
 
@@ -1225,7 +1225,7 @@ export function useSwapLogic(
           ? `Insufficient balance detected. Please refresh your wallet and try again.`
           : `Insufficient balance. You need ${formatDisplayNumber(shortfall)} more ${inputToken.symbol} for this swap.`;
         
-        TransactionService.showError(errorMessage);
+        showToast(errorMessage, true);
         return;
       } else {
         console.log(`[SwapScreen] ⚡ FAST: Balance check passed using ${balanceCheck.dataSource} data with ${balanceCheck.confidence} confidence`);
@@ -1277,7 +1277,7 @@ export function useSwapLogic(
           timestamp: new Date().toISOString()
         });
         
-        TransactionService.showError(`Insufficient balance. You need ${formatDisplayNumber(inputAmount - currentBalance)} more ${inputToken.symbol} for this swap.`);
+        showToast(`Insufficient balance. You need ${formatDisplayNumber(inputAmount - currentBalance)} more ${inputToken.symbol} for this swap.`, true);
         return;
       }
     }
@@ -1516,7 +1516,7 @@ export function useSwapLogic(
 
         // Show the error via TransactionNotification (JupiterService already provides user-friendly messages)
         if (!mayHaveSucceeded) {
-          TransactionService.showError(errorMessage);
+          showToast(errorMessage, true);
         }
       }
     } finally {
