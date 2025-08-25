@@ -365,12 +365,12 @@ const authSlice = createSlice({
       }
     },
     logoutSuccess(state) {
-      console.log('[AuthReducer] logoutSuccess: Resetting state.');
+      console.log('[AuthReducer] logoutSuccess: Resetting auth state only.');
       
-      // Store previous address for cleanup callbacks
+      // Store previous address for logging
       const previousAddress = state.address;
       
-      // Reset auth state
+      // ✅ FIX: Only reset auth state in reducer - no side effects
       state.provider = null;
       state.address = null;
       state.isLoggedIn = false;
@@ -380,92 +380,7 @@ const authSlice = createSlice({
       state.attachmentData = {};
       
       console.log('[AuthReducer] Auth state reset completed for user:', previousAddress?.substring(0, 8) + '...');
-      
-      // ✅ CRITICAL FIX: Clear portfolio state immediately on logout (Phase 1)
-      try {
-        const { store } = require('@/shared/state/store');
-        const { clearPortfolioData } = require('@/shared/state/portfolio/reducer');
-        
-        store.dispatch(clearPortfolioData());
-        console.log('[AuthReducer] ✅ Portfolio state cleared on logout');
-      } catch (error) {
-        console.error('[AuthReducer] Error clearing portfolio state:', error);
-      }
-
-      // ✅ CRITICAL FIX: Clear positions state immediately on logout (Phase 1)
-      try {
-        const { store } = require('@/shared/state/store');
-        const { clearAllPositions } = require('@/shared/state/perpsPositions/reducer');
-        
-        store.dispatch(clearAllPositions());
-        console.log('[AuthReducer] ✅ Positions state cleared on logout');
-      } catch (error) {
-        console.error('[AuthReducer] Error clearing positions state:', error);
-      }
-
-      // ✅ CRITICAL FIX: Clear drift service immediately (Phase 1)
-      try {
-        const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
-        unifiedDriftManager.clear();
-        console.log('[AuthReducer] ✅ Drift service cleared on logout');
-      } catch (error) {
-        console.error('[AuthReducer] Error clearing drift service:', error);
-      }
-      
-      // ✅ SYNCHRONOUS CLEANUP: Clear caches immediately instead of setTimeout (Phase 3)
-      if (clearPrivyCacheCallback) {
-        try {
-          clearPrivyCacheCallback();
-          console.log('[AuthReducer] ⚡ Privy provider cache cleared on logout');
-        } catch (error) {
-          console.error('[AuthReducer] Error clearing Privy provider cache:', error);
-        }
-      }
-      
-      // ✅ SYNCHRONOUS CLEANUP: Clear early drift initializer immediately (Phase 3)
-      if (clearEarlyDriftCallback) {
-        try {
-          clearEarlyDriftCallback();
-          console.log('[AuthReducer] ✅ Early drift initializer cleared on logout');
-        } catch (error) {
-          console.error('[AuthReducer] Error clearing early drift initializer:', error);
-        }
-      }
-
-      // ✅ SYNCHRONOUS CLEANUP: Clear drift balance cache immediately (Phase 3)
-      if (clearDriftCacheCallback) {
-        try {
-          clearDriftCacheCallback();
-          console.log('[AuthReducer] ✅ Drift balance cache cleared on logout');
-        } catch (error) {
-          console.error('[AuthReducer] Error clearing drift balance cache:', error);
-        }
-      }
-      
-      // ✅ SYNCHRONOUS CLEANUP: Clear persistent drift service state immediately (Phase 3)
-      try {
-        const { store } = require('@/shared/state/store');
-        const { invalidatePersistentState } = require('@/shared/state/driftServicePersistent/reducer');
-        
-        store.dispatch(invalidatePersistentState({ reason: 'wallet_change' }));
-        console.log('[AuthReducer] ✅ Persistent drift state cleared on logout');
-      } catch (error) {
-        console.error('[AuthReducer] Error clearing persistent drift state:', error);
-      }
-      
-      // ✅ SYNCHRONOUS CLEANUP: Clear account cache immediately (Phase 3)
-      try {
-        const { invalidateCache } = require('@/shared/state/accountCache/reducer');
-        const { store } = require('@/shared/state/store');
-        
-        // Clear all account verification cache to prevent stale data
-        store.dispatch(invalidateCache({ reason: 'wallet_change' }));
-        console.log('[AuthReducer] ✅ Account cache cleared on logout');
-      } catch (error) {
-        console.error('[AuthReducer] Error clearing account cache:', error);
-      }
-      
-      console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
+      console.log('[AuthReducer] Cleanup will be handled by useAuth hook to avoid Redux violations');
     },
     updateProfilePic(state, action: PayloadAction<string>) {
       state.profilePicUrl = action.payload;
