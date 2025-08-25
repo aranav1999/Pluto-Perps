@@ -14,6 +14,7 @@ import {
     StyleSheet,
     Linking,
 } from 'react-native';
+import LottieView from 'lottie-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BaseDrawer } from '@/shared/components/drawers';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
@@ -81,51 +82,8 @@ const SimpleSkeleton: React.FC<{ width: number; height: number }> = React.memo((
     </View>
 ));
 
-// Animated chart skeleton with shimmer and soft grid lines
+// Lottie-based chart skeleton animation
 const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
-    const shimmerAnim = useRef(new Animated.Value(0)).current;
-
-    useEffect(() => {
-        const loop = Animated.loop(
-            Animated.timing(shimmerAnim, {
-                toValue: 1,
-                duration: 1400,
-                easing: Easing.linear,
-                useNativeDriver: true,
-            })
-        );
-        loop.start();
-        
-        // ✅ FIX: Proper animation cleanup
-        return () => {
-            loop.stop();
-            try {
-                shimmerAnim.removeAllListeners();
-            } catch (error) {
-                console.warn('[ChartSkeleton] Animation cleanup warning:', error);
-            }
-        };
-    }, [shimmerAnim]);
-
-    const translateX = shimmerAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-width, width],
-    });
-
-    const gridLine = (i: number, total: number) => (
-        <View
-            key={`grid-${i}`}
-            style={{
-                position: 'absolute',
-                top: ((i + 1) / (total + 1)) * height,
-                left: 12,
-                right: 12,
-                height: 1,
-                backgroundColor: 'rgba(255,255,255,0.06)',
-            }}
-        />
-    );
-
     return (
         <View
             style={{
@@ -134,41 +92,20 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
                 borderRadius: 12,
                 backgroundColor: COLORS.drawerBg,
                 overflow: 'hidden',
-                borderWidth: 1,
-                borderColor: COLORS.borderDarkColor,
+                justifyContent: 'center',
+                alignItems: 'center',
             }}
         >
-            {/* Subtle grid lines */}
-            {Array.from({ length: 4 }).map((_, i) => gridLine(i, 4))}
-
-            {/* Placeholder sparkline blocks (left/right fades) */}
-            <LinearGradient
-                colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0.0)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}
-            />
-            <LinearGradient
-                colors={['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.05)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 24 }}
-            />
-
-            {/* Animated shimmer sweep */}
-            <Animated.View
+            <LottieView
+                source={require('@/assets/animation/drawer_graph_skeleton.json')}
+                autoPlay
+                loop
                 style={{
-                    ...StyleSheet.absoluteFillObject,
-                    transform: [{ translateX }],
+                    width: width * 1.2,
+                    height: height * 1.1,
                 }}
-            >
-                <LinearGradient
-                    colors={['transparent', 'rgba(255,255,255,0.08)', 'transparent']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{ width: Math.max(width * 0.45, 120), height: '100%' }}
-                />
-            </Animated.View>
+                resizeMode="cover"
+            />
         </View>
     );
 });
