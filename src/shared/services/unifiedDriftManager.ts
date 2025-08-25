@@ -1309,8 +1309,13 @@ class UnifiedDriftManager {
     }
     
     // Also verify the DriftClient is properly subscribed
-    const driftClient = this.driftService.getDriftClient();
-    return driftClient !== null && driftClient.isSubscribed;
+    try {
+      const driftClient = this.driftService.getDriftClient();
+      return driftClient !== null && driftClient.isSubscribed;
+    } catch (error) {
+      // If getDriftClient throws, service is not ready
+      return false;
+    }
   }
 
   /**
@@ -2432,6 +2437,15 @@ class UnifiedDriftManager {
     
     // Use the existing clear method but also stop auto-recovery monitoring
     await this.clear();
+    
+    // ✅ FIX: Signal to the drift hook that re-initialization is needed
+    // Reset notification flags so the useDrift hook will re-trigger initialization
+    try {
+      const { driftBackgroundInitializer } = require('./driftBackgroundInitializer');
+      driftBackgroundInitializer.resetForRecovery?.();
+    } catch (error) {
+      console.warn('⚠️ Failed to reset drift background initializer during recovery:', error);
+    }
     
     console.log('✅ Auto-recovery force cleanup completed');
   }

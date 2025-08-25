@@ -174,6 +174,23 @@ class DriftBackgroundInitializer {
   stop() {
     this.cleanup();
   }
+  
+  /**
+   * Reset for recovery - clear init promise so it can be re-triggered
+   */
+  resetForRecovery() {
+    console.log('🔄 Resetting drift background initializer for recovery...');
+    this.initPromise = null;
+    // This will allow the useDrift hook to re-trigger initialization
+  }
+  
+  /**
+   * Directly check for wallet - used by recovery system
+   */
+  checkForWalletDirectly() {
+    console.log('🔍 Direct wallet check triggered for recovery...');
+    this.checkForWallet();
+  }
 }
 
 export const driftBackgroundInitializer = DriftBackgroundInitializer.getInstance(); 

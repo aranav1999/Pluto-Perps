@@ -111,7 +111,7 @@ const AppStateHandler: React.FC = () => {
       // ✅ SKIP: Don't authenticate on resume from background
       if (!isFirstRun.current) {
         console.log('[AppStateHandler] App resumed from background - skipping Face ID authentication');
-        
+
         // Simply hide the privacy overlay without authentication
         privacyBlurOverlayController.hide();
 
@@ -121,32 +121,55 @@ const AppStateHandler: React.FC = () => {
 
           console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
 
-          // ✅ ENHANCED CLEANUP: Trigger for any background period over 10 seconds
-          if (timeSinceBackground > 10000) { // Reduced from 30 seconds to 10 seconds
-            // Schedule cleanup after brief delay
-            setTimeout(async () => {
-              if (walletAddress) {
-                await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
-              }
-            }, 2000);
-          } else if (timeSinceBackground > 5000) {
-            // ✅ NEW: Quick health check for shorter background periods (5-10 seconds)
-            setTimeout(async () => {
-              try {
-                console.log('🔍 Quick health check after short background period');
-                const result = await unifiedDriftManager.triggerImmediateHealthCheck();
-                if (result.success && result.cancelledCount > 0) {
-                  showToast(
-                    `Quick cleanup: ${result.cancelledCount} orphaned orders removed`,
-                    false,
-                    true
-                  );
+          // ✅ FIX: Wait for drift service to be ready before cleanup operations
+          const waitForDriftServiceAndCleanup = async () => {
+            try {
+              // Wait for drift service to be properly initialized after app resume
+              let attempts = 0;
+              const maxAttempts = 10; // Wait up to 5 seconds
+
+              while (attempts < maxAttempts) {
+                if (unifiedDriftManager.isReady()) {
+                  console.log(`✅ Drift service ready after app resume (attempt ${attempts + 1})`);
+                  break;
                 }
-              } catch (error) {
-                console.warn('⚠️ Quick health check failed:', error);
+
+                attempts++;
+                console.log(`⏳ Waiting for drift service to be ready after app resume (attempt ${attempts}/${maxAttempts})`);
+                await new Promise(resolve => setTimeout(resolve, 500));
               }
-            }, 1000);
-          }
+
+              if (!unifiedDriftManager.isReady()) {
+                console.warn('⚠️ Drift service not ready after waiting, skipping cleanup operations');
+                return;
+              }
+
+              // ✅ ENHANCED CLEANUP: Trigger for any background period over 10 seconds
+              if (timeSinceBackground > 10000) {
+                await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
+              } else if (timeSinceBackground > 5000) {
+                // ✅ NEW: Quick health check for shorter background periods (5-10 seconds)
+                try {
+                  console.log('🔍 Quick health check after short background period');
+                  const result = await unifiedDriftManager.triggerImmediateHealthCheck();
+                  if (result.success && result.cancelledCount > 0) {
+                    showToast(
+                      `Quick cleanup: ${result.cancelledCount} orphaned orders removed`,
+                      false,
+                      true
+                    );
+                  }
+                } catch (error) {
+                  console.warn('⚠️ Quick health check failed:', error);
+                }
+              }
+            } catch (error) {
+              console.warn('⚠️ Error in drift service cleanup after app resume:', error);
+            }
+          };
+
+          // ✅ FIX: Delay cleanup operations to allow wallet reconnection
+          setTimeout(waitForDriftServiceAndCleanup, 3000); // 3 second delay
         }
 
         backgroundTime.current = null;

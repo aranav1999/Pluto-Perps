@@ -75,9 +75,14 @@ export class DriftServiceAutoRecovery {
   private maxRecoveryDelay = 30000; // 30 seconds
   private recoveryTimer: NodeJS.Timeout | null = null;
   
+  // ✅ FIX: Add cooldown period to prevent infinite loops
+  private lastRecoveryAttempt = 0;
+  private recoverySessionId = '';
+  private readonly RECOVERY_COOLDOWN_MS = 60000; // 1 minute cooldown between recovery sessions
+  
   // Configuration
   private readonly HEALTH_CHECK_INTERVAL = 30000; // 30 seconds
-  private readonly CONNECTION_MONITOR_INTERVAL = 10000; // 10 seconds
+  private readonly CONNECTION_MONITOR_INTERVAL = 30000; // ✅ FIX: 30 seconds (was 10s - too aggressive)
   private readonly HEALTH_CHECK_TIMEOUT = 5000; // 5 seconds per check
   private readonly MAX_CONSECUTIVE_FAILURES = 5; // ✅ FIX: Less aggressive recovery (was 3)
   private readonly INITIALIZATION_GRACE_PERIOD = 60000; // ✅ FIX: 60 seconds grace after login
@@ -364,6 +369,18 @@ export class DriftServiceAutoRecovery {
    * Monitor connection health more frequently
    */
   private async monitorConnection(): Promise<void> {
+    // ✅ FIX: Skip monitoring when app is not active (prevents false positives during background)
+    const { AppState } = require('react-native');
+    if (AppState.currentState !== 'active') {
+      return; // Don't monitor connections when app is backgrounded/inactive
+    }
+
+    // ✅ FIX: Skip monitoring for 30 seconds after app resume to allow reconnection
+    const timeSinceMonitoringStart = Date.now() - this.monitoringStartTime;
+    if (timeSinceMonitoringStart < 30000) { // 30 second grace period
+      return;
+    }
+
     // Get UnifiedDriftManager from callback to avoid circular dependency
     const unifiedDriftManager = this.getUnifiedDriftManager();
     
@@ -385,11 +402,11 @@ export class DriftServiceAutoRecovery {
         return;
       }
 
-      // Test with a timeout
+      // ✅ FIX: Test with a more tolerant timeout for mobile networks
       await Promise.race([
         connection.getSlot(),
         new Promise<never>((_, reject) => 
-          setTimeout(() => reject(new Error('Connection timeout')), 3000)
+          setTimeout(() => reject(new Error('Connection timeout')), 10000) // ✅ 10 seconds (was 3s)
         )
       ]);
 
@@ -403,21 +420,23 @@ export class DriftServiceAutoRecovery {
    * Handle health check failure
    */
   private async handleHealthCheckFailure(type: HealthCheckType, error: string): Promise<void> {
-    console.warn(`⚠️ Health check failed [${type}]:`, error);
+    console.warn(`⚠️ Health check failed [${type}]:`, error, '- auto-recovery disabled');
     
     this.healthMetrics.consecutiveFailures++;
     
-    if (this.healthMetrics.consecutiveFailures >= this.MAX_CONSECUTIVE_FAILURES) {
-      await this.triggerRecovery('health_check_failed');
-    }
+    // ✅ FIX: Disable auto-recovery to prevent infinite loops
+    // if (this.healthMetrics.consecutiveFailures >= this.MAX_CONSECUTIVE_FAILURES) {
+    //   await this.triggerRecovery('health_check_failed');
+    // }
   }
 
   /**
    * Handle connection loss
    */
   private async handleConnectionLoss(): Promise<void> {
-    console.warn('⚠️ Connection loss detected');
-    await this.triggerRecovery('connection_lost');
+    console.warn('⚠️ Connection loss detected - auto-recovery disabled to prevent loops');
+    // ✅ FIX: Disable auto-recovery to prevent infinite loops
+    // await this.triggerRecovery('connection_lost');
   }
 
   /**
@@ -429,6 +448,20 @@ export class DriftServiceAutoRecovery {
       return;
     }
 
+    // ✅ FIX: Check cooldown period to prevent infinite loops
+    const now = Date.now();
+    if (now - this.lastRecoveryAttempt < this.RECOVERY_COOLDOWN_MS) {
+      console.log(`⏸️ Recovery cooldown active (${Math.round((this.RECOVERY_COOLDOWN_MS - (now - this.lastRecoveryAttempt)) / 1000)}s remaining), skipping recovery`);
+      return;
+    }
+
+    // ✅ FIX: Start new recovery session if enough time has passed
+    if (now - this.lastRecoveryAttempt > this.RECOVERY_COOLDOWN_MS) {
+      this.recoveryAttempts = 0; // Reset attempts for new session
+      this.recoverySessionId = `recovery_${now}_${Math.random().toString(36).substr(2, 9)}`;
+      console.log(`🆕 Starting new recovery session: ${this.recoverySessionId}`);
+    }
+
     // Check circuit breaker
     const state = store.getState();
     if (state.driftService.circuitBreakerOpen && state.driftService.circuitBreakerOpenUntil) {
@@ -438,10 +471,18 @@ export class DriftServiceAutoRecovery {
       }
     }
 
-    console.log(`🚨 Triggering Drift service recovery [${trigger}] - Attempt ${this.recoveryAttempts + 1}/${this.maxRecoveryAttempts}`);
+    // ✅ FIX: Check if we've exceeded max attempts for this session
+    if (this.recoveryAttempts >= this.maxRecoveryAttempts) {
+      console.log(`❌ Max recovery attempts (${this.maxRecoveryAttempts}) reached for session ${this.recoverySessionId}, entering cooldown`);
+      this.lastRecoveryAttempt = now;
+      return;
+    }
+
+    console.log(`🚨 Triggering Drift service recovery [${trigger}] - Session: ${this.recoverySessionId}, Attempt ${this.recoveryAttempts + 1}/${this.maxRecoveryAttempts}`);
     
     this.recoveryInProgress = true;
     this.recoveryAttempts++;
+    this.lastRecoveryAttempt = now;
 
     // Update status to reconnecting
     store.dispatch(setServiceStatus('reconnecting'));
@@ -458,21 +499,23 @@ export class DriftServiceAutoRecovery {
       success = await this.performRecovery();
 
       if (success) {
-        console.log('✅ Drift service recovery successful');
+        console.log(`✅ Drift service recovery successful for session ${this.recoverySessionId}`);
         this.recoveryAttempts = 0;
         this.healthMetrics.consecutiveFailures = 0;
         this.healthMetrics.lastSuccessfulConnection = Date.now();
+        this.lastRecoveryAttempt = 0; // Reset cooldown on success
         
         // Restart health monitoring
         this.startHealthMonitoring();
         
       } else {
         error = 'Recovery attempt failed';
-        console.warn('⚠️ Drift service recovery attempt failed');
+        console.warn(`⚠️ Drift service recovery attempt failed for session ${this.recoverySessionId}`);
         
         if (this.recoveryAttempts >= this.maxRecoveryAttempts) {
-          console.error('❌ Max recovery attempts reached');
-          error = `Max recovery attempts (${this.maxRecoveryAttempts}) reached`;
+          console.error(`❌ Max recovery attempts reached for session ${this.recoverySessionId}, entering cooldown`);
+          error = `Max recovery attempts (${this.maxRecoveryAttempts}) reached for session ${this.recoverySessionId}`;
+          this.lastRecoveryAttempt = Date.now(); // Start cooldown
         } else {
           // Schedule next recovery attempt with exponential backoff
           this.scheduleRetry(trigger);
@@ -481,10 +524,13 @@ export class DriftServiceAutoRecovery {
 
     } catch (recoveryError) {
       error = recoveryError instanceof Error ? recoveryError.message : String(recoveryError);
-      console.error('❌ Recovery attempt threw error:', error);
+      console.error(`❌ Recovery attempt threw error for session ${this.recoverySessionId}:`, error);
       
       if (this.recoveryAttempts < this.maxRecoveryAttempts) {
         this.scheduleRetry(trigger);
+      } else {
+        console.error(`❌ Max recovery attempts reached after error for session ${this.recoverySessionId}, entering cooldown`);
+        this.lastRecoveryAttempt = Date.now(); // Start cooldown
       }
     }
 
@@ -522,33 +568,61 @@ export class DriftServiceAutoRecovery {
         return false;
       }
       
-      // Clean up existing service
-      await unifiedDriftManager.forceCleanupForRecovery();
-      
-      // Get current wallet info
+      // Get current wallet info from Redux auth state (more reliable than drift state)
       const state = store.getState();
-      const walletAddress = state.driftService.currentWallet;
+      const walletAddress = state.auth.address || state.driftService.currentWallet;
       
       if (!walletAddress) {
         console.warn('⚠️ No wallet address available for recovery');
         return false;
       }
       
-      // Use the existing initialize method which handles wallet connection internally
-      console.log('🔄 Recovery using existing initialize method...');
+      // Clean up existing service first
+      console.log('🧹 Auto-recovery triggered force cleanup');
+      await unifiedDriftManager.forceCleanupForRecovery();
       
-      const recovered = await unifiedDriftManager.initialize(walletAddress);
+      // ✅ DIRECT FIX: Manually trigger wallet re-initialization with current auth state
+      console.log('🔄 Recovery manually triggering drift initialization with current auth state...');
       
-      if (recovered) {
-        // Verify recovery with a quick health check
-        const driftService = unifiedDriftManager.getDriftService();
-        if (driftService) {
-          await driftService.getTotalCollateral(); // Quick validation
-          return true;
+      try {
+        // Get current wallet connection info from auth state
+        const authState = state.auth;
+        if (authState.isLoggedIn && authState.address) {
+          console.log('🔄 Triggering direct drift initialization for recovery...');
+          
+          // Trigger the background initializer to check for wallet
+          const { driftBackgroundInitializer } = require('./driftBackgroundInitializer');
+          driftBackgroundInitializer.checkForWalletDirectly?.();
+          
+          // Wait for initialization to complete
+          let attempts = 0;
+          const maxAttempts = 15; // Wait up to 7.5 seconds
+          
+          while (attempts < maxAttempts && !unifiedDriftManager.isReady()) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            attempts++;
+            
+            if (attempts % 4 === 0) { // Log every 2 seconds
+              console.log(`🔄 Recovery waiting for drift service re-initialization (${attempts * 0.5}s elapsed)`);
+            }
+          }
+          
+          // Check if recovery was successful
+          if (unifiedDriftManager.isReady()) {
+            console.log('✅ Recovery successful - drift service re-initialized');
+            return true;
+          } else {
+            console.warn('⚠️ Recovery failed - drift service not ready after direct initialization attempt');
+            return false;
+          }
+        } else {
+          console.warn('⚠️ Auth state not available for recovery');
+          return false;
         }
+      } catch (initError) {
+        console.error('❌ Direct initialization during recovery failed:', initError);
+        return false;
       }
-      
-      return false;
       
     } catch (error) {
       console.error('❌ Recovery process failed:', error);
@@ -603,6 +677,8 @@ export class DriftServiceAutoRecovery {
     this.recoveryAttempts = 0;
     this.recoveryInProgress = false;
     this.healthMetrics.consecutiveFailures = 0;
+    this.lastRecoveryAttempt = 0; // ✅ FIX: Reset cooldown
+    this.recoverySessionId = '';
     
     if (this.recoveryTimer) {
       clearTimeout(this.recoveryTimer);
