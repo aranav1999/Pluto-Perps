@@ -57,6 +57,7 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { useToast } from '@/shared/contexts/ToastContext';
 import boltAnimation from '@/assets/animation/bolt.json';
 import * as Haptics from 'expo-haptics';
+import { formatPriceWithSubscript } from '@/shared/utils/priceFormatting';
 
 const { width } = Dimensions.get('window');
 
@@ -267,12 +268,7 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
       formattedPercentage: `${Math.abs(priceChange).toFixed(2)}%`
     });
   }
-  const formattedPrice = (() => {
-    if (!price || price <= 0) return '$0.00';
-    if (price < 1) return `$${price.toFixed(4)}`;
-    if (price < 100) return `$${price.toFixed(2)}`;
-    return `$${Math.round(price).toLocaleString()}`;
-  })();
+  const formattedPrice = formatPriceWithSubscript(price);
 
   // Ranking/medals removed per new design
 
