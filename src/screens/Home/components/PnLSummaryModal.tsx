@@ -212,18 +212,17 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
       await new Promise(resolve => setTimeout(resolve, 100));
 
       const uri = await captureRef(cardRef.current, {
-        format: 'png',
-        quality: 1.0,
+        format: 'jpg',
+        quality: 0.9,
         result: 'tmpfile',
-        // Don't set backgroundColor to avoid white corners issue
+        backgroundColor: '#000000',
       });
 
       const shareOptions = {
         title: 'My Trading Performance',
         message: `Check out my ${position?.direction} position on ${position?.market}! 📈`,
         url: `file://${uri}`,
-        type: 'image/png',
-        theme: 'dark',
+        type: 'image/jpeg',
       };
 
       await Share.open(shareOptions);

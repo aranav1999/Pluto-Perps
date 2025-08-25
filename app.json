@@ -51,6 +51,7 @@
       "icon": "./src/assets/images/new_pluto_logo.png",
       "backgroundColor": "#0C101A",
       "infoPlist": {
+        "UIUserInterfaceStyle": "Dark",
         "NSPhotoLibraryUsageDescription": "We need access to your photos to let you pick images.",
         "NSCameraUsageDescription": "We need access to your camera to scan QR codes.",
         "NSSpeechRecognitionUsageDescription": "This app uses speech recognition to enable voice search functionality for finding tokens and cryptocurrencies.",

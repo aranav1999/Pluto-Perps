@@ -8,13 +8,14 @@ import Voice from '@react-native-voice/voice';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
 import AnimatedTabIcon from '../AnimatedTabIcon';
-import { AnimatedSearchIcon, AnimatedSwapIcon } from './AnimatedIcons';
+import { AnimatedSearchIcon } from './AnimatedIcons';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
 import historyAnimation from '@/assets/animation/history.json';
 import perpsAnimation from '@/assets/animation/newcandle.json';
+import swapAnimation from '@/assets/animation/swap.json';
 
 const iconStyle = {
   shadowColor: COLORS.black,
@@ -56,7 +57,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
   // Animation trigger states - only increment on user tab press
   const [searchTrigger, setSearchTrigger] = useState(0);
-  const [swapTrigger, setSwapTrigger] = useState(0);
   const [userActivatedTab, setUserActivatedTab] = useState<string | null>(null);
 
   // Keyboard-aware behavior
@@ -299,9 +299,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
       setPreviousTabIndex(state.index);
       
       // Trigger appropriate animations based on the destination tab
-      if (currentRoute?.name === 'Swap') {
-        setSwapTrigger(t => t + 1);
-      }
+      // Note: Swap animations are handled by userActivated prop
       
       collapseSearch();
     }
@@ -333,9 +331,8 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Trigger animations on user activation
     if (routeName === 'Search') {
       setSearchTrigger(t => t + 1);
-    } else if (routeName === 'Swap') {
-      setSwapTrigger(t => t + 1);
     }
+    // Note: Swap animations are handled by userActivated prop
 
     // Navigate to the tab
     navigation.navigate(routeName);
@@ -451,7 +448,19 @@ const CustomTabBar = ({ state, navigation }: any) => {
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={focused} size={size} trigger={swapTrigger} userActivated={wasUserActivated} />;
+        return (
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 4 }}>
+
+          <AnimatedTabIcon
+            focused={focused}
+            size={size * 1.2}
+            style={iconStyle}
+            lottieSource={swapAnimation}
+            useLottie={true}
+            userActivated={wasUserActivated}
+          />
+          </View>
+        );
       case 'History':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
@@ -500,7 +509,16 @@ const CustomTabBar = ({ state, navigation }: any) => {
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={false} size={size} trigger={swapTrigger} userActivated={false} />;
+        return (
+          <AnimatedTabIcon
+            focused={false}
+            size={size * 1.1}
+            style={iconStyle}
+            lottieSource={swapAnimation}
+            useLottie={true}
+            userActivated={false}
+          />
+        );
       case 'History':
         return (
           <AnimatedTabIcon
