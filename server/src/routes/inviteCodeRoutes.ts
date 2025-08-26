@@ -1,5 +1,6 @@
 import express, { RequestHandler } from 'express';
 import * as InviteCodeController from '../controllers/inviteCodeController';
+import { requireAuth } from '../middleware/auth';
 
 const router = express.Router();
 
@@ -19,6 +20,6 @@ router.get('/check-usage', InviteCodeController.checkInviteCodeUsage as unknown 
 // Generate new invite codes (admin endpoint)
 // POST /api/invite/generate
 // Body: { count?: number } (defaults to 100, max 1000)
-router.post('/generate', InviteCodeController.generateInviteCodes as unknown as RequestHandler);
+router.post('/generate', requireAuth, InviteCodeController.generateInviteCodes as unknown as RequestHandler);
 
 export default router;
