@@ -130,7 +130,9 @@
     "owner": "sendarcade",
     "runtimeVersion": "1.0.0",
     "updates": {
-      "url": "https://u.expo.dev/16a54013-c0d7-491c-baa8-4642df42b003"
+      "url": "https://u.expo.dev/16a54013-c0d7-491c-baa8-4642df42b003",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }
