@@ -1613,6 +1613,18 @@ const perpsPositionsSlice = createSlice({
           }
         });
         
+        // ✅ CRITICAL UX: Always keep visibly "closing" positions while polling is active
+        // If the real position disappeared from API but we still have a closing card, make sure it's included
+        remainingClosingPositions.forEach((closingPos: any) => {
+          const exists = mergedPositions.some(p =>
+            p.marketIndex === closingPos.marketIndex &&
+            (p as any).direction === (closingPos as any).direction
+          );
+          if (!exists) {
+            mergedPositions.push(closingPos);
+          }
+        });
+        
         
         state.positions[walletAddress] = mergedPositions;
         
