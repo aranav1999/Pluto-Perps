@@ -1508,6 +1508,7 @@ const perpsPositionsSlice = createSlice({
         });
         
         // Check for successfully closed positions (marked as closing but not in blockchain response)
+        // ✅ SMOOTH UX: Do NOT remove the closing card while close polling is active
         const successfullyClosedPositions: Position[] = [];
         closingPositions.forEach(closingPos => {
           const positionExistsInResponse = realPositions.some(realPos => 
@@ -1515,18 +1516,31 @@ const perpsPositionsSlice = createSlice({
           );
           
           if (!positionExistsInResponse) {
-            // Only consider it closed if the market position doesn't exist at all
-            successfullyClosedPositions.push(closingPos);
+            const pollingKey = createClosingStateKey(walletAddress, closingPos.marketIndex);
+            const isPollingActive = !!state.positionClosePolling[pollingKey]?.isPolling;
+            
+            // Only consider it closed if polling is NOT active anymore
+            if (!isPollingActive) {
+              successfullyClosedPositions.push(closingPos);
+            }
           }
         });
         
         // Filter out successfully closed positions from the existing positions
+        // ✅ SMOOTH UX: Keep positions with isClosing=true while polling is active to prevent flicker
         const remainingExistingPositions = existingPositions.filter(pos => {
           const wasSuccessfullyClosed = successfullyClosedPositions.some(closedPos =>
             closedPos.marketIndex === pos.marketIndex && 
             closedPos.direction === pos.direction
           );
-          return !wasSuccessfullyClosed;
+          
+          if (!wasSuccessfullyClosed) return true;
+          
+          const pollingKey = createClosingStateKey(walletAddress, (pos as any).marketIndex);
+          const isPollingActive = !!state.positionClosePolling[pollingKey]?.isPolling;
+          
+          // If polling is active, keep showing the closing card; otherwise remove
+          return isPollingActive;
         });
         
         // Update the position arrays to exclude successfully closed positions
