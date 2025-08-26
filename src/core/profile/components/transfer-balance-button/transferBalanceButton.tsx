@@ -765,9 +765,9 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const getSliderStatus = useMemo(() => {
     console.log('[TransferBalanceButton] getSliderStatus check - amountSol:', amountSol, 'loading:', loading, 'showCustomWalletInput:', showCustomWalletInput, 'customWalletAddress:', customWalletAddress, 'recipientAddress:', recipientAddress, 'currentBalance:', currentBalance);
 
-    // Must have an amount
-    if (!amountSol || amountSol === '0') {
-      console.log('[TransferBalanceButton] Slider disabled: no amount');
+    // Must have an amount greater than 0
+    if (!amountSol || amountSol === '0' || parseFloat(amountSol) <= 0 || isNaN(parseFloat(amountSol))) {
+      console.log('[TransferBalanceButton] Slider disabled: no amount or amount <= 0');
       return { enabled: false, text: 'Swipe to Send' };
     }
 
@@ -816,7 +816,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
 
       if (requestedAmount > availableBalance) {
         console.log('[TransferBalanceButton] Slider disabled: insufficient balance', requestedAmount, '>', availableBalance);
-        return { enabled: false, text: 'Insufficient Funds' };
+        return { enabled: false, text: 'Insufficient Balance' };
       }
     }
 
@@ -901,7 +901,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                 <Text style={modalOverlayStyles.compactAmountLabel}>Amount</Text>
                 {currentTokenPrice && amountSol ? (
                   <Text style={modalOverlayStyles.compactUsdEquivalent}>
-                    ≈ ${((Number(amountSol) * currentTokenPrice)).toFixed(2)}
+                    ≈ ${(() => {
+                      const amount = Number(amountSol);
+                      const usdValue = amount * currentTokenPrice;
+                      return (isNaN(usdValue) || !isFinite(usdValue)) ? '0.00' : usdValue.toFixed(2);
+                    })()}
                   </Text>
                 ) : null}
               </View>

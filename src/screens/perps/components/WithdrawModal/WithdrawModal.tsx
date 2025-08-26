@@ -695,7 +695,13 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
                   isLoadingTokenPrice
                 }
                 loading={isProcessingWithdraw}
-                text="Swipe to Withdraw"
+                text={
+                  !withdrawAmount ? 
+                    'Swipe to Withdraw' :
+                  exceedsBalance ? 
+                    'Insufficient Balance' :
+                    'Swipe to Withdraw'
+                }
                 completedText="Processing Withdrawal..."
                 resultMsg={withdrawStateDescription || ''}
                 errorMsg={''}
