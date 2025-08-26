@@ -246,11 +246,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ SIMPLIFIED: Basic polling status message 
   const getPollingStatusMessage = useCallback(() => {
     if (!hasDriftUserAccount || !driftServiceReady) return null;
-    
+
     if (realPositionCount > 0) {
       return `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''} (100ms)`;
     }
-    
+
     return null;
   }, [realPositionCount, hasDriftUserAccount, driftServiceReady]);
 
@@ -260,7 +260,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ FIXED: Basic 100ms polling coordination (including optimistic positions)
   useEffect(() => {
     const totalPositionCount = positions?.length || 0;
-    
+
     if (totalPositionCount > 0 && walletAddress) {
       const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
       console.log(`🚀 Holdings: Starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic)`);
@@ -1055,21 +1055,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
   // ✅ NEW: Handle position card press for navigation to PerpsScreen
   const handlePositionCardPress = useCallback((market: string, marketIndex: number) => {
-    console.log('🎯 Holdings: Position card pressed, navigating to PerpsScreen:', { 
-      market, 
+    console.log('🎯 Holdings: Position card pressed, navigating to PerpsScreen:', {
+      market,
       marketIndex,
       timestamp: Date.now()
     });
-    
+
     // Navigate to PerpsScreen with the specific market pre-selected
-    navigation.navigate('MainTabs', { 
+    navigation.navigate('MainTabs', {
       screen: 'Perps',
       params: {
         preSelectedMarket: market,
         preSelectedMarketIndex: marketIndex
       }
     });
-    
+
     console.log('✅ Holdings: Navigation called with params:', {
       preSelectedMarket: market,
       preSelectedMarketIndex: marketIndex
@@ -1108,7 +1108,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ SIMPLIFIED: Final content assembly without loading shimmers
   const perpsPositionsContent = useMemo(() => {
     // ✅ REMOVED: No loading shimmers for positions
-    
+
     if (positionMetrics.hasPositions) {
       return <View style={[styles.perpPositionCard, { flex: 1 }]}>{positionCards}</View>;
     }
@@ -1145,7 +1145,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
     // ✅ REMOVED: No loading skeleton for perps tab
-    
+
     return (
       <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
@@ -1170,13 +1170,13 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                   }}>
                     <Shimmer width={60} height={60} borderRadius={30} />
                   </View>
-                  
+
                   {/* Title shimmer */}
                   <View style={{ alignItems: 'center', gap: 8 }}>
                     <Shimmer width={140} height={16} borderRadius={8} />
                     <Shimmer width={180} height={12} borderRadius={6} />
                   </View>
-                  
+
                   {/* Button shimmer */}
                   <View style={{
                     width: 160,
@@ -1232,7 +1232,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
               {/* ✅ REMOVED: No loading shimmers for positions section */}
-              
+
               {/* ✅ CONTENT LAYER: Always visible content with no loading animations */}
               <View style={{ flex: 1 }}>
                 {positions && positions.length > 0 ? (
@@ -1305,11 +1305,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           {/* Left to Right Gradient Shine */}
           <LinearGradient
             colors={[
-              'rgba(255, 255, 255, 0.15)', 
-              'rgba(255, 255, 255, 0.08)', 
-              'rgba(255, 255, 255, 0.03)', 
+              'rgba(255, 255, 255, 0.15)',
+              'rgba(255, 255, 255, 0.08)',
               'rgba(255, 255, 255, 0.03)',
-              'rgba(255, 255, 255, 0.08)', 
+              'rgba(255, 255, 255, 0.03)',
+              'rgba(255, 255, 255, 0.08)',
               'rgba(255, 255, 255, 0.15)'
             ]}
             locations={[0, 0.2, 0.4, 0.6, 0.8, 1]}
