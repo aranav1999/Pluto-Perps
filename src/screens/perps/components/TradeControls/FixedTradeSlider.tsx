@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, memo } from 'react';
 import {
   View,
   Text,
@@ -737,4 +737,40 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   );
 };
 
-export default FixedTradeSlider; 
+// Custom comparison function to prevent re-renders from position polling
+// Only re-render when slider-essential props actually change
+const arePropsEqual = (prevProps: FixedTradeSliderProps, nextProps: FixedTradeSliderProps) => {
+  // These are the ONLY props that should trigger slider re-renders
+  const isEqual = (
+    prevProps.amount === nextProps.amount &&
+    prevProps.isLoadingBalance === nextProps.isLoadingBalance &&
+    prevProps.disabled === nextProps.disabled &&
+    prevProps.bottomOffset === nextProps.bottomOffset &&
+    prevProps.animationDurationMs === nextProps.animationDurationMs &&
+    prevProps.isKeyboardOpen === nextProps.isKeyboardOpen &&
+    prevProps.marketSymbol === nextProps.marketSymbol &&
+    prevProps.marketTokenAddress === nextProps.marketTokenAddress &&
+    // Compare callback functions by reference (they should be stable)
+    prevProps.onLongPress === nextProps.onLongPress &&
+    prevProps.onShortPress === nextProps.onShortPress &&
+    prevProps.animatedBottom === nextProps.animatedBottom
+  );
+  
+  // Debug logging to verify our fix is working
+  if (__DEV__ && !isEqual) {
+    console.log('🔄 FixedTradeSlider: Props changed, re-rendering allowed', {
+      amountChanged: prevProps.amount !== nextProps.amount,
+      loadingChanged: prevProps.isLoadingBalance !== nextProps.isLoadingBalance,
+      disabledChanged: prevProps.disabled !== nextProps.disabled,
+      marketChanged: prevProps.marketSymbol !== nextProps.marketSymbol
+    });
+  } else if (__DEV__) {
+    console.log('✅ FixedTradeSlider: Props equal, blocking re-render (slider stays smooth)');
+  }
+  
+  return isEqual;
+  // Note: We intentionally ignore any position/polling-related props that might be added
+  // This ensures the slider remains smooth during position updates
+};
+
+export default memo(FixedTradeSlider, arePropsEqual); 

@@ -702,8 +702,8 @@ const PerpsScreen = () => {
     return filtered;
   }, [markets, searchQuery]);
 
-  // Navigation handlers
-  const handleOpenLongOrder = () => {
+  // Navigation handlers - memoized to prevent slider re-renders
+  const handleOpenLongOrder = useCallback(() => {
     console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -711,9 +711,9 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(true);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
-  const handleOpenShortOrder = () => {
+  const handleOpenShortOrder = useCallback(() => {
     console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -721,7 +721,7 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(false);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
   // Removed: handleDeposit function - deposit functionality moved to HomeScreen
 
