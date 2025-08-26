@@ -94,7 +94,7 @@ const WalletCustomizeScreen: React.FC = () => {
 
     // Calculate proper top padding to avoid AppHeader overlap
     // AppHeader height is approximately 60px, add minimal spacing
-    const contentTopPadding = 70;
+    const contentTopPadding = 50;
 
     if (loading && !hasInitiallyLoaded) {
         return (
@@ -120,7 +120,7 @@ const WalletCustomizeScreen: React.FC = () => {
                 showDefaultRightIcons={false}
             />
 
-            <ScrollView 
+            <ScrollView
                 style={[styles.content, { paddingTop: contentTopPadding }]}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
@@ -210,26 +210,28 @@ const WalletCustomizeScreen: React.FC = () => {
                     </ScrollView>
 
                     {/* Emoji Grid */}
-                    <ScrollView 
-                        style={styles.emojiGridContainer}
-                        showsVerticalScrollIndicator={false}
-                        nestedScrollEnabled={true}
-                    >
-                        <View style={styles.emojiGrid}>
-                            {filteredEmojis.map((emoji: string, index: number) => (
-                                <TouchableOpacity
-                                    key={`${emoji}-${index}`}
-                                    style={[
-                                        styles.emojiButton,
-                                        selectedEmoji === emoji && styles.selectedEmojiButton
-                                    ]}
-                                    onPress={() => handleEmojiSelect(emoji)}
-                                >
-                                    <Text style={styles.emojiText}>{emoji}</Text>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
-                    </ScrollView>
+                    <View style={styles.emojiGridWrapper}>
+                        <ScrollView
+                            style={styles.emojiGridContainer}
+                            showsVerticalScrollIndicator={false}
+                            nestedScrollEnabled={true}
+                        >
+                            <View style={styles.emojiGrid}>
+                                {filteredEmojis.map((emoji: string, index: number) => (
+                                    <TouchableOpacity
+                                        key={`${emoji}-${index}`}
+                                        style={[
+                                            styles.emojiButton,
+                                            selectedEmoji === emoji && styles.selectedEmojiButton
+                                        ]}
+                                        onPress={() => handleEmojiSelect(emoji)}
+                                    >
+                                        <Text style={styles.emojiText}>{emoji}</Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </ScrollView>
+                    </View>
                 </View>
 
             </ScrollView>
