@@ -20,6 +20,8 @@ interface BalanceSectionProps {
     accountCreationStep?: string;
     solBalance?: number;
     driftServiceReady?: boolean;
+    // Cross margin modal handler
+    onOpenCrossMarginModal?: () => void;
     // NEW: Gesture support props
     isGestureActive?: boolean;
     gestureProgress?: number;
@@ -45,6 +47,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
     accountCreationStep,
     solBalance = 0,
     driftServiceReady,
+    // Cross margin modal handler
+    onOpenCrossMarginModal,
     // NEW: Gesture support props
     isGestureActive = false,
     gestureProgress = 0,
@@ -295,7 +299,14 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                     ]}>
                         <View style={styles.balanceContent}>
                             <View style={styles.balanceInfo}>
-                                <Text style={styles.balanceLabel}>Perps Balance</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Text style={styles.balanceLabel}>Perps Balance</Text>
+                                    {onOpenCrossMarginModal && (
+                                        <TouchableOpacity onPress={onOpenCrossMarginModal} style={{ marginLeft: 6 }}>
+                                            <Icons.IButton width={16} height={16} />
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
                                 {/* ✅ Show loading shimmer for balance text when drift service not ready, otherwise show cached balance */}
                                 {!driftServiceReady ? (
                                     <Shimmer width={80} height={18} borderRadius={12} />
@@ -395,9 +406,9 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     balanceLabel: {
-        color: 'rgba(255, 255, 255, 0.6)',
-        fontSize: TYPOGRAPHY.size.xs,
-        fontWeight: TYPOGRAPHY.weights.regular,
+        color: COLORS.white,
+        fontSize: TYPOGRAPHY.size.sm,
+        fontWeight: TYPOGRAPHY.weights.medium,
         marginBottom: 2,
         letterSpacing: 0.1,
     },

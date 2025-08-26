@@ -72,6 +72,8 @@ interface HoldingsProps {
   onRefreshClosingStatus: () => Promise<void>;
   // Account creation props (now only solBalance needed for validation)
   solBalance: number;
+  // Cross margin modal handler
+  onOpenCrossMarginModal?: () => void;
   // ✅ NEW: Chart ref for immediate position removal
   chartRef?: any;
 }
@@ -106,6 +108,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   onRefreshClosingStatus,
   // Account creation props (now only solBalance needed for validation)
   solBalance,
+  // Cross margin modal handler
+  onOpenCrossMarginModal,
   // ✅ NEW: Chart ref for immediate position removal
   chartRef,
 }) => {
@@ -1391,6 +1395,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 onCreateAccount={
                   !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                 }
+                onOpenCrossMarginModal={onOpenCrossMarginModal}
                 isCreatingAccount={accountCreationState.isCreating}
                 accountCreationStep={accountCreationState.step}
                 solBalance={solBalance}

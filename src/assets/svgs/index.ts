@@ -42,6 +42,7 @@ import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
 import manage from './manage.svg'
 import arrow_holdings from './arrow_holdings.svg'
+import IButton from './i_button.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -202,5 +203,6 @@ export default {
   SendAI,
   manage,
   new_send,
-  arrow_holdings
+  arrow_holdings,
+  IButton
 };

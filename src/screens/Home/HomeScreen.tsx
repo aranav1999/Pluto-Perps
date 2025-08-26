@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions } from 'react-native';
+import { View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions, Modal, TouchableOpacity } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, CommonActions, useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,6 +15,7 @@ import { store } from '@/shared/state/store';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import QRCodeModal from '@/components/QRCodeModal';
 import COLORS from '@/assets/colors';
+import Icons from '@/assets/svgs';
 import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
@@ -133,6 +135,9 @@ export default function HomeScreen() {
   // State for deposit and withdraw modals from BalanceSection
   const [isDepositModalVisible, setIsDepositModalVisible] = useState(false);
   const [isWithdrawModalVisible, setIsWithdrawModalVisible] = useState(false);
+  
+  // State for cross margin info modal
+  const [isCrossMarginModalVisible, setIsCrossMarginModalVisible] = useState(false);
 
   // Account creation state (removed - now handled in Holdings component)
 
@@ -663,6 +668,11 @@ export default function HomeScreen() {
   const handleReceivePress = () => {
     setIsReceiveModalVisible(true);
   };
+
+  // Handle cross margin info modal
+  const openCrossMarginModal = useCallback(() => {
+    setIsCrossMarginModalVisible(true);
+  }, []);
 
   // Handle deposit - directly open Privy's funding UI with browser session management
   const handleDeposit = useCallback(async () => {
@@ -1241,6 +1251,8 @@ export default function HomeScreen() {
               onRefreshClosingStatus={handleRefreshClosingStatus}
               // Account creation (now handled internally by Holdings)
               solBalance={solBalance}
+              // Cross margin modal handler
+              onOpenCrossMarginModal={openCrossMarginModal}
               // ✅ NEW: Pass chart ref for immediate position removal (null for HomeScreen since it doesn't have a chart)
               chartRef={null}
             />
@@ -1459,6 +1471,114 @@ export default function HomeScreen() {
 
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
       {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
+
+      {/* Cross Margin Info Modal */}
+      <Modal
+        transparent={true}
+        visible={isCrossMarginModalVisible}
+        animationType="fade"
+        onRequestClose={() => setIsCrossMarginModalVisible(false)}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 10,
+          }}>
+          <View
+            style={{
+              backgroundColor: COLORS.lightBackground,
+              borderRadius: 20,
+              margin: 20,
+              maxWidth: 340,
+              width: '90%',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 10 },
+              shadowOpacity: 0.3,
+              shadowRadius: 20,
+              elevation: 20,
+              borderWidth: 1,
+              borderColor: COLORS.brandPrimaryBorder,
+            }}>
+            <LinearGradient
+              colors={[
+                'transparent',
+                COLORS.brandPrimaryLight,
+                COLORS.brandPrimaryMedium,
+                COLORS.brandPrimaryLight,
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                borderRadius: 20,
+                padding: 24,
+                alignItems: 'center',
+              }}>
+              {/* Shield Icon */}
+              <View
+                style={{
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: COLORS.brandPrimaryLight,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}>
+                <Icons.GreenShield width={40} height={40} />
+              </View>
+
+              {/* Title */}
+              <Text
+                style={{
+                  fontSize: 20,
+                  fontWeight: 'bold',
+                  marginBottom: 8,
+                  textAlign: 'center',
+                  color: COLORS.white,
+                }}>
+                Protected by Cross Margin
+              </Text>
+
+              {/* Description */}
+              <Text
+                style={{
+                  fontSize: 14,
+                  textAlign: 'center',
+                  marginBottom: 24,
+                  color: 'rgba(255, 255, 255, 0.8)',
+                  lineHeight: 20,
+                }}>
+                Available wallet funds may support your positions to reduce
+                liquidation risk.
+              </Text>
+
+              {/* Button */}
+              <TouchableOpacity
+                style={{
+                  backgroundColor: COLORS.brandPrimary,
+                  paddingHorizontal: 32,
+                  paddingVertical: 14,
+                  borderRadius: 12,
+                  minWidth: 120,
+                  alignItems: 'center',
+                }}
+                onPress={() => setIsCrossMarginModalVisible(false)}>
+                <Text
+                  style={{
+                    color: COLORS.backgroundHomeScreen,
+                    fontSize: 16,
+                    fontWeight: '600',
+                  }}>
+                  Continue Trading
+                </Text>
+              </TouchableOpacity>
+            </LinearGradient>
+          </View>
+        </View>
+      </Modal>
 
       {/* Account Creation Drawer (removed - now handled in Holdings component) */}
     </View>
