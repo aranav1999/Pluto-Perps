@@ -9,7 +9,7 @@ import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGr
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from './HomeScreen.styles';
-import { formatPrice, formatTokenAmount, formatUsdValue } from './HomeScreenUtils';
+import { formatPrice, formatUsdValue } from './HomeScreenUtils';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
@@ -514,7 +514,9 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
                 <View style={styles.tokenPriceRow}>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
                     <Text style={styles.tokenPrice}>$</Text>
-                    <PriceText price={stableTokenData.priceInUSD || 0} style={styles.tokenPrice} />
+                    <Text style={styles.tokenPrice}>
+                      {(stableTokenData.priceInUSD || 0).toFixed(4)}
+                    </Text>
                   </View>
                   {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
                     <Text style={[
@@ -544,7 +546,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
                 <PriceText price={stableTokenData.balanceInUSD || 0} style={styles.tokenValue} isBalance />
               </View>
               <Text style={styles.tokenAmount}>
-                {formatTokenAmount(stableTokenData.balance)} {stableTokenData.symbol || 'TOKEN'}
+                {typeof stableTokenData.balance === 'number' ? stableTokenData.balance.toFixed(4) : parseFloat(stableTokenData.balance || '0').toFixed(4)} 
               </Text>
             </View>
 
