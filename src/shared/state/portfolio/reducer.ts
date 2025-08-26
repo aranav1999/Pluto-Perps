@@ -11,6 +11,7 @@ import { triggerPositionsRefresh } from '../perpsPositions';
 import type { WithdrawFlowState, WithdrawErrorType } from '@/services/withdrawFlowManager';
 import type { DepositFlowState, DepositErrorCode } from '@/services/depositFlowManager';
 import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -617,7 +618,6 @@ const refreshPerpBalance = createAsyncThunk(
         
         // ✅ CRITICAL FIX: Update verification cache when balance fetch succeeds
         try {
-          const { createAccountCacheService } = await import('@/shared/hooks/useAccountCache');
           const cacheService = createAccountCacheService(dispatch);
           const currentSubAccount = driftService.getActiveSubAccountId();
           
@@ -625,7 +625,7 @@ const refreshPerpBalance = createAsyncThunk(
             walletAddress,
             subAccountId: currentSubAccount,
             hasAccount: true, // Balance fetch succeeded - account definitely exists
-            source: 'balance_fetch'
+            source: 'sdk'
           });
           console.log('✅ Updated verification cache from successful balance fetch');
         } catch (cacheError) {
