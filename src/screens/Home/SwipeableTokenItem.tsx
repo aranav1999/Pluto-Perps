@@ -14,62 +14,49 @@ import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 
+// Helper function to format price with subscript notation for small values (same as TokenDetailsSheet)
+const formatPriceWithSubscript = (price: number): string => {
+  if (price >= 0.01) {
+    return price.toLocaleString('en-US', { 
+      minimumFractionDigits: 2, 
+      maximumFractionDigits: price > 1 ? 2 : 4
+    });
+  }
+  
+  if (price > 0 && price < 0.01) {
+    const str = price.toString();
+    const match = str.match(/^0\.0*(\d+)/);
+    if (match) {
+      const decimalPart = str.split('.')[1];
+      if (!decimalPart) return price.toFixed(6);
+      const leadingZeros = decimalPart.match(/^0*/)?.[0]?.length || 0;
+      const significantDigits = match[1];
+      
+      const subscriptMap: { [key: string]: string } = {
+        '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+        '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+      };
+      
+      if (leadingZeros > 2) {
+        const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+        const displayDigits = significantDigits.substring(0, 4); // Show up to 4 significant digits
+        return `0.0${subscriptZeros}${displayDigits}`;
+      }
+    }
+  }
+  
+  return price.toFixed(6);
+};
+
 // PriceText component to handle subscript notation
 const PriceText: React.FC<{ price: number; style?: any; isBalance?: boolean }> = ({ price, style, isBalance = false }) => {
   // Use appropriate formatting based on whether it's a price or balance
-  const formattedPrice = isBalance ? formatUsdValue(price) : formatPrice(price);
-  const priceChars = formattedPrice.split('');
-
-  // Determine which character index should be subscript (only for prices, not balances)
-  const getSubscriptIndex = (): number => {
-    if (isBalance) return -1; // No subscript for balances
-
-    // Check if the format is "0.0{number}{digits}"
-    if (priceChars.length >= 4 &&
-      priceChars[0] === '0' &&
-      priceChars[1] === '.' &&
-      priceChars[2] === '0' &&
-      /\d/.test(priceChars[3])) {
-      // The digit at index 3 should be subscript if it's >= 3 (indicating leading zeros count)
-      const digit = parseInt(priceChars[3]);
-      if (digit >= 3) {
-        return 3;
-      }
-    }
-    return -1;
-  };
-
-  const subscriptIndex = getSubscriptIndex();
-
+  const formattedPrice = isBalance ? formatUsdValue(price) : formatPriceWithSubscript(price);
+  
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-      {priceChars.map((char, index) => {
-        // Check if this is the subscript digit
-        if (index === subscriptIndex) {
-          return (
-            <Text
-              key={`subscript-${index}`}
-              style={[
-                style,
-                {
-                  fontSize: style?.fontSize ? style.fontSize * 0.6 : 10,
-                  lineHeight: style?.fontSize ? style.fontSize * 0.8 : 12,
-                  marginBottom: style?.fontSize ? style.fontSize * 0.2 : 2,
-                }
-              ]}
-            >
-              {char}
-            </Text>
-          );
-        } else {
-          return (
-            <Text key={`char-${index}`} style={style}>
-              {char}
-            </Text>
-          );
-        }
-      })}
-    </View>
+    <Text style={style}>
+      {formattedPrice}
+    </Text>
   );
 };
 
@@ -514,9 +501,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
                 <View style={styles.tokenPriceRow}>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
                     <Text style={styles.tokenPrice}>$</Text>
-                    <Text style={styles.tokenPrice}>
-                      {(stableTokenData.priceInUSD || 0).toFixed(4)}
-                    </Text>
+                    <PriceText price={stableTokenData.priceInUSD || 0} style={styles.tokenPrice} />
                   </View>
                   {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
                     <Text style={[
