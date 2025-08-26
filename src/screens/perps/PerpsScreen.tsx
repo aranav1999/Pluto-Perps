@@ -999,6 +999,14 @@ const PerpsScreen = () => {
         // ✅ Toast will be shown by LeverageDrawer with detailed order info
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
 
+        // ✅ NEW: Refresh perp balance after successful order placement
+        try {
+          await refreshPerpBalanceOnly();
+          console.log('✅ Perp balance refreshed after order placement');
+        } catch (error) {
+          console.warn('⚠️ Failed to refresh perp balance after order placement:', error);
+        }
+
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
         // ✅ SIMPLIFIED: Refresh TPSL cache after order placed
         if (walletAddress) {

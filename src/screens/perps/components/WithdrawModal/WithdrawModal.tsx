@@ -80,11 +80,14 @@ interface WithdrawModalProps {
   onClose: () => void;
   onWithdraw: (amountLamports: BN) => Promise<boolean>; // ✅ UPDATED: Now expects BN lamports
   isProcessingWithdraw: boolean;
-  balance: number; // Still keep for display compatibility
-  balanceRaw?: string; // ✅ NEW: Raw BN as string for precise calculations
+  balance: number; // DEPRECATED: Use freeCollateral instead
+  balanceRaw?: string; // DEPRECATED: Use freeCollateralRaw instead
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription?: string | null;
   clearWithdrawState?: () => void;
+  // ✅ REQUIRED: Free collateral support - this is what will be displayed as available balance
+  freeCollateral?: number; // Actual withdrawable amount (required for proper display)
+  freeCollateralRaw?: string; // Raw BN as string for precise calculations (required for proper calculations)
 }
 
 // Component for token icon with fallback colors
@@ -150,10 +153,29 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   // ✅ NEW: Enhanced withdrawal flow state
   withdrawStateDescription,
   clearWithdrawState,
+  // ✅ NEW: Free collateral support
+  freeCollateral,
+  freeCollateralRaw,
 }) => {
   const dispatch = useDispatch();
   const { showToast: showGlobalToast } = useToast();
   const [withdrawAmount, setWithdrawAmount] = useState('');
+
+  // ✅ UPDATED: Always use free collateral as the display balance
+  const getDisplayBalance = useCallback(() => {
+    // Always use free collateral - this is the actual withdrawable amount
+    return freeCollateral || 0;
+  }, [freeCollateral]);
+
+  const getBalanceRaw = useCallback(() => {
+    // Always use free collateral raw - this is the actual withdrawable amount in precise format
+    return freeCollateralRaw || '0';
+  }, [freeCollateralRaw]);
+
+  const getBalanceLabel = useCallback(() => {
+    // Always show as "Available Balance" since we're now always showing free collateral
+    return 'Available Balance';
+  }, []);
 
   // ✅ NEW: Track precise BN amount internally
   const [withdrawAmountBN, setWithdrawAmountBN] = useState<BN>(new BN(0));
@@ -168,7 +190,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const loadingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Store the original balance when withdrawal starts to prevent validation issues during processing
-  const originalBalanceRef = useRef<number>(balance);
+  const originalBalanceRef = useRef<number>(getDisplayBalance());
 
   // Track if we've ever started a withdrawal in this session to prevent red flashing
   const hasStartedWithdrawalRef = useRef<boolean>(false);
@@ -201,14 +223,14 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       setWithdrawAmountBN(new BN(0)); // ✅ NEW: Reset BN amount
       setAmountValidationError(null); // ✅ NEW: Clear validation errors
       // Reset original balance reference and withdrawal tracking when modal closes
-      originalBalanceRef.current = balance;
+      originalBalanceRef.current = getDisplayBalance();
       hasStartedWithdrawalRef.current = false;
     } else {
       // Reset mounted ref and update original balance when modal opens
       isMountedRef.current = true;
-      originalBalanceRef.current = balance;
+      originalBalanceRef.current = getDisplayBalance();
     }
-  }, [visible, balance]);
+  }, [visible, freeCollateral, getDisplayBalance]);
 
   // Update original balance reference when balance changes but only when not processing
   useEffect(() => {
@@ -216,9 +238,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       !operationInProgressRef.current &&
       !isProcessingWithdraw
     ) {
-      originalBalanceRef.current = balance;
+      originalBalanceRef.current = getDisplayBalance();
     }
-  }, [balance, isProcessingWithdraw]);
+  }, [freeCollateral, isProcessingWithdraw, getDisplayBalance]);
 
   // Safe setTimeout that tracks refs for cleanup
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -385,8 +407,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const handleMaxAmount = () => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
 
-    // ✅ NEW: Use precise BN balance for max calculation
-    const balanceBN = new BN(balanceRaw);
+    // ✅ NEW: Use precise BN balance for max calculation (free collateral if available)
+    const balanceBN = new BN(getBalanceRaw());
     const maxWithdrawableBN = getMaxWithdrawable(balanceBN, 1000); // Leave 0.001 USDC buffer
     const maxAmountStr = lamportsToUsdc(maxWithdrawableBN);
 
@@ -398,8 +420,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const handlePercentageAmount = (percentage: number) => {
     if (operationInProgressRef.current) return; // Prevent changes during operation
 
-    // ✅ NEW: Use precise BN balance for percentage calculation
-    const balanceBN = new BN(balanceRaw);
+    // ✅ NEW: Use precise BN balance for percentage calculation (free collateral if available)
+    const balanceBN = new BN(getBalanceRaw());
     const percentageBN = balanceBN.mul(new BN(Math.floor(percentage * 10000))).div(new BN(10000)); // Precise percentage
     const percentageAmountStr = lamportsToUsdc(percentageBN);
 
@@ -436,8 +458,8 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
       return;
     }
 
-    // ✅ NEW: Check if amount exceeds balance using precise BN comparison
-    const balanceBN = new BN(balanceRaw);
+    // ✅ NEW: Check if amount exceeds balance using precise BN comparison (free collateral if available)
+    const balanceBN = new BN(getBalanceRaw());
     if (!canWithdraw(withdrawAmountBN, balanceBN, 1000)) {
       console.log('❌ Validation failed: Amount exceeds balance', {
         requestedLamports: withdrawAmountBN.toString(),
@@ -454,7 +476,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     // Mark that we've started a withdrawal to prevent red styling
     hasStartedWithdrawalRef.current = true;
     // Capture the current balance at the moment withdrawal starts
-    originalBalanceRef.current = balance;
+    originalBalanceRef.current = getDisplayBalance();
     const messages = getOperationMessages('withdraw');
 
     // ✅ ENHANCED: Multiple timeout layers for different scenarios
@@ -609,9 +631,9 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
     onClose();
   };
 
-  // ✅ NEW: Updated validation logic using precise BN amounts
-  const balanceBN = new BN(balanceRaw);
-  const originalBalanceBN = new BN(balanceRaw); // Could be enhanced to track original balance in BN format
+  // ✅ NEW: Updated validation logic using precise BN amounts (free collateral if available)
+  const balanceBN = new BN(getBalanceRaw());
+  const originalBalanceBN = new BN(getBalanceRaw()); // Could be enhanced to track original balance in BN format
 
   // Don't show insufficient balance errors when withdrawal is processing OR has ever started
   const isWithdrawInProgress =
@@ -669,7 +691,7 @@ const WithdrawModal: React.FC<WithdrawModalProps> = ({
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Available Balance: ${balance.toFixed(2)} USDC
+              {getBalanceLabel()}: ${getDisplayBalance().toFixed(2)} USDC
             </Text>
 
             {/* USDC Label */}

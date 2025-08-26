@@ -233,6 +233,8 @@ export default function HomeScreen() {
   const {
     perpBalance: perpBalanceFromHook,
     perpBalanceRaw,
+    freeCollateral,
+    freeCollateralRaw,
     isProcessingDeposit,
     isProcessingWithdraw,
     handleDeposit: handleDriftDepositFromHook,
@@ -479,8 +481,8 @@ export default function HomeScreen() {
 
   // Sync UI with drift data when perp balance is available from Redux
   useEffect(() => {
-    // Use perp balance as available collateral (simplified - unified drift manager handles the details)
-    setDriftAvailableCollateral(perpBalance || 0);
+    // Use free collateral as available collateral - this is the actual withdrawable amount
+    setDriftAvailableCollateral(freeCollateral || 0);
     setDriftUtilizedCollateral(0); // This would need to be calculated if needed
     setDriftUnrealizedProfit(0); // This would need to be calculated if needed
     // ✅ REMOVED: setHasDriftUserAccount - now using Redux hasPerpUserAccount directly
@@ -488,7 +490,7 @@ export default function HomeScreen() {
     // Only consider drift loading if we don't have any perp data and it's actually loading
     const isDriftActuallyLoading = perpBalanceLoading && perpBalance === 0 && !hasPerpUserAccount;
     setIsDriftLoading(isDriftActuallyLoading);
-  }, [hasPerpUserAccount, perpBalanceLoading, perpBalance]); // Depend on perp balance changes
+  }, [hasPerpUserAccount, perpBalanceLoading, perpBalance, freeCollateral]); // Depend on perp balance and free collateral changes
 
   // ✅ Enhanced onRefresh to include both spot and perp data
   const onRefresh = useCallback(async () => {
@@ -1447,6 +1449,8 @@ export default function HomeScreen() {
         isProcessingWithdraw={isProcessingWithdraw}
         balance={perpBalanceFromHook || stablePerpBalance}
         balanceRaw={perpBalanceRaw}
+        freeCollateral={freeCollateral}
+        freeCollateralRaw={freeCollateralRaw}
         withdrawStateDescription={withdrawStateDescription}
         clearWithdrawState={clearWithdrawState}
       />
