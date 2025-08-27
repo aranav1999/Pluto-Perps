@@ -101,6 +101,9 @@ import EstFees from './est_fees.svg';
 import MinOrder from './min_order.svg';
 import SendAI from './sendAI.svg';
 import new_send from './send_new.svg';
+import ExportIcon from './export.svg';
+import ClosePerpIcon from './close_perp.svg';
+import DeleteAccountIcon from './delete_account.svg';
 
 export default {
   Google,
@@ -204,5 +207,8 @@ export default {
   manage,
   new_send,
   arrow_holdings,
-  IButton
+  IButton,
+  ExportIcon,
+  ClosePerpIcon,
+  DeleteAccountIcon
 };

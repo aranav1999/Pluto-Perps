@@ -18,6 +18,7 @@ import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
 import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeScreen, WebViewScreen, QrScannerScreen, ReferralScreen, SettingsScreen } from '@/screens';
+import ManageWalletScreen from '@/screens/Common/ManageWalletScreen';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 import { StopLossScreen } from '@/screens/perps';
@@ -98,6 +99,7 @@ export type RootStackParamList = {
     existingTakeProfit?: number;
   };
   SettingsScreen: undefined;
+  ManageWalletScreen: undefined;
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -270,6 +272,14 @@ export default function RootNavigator() {
           <Stack.Screen
             name="SettingsScreen"
             component={SettingsScreen}
+            options={{
+              ...TransitionPresets.SlideFromRightIOS,
+              gestureEnabled: true,
+            }}
+          />
+          <Stack.Screen
+            name="ManageWalletScreen"
+            component={ManageWalletScreen}
             options={{
               ...TransitionPresets.SlideFromRightIOS,
               gestureEnabled: true,

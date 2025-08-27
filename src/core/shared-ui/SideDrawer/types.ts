@@ -50,7 +50,7 @@ export interface WalletHeaderProps {
 }
 
 export interface MenuItemsProps {
-  onOpenManageWalletDrawer: () => void;
+  onOpenManageWallet: () => void;
   onNavigateToExplorer: () => void;
   onOpenTokenOptionsDrawer: () => void;
   onLanguageToggle: (value: boolean) => void;
