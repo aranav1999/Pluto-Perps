@@ -429,7 +429,7 @@ export const usePerpsOrders = (
       
       while (retryAttempt <= maxRetries) {
         try {
-          orderResult = await effectiveDriftService.placeSwiftMarketOrder(
+          orderResult = await effectiveDriftService.placeMarketOrder(
             marketIndex,
             direction,
             notionalValue, // Pass notional value in USD
@@ -519,7 +519,7 @@ export const usePerpsOrders = (
         return { success: false, message: 'Failed to place order. Please try again.' };
       }
     } catch (error) {
-      console.error('❌ Error placing order:', error);
+      console.trace('❌ Error placing order:', error);
       
       let errorMessage = 'Failed to place order. Please try again.';
       if (error instanceof Error) {
