@@ -69,26 +69,10 @@ const InviteCodeScreen = () => {
     ]).start();
   }, []);
 
-  // Auto-focus input
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      inputRef.current?.focus();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, []);
 
   // Track last invite code for reference (no longer needed for error clearing)
   const [lastInviteCode, setLastInviteCode] = useState('');
 
-  // Auto-focus input after error or any state change
-  useEffect(() => {
-    if (errorMessage && inputRef.current) {
-      // Small delay to ensure DOM is updated
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
-    }
-  }, [errorMessage]);
 
   // Shimmer animation for button
   const startShimmerAnimation = () => {
@@ -443,24 +427,16 @@ const InviteCodeScreen = () => {
                           }).start();
                         }}
                         onBlur={() => {
-                          // Don't actually blur if there's an error - keep it focused
-                          if (!errorMessage) {
-                            setIsInputFocused(false);
-                            Animated.timing(inputGlowAnim, {
-                              toValue: 0,
-                              duration: 200,
-                              useNativeDriver: false,
-                            }).start();
-                          } else {
-                            // Re-focus immediately if there's an error
-                            setTimeout(() => {
-                              inputRef.current?.focus();
-                            }, 50);
-                          }
+                          setIsInputFocused(false);
+                          Animated.timing(inputGlowAnim, {
+                            toValue: 0,
+                            duration: 200,
+                            useNativeDriver: false,
+                          }).start();
                         }}
                         editable={!isValidating && !isSuccess}
                         blurOnSubmit={false}
-                        autoFocus={true}
+                        // autoFocus={true}
                       />
                     </Animated.View>
                   </View>
