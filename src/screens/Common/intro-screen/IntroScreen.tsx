@@ -334,9 +334,11 @@ export default function IntroScreen() {
         if ((navigation as any)?.isReady?.() !== false && 
             !authenticationOrchestrator.isAuthenticationInProgress() &&
             !navigationStateManager.isFaceIDAuthInProgress()) {
+          // Determine appropriate fallback screen based on auth state
+          const fallbackScreen = isLoggedIn ? 'MainTabs' : 'LoginOptions';
           navigation.reset({
             index: 0,
-            routes: [{ name: 'LoginOptions' }],
+            routes: [{ name: fallbackScreen }],
           });
         } else {
           console.log('[IntroScreen] Skipping failsafe navigation - auth in progress or navigation not ready');
