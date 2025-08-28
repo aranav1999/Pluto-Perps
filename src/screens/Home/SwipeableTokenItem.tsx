@@ -301,6 +301,15 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
           logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
         };
 
+        // Calculate max sellable amount (use full balance for non-SOL tokens, reserve fees for SOL)
+        let maxAmount = stableTokenData.balance;
+        
+        // For SOL, leave a small buffer for transaction fees
+        if (isSolToken) {
+          const feeBuffer = Math.max(0.01, stableTokenData.balance * 0.001); // At least 0.01 SOL or 0.1% of balance
+          maxAmount = Math.max(0, stableTokenData.balance - feeBuffer);
+        }
+        
         // Navigate to MainTabs → Swap to keep bottom navigation visible
         // @ts-ignore - navigate to nested tab
         navigation.navigate('MainTabs', {
@@ -311,8 +320,10 @@ export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: Sw
               symbol: stableTokenData.symbol,
               name: stableTokenData.name || stableTokenData.symbol,
               logoURI: stableTokenData.logoURI,
+              decimals: token.decimals || 9,
             },
             outputToken,
+            inputAmount: maxAmount.toString(), // Pre-fill with max sellable amount
             shouldInitialize: true,
             showBackButton: false,
           },
