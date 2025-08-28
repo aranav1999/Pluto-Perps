@@ -23,8 +23,8 @@ export const securityConfig = {
   // CORS Configuration
   cors: {
     origin: process.env.NODE_ENV === 'production' 
-      ? (process.env.CORS_ORIGIN || '').split(',').filter(Boolean)
-      : '*',
+      ? (process.env.CORS_ORIGIN || 'https://pluto-notification-dashboard.vercel.app,http://localhost:3000').split(',').filter(Boolean)
+      : ['http://localhost:3000', 'https://pluto-notification-dashboard.vercel.app', '*'],
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: [
       'Content-Type', 
