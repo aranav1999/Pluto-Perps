@@ -21,20 +21,18 @@ export const getFeeIx = (source: PublicKey, value: number): TransactionInstructi
   // 0.035% of the value and convert to decimal
   const fee = Number(((value * FEES / 10000) * 1e6).toFixed(0));
 
-  console.log("[getFeeIx fee]", fee);
-
   const fromTokenAccount = getAssociatedTokenAddressSync(
     MINT,
     source,
     true,
   );
 
-  console.log("[getFeeIx fromTokenAccount]", fromTokenAccount);
-
-  return createTransferInstruction(
+  const ix = createTransferInstruction(
     fromTokenAccount,
-    new PublicKey(FEE_ACCOUNT),
+    FEE_ACCOUNT,
     source,
     fee,
   );
+
+  return ix;
 }    

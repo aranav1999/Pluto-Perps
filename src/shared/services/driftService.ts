@@ -4922,21 +4922,10 @@ export class DriftService {
 
     let notionalValueForAPI: number;
 
-    console.table({
-      marketIndex,
-      direction,
-      notionalValueUsd,
-      stopLossPrice,
-      takeProfitPrice,
-    });
-
-
     try {
       console.log(
         `Placing normal market order: ${direction} ${isClosePosition ? `${baseAssetAmount} base units (closing)` : `$${notionalValueUsd} (opening)`} on market ${marketIndex}`,
       );
-
-
 
       try {
         if (isClosePosition && baseAssetAmount) {
@@ -5171,10 +5160,8 @@ export class DriftService {
       throw error;
     }
   } catch(error: any) {
-    console.trace(error);
+    console.error(error);
     throw error;
   }
-
-
 
 }
