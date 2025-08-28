@@ -1,8 +1,6 @@
 import express, { RequestHandler } from 'express';
 import * as UserController from '../controllers/userController';
 import { requireAuth, requireUserOwnership } from '../middleware/auth';
-import { auditSensitive } from '../middleware/auditLogger';
-import { strictLimiter } from '../middleware/rateLimiting';
 
 const router = express.Router();
 
