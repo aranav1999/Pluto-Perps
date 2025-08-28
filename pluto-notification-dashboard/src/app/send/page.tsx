@@ -124,7 +124,7 @@ export default function SendPage() {
         body: data.body,
         data: Object.keys(parsedData).length > 0 ? parsedData : undefined,
         priority: data.priority,
-        sound: data.sound === 'default' ? 'default' : null,
+        sound: data.sound === 'default' ? 'default' as const : null,
         badge: data.badge,
         ttl: data.ttl,
       };
@@ -144,8 +144,8 @@ export default function SendPage() {
       if (response.data.success) {
         setResult({
           success: true,
-          message: `Notification sent successfully! ${response.data.result?.totalSent || 1} notifications delivered.`,
-          data: response.data.result,
+          message: `Notification sent successfully! ${response.data.data?.totalSent || 1} notifications delivered.`,
+          data: response.data.data,
         });
         reset();
         setUserIdList(['']);
@@ -153,7 +153,7 @@ export default function SendPage() {
         setResult({
           success: false,
           message: response.data.message || 'Failed to send notification',
-          data: response.data.result,
+          data: response.data.data,
         });
       }
     } catch (error: any) {

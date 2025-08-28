@@ -134,15 +134,15 @@ export default function Dashboard() {
       if (response.data.success) {
         setResult({
           success: true,
-          message: `Notification sent successfully! ${response.data.result?.totalSent || 1} notifications delivered.`,
-          data: response.data.result,
+          message: `Notification sent successfully! ${response.data.data?.totalSent || 1} notifications delivered.`,
+          data: response.data.data,
         });
         reset();
       } else {
         setResult({
           success: false,
           message: response.data.message || 'Failed to send notification',
-          data: response.data.result,
+          data: response.data.data,
         });
       }
     } catch (error: any) {
@@ -184,15 +184,15 @@ export default function Dashboard() {
         title: notification.title,
         body: notification.body,
         priority: 'normal',
-        sound: 'default',
+        sound: 'default' as const,
         data: { screen: notification.screen },
       });
 
       if (response.data.success) {
         setResult({
           success: true,
-          message: `${type} notification sent to all users! ${response.data.result?.totalSent || 0} notifications delivered.`,
-          data: response.data.result,
+          message: `${type} notification sent to all users! ${response.data.data?.totalSent || 0} notifications delivered.`,
+          data: response.data.data,
         });
       }
     } catch (error) {

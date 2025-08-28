@@ -36,9 +36,9 @@ export const formatDisplayNumber = (value: string | number): string => {
   const numValue = typeof value === 'string' ? parseFloat(value) : value;
   if (isNaN(numValue)) return '0';
   
-  // For very small numbers, show up to 4 significant digits
+  // For very small numbers, show up to 8 decimal places to avoid scientific notation
   if (numValue < 0.0001 && numValue > 0) {
-    return numValue.toExponential(3);
+    return numValue.toFixed(8).replace(/\.?0+$/, '');
   }
   
   // For normal numbers, show up to 4 decimal places

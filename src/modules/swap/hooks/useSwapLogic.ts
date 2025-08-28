@@ -1384,9 +1384,13 @@ export function useSwapLogic(
           setResultMsg(`Swap successful!`);
           setSolscanTxSig(response.signature);
           
-          // Show success toast notification
+          // Show success toast notification - use estimatedOutputAmount which is already properly formatted
+          const actualOutputAmount = response.outputAmount 
+            ? (response.outputAmount / Math.pow(10, outputToken.decimals)).toFixed(outputToken.decimals <= 6 ? outputToken.decimals : 6)
+            : estimatedOutputAmount;
+          
           showToast(
-            `Successfully swapped ${inputValue} ${inputToken.symbol} for ${formatDisplayNumber(response.outputAmount || 0)} ${outputToken.symbol}`,
+            `Successfully swapped ${inputValue} ${inputToken.symbol} for ${formatDisplayNumber(actualOutputAmount)} ${outputToken.symbol}`,
             false, // isError
             true   // isSuccess
           );

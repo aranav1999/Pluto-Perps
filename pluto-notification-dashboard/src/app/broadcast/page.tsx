@@ -24,8 +24,8 @@ const broadcastSchema = z.object({
   sound: z.enum(['default', 'none']),
   badge: z.number().min(0).optional(),
   ttl: z.number().min(60).max(86400).optional(),
-  batchSize: z.number().min(1).max(1000).default(100),
-  delayBetweenBatches: z.number().min(100).max(10000).default(1000),
+  batchSize: z.number().min(1).max(1000),
+  delayBetweenBatches: z.number().min(100).max(10000),
 });
 
 type BroadcastFormData = z.infer<typeof broadcastSchema>;
@@ -94,10 +94,10 @@ export default function BroadcastPage() {
         body: data.body,
         data: Object.keys(parsedData).length > 0 ? parsedData : undefined,
         priority: data.priority,
-        sound: data.sound === 'default' ? 'default' : null,
+        sound: data.sound === 'default' ? 'default' as const : null,
         badge: data.badge,
         ttl: data.ttl,
-        platform: data.platform === 'all' ? undefined : data.platform,
+        platform: data.platform === 'all' ? undefined : (data.platform as 'android' | 'ios'),
         batchSize: data.batchSize,
         delayBetweenBatches: data.delayBetweenBatches,
       };
@@ -107,15 +107,15 @@ export default function BroadcastPage() {
       if (response.data.success) {
         setResult({
           success: true,
-          message: `Broadcast sent successfully! ${response.data.result?.totalSent || 0} notifications delivered.`,
-          data: response.data.result,
+          message: `Broadcast sent successfully! ${response.data.data?.totalSent || 0} notifications delivered.`,
+          data: response.data.data,
         });
         reset();
       } else {
         setResult({
           success: false,
           message: response.data.message || 'Failed to send broadcast',
-          data: response.data.result,
+          data: response.data.data,
         });
       }
     } catch (error: any) {
