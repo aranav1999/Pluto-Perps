@@ -3,52 +3,7 @@ import { HELIUS_API_KEY, HELIUS_STAKED_API_KEY, BIRDEYE_API_KEY } from '@env';
 import { getBaseSymbolByMarketIndex } from '@/shared/config/markets';
 const BIRDEYE_BASE_URL = 'https://public-api.birdeye.so';
 
-// List of tokens to filter out (user says they never did USDT transactions)
-const FILTERED_TOKENS = [
-  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
-  // Add other tokens if needed
-];
 
-/**
- * Check if a transaction involves filtered tokens that should be excluded
- */
-const shouldFilterTransaction = (transaction: { quote?: { address?: string; symbol?: string }; base?: { address?: string; symbol?: string } }): boolean => {
-  const quoteAddress = transaction.quote?.address;
-  const baseAddress = transaction.base?.address;
-  
-  // Filter out transactions involving USDT or other unwanted tokens
-  if ((quoteAddress && FILTERED_TOKENS.includes(quoteAddress)) || (baseAddress && FILTERED_TOKENS.includes(baseAddress))) {
-    console.log(`🚫 Filtering out transaction with ${transaction.quote?.symbol || 'Unknown'} ↔ ${transaction.base?.symbol || 'Unknown'}`);
-    return true;
-  }
-  
-  return false;
-};
-
-/**
- * Check if a transfer should be filtered out (too small or system-generated)
- */
-const shouldFilterSmallTransfer = (transferData: any): boolean => {
-  // Filter out very small SOL transfers (likely fees/rent)
-  if (transferData.transferType === 'SOL') {
-    const solAmount = transferData.ui_amount || 0;
-    if (Math.abs(solAmount) < 0.001) { // Less than 0.001 SOL
-      console.log(`🚫 Filtering out small SOL transfer: ${solAmount} SOL`);
-      return true;
-    }
-  }
-
-  // Filter out very small token transfers (likely dust)
-  if (transferData.transferType === 'TOKEN') {
-    const tokenAmount = transferData.ui_amount || 0;
-    if (Math.abs(tokenAmount) < 0.0001) { // Very small token amounts
-      console.log(`🚫 Filtering out small token transfer: ${tokenAmount} ${transferData.symbol}`);
-      return true;
-    }
-  }
-
-  return false;
-};
 
 /**
  * Fetch swap transactions from Birdeye API with pagination support
@@ -158,7 +113,7 @@ const fetchBirdeyeSwapTransactions = async (
     }
 
     // Filter out unwanted transactions (like USDT)
-    const filteredItems = data.data.items.filter((transaction: any) => !shouldFilterTransaction(transaction));
+    const filteredItems = data.data.items
     
     // For time-based pagination, return all filtered items (no manual slicing)
     // The API already handles the pagination with the `before` parameter

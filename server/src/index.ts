@@ -4,22 +4,16 @@ import dotenv from 'dotenv';
 // Load environment variables from .env file
 dotenv.config();
 
-import express, { Request, Response, RequestHandler } from 'express';
-import { launchRouter } from './routes/pumpfun/pumpfunLaunch';
+import express, { RequestHandler } from 'express';
 import { sendshotRouter } from './routes/sendshot/sendshotRoutes';
-// import { buildCompressedNftListingTx } from './utils/compressedNftListing';
 import http from 'http';
 import cors from 'cors';
 import compression from 'compression';
-import meteoraDBCRouter from './routes/meteora/meteoraDBCRoutes';
 import { createSecurityMiddleware, securityConfig } from './config/security';
-import { setupConnection } from './utils/connection';
-import raydiumLaunchpadRoutes from './routes/raydium/launchpad.routes';
 import tokenRoutes from './routes/tokenRoutes';
 import userRoutes from './routes/userRoutes';
 import * as UserController from './controllers/userController';
 import { runMigrations, generateMigrationInstructions } from './db/migration';
-import supabase from './db/supabase';
 import jupiterSwapRouter from './routes/swap/jupiterSwapRoutes';
 // New referral system routes
 import referralRoutes from './routes/referralRoutes';
@@ -66,13 +60,8 @@ const server = http.createServer(app);
 // Authentication routes (must be first)
 app.use('/api/auth', authRoutes);
 
-// Use the routes
-app.use('/api/pumpfun', launchRouter);
 app.use('/api/sendshot', sendshotRouter);
-app.use('/api/raydium/launchpad', raydiumLaunchpadRoutes);
 app.use('/api/jupiter', jupiterSwapRouter);
-// Specific routes should come before general routes
-app.use('/api/meteora', meteoraDBCRouter);
 app.use('/api/tokens', tokenRoutes);
 app.use('/api/users', userRoutes);
 // Referral system routes - Mixed protection (some public, some protected)
@@ -152,62 +141,14 @@ app.get('/api/admin/migration-instructions', async (req, res) => {
   }
 });
 
-// Setup connection to Solana
-setupConnection();
 
-// Start the Express server.
-const PORT = process.env.PORT || 8080;
-
-// Helper function to check if database tables exist
-async function checkTablesExist() {
-  try {
-    // Try to query the users table
-    const { data: users, error: usersError } = await supabase
-      .from('users')
-      .select('id')
-      .limit(1);
-      
-    if (usersError) throw usersError;
-    
-    // Try to query the tokens table
-    const { data: tokens, error: tokensError } = await supabase
-      .from('tokens')
-      .select('id')
-      .limit(1);
-      
-    if (tokensError) throw tokensError;
-    
-    // If we get here, both tables exist and are accessible
-    return true;
-  } catch (error) {
-    console.warn('Database tables check failed:', error);
-    return false;
-  }
-}
-
-(async function startServer() {
-  // Check database connection and table existence
-  try {
-    console.log('Checking database connection...');
-    const tablesExist = await checkTablesExist();
-    
-    if (tablesExist) {
-      console.log('✅ Database connection successful! Tables already exist.');
-    } else {
-      console.log('⚠️ Database connected but tables may not exist.');
-      console.log('Attempting to run database migrations...');
-      const instructionsPath = await runMigrations();
-      console.log(`Database migration instructions generated at: ${instructionsPath}`);
-      console.log('⚠️ IMPORTANT: You need to manually execute the migrations in your Supabase dashboard!');
-    }
-  } catch (error) {
-    console.error('❌ Database connection error:', error);
-    console.log('Continuing server startup despite database connection issues...');
-  }
-  
-  // Use the HTTP server instead of app.listen
+async function main() {
+  // Start the Express server
+  const PORT = process.env.PORT || 8080;
   server.listen(PORT, () => {
     console.log(`Server listening on port ${PORT}`);
     console.log(`Server started at: ${new Date().toISOString()}`);
   });
-})();
+}
+
+main();
