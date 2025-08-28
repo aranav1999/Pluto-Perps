@@ -16,6 +16,7 @@ import {
   TouchableWithoutFeedback
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SvgUri } from 'react-native-svg';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -496,7 +497,24 @@ export const TokenRow = memo(({
         onPress={onPress}
       >
         {token?.logoURI ? (
-          <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
+          token.logoURI.toLowerCase().endsWith('.svg') ? (
+            <SvgUri
+              uri={token.logoURI}
+              width={36}
+              height={36}
+              style={styles.tokenIcon}
+              onLoad={() => console.log(`✅ SVG ${token.symbol}: ${token.logoURI}`)}
+              onError={(error) => console.log(`❌ SVG ${token.symbol} FAILED:`, token.logoURI, error)}
+            />
+          ) : (
+            <Image
+              source={{ uri: token.logoURI }}
+              style={styles.tokenIcon}
+              resizeMode="contain"
+              onLoad={() => console.log(`✅ ${token.symbol}: ${token.logoURI}`)}
+              onError={(error) => console.log(`❌ ${token.symbol} IMAGE FAILED:`, token.logoURI, error.nativeEvent)}
+            />
+          )
         ) : (
           <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
             <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>
@@ -1467,7 +1485,24 @@ export const TokenSelector = memo(({
       onPress={onPress}
     >
       {token?.logoURI ? (
-        <Image source={{ uri: token.logoURI }} style={styles.tokenIcon} />
+        token.logoURI.toLowerCase().endsWith('.svg') ? (
+          <SvgUri
+            uri={token.logoURI}
+            width={36}
+            height={36}
+            style={styles.tokenIcon}
+            onLoad={() => console.log(`✅ SVG ${token.symbol}: ${token.logoURI}`)}
+            onError={(error) => console.log(`❌ SVG ${token.symbol} FAILED:`, token.logoURI, error)}
+          />
+        ) : (
+          <Image
+            source={{ uri: token.logoURI }}
+            style={styles.tokenIcon}
+            resizeMode="contain"
+            onLoad={() => console.log(`✅ ${token.symbol}: ${token.logoURI}`)}
+            onError={(error) => console.log(`❌ ${token.symbol} IMAGE FAILED:`, token.logoURI, error.nativeEvent)}
+          />
+        )
       ) : (
         <View style={[styles.tokenIcon, { backgroundColor: COLORS.lighterBackground, justifyContent: 'center', alignItems: 'center' }]}>
           <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 10 }}>

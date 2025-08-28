@@ -683,6 +683,16 @@ export class JupiterService {
     const errorStr = typeof error === 'string' ? error : error?.message || error?.error || String(error);
     const lowerError = errorStr.toLowerCase();
     
+    // Debug logging for insufficient balance errors
+    if (lowerError.includes('insufficient') || lowerError.includes('taker')) {
+      console.log('[JupiterService] 🔍 DEBUG - Insufficient balance error detected:', {
+        originalError: error,
+        errorStr,
+        lowerError,
+        type: typeof error
+      });
+    }
+    
     // Handle Privy wallet authorization errors (should be retryable)
     if (lowerError.includes('no valid authorization signatures') || 
         lowerError.includes('authorization signatures were provided') ||
@@ -754,6 +764,18 @@ export class JupiterService {
       };
     }
     
+    if (lowerError.includes('taker has insufficient input') || 
+        lowerError.includes('insufficient input') ||
+        lowerError.includes('insufficient balance. you don\'t have enough SOL for this swap')) {
+      return {
+        message: 'Insufficient balance. You don\'t have enough SOL for this swap.',
+        strategy: {
+          category: ErrorCategory.NON_RETRYABLE,
+          userMessage: 'Insufficient balance'
+        }
+      };
+    }
+    
     // Handle network errors - trigger RPC fallback
     if (lowerError.includes('network') || lowerError.includes('fetch') || lowerError.includes('timeout') || 
         lowerError.includes('rpc') || lowerError.includes('connection') || lowerError.includes('503')) {
@@ -789,7 +811,7 @@ export class JupiterService {
     
     // Default retryable error
     return {
-      message: 'Swap failed. Please try again or contact support if the issue persists.',
+      message: 'Swap failed. Please check your balance and try again.',
       strategy: {
         category: ErrorCategory.RETRYABLE,
         userMessage: 'Swap failed, trying again...',
@@ -907,7 +929,14 @@ export class JupiterService {
    * Legacy method for backward compatibility
    */
   private static getUserFriendlyError(error: any, statusCode?: number): string {
+    console.log('[JupiterService] 🔍 DEBUG - getUserFriendlyError called with:', {
+      error,
+      errorMessage: error?.message,
+      errorType: typeof error,
+      statusCode
+    });
     const errorInfo = this.getEnhancedErrorInfo(error, statusCode);
+    console.log('[JupiterService] 🔍 DEBUG - Enhanced error info result:', errorInfo);
     return errorInfo.message;
   }
 
@@ -1050,15 +1079,28 @@ export class JupiterService {
         throw new Error('Invalid order response from Jupiter API');
       }
       
-      // ✅ ULTRA-FAST: Check for API errors 
+      // ✅ ULTRA-FAST: Check for API errors with enhanced error handling
       if (options.taker && orderData.transaction === '' && orderData.errorMessage) {
-        throw new Error(`Jupiter route failed: ${orderData.errorMessage}`);
+        const errorInfo = this.getEnhancedErrorInfo(`Jupiter route failed: ${orderData.errorMessage}`);
+        const enhancedError = new Error(errorInfo.message) as EnhancedError;
+        enhancedError.strategy = errorInfo.strategy;
+        throw enhancedError;
       }
       
       return orderData;
     } catch (error) {
       console.error('[JupiterService] ❌ ULTRA-FAST: Order error:', error);
-      throw error; // Fail fast for ultra-fast mode
+      
+      // If it's already an enhanced error, just re-throw it
+      if ((error as EnhancedError).strategy) {
+        throw error;
+      }
+      
+      // Otherwise, apply enhanced error handling
+      const errorInfo = this.getEnhancedErrorInfo(error);
+      const enhancedError = new Error(errorInfo.message) as EnhancedError;
+      enhancedError.strategy = errorInfo.strategy;
+      throw enhancedError;
     }
   }
 
@@ -1698,13 +1740,24 @@ export class JupiterService {
         
       } catch (executeError) {
         console.error('[JupiterService] Error during transaction signing or execution:', executeError);
-        throw new Error(this.getUserFriendlyError(executeError));
+        throw executeError; // Re-throw the original error to preserve enhanced error info
       }
       
     } catch (err) {
       console.error('[JupiterService] ⚡ ULTRA-FAST: Swap error:', err);
       
-      const friendlyError = this.getUserFriendlyError(err);
+      // If the error message is already the enhanced insufficient balance message, use it directly
+      const errorMessage = err?.message || String(err);
+      let friendlyError: string;
+      
+      if (errorMessage.includes('Insufficient balance. You don\'t have enough SOL for this swap.')) {
+        friendlyError = errorMessage;
+        console.log('[JupiterService] 🔍 Using enhanced error message directly:', friendlyError);
+      } else {
+        friendlyError = this.getUserFriendlyError(err);
+        console.log('[JupiterService] 🔍 Generated friendly error:', friendlyError);
+      }
+      
       const totalSwapTime = Date.now() - analyticsData.start_time;
       
       // ✅ ULTRA-FAST: Defer error analytics (non-blocking)

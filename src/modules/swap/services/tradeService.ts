@@ -63,7 +63,7 @@ export class TradeService {
       
       return {
         success: false,
-        error: err,
+        error: err?.message || err,
         inputAmount: 0,
         outputAmount: 0
       };
