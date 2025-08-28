@@ -306,6 +306,8 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
     
     const data = await response.json();
     
+    console.log(`[TokenService] Birdeye API Response:`, JSON.stringify(data, null, 2));
+    
     if (data.success && data.data && data.data.items) {
       // Transform Birdeye tokens to TokenInfo format with enhanced validation
       const validTokens = data.data.items
@@ -320,18 +322,28 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
                  item.liquidity > 10000 && // Ensure minimum liquidity
                  item.volume_24h_usd > 50000; // Ensure minimum daily volume
         })
-        .map((item: any) => ({
-          address: item.address,
-          symbol: item.symbol,
-          name: item.name,
-          decimals: item.decimals,
-          logoURI: item.logo_uri || '',
-          price: item.price,
-          marketCap: item.market_cap || 0,
-          volume24h: item.volume_24h_usd || 0,
-          priceChange24h: item.price_change_24h_percent || 0,
-          liquidity: item.liquidity || 0
-        }));
+        .map((item: any) => {
+          console.log(`[TokenService] Processing token ${item.symbol}:`, {
+            address: item.address,
+            symbol: item.symbol,
+            name: item.name,
+            logo_uri: item.logo_uri,
+            hasLogo: !!item.logo_uri
+          });
+          
+          return {
+            address: item.address,
+            symbol: item.symbol,
+            name: item.name,
+            decimals: item.decimals,
+            logoURI: item.logo_uri || '',
+            price: item.price,
+            marketCap: item.market_cap || 0,
+            volume24h: item.volume_24h_usd || 0,
+            priceChange24h: item.price_change_24h_percent || 0,
+            liquidity: item.liquidity || 0
+          };
+        });
       
       console.log(`[TokenService] Successfully fetched ${validTokens.length} tokens from Birdeye`);
       return validTokens;
@@ -443,22 +455,34 @@ export async function searchTokensJupiterUltra(query: string): Promise<TokenInfo
     
     const data: JupiterUltraToken[] = await response.json();
     
+    console.log(`[TokenService] Jupiter Ultra API Response:`, JSON.stringify(data, null, 2));
+    
     if (Array.isArray(data) && data.length > 0) {
       // Transform Jupiter Ultra tokens to TokenInfo format
-      const transformedTokens = data.map((item: JupiterUltraToken) => ({
-        address: item.id,
-        symbol: item.symbol || 'Unknown',
-        name: item.name || 'Unknown Token',
-        decimals: item.decimals !== undefined ? item.decimals : 9,
-        logoURI: item.icon || '',
-        price: item.usdPrice || 0,
-        marketCap: item.mcap || item.fdv || 0,
-        volume24h: item.stats24h?.buyVolume && item.stats24h?.sellVolume 
-          ? item.stats24h.buyVolume + item.stats24h.sellVolume 
-          : 0,
-        priceChange24h: item.stats24h?.priceChange || 0,
-        liquidity: item.liquidity || 0
-      }));
+      const transformedTokens = data.map((item: JupiterUltraToken) => {
+        console.log(`[TokenService] Processing Jupiter token ${item.symbol}:`, {
+          id: item.id,
+          symbol: item.symbol,
+          name: item.name,
+          icon: item.icon,
+          hasIcon: !!item.icon
+        });
+        
+        return {
+          address: item.id,
+          symbol: item.symbol || 'Unknown',
+          name: item.name || 'Unknown Token',
+          decimals: item.decimals !== undefined ? item.decimals : 9,
+          logoURI: item.icon || '',
+          price: item.usdPrice || 0,
+          marketCap: item.mcap || item.fdv || 0,
+          volume24h: item.stats24h?.buyVolume && item.stats24h?.sellVolume 
+            ? item.stats24h.buyVolume + item.stats24h.sellVolume 
+            : 0,
+          priceChange24h: item.stats24h?.priceChange || 0,
+          liquidity: item.liquidity || 0
+        };
+      });
 
       console.log(`[TokenService] Jupiter Ultra API returned ${transformedTokens.length} tokens`);
       return transformedTokens;
@@ -526,26 +550,40 @@ export async function searchTokens(params: TokenSearchParams): Promise<TokenInfo
     
     const data = await response.json();
     
+    console.log(`[TokenService] Birdeye Search API Response:`, JSON.stringify(data, null, 2));
+    
     if (data.success && data.data && data.data.items) {
       const tokens: TokenInfo[] = [];
       
       // Find the token results
       const tokenResults = data.data.items.find((item: any) => item.type === 'token');
       
+      console.log(`[TokenService] Token results from search:`, tokenResults);
+      
       if (tokenResults && tokenResults.result) {
         // Transform Birdeye tokens to TokenInfo format and ensure no null values
-        return tokenResults.result.map((item: any) => ({
-          address: item.address || '',
-          symbol: item.symbol || 'Unknown',
-          name: item.name || 'Unknown Token',
-          decimals: item.decimals !== undefined ? item.decimals : 9,
-          logoURI: item.logo_uri || '',
-          price: item.price || 0,
-          marketCap: item.market_cap || 0,
-          volume24h: item.volume_24h_usd || 0,
-          priceChange24h: item.price_change_24h_percent || 0,
-          liquidity: item.liquidity || 0
-        }));
+        return tokenResults.result.map((item: any) => {
+          console.log(`[TokenService] Processing search token ${item.symbol}:`, {
+            address: item.address,
+            symbol: item.symbol,
+            name: item.name,
+            logo_uri: item.logo_uri,
+            hasLogo: !!item.logo_uri
+          });
+          
+          return {
+            address: item.address || '',
+            symbol: item.symbol || 'Unknown',
+            name: item.name || 'Unknown Token',
+            decimals: item.decimals !== undefined ? item.decimals : 9,
+            logoURI: item.logo_uri || '',
+            price: item.price || 0,
+            marketCap: item.market_cap || 0,
+            volume24h: item.volume_24h_usd || 0,
+            priceChange24h: item.price_change_24h_percent || 0,
+            liquidity: item.liquidity || 0
+          };
+        });
       }
     }
     

@@ -835,7 +835,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   ]}>
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search..."
+                    placeholder="Search by name, ticker, or CA…"
                     placeholderTextColor={COLORS.greyMid}
                     value={searchQuery}
                     onChangeText={handleSearchChange}
