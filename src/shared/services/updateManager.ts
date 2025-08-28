@@ -1,6 +1,7 @@
 import * as Updates from 'expo-updates';
 import { AppState, AppStateStatus, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BackHandler } from 'react-native';
 
 interface UpdateState {
   isCheckingForUpdate: boolean;
@@ -44,14 +45,15 @@ class UpdateManager {
 
       console.log('🔄 Initializing UpdateManager...');
 
-      // Perform an initial check to seed state
+      // IMPORTANT: Only perform initial check without automatic installation
+      // We want user control over updates via toast notifications
       await this.checkForUpdate();
 
       // Set up app state listener for foreground checks
       this.setupAppStateListener();
 
       this.isInitialized = true;
-      console.log('✅ UpdateManager initialized');
+      console.log('✅ UpdateManager initialized with manual update control');
     } catch (error) {
       console.error('❌ Failed to initialize UpdateManager:', error);
       this.setState({ error: `Initialization failed: ${error}` });
@@ -167,17 +169,65 @@ class UpdateManager {
    * Apply pending update (restart app)
    */
   async applyUpdate(): Promise<void> {
-    if (!Updates.isEnabled || !this.state.isUpdatePending) {
+    if (!Updates.isEnabled) {
+      this.setState({ error: 'Updates not available in this build - please update from App Store' });
       return;
     }
 
+    this.setState({ 
+      isCheckingForUpdate: false,
+      isDownloadingUpdate: false,
+      error: null 
+    });
+
     try {
-      console.log('🔄 Applying update and restarting...');
-      await Updates.reloadAsync();
+      // Method 1: Check current update status and restart
+      const currentUpdate = await Updates.checkForUpdateAsync();
+      
+      if (currentUpdate.isAvailable) {
+        // Download the update first if available
+        this.setState({ isDownloadingUpdate: true });
+        const fetchResult = await Updates.fetchUpdateAsync();
+        this.setState({ isDownloadingUpdate: false, isUpdatePending: true });
+        
+        if (fetchResult.isNew) {
+          // New update downloaded, restart now
+          this.performRestart();
+          return;
+        }
+      }
+      
+      // Method 2: Try direct restart
+      this.performRestart();
+      
     } catch (error) {
-      console.error('❌ Error applying update:', error);
-      this.setState({ error: `Restart failed: ${error}` });
+      this.setState({ 
+        error: 'Update ready! Please close and reopen the app to get the latest version.' 
+      });
     }
+  }
+
+  /**
+   * Perform app restart using multiple methods
+   */
+  private performRestart(): void {
+    // Method 1: Standard Expo Updates restart
+    Updates.reloadAsync().catch(() => {
+      // Method 2: Force kill app (user will need to reopen)
+      Alert.alert(
+        'Update Ready',
+        'The app needs to restart to apply the update. Please close and reopen the app.',
+        [
+          {
+            text: 'Close App',
+            onPress: () => {
+              // Force close the app
+              BackHandler.exitApp();
+            }
+          }
+        ]
+      );
+    });
   }
 
   /**
@@ -209,6 +259,18 @@ class UpdateManager {
         ]
       );
     }
+  }
+
+  /**
+   * Auto download and prepare update without user intervention
+   */
+  async autoDownloadUpdate(): Promise<void> {
+    if (!Updates.isEnabled || !this.state.isUpdateAvailable || this.state.isDownloadingUpdate) {
+      return;
+    }
+
+    console.log('🔄 Auto-downloading update in background...');
+    await this.downloadUpdate();
   }
 
   /**

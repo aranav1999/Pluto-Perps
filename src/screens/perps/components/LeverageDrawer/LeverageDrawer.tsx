@@ -955,7 +955,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
             {/* Fees and Min Order Size Info */}
             <View style={{ marginBottom: 16, paddingHorizontal: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                {/* <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <EstFees style={{ marginRight: 8 }} />
                         <Text style={[styles.summaryLabel, { fontSize: 16, color: 'rgba(255, 255, 255, 0.6)' }]}>
@@ -965,7 +965,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <Text style={[styles.summaryValue, { fontSize: 16, color: 'rgba(255, 255, 255, 0.6)' }]}>
                         0.1% (${(positionSize * 0.001).toFixed(2)})
                     </Text>
-                </View>
+                </View> */}
                 {minOrderSize !== null && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center' }}>

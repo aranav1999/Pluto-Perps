@@ -160,11 +160,11 @@ class DriftInitializationMonitor {
           this.metrics.status = 'recovering';
           
           // Trigger auto-recovery
-          driftServiceAutoRecovery.triggerRecovery('timeout').catch(error => {
-            console.error('❌ DriftMonitor: Failed to trigger auto-recovery:', error);
-            this.markFailed('Auto-recovery trigger failed after timeout');
-            clearInterval(checkInterval);
-          });
+          // driftServiceAutoRecovery.triggerRecovery('timeout').catch(error => {
+          //   console.error('❌ DriftMonitor: Failed to trigger auto-recovery:', error);
+          //   this.markFailed('Auto-recovery trigger failed after timeout');
+          //   clearInterval(checkInterval);
+          // });
         }
       }
 

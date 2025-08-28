@@ -702,8 +702,8 @@ const PerpsScreen = () => {
     return filtered;
   }, [markets, searchQuery]);
 
-  // Navigation handlers
-  const handleOpenLongOrder = () => {
+  // Navigation handlers - memoized to prevent slider re-renders
+  const handleOpenLongOrder = useCallback(() => {
     console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -711,9 +711,9 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(true);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
-  const handleOpenShortOrder = () => {
+  const handleOpenShortOrder = useCallback(() => {
     console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -721,7 +721,7 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(false);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
   // Removed: handleDeposit function - deposit functionality moved to HomeScreen
 
@@ -998,6 +998,14 @@ const PerpsScreen = () => {
 
         // ✅ Toast will be shown by LeverageDrawer with detailed order info
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
+
+        // ✅ NEW: Refresh perp balance after successful order placement
+        try {
+          await refreshPerpBalanceOnly();
+          console.log('✅ Perp balance refreshed after order placement');
+        } catch (error) {
+          console.warn('⚠️ Failed to refresh perp balance after order placement:', error);
+        }
 
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
         // ✅ SIMPLIFIED: Refresh TPSL cache after order placed

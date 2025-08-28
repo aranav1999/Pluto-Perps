@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
+import { updateManager } from '../services/updateManager';
 
 interface CustomToastProps {
   isVisible: boolean;
@@ -182,8 +183,60 @@ const CustomToast: React.FC<CustomToastProps> = ({
   }, [isVisible, autoHide, onHide, stackIndex, stackScale, animationDelay]);
 
 
+  // Check if this is an update notification
+  const isUpdateNotification = message.includes('update available') || message.includes('Update ready') || message.includes('Tap to update') || message.includes('Tap to restart');
+
+  // Handle tap for update notifications
+  const handleToastPress = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    
+    if (isUpdateNotification) {
+      const currentState = updateManager.getState();
+      
+      // Always try to apply update when user taps - let the updateManager handle the logic
+      try {
+        // First try to download if needed
+        if (currentState.isUpdateAvailable && !currentState.isUpdatePending) {
+          await updateManager.downloadUpdate();
+          // Wait a moment for download to complete
+          setTimeout(() => {
+            updateManager.applyUpdate();
+          }, 1000);
+        } else {
+          // Apply update immediately
+          await updateManager.applyUpdate();
+        }
+      } catch (error) {
+        // If anything fails, try a force restart
+        await updateManager.applyUpdate();
+      }
+      
+      // Don't hide toast - let the app restart handle it
+      return;
+    }
+    
+    onHide?.();
+  };
+
   // Icon component based on state
   const renderIcon = () => {
+    // Special icons for update notifications
+    if (isUpdateNotification) {
+      if (message.includes('Update ready') || message.includes('Tap to restart')) {
+        return (
+          <View style={[styles.iconContainer, styles.updateReadyIcon]}>
+            <Text style={[styles.updateIconText]}>✓</Text>
+          </View>
+        );
+      } else {
+        return (
+          <View style={[styles.iconContainer, styles.updateAvailableIcon]}>
+            <Text style={[styles.updateIconText]}>↓</Text>
+          </View>
+        );
+      }
+    }
+
     // If market logo is provided, show it
     if (marketLogo) {
       const isSvg = typeof marketLogo === 'string' && marketLogo.toLowerCase().endsWith('.svg');
@@ -230,6 +283,10 @@ const CustomToast: React.FC<CustomToastProps> = ({
 
   // Background colors based on state
   const getBackgroundColor = (): string => {
+    if (isUpdateNotification) {
+      // Always use neon green for update notifications
+      return COLORS.neonGreen;
+    }
     if (isError) {
       return COLORS.errorRed;
     }
@@ -255,10 +312,7 @@ const CustomToast: React.FC<CustomToastProps> = ({
       {/* Simple solid background */}
       <TouchableOpacity
         style={[styles.touchableContainer, { backgroundColor: getBackgroundColor() }]}
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          onHide?.();
-        }}
+        onPress={handleToastPress}
         activeOpacity={0.9}
       >
         {/* Content */}
@@ -269,6 +323,11 @@ const CustomToast: React.FC<CustomToastProps> = ({
               {message}
             </Text>
           </View>
+          {isUpdateNotification && (
+            <View style={styles.tapIndicator}>
+              <Text style={styles.tapText}>TAP</Text>
+            </View>
+          )}
         </View>
       </TouchableOpacity>
     </Animated.View>
@@ -284,19 +343,19 @@ const styles = StyleSheet.create({
     zIndex: Z_INDEX_LAYERS.TAB_BAR_MAX + 1,
   },
   touchableContainer: {
-    borderRadius: 20, // Slightly more compact rounded corners
-    paddingVertical: 12, // Reduced vertical padding for more compact feel
-    paddingHorizontal: 18, // Slightly reduced horizontal padding
-    minHeight: 52, // Reduced minimum height
+    borderRadius: 24, // More rounded for sleek look
+    paddingVertical: 14, // Slightly more padding for better proportions
+    paddingHorizontal: 20, // Better horizontal padding
+    minHeight: 56, // Slightly taller for better proportions
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 3 }, // Subtler shadow
-        shadowOpacity: 0.12, // Softer shadow
-        shadowRadius: 6, // Tighter shadow radius
+        shadowOffset: { width: 0, height: 4 }, // More pronounced shadow
+        shadowOpacity: 0.15, // Slightly stronger shadow
+        shadowRadius: 8, // Larger shadow radius for depth
       },
       android: {
-        elevation: 8, // Reduced elevation for cleaner look
+        elevation: 12, // Higher elevation for more depth
       },
     }),
   },
@@ -305,13 +364,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   iconContainer: {
-    width: 24, // Reduced icon size for more compact feel
-    height: 24,
-    borderRadius: 12,
+    width: 28, // Slightly larger for better proportion
+    height: 28,
+    borderRadius: 14,
     backgroundColor: COLORS.background, // Dark circle for contrast
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 10, // Reduced margin for tighter spacing
+    marginRight: 12, // Better spacing
   },
   successIcon: {
     backgroundColor: COLORS.background,
@@ -319,9 +378,20 @@ const styles = StyleSheet.create({
   errorIcon: {
     backgroundColor: COLORS.white,
   },
+  updateAvailableIcon: {
+    backgroundColor: COLORS.white,
+  },
+  updateReadyIcon: {
+    backgroundColor: COLORS.white,
+  },
   iconText: {
     fontSize: 11, // Slightly smaller for proportional look
     fontWeight: 'bold',
+  },
+  updateIconText: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: COLORS.background,
   },
   textContainer: {
     flex: 1,
@@ -341,6 +411,30 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     backgroundColor: COLORS.background, // Fallback background
+  },
+  tapIndicator: {
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginLeft: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.1,
+        shadowRadius: 2,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  tapText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.background,
+    letterSpacing: 0.8,
   },
 });
 

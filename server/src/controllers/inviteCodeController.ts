@@ -316,6 +316,101 @@ export async function generateInviteCodes(req: Request, res: Response) {
 }
 
 /**
+ * Get all invite codes with their status (admin endpoint)
+ * GET /api/invite/codes?page=1&limit=50&status=all|used|unused
+ */
+export async function getAllInviteCodes(req: Request, res: Response) {
+  try {
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = Math.min(parseInt(req.query.limit as string) || 50, 100); // Max 100 per page
+    const status = req.query.status as string || 'all';
+    const search = req.query.search as string;
+
+    console.log(`[InviteCodeController] Fetching invite codes - Page: ${page}, Limit: ${limit}, Status: ${status}`);
+
+    // Build query conditions
+    let query = supabase.from('invite_codes').select('*');
+
+    // Filter by status
+    if (status === 'used') {
+      query = query.eq('is_used', true);
+    } else if (status === 'unused') {
+      query = query.eq('is_used', false);
+    }
+
+    // Search by code if provided
+    if (search) {
+      query = query.ilike('code', `%${search.toUpperCase()}%`);
+    }
+
+    // Add pagination
+    const offset = (page - 1) * limit;
+    query = query.order('created_at', { ascending: false }).range(offset, offset + limit - 1);
+
+    const { data: codes, error: fetchError } = await query;
+
+    if (fetchError) {
+      console.error('Error fetching invite codes:', fetchError);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to fetch invite codes'
+      });
+    }
+
+    // Get total count for pagination
+    let countQuery = supabase.from('invite_codes').select('*', { count: 'exact', head: true });
+    
+    if (status === 'used') {
+      countQuery = countQuery.eq('is_used', true);
+    } else if (status === 'unused') {
+      countQuery = countQuery.eq('is_used', false);
+    }
+
+    if (search) {
+      countQuery = countQuery.ilike('code', `%${search.toUpperCase()}%`);
+    }
+
+    const { count, error: countError } = await countQuery;
+
+    if (countError) {
+      console.error('Error counting invite codes:', countError);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to count invite codes'
+      });
+    }
+
+    const totalPages = Math.ceil((count || 0) / limit);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        codes,
+        pagination: {
+          page,
+          limit,
+          total: count || 0,
+          totalPages,
+          hasNext: page < totalPages,
+          hasPrev: page > 1
+        },
+        filters: {
+          status,
+          search: search || null
+        }
+      }
+    });
+
+  } catch (error: any) {
+    console.error('Error in getAllInviteCodes:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error while fetching invite codes'
+    });
+  }
+}
+
+/**
  * Check if a wallet has used an invite code OR exists in users table (for client-side validation)
  * GET /api/invite/check-usage?walletAddress=xxx
  */

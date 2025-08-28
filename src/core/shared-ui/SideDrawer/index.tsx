@@ -298,7 +298,15 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     });
   };
 
-  // Manage wallet drawer handlers
+  // Navigate to Manage Wallet Screen
+  const handleOpenManageWallet = () => {
+    // @ts-ignore - generic navigation
+    navigation.navigate('ManageWalletScreen');
+    // Close the drawer for smooth UX
+    animateDrawerClose(() => onClose());
+  };
+
+  // Manage wallet drawer handlers (keeping for existing drawer functionality)
   const handleOpenManageWalletDrawer = () => {
     setShowManageWalletDrawer(true);
   };
@@ -456,7 +464,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
 
             {/* Menu Items */}
             <MenuItems
-              onOpenManageWalletDrawer={handleOpenManageWalletDrawer}
+              onOpenManageWallet={handleOpenManageWallet}
               onNavigateToExplorer={handleNavigateToExplorer}
               onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
               onOpenSettings={handleOpenSettingsScreen}

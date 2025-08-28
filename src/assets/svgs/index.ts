@@ -42,6 +42,7 @@ import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
 import manage from './manage.svg'
 import arrow_holdings from './arrow_holdings.svg'
+import IButton from './i_button.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -100,6 +101,9 @@ import EstFees from './est_fees.svg';
 import MinOrder from './min_order.svg';
 import SendAI from './sendAI.svg';
 import new_send from './send_new.svg';
+import ExportIcon from './export.svg';
+import ClosePerpIcon from './close_perp.svg';
+import DeleteAccountIcon from './delete_account.svg';
 
 export default {
   Google,
@@ -202,5 +206,9 @@ export default {
   SendAI,
   manage,
   new_send,
-  arrow_holdings
+  arrow_holdings,
+  IButton,
+  ExportIcon,
+  ClosePerpIcon,
+  DeleteAccountIcon
 };

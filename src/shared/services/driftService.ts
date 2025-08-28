@@ -203,6 +203,7 @@ export class DriftService {
     });
   }
 
+
   // ✅ Add method to get the active subAccountId
   public getActiveSubAccountId(): number {
     return this.driftClient.activeSubAccountId;
@@ -1867,25 +1868,50 @@ export class DriftService {
       const directionString = isVariant(direction, 'long') ? 'long' : 'short';
       let orderParams: Partial<OrderParams>;
 
+      // Compute notional used for API and buffered effective notional in outer scope
+      let notionalValueForAPI: number;
       try {
-        // Always use quote asset type (USD) for auction params API to avoid small amount issues
-        // For closing positions, calculate the notional value from the base asset amount
-        let notionalValueForAPI: number;
-
+        const oracleInfoPre = this.driftClient.getOracleDataForPerpMarket(marketIndex);
+        const currentPriceUsdPre = oracleInfoPre.price.toNumber() / 1e6;
         if (isClosePosition && baseAssetAmount) {
-          // For closing positions, convert base asset amount to USD notional value
-          const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
-          const currentPriceUsd = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
-          notionalValueForAPI = baseAssetAmount * currentPriceUsd;
+          notionalValueForAPI = baseAssetAmount * currentPriceUsdPre;
         } else {
-          // For opening positions, use the provided notional value
           notionalValueForAPI = notionalValueUsd;
         }
+      } catch {
+        // Fallback if oracle fails: use provided notional
+        notionalValueForAPI = isClosePosition && baseAssetAmount ? notionalValueUsd : notionalValueUsd;
+      }
+
+      // Apply dynamic safety buffer for opening at very high leverage
+      let effectiveNotionalUsd: number = notionalValueForAPI;
+      if (!isClosePosition) {
+        try {
+          const freeCollateralBN = await this.getFreeCollateral();
+          const freeCollateralUsd = freeCollateralBN.toNumber() / 1e6;
+          if (freeCollateralUsd > 0) {
+            const estimatedLeverage = notionalValueForAPI / freeCollateralUsd;
+            if (estimatedLeverage >= 90) {
+              effectiveNotionalUsd = notionalValueForAPI * 0.985; // 1.5% buffer
+            } else if (estimatedLeverage >= 70) {
+              effectiveNotionalUsd = notionalValueForAPI * 0.99; // 1.0% buffer
+            } else if (estimatedLeverage >= 50) {
+              effectiveNotionalUsd = notionalValueForAPI * 0.995; // 0.5% buffer
+            }
+          } else {
+            effectiveNotionalUsd = notionalValueForAPI * 0.995; // minimal buffer
+          }
+        } catch {
+          effectiveNotionalUsd = notionalValueForAPI * 0.995; // minimal buffer on failure
+        }
+      }
+
+      try {
 
         const auctionParamsResponse = await this.getAuctionParams(
           marketIndex,
           directionString,
-          notionalValueForAPI, // Always use USD notional value
+          effectiveNotionalUsd, // Use buffered USD notional value
           'quote', // Always use quote asset type for API
           {
             auctionDuration: 45, // Default auction duration
@@ -2038,8 +2064,8 @@ export class DriftService {
         // For opening positions, convert notional USD value to base asset amount
         const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
         const currentPriceUsd = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
-        baseAssetAmountForTriggers = notionalValueUsd / currentPriceUsd;
-        console.log(`📊 Triggers: Converted $${notionalValueUsd} to ${baseAssetAmountForTriggers} base units`);
+        baseAssetAmountForTriggers = effectiveNotionalUsd / currentPriceUsd;
+        console.log(`📊 Triggers: Converted $${effectiveNotionalUsd} to ${baseAssetAmountForTriggers} base units`);
       }
 
       // Note: Stop loss order params removed to simplify the order flow
@@ -2146,15 +2172,98 @@ export class DriftService {
           const errorData = error.response.data;
           const errorMessage = errorData?.error || errorData?.message || 'Unknown error';
 
-          // Handle insufficient collateral error with helpful message
+          // Handle insufficient collateral error with helpful message and one safe retry with smaller size
           if (errorMessage.includes('InsufficientCollateral')) {
-            const positionValueUsd = notionalValueUsd;
-            const currentFreeCollateral = await this.getFreeCollateral();
-            const freeCollateralUsd = currentFreeCollateral.toNumber() / 1e6;
+            try {
+              const currentFreeCollateral = await this.getFreeCollateral();
+              const freeCollateralUsd = currentFreeCollateral.toNumber() / 1e6;
+              // Compute a more conservative adjusted notional and retry once
+              let adjustedNotionalUsd = effectiveNotionalUsd * 0.97; // extra 3% headroom
+              if (freeCollateralUsd > 0) {
+                const estLev = effectiveNotionalUsd / freeCollateralUsd;
+                if (estLev >= 90) adjustedNotionalUsd = effectiveNotionalUsd * 0.965; // 3.5% for ultra-high
+              }
+              if (!isClosePosition) {
+                console.log(`⚠️ InsufficientCollateral: retrying with adjusted notional $${adjustedNotionalUsd.toFixed(6)} (from $${effectiveNotionalUsd.toFixed(6)})`);
+                // Rebuild order params with adjusted notional
+                const retryResp = await this.getAuctionParams(
+                  marketIndex,
+                  directionString,
+                  adjustedNotionalUsd,
+                  'quote',
+                  {
+                    auctionDuration: 45,
+                    reduceOnly: false,
+                  }
+                );
 
-            throw new Error(
-              `Insufficient collateral for this trade. You need more funds to open a $${positionValueUsd.toFixed(0)} position. Available: $${freeCollateralUsd.toFixed(2)}. Try reducing your leverage or deposit more funds.`
-            );
+                if (!retryResp?.data?.params) {
+                  throw new Error('Retry auction params invalid');
+                }
+
+                const ap2 = retryResp.data.params;
+                const baseAssetAmountBN2 = new BN(ap2.baseAssetAmount);
+                const auctionStartPriceBN2 = ap2.auctionStartPrice !== null ? new BN(ap2.auctionStartPrice) : new BN(0);
+                const auctionEndPriceBN2 = ap2.auctionEndPrice !== null ? new BN(ap2.auctionEndPrice) : new BN(0);
+
+                let orderParams2: OrderParams | Partial<OrderParams> = getMarketOrderParams({
+                  marketIndex,
+                  marketType: MarketType.PERP,
+                  direction,
+                  baseAssetAmount: baseAssetAmountBN2,
+                  auctionStartPrice: auctionStartPriceBN2,
+                  auctionEndPrice: auctionEndPriceBN2,
+                  auctionDuration: ap2.auctionDuration,
+                  reduceOnly: false,
+                  userOrderId: ap2.userOrderId || 0,
+                });
+                if (ap2.orderType === 'oracle' && ap2.oraclePriceOffset !== undefined) {
+                  orderParams2.orderType = OrderType.ORACLE;
+                  orderParams2.oraclePriceOffset = ap2.oraclePriceOffset;
+                }
+                orderParams2 = this.applyHighLeverageModeBitFlag(orderParams2 as OrderParams) as OrderParams;
+
+                // Recreate message and retry post
+                const slot2 = await this.connection.getSlot();
+                const orderMessage2 = {
+                  signedMsgOrderParams: orderParams2 as OrderParams,
+                  subAccountId: this.driftClient.activeSubAccountId,
+                  slot: new BN(slot2),
+                  uuid: generateSignedMsgUuid(),
+                  stopLossOrderParams: null,
+                  takeProfitOrderParams: null,
+                };
+                const borshBuf2 = this.driftClient.encodeSignedMsgOrderParamsMessage(orderMessage2);
+                const msgToSign2 = Buffer.from(borshBuf2.toString('hex'));
+                const signature2 = await this.wallet.signMessage(new Uint8Array(msgToSign2));
+                const payload2 = {
+                  market_index: marketIndex,
+                  market_type: 'perp',
+                  message: borshBuf2.toString('hex'),
+                  signature: signature2,
+                  taker_authority: this.wallet.publicKey.toBase58(),
+                };
+
+                const resp2 = await axios.post(SWIFT_API_URL, payload2, {
+                  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                });
+
+                // Success on retry
+                return resp2.data;
+              }
+
+              // If closing or retry not applicable, fall through to throw detailed error
+              throw new Error(
+                `Insufficient collateral for this trade. You need more funds to open a $${notionalValueUsd.toFixed(0)} position. Available: $${freeCollateralUsd.toFixed(2)}. Try reducing your leverage or deposit more funds.`
+              );
+            } catch (retryErr) {
+              // If retry fails for any reason, throw original styled error
+              const currentFreeCollateral = await this.getFreeCollateral();
+              const freeCollateralUsd = currentFreeCollateral.toNumber() / 1e6;
+              throw new Error(
+                `Insufficient collateral for this trade. You need more funds to open a $${notionalValueUsd.toFixed(0)} position. Available: $${freeCollateralUsd.toFixed(2)}. Try reducing your leverage or deposit more funds.`
+              );
+            }
           }
 
           // Handle other common Drift errors with user-friendly messages

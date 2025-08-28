@@ -262,13 +262,25 @@ export const useBalanceRefresh = () => {
       return;
     }
 
-    console.log('🔄 Perp balance refresh initiated');
+    console.log('🔄 Perp balance refresh requested (debounced via coordinator)');
     
+    // Route through the balance refresh coordinator to avoid racing
+    // with concurrent comprehensive refreshes triggered elsewhere
     try {
-      await dispatch(refreshPerpBalance(walletAddress));
-      console.log('✅ Perp balance refresh completed');
+      await new Promise<void>((resolve) => {
+        balanceRefreshCoordinator.requestRefresh(
+          walletAddress,
+          'perp_balance_only',
+          'high',
+          async () => {
+            await dispatch(refreshPerpBalance(walletAddress));
+            resolve();
+          }
+        );
+      });
+      console.log('✅ Perp balance refresh (coordinated) completed');
     } catch (error) {
-      console.error('❌ Error during perp balance refresh:', error);
+      console.error('❌ Failed to queue perp balance refresh:', error);
     }
   }, [dispatch, walletAddress]);
 

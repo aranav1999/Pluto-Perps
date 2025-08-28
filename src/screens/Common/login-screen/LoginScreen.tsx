@@ -152,25 +152,40 @@ export default function LoginScreen() {
       // ✅ STEP 3: Navigate to IntroScreen with navigation readiness check
       console.log('[LoginScreen] Navigating to IntroScreen for invite code check');
       
-      const navigationReady = (navigation as any)?.isReady?.() !== false;
-      if (navigationReady) {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'IntroScreen' }],
-        });
-      } else {
-        console.warn('[LoginScreen] Navigation not ready, waiting before retry...');
-        // Wait for navigation to be ready then retry
-        setTimeout(() => {
-          const stillNavigationReady = (navigation as any)?.isReady?.() !== false;
-          if (stillNavigationReady) {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'IntroScreen' }],
-            });
-          }
-        }, 200);
-      }
+      const navigateToIntro = () => {
+        const navigationReady = navigation.canGoBack() !== undefined && (navigation as any)?.isReady?.() !== false;
+        if (navigationReady) {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'IntroScreen' }],
+          });
+        } else {
+          console.warn('[LoginScreen] Navigation not ready, using robust retry mechanism...');
+          // Use a more robust retry mechanism
+          const retryNavigation = (attempts = 0) => {
+            if (attempts > 5) {
+              console.error('[LoginScreen] Navigation failed after 5 attempts');
+              return;
+            }
+            
+            setTimeout(() => {
+              const stillReady = navigation.canGoBack() !== undefined && (navigation as any)?.isReady?.() !== false;
+              if (stillReady) {
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'IntroScreen' }],
+                });
+              } else {
+                retryNavigation(attempts + 1);
+              }
+            }, 100 * (attempts + 1)); // Exponential backoff
+          };
+          
+          retryNavigation();
+        }
+      };
+
+      navigateToIntro();
 
       // ✅ STEP 3: Handle background operations with duplicate prevention
       if (!backgroundOperationsStartedRef.current) {

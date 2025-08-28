@@ -10,6 +10,7 @@ import { useToast } from '@/shared/contexts/ToastContext';
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 import { updateManager } from '@/shared/services/updateManager';
 import { browserSessionManager } from '@/shared/services/browserSessionManager';
+import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 
 /**
  * ✅ NEW: Helper function for performing TP/SL cleanup on app resume
@@ -71,15 +72,27 @@ const AppStateHandler: React.FC = () => {
   const appState = useRef(AppState.currentState);
   const backgroundTime = useRef<number | null>(null);
   const cleanupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const inactivityTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { showToast } = useToast();
   const dispatch = useAppDispatch();
+  const navigation = useAppNavigation();
 
   // ✅ TRACK: App lifecycle to prevent auth on cold start
   const isFirstRun = useRef(true);
+  const hasPreemptivelyNavigated = useRef(false);
 
   // ✅ LEGACY: Keep these for backward compatibility with existing code
   const [isBiometricAuthInProgress, setIsBiometricAuthInProgress] = useState(false);
   const [hasNavigatedToIntro, setHasNavigatedToIntro] = useState(false);
+
+  // ✅ NEW: Track long inactivity periods for splash screen restart
+  // You can adjust this threshold as needed:
+  // - 10 seconds: 10 * 1000 (for testing)
+  // - 5 minutes: 5 * 60 * 1000
+  // - 15 minutes: 15 * 60 * 1000
+  // - 30 minutes: 30 * 60 * 1000 (recommended for production)
+  // - 60 minutes: 60 * 60 * 1000
+  const LONG_INACTIVITY_THRESHOLD = __DEV__ ? 10 * 1000 : 30 * 60 * 1000; // 10 seconds in dev, 30 minutes in production
 
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
@@ -108,9 +121,26 @@ const AppStateHandler: React.FC = () => {
       // App has come to the foreground
       console.log('[AppStateHandler] App coming to foreground');
 
+      // ✅ NEW: Clear the background inactivity timer since app is now active
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
+        inactivityTimeoutRef.current = null;
+        console.log('[AppStateHandler] Cleared background inactivity timer');
+      }
+
       // ✅ SKIP: Don't authenticate on resume from background
       if (!isFirstRun.current) {
         console.log('[AppStateHandler] App resumed from background - skipping Face ID authentication');
+
+        // ✅ IMPROVED: Check if we already preemptively navigated to IntroScreen
+        if (hasPreemptivelyNavigated.current) {
+          console.log('[AppStateHandler] App already preemptively navigated to IntroScreen while backgrounded');
+          // Reset the flag for next background session
+          hasPreemptivelyNavigated.current = false;
+          // IntroScreen will handle hiding the privacy overlay
+          backgroundTime.current = null;
+          return;
+        }
 
         // Simply hide the privacy overlay without authentication
         privacyBlurOverlayController.hide();
@@ -118,7 +148,6 @@ const AppStateHandler: React.FC = () => {
         if (isLoggedIn && walletAddress) {
           const now = Date.now();
           const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
-
           console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
 
           // ✅ FIX: Wait for drift service to be ready before cleanup operations
@@ -195,6 +224,25 @@ const AppStateHandler: React.FC = () => {
 
       // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
+      hasPreemptivelyNavigated.current = false;
+
+      // ✅ NEW: Set up background timer to preemptively navigate to IntroScreen
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
+      }
+
+      inactivityTimeoutRef.current = setTimeout(() => {
+        console.log('[AppStateHandler] Background inactivity threshold reached, preemptively navigating to IntroScreen');
+        
+        // Navigate to IntroScreen while app is still in background
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'IntroScreen' }],
+        });
+        
+        hasPreemptivelyNavigated.current = true;
+        console.log('[AppStateHandler] Preemptive navigation to IntroScreen completed');
+      }, LONG_INACTIVITY_THRESHOLD);
 
       // ✅ CHECK: Don't show privacy overlay if funding/auth flow is active
       if (isLoggedIn && walletAddress) {
@@ -227,6 +275,9 @@ const AppStateHandler: React.FC = () => {
       // ✅ FIX: Cleanup pending timeouts on unmount
       if (cleanupTimeoutRef.current) {
         clearTimeout(cleanupTimeoutRef.current);
+      }
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
       }
       // Cleanup update manager
       updateManager.cleanup();

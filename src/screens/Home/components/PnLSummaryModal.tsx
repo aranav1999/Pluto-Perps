@@ -47,7 +47,7 @@ interface PnLSummaryModalProps {
   getProfitPrefix: (value: number) => string;
 }
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Token image mapping (reused from PerpPositionCard)
 const getTokenImageUrl = (tokenSymbol: string): string => {

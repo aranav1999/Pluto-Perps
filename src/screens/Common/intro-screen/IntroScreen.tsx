@@ -10,6 +10,7 @@ import { SERVER_URL } from '@env';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
 import { navigationStateManager } from '@/shared/services/NavigationStateManager';
+import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -27,6 +28,9 @@ export default function IntroScreen() {
   const opacityValue = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    // ✅ FIX: Ensure privacy overlay is hidden when IntroScreen mounts (especially after long inactivity restart)
+    privacyBlurOverlayController.hide();
+    
     // ✅ PERFORMANCE: Must use useNativeDriver: false because opacity is combined with height on same view
     Animated.timing(opacityValue, {
       toValue: 1,
@@ -330,9 +334,11 @@ export default function IntroScreen() {
         if ((navigation as any)?.isReady?.() !== false && 
             !authenticationOrchestrator.isAuthenticationInProgress() &&
             !navigationStateManager.isFaceIDAuthInProgress()) {
+          // Determine appropriate fallback screen based on auth state
+          const fallbackScreen = isLoggedIn ? 'MainTabs' : 'LoginOptions';
           navigation.reset({
             index: 0,
-            routes: [{ name: 'LoginOptions' }],
+            routes: [{ name: fallbackScreen }],
           });
         } else {
           console.log('[IntroScreen] Skipping failsafe navigation - auth in progress or navigation not ready');

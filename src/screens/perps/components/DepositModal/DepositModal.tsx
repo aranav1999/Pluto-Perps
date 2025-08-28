@@ -855,7 +855,15 @@ const DepositModal: React.FC<DepositModalProps> = ({
                 onSwipeComplete={handleDeposit}
                 disabled={isProcessingDeposit || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
                 loading={isProcessingDeposit}
-                text={!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit'}
+                text={
+                  !depositAmount ? 
+                    (!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit') :
+                  !hasSufficientBalance() ? 
+                    'Insufficient Balance' :
+                  !meetsMinimumRequirement() ? 
+                    'Minimum $15 Required' :
+                    (!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit')
+                }
                 completedText="Processing Deposit..."
                 resultMsg={depositStateDescription || ''}
                 errorMsg={''}

@@ -7,7 +7,7 @@ import { styles } from '../SideDrawer.styles';
 import { MenuItemsProps } from '../types';
 
 const MenuItems: React.FC<MenuItemsProps> = ({
-  onOpenManageWalletDrawer,
+  onOpenManageWallet,
   onNavigateToExplorer,
   onOpenTokenOptionsDrawer,
   onLanguageToggle,
@@ -45,7 +45,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({
 
       <TouchableOpacity
         style={styles.menuItem}
-        onPress={onOpenManageWalletDrawer}>
+        onPress={onOpenManageWallet}>
         <View style={styles.menuLeft}>
           <Icons.walletIcon width={24} height={24} color={COLORS.white} />
           <Text style={styles.menuText}>{t('sideDrawer.manageWalletText')}</Text>
