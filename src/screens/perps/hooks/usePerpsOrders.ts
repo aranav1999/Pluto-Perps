@@ -429,7 +429,7 @@ export const usePerpsOrders = (
       
       while (retryAttempt <= maxRetries) {
         try {
-          orderResult = await effectiveDriftService.placeSwiftMarketOrder(
+          orderResult = await effectiveDriftService.placeMarketOrder(
             marketIndex,
             direction,
             notionalValue, // Pass notional value in USD
