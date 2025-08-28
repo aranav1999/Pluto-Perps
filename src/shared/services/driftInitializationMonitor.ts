@@ -149,22 +149,12 @@ class DriftInitializationMonitor {
         console.log(`🔄 DriftMonitor: Auto-recovery attempt ${latestRecoveryAttempts} detected`);
       }
 
-      // ✅ ENHANCED: Instead of giving up after 30s, check if auto-recovery is working
-      if (elapsed > 30000) {
+      // ✅ FIXED: Remove auto-recovery trigger after 30s to prevent infinite loops
+      if (elapsed > 30000 && elapsed < 35000) { // Only log once between 30-35 seconds
         if (this.metrics.autoRecoveryEnabled && recoveryMetrics.recoveryAttempts.length > 0) {
           console.log(`⏳ DriftMonitor: Initial timeout reached but auto-recovery is active (${recoveryMetrics.recoveryAttempts.length} attempts)`);
-          // Continue monitoring - auto-recovery will handle this
         } else {
-          // Only fail if auto-recovery is disabled or not working
-          console.log('🚨 DriftMonitor: Triggering auto-recovery due to initialization timeout...');
-          this.metrics.status = 'recovering';
-          
-          // Trigger auto-recovery
-          // driftServiceAutoRecovery.triggerRecovery('timeout').catch(error => {
-          //   console.error('❌ DriftMonitor: Failed to trigger auto-recovery:', error);
-          //   this.markFailed('Auto-recovery trigger failed after timeout');
-          //   clearInterval(checkInterval);
-          // });
+          console.log('⏳ DriftMonitor: Initialization timeout reached - waiting for manual intervention or app restart');
         }
       }
 
