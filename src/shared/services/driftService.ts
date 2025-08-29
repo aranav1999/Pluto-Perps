@@ -5016,7 +5016,7 @@ export class DriftService {
 
     console.log("[placeMarketOrder notionalValueUsd]", notionalValueUsd);
     if (!isClosePosition) {
-      const feeIx = getFeeIx(this.wallet.publicKey, notionalValueUsd);
+      const feeIx = await getFeeIx(this.driftClient, this.wallet.publicKey, notionalValueUsd);
       placeOrderIx.push(feeIx);
 
       console.log("[placeMarketOrder notionalValueUsd after fees]", notionalValueUsd);
