@@ -123,7 +123,7 @@ export const useDrawerHandlers = (
   }, [onClose]);
 
   const handleFAQ = useCallback(() => {
-    const faqUrl = 'https://docs.google.com/document/d/1LDBek1feSqv2ymCRkpSX48gLRcM2tfiZ-Z8junLWvfI/edit?tab=t.fre5yjx012o0';
+    const faqUrl = 'https://plutomobile.app/faq';
     // @ts-ignore - Navigation type is generic
     navigation.navigate('BrowserScreen', { uri: faqUrl });
     onClose();
