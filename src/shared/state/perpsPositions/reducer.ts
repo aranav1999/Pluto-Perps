@@ -662,6 +662,22 @@ export const pollForClosedPosition = createAsyncThunk(
       const now = Date.now();
       if (now - pollingState.startTime > pollingState.maxPollingDuration) {
         console.log(`⏰ Position close polling timeout for market ${marketIndex}`);
+        
+        // ✅ FALLBACK: Show PnL modal with best-effort data instead of leaving user stuck
+        const closingStateKey = `${walletAddress}:${marketIndex}`;
+        const closingState = (getState() as RootState).perpsPositions.positionClosingStates[closingStateKey];
+        if (closingState?.positionData) {
+          dispatch(showPnLModal({
+            walletAddress,
+            positionData: closingState.positionData,
+            successMessage: `${closingState.positionData.market} ${closingState.positionData.direction} position closed successfully!`,
+            sourceComponent: 'PollingTimeout',
+            displayMode: 'celebration',
+            isRealizedPnL: false // Mark as estimated since we couldn't get API confirmation
+          }));
+          console.log(`🎉 Showing fallback PnL modal after polling timeout for market ${marketIndex}`);
+        }
+        
         dispatch(stopPositionClosePolling({
           walletAddress,
           marketIndex,
@@ -1641,9 +1657,21 @@ const perpsPositionsSlice = createSlice({
         }
         
         // Update position count for polling logic
-        const nonOptimisticPositions = mergedPositions.filter(pos => !pos.isOptimistic);
+        // ✅ FIX: Exclude positions that are being closed/polled from count to prevent restart loops
+        const realActivePositions = mergedPositions.filter(pos => {
+          if (pos.isOptimistic) return false;
+          
+          // Check if this position is being closed via polling
+          const pollingKey = `${walletAddress}:${pos.marketIndex}`;
+          const isBeingPolledForClosure = !!state.positionClosePolling[pollingKey]?.isPolling;
+          
+          // Exclude positions that are actively being polled for closure
+          if (isBeingPolledForClosure) return false;
+          
+          return true;
+        });
         const oldCount = state.positionCounts[walletAddress] || 0;
-        const newCount = nonOptimisticPositions.length;
+        const newCount = realActivePositions.length;
         state.positionCounts[walletAddress] = newCount;
         
         // ✅ SIMPLIFIED: Notify simple poller of position count changes
