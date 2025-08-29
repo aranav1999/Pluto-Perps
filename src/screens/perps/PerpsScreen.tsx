@@ -908,6 +908,10 @@ const PerpsScreen = () => {
   // 🛡️ STABILITY: Zero visual flicker or re-renders during optimistic → confirmed transition
   const handlePlaceOrderFromDrawer = async (leverage: number, estimatedLiqPriceFromDrawer?: number | null): Promise<{ success: boolean; message?: string }> => {
     // Place the order directly with explicit direction to avoid race condition
+    
+    // Generate optimistic ID outside try block so it's accessible in catch block
+    const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    
     try {
       console.log('🎯 handlePlaceOrderFromDrawer called with:', {
         leverage,
@@ -926,8 +930,6 @@ const PerpsScreen = () => {
         ? estimatedLiqPriceFromDrawer
         : fallbackEstimatedLiq;
       const estimatedFees = (positionSize * 0.001);
-
-      const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
       // ✅ ENHANCED: Always create optimistic position regardless of existing positions
       const baseAssetAmountValue = positionSize / price;
@@ -1048,7 +1050,7 @@ const PerpsScreen = () => {
       if (walletAddress) {
         dispatch(confirmOptimisticPosition({
           walletAddress,
-          optimisticId: `opt_${Date.now()}`, // This might not match, but it's a safety measure
+          optimisticId, // Use the actual optimisticId that was created
           confirmedPosition: undefined
         }));
       }
