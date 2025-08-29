@@ -683,6 +683,24 @@ export const pollForClosedPosition = createAsyncThunk(
           marketIndex,
           reason: 'timeout'
         }));
+        
+        // ✅ CRITICAL FIX: Force remove any lingering position cards after timeout
+        setTimeout(() => {
+          try {
+            const currentState = getState() as RootState;
+            const positions = currentState.perpsPositions.positions[walletAddress] || [];
+            const hasLingeringCard = positions.some(p => p.marketIndex === marketIndex);
+            
+            if (hasLingeringCard) {
+              console.log(`🧹 Force removing lingering position card for market ${marketIndex}`);
+              // Trigger a positions refresh to clean up stale state
+              dispatch(invalidatePositionsCache({ walletAddress }));
+            }
+          } catch (error) {
+            console.warn('⚠️ Failed to clean up lingering position card:', error);
+          }
+        }, 1000);
+        
         return rejectWithValue('Polling timeout - no new position entry found');
       }
       
@@ -1553,10 +1571,26 @@ const perpsPositionsSlice = createSlice({
           if (!wasSuccessfullyClosed) return true;
           
           const pollingKey = createClosingStateKey(walletAddress, (pos as any).marketIndex);
-          const isPollingActive = !!state.positionClosePolling[pollingKey]?.isPolling;
+          const pollingState = state.positionClosePolling[pollingKey];
+          const isPollingActive = !!pollingState?.isPolling;
           
-          // If polling is active, keep showing the closing card; otherwise remove
-          return isPollingActive;
+          if (isPollingActive) {
+            // ✅ FIX: Add time-based removal to prevent infinite loading cards
+            const now = Date.now();
+            const pollingDuration = now - pollingState.startTime;
+            const maxShowTime = 35000; // Show loading card for max 35 seconds
+            
+            // If we've been showing the loading card too long, remove it
+            if (pollingDuration > maxShowTime) {
+              console.log(`🕰️ Removing loading card after ${pollingDuration}ms (timeout)`);
+              return false;
+            }
+            
+            return true; // Keep showing loading card
+          }
+          
+          // If polling is not active, remove the card
+          return false;
         });
         
         // Update the position arrays to exclude successfully closed positions
