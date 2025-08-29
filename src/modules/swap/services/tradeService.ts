@@ -61,9 +61,13 @@ export class TradeService {
     } catch (err: any) {
       console.error(`[TradeService] ❌ Trade error:`, err);
       
+      // Format the error using JupiterService formatting
+      const errorMessage = typeof err === 'string' ? err : (err?.message || String(err));
+      const formattedError = JupiterService.formatUserFriendlyError(errorMessage);
+      
       return {
         success: false,
-        error: err?.message || err,
+        error: formattedError,
         inputAmount: 0,
         outputAmount: 0
       };

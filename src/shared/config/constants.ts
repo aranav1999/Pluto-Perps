@@ -63,36 +63,6 @@ export const JUPITER_CONFIG = {
   // 0.5% referral fee in basis points (50 bps)
   referralFeeBps: 50,
   apiKey: JUPITER_API_KEY,
-  // Enhanced slippage tolerance for deposits (3% instead of Jupiter's 0.5% default)
-  depositSlippageBps: 300, // 3% slippage for deposit swaps
-  swapSlippageBps: 150,    // 1.5% slippage for regular swaps
-};
-
-// Jupiter Ultra API reliability configuration
-export const JUPITER_RELIABILITY_CONFIG = {
-  retry: {
-    maxRetries: 2,        // ✅ ENHANCED: Increased to 2 for execution failures (4615026)
-    baseDelay: 1000,      // ✅ ENHANCED: Increased to 1000ms for network congestion
-    maxDelay: 3000,       // ✅ ENHANCED: Increased to 3000ms for better success rates
-    backoffMultiplier: 1.5, // ✅ ENHANCED: Increased for execution failures
-    jitter: true          // ✅ ENHANCED: Enabled to avoid thundering herd
-  },
-  slippage: {
-    dynamicSlippage: true,
-    restrictIntermediateTokens: true,
-    maxAccounts: 64,
-    dynamicComputeUnitLimit: true
-  },
-  priorityFees: {
-    enabled: true,
-    autoOptimization: true,
-    maxLamports: 1000000 // 0.01 SOL max priority fee
-  },
-  validation: {
-    preflightChecks: false,      // ✅ OPTIMIZED: Disabled to skip validation delays (saves ~1s)
-    networkConnectivityTest: false, // ✅ OPTIMIZED: Disabled - Jupiter handles network issues
-    balanceValidation: false     // ✅ OPTIMIZED: Disabled - using cached balance service instead
-  }
 };
 
 export const DEFAULT_IMAGES: Record<string, any> = {
