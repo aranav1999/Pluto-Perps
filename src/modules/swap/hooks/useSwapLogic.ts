@@ -249,7 +249,7 @@ export function useSwapLogic(
       console.error('[SwapScreen] Error initializing tokens:', error);
       setPendingTokenOps({ input: false, output: false });
     }
-  }, [userPublicKey, routeParams, setPendingTokenOps, connected, fetchBalance]);
+  }, [userPublicKey, routeParams, setPendingTokenOps, connected]);
 
   // Helper function to get token balance from portfolio data
   const getBalanceFromPortfolio = useCallback((token: TokenInfo): number | null => {
@@ -980,7 +980,7 @@ export function useSwapLogic(
   // Memoize the conversion rate to prevent unnecessary calculations
   const conversionRate = useMemo(() => getConversionRate(), [getConversionRate]);
 
-  // ✅ Enhanced swap button validation with better balance handling
+  // ✅ Simple swap button validation - no arbitrary limits, just basic checks
   const isSwapButtonEnabled = useCallback(() => {
     // Basic wallet and loading checks
     if (!connected || loading) return false;
@@ -992,14 +992,9 @@ export function useSwapLogic(
     const inputAmount = parseFloat(inputValue);
     if (isNaN(inputAmount) || inputAmount <= 0) return false;
     
-    // ✅ More lenient balance check - allow if balance is 0 (unknown) or if amount is reasonable
+    // Only check balance if we have confirmed balance data
     if (currentBalance !== null && currentBalance > 0 && inputAmount > currentBalance) {
       return false; // Only block if we have confirmed balance and it's insufficient
-    }
-    
-    // ✅ Additional validation for very large amounts (potential user error)
-    if (inputAmount > 1000000) {
-      return false; // Block unreasonably large amounts
     }
     
     return true;

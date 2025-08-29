@@ -20,39 +20,6 @@ import {
   SendTransactionOptions
 } from '../../types';
 
-/**
- * Centralized transaction service for handling all transaction types and providers
- * 
- * ✅ ENHANCED FEATURES:
- * - Forces Privy embedded wallets to use Helius RPC for improved performance
- * - Comprehensive logging for debugging transaction flows  
- * - Intelligent provider detection and routing
- * - Fallback handling for authentication context issues
- * - Manual sign+send path preferred over direct signAndSendTransaction for Helius integration
- * - Custom connection wrapper that intercepts RPC calls and redirects to Helius
- * - Support for both signTransaction and signAndSendTransaction Privy APIs
- * - AUTO-RETRY for Privy authorization timing issues (fixes initial hiccups)
- * 
- * 🎯 PERFORMANCE IMPROVEMENTS:
- * - Helius RPC integration reduces transaction time from ~5s to ~2s
- * - Enhanced error handling prevents transaction failures
- * - Priority fee optimization (built into Helius)
- * - Better retry logic and confirmation handling
- * - Connection proxy pattern enables Helius with signAndSendTransaction providers
- * - Automatic retry eliminates Privy authorization race conditions
- * 
- * 🔧 PRIVY INTEGRATION METHODS:
- * 1. Direct signTransaction + Helius sendTransaction (if available)
- * 2. signAndSendTransaction with Helius connection wrapper (primary method)
- * 3. request method with signAndSendTransaction + Helius connection wrapper
- * 4. Enhanced provider wrapper with Helius connection interception
- * 
- * 🚀 RELIABILITY FEATURES:
- * - Detects "No valid authorization signatures" errors from Privy
- * - Automatically waits 500ms and retries once
- * - Eliminates the "initial hiccups" seen in withdrawal flows
- * - Maintains excellent performance on retry (usually ~1.1s)
- */
 export class TransactionService {
   // Enable this for detailed logging
   static DEBUG = true;

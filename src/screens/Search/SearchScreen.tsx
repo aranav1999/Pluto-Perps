@@ -907,7 +907,7 @@ export default function SearchScreen() {
 
         // Show error toast notification
         showToast(
-          `Failed to buy ${token.symbol}: ${swapResponse.error || 'Unknown error'}`,
+          typeof swapResponse.error === 'string' ? swapResponse.error : (swapResponse.error?.message || 'Unknown error'),
           true,  // isError
           false  // isSuccess
         );
@@ -924,7 +924,7 @@ export default function SearchScreen() {
       // Show error toast notification
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
       showToast(
-        `Failed to buy ${token.symbol}: ${errorMessage}`,
+        errorMessage,
         true,  // isError
         false  // isSuccess
       );

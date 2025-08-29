@@ -304,10 +304,7 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
       throw new Error(`Failed to fetch token list: ${response.status}`);
     }
     
-    const data = await response.json();
-    
-    console.log(`[TokenService] Birdeye API Response:`, JSON.stringify(data, null, 2));
-    
+    const data = await response.json();    
     if (data.success && data.data && data.data.items) {
       // Transform Birdeye tokens to TokenInfo format with enhanced validation
       const validTokens = data.data.items
@@ -323,13 +320,6 @@ export async function fetchTokenList(params: TokenListParams = {}): Promise<Toke
                  item.volume_24h_usd > 50000; // Ensure minimum daily volume
         })
         .map((item: any) => {
-          console.log(`[TokenService] Processing token ${item.symbol}:`, {
-            address: item.address,
-            symbol: item.symbol,
-            name: item.name,
-            logo_uri: item.logo_uri,
-            hasLogo: !!item.logo_uri
-          });
           
           return {
             address: item.address,
@@ -548,29 +538,16 @@ export async function searchTokens(params: TokenSearchParams): Promise<TokenInfo
       throw new Error(`Failed to search tokens: ${response.status}`);
     }
     
-    const data = await response.json();
-    
-    console.log(`[TokenService] Birdeye Search API Response:`, JSON.stringify(data, null, 2));
-    
+    const data = await response.json();    
     if (data.success && data.data && data.data.items) {
       const tokens: TokenInfo[] = [];
       
       // Find the token results
       const tokenResults = data.data.items.find((item: any) => item.type === 'token');
       
-      console.log(`[TokenService] Token results from search:`, tokenResults);
-      
       if (tokenResults && tokenResults.result) {
         // Transform Birdeye tokens to TokenInfo format and ensure no null values
         return tokenResults.result.map((item: any) => {
-          console.log(`[TokenService] Processing search token ${item.symbol}:`, {
-            address: item.address,
-            symbol: item.symbol,
-            name: item.name,
-            logo_uri: item.logo_uri,
-            hasLogo: !!item.logo_uri
-          });
-          
           return {
             address: item.address || '',
             symbol: item.symbol || 'Unknown',
