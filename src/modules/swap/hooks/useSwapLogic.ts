@@ -230,18 +230,51 @@ export function useSwapLogic(
             }
           }
 
-          // If no cached price, fetch it
+          // Fetch prices for both tokens for conversion rate calculation
+          const pricePromises = [];
+          
+          // Fetch input token price if not cached
           if (cachedPrice === null) {
-            try {
-              const price = await fetchTokenPrice(initialInputToken);
-              if (isMounted.current && price !== null) {
-                setCurrentTokenPrice(price);
-                currentPriceRef.current = price;
-                swapDataCache.cacheTokenData(initialInputToken.address, initialInputToken, price);
-              }
-            } catch (error) {
-              console.warn('[SwapScreen] Failed to fetch price:', error);
+            pricePromises.push(
+              fetchTokenPrice(initialInputToken).then(price => {
+                if (isMounted.current && price !== null) {
+                  setCurrentTokenPrice(price);
+                  currentPriceRef.current = price;
+                  swapDataCache.cacheTokenData(initialInputToken.address, initialInputToken, price);
+                  console.log(`[SwapScreen] Fetched and cached input token price: ${initialInputToken.symbol} = $${price}`);
+                }
+                return price;
+              }).catch(error => {
+                console.warn('[SwapScreen] Failed to fetch input token price:', error);
+                return null;
+              })
+            );
+          }
+          
+          // Also fetch output token price for conversion rate
+          if (initialOutputToken) {
+            const cachedOutputPrice = swapDataCache.getTokenPrice(initialOutputToken.address);
+            if (cachedOutputPrice === null) {
+              pricePromises.push(
+                fetchTokenPrice(initialOutputToken).then(price => {
+                  if (isMounted.current && price !== null) {
+                    swapDataCache.cacheTokenData(initialOutputToken.address, initialOutputToken, price);
+                    console.log(`[SwapScreen] Fetched and cached output token price: ${initialOutputToken.symbol} = $${price}`);
+                  }
+                  return price;
+                }).catch(error => {
+                  console.warn('[SwapScreen] Failed to fetch output token price:', error);
+                  return null;
+                })
+              );
             }
+          }
+          
+          // Execute price fetches if needed
+          if (pricePromises.length > 0) {
+            Promise.allSettled(pricePromises).then(() => {
+              console.log('[SwapScreen] Initial token price fetching completed');
+            });
           }
         }
       }
@@ -425,11 +458,14 @@ export function useSwapLogic(
     try {
       const price = await fetchTokenPrice(tokenForPrice);
       
-      if (isMounted.current) {
+      if (isMounted.current && price !== null) {
         console.log(`[SwapScreen] Token price fetched for ${tokenForPrice.symbol}: ${price}`);
         
+        // Cache the price for future use
+        swapDataCache.cacheTokenData(tokenForPrice.address, tokenForPrice, price);
+        
         // Only update state if it's the input token and the price actually changed
-        if (tokenForPrice === inputToken && price !== null && price !== currentPriceRef.current) {
+        if (tokenForPrice === inputToken && price !== currentPriceRef.current) {
           // Clear any pending price update timer
           if (priceUpdateTimer.current) {
             clearTimeout(priceUpdateTimer.current);
@@ -438,23 +474,32 @@ export function useSwapLogic(
           // Update price with optimized debounce for faster response
           priceUpdateTimer.current = setTimeout(() => {
             if (isMounted.current) {
-        setCurrentTokenPrice(price);
+              setCurrentTokenPrice(price);
               currentPriceRef.current = price;
             }
           }, PRICE_UPDATE_DEBOUNCE);
         }
+        
+        // Trigger conversion rate update whenever any token price is fetched
+        setTimeout(() => {
+          if (isMounted.current) {
+            triggerConversionRateUpdate();
+          }
+        }, PRICE_UPDATE_DEBOUNCE + 100);
         
         return price;
       }
     } catch (err) {
       console.error('[SwapScreen] Error fetching token price:', err);
       if (isMounted.current) {
-        setCurrentTokenPrice(null);
-        currentPriceRef.current = null;
+        if (tokenForPrice === inputToken) {
+          setCurrentTokenPrice(null);
+          currentPriceRef.current = null;
+        }
       }
     }
     return null;
-  }, [inputToken]);
+  }, [inputToken, triggerConversionRateUpdate]);
 
   // Calculate USD value for a given token amount
   const calculateUsdValue = useCallback((amount: string, tokenPrice: number | null) => {
@@ -772,36 +817,54 @@ export function useSwapLogic(
                 }
               }
               
-              // Only fetch price if not already cached
+              // Always ensure we have prices for conversion rate calculation
+              const pricePromises = [];
+              
+              // Fetch input token price if not cached
               if (cachedPrice === null) {
-                const price = await getTokenPrice(completeToken);
-                
-                if (!isMounted.current) return;
-                
-                if (price !== null) {
-                  currentPriceRef.current = price;
-                  
-                  // Cache the price
-                  swapDataCache.cacheTokenData(completeToken.address, completeToken, price);
-                  
-                  // Update price state with debounce
-                  priceUpdateTimer.current = setTimeout(() => {
-                    if (isMounted.current) {
-                      setCurrentTokenPrice(price);
+                pricePromises.push(
+                  getTokenPrice(completeToken).then(price => {
+                    if (price !== null && isMounted.current) {
+                      currentPriceRef.current = price;
+                      swapDataCache.cacheTokenData(completeToken.address, completeToken, price);
                       
-                      // Finally trigger output calculation
-                      setTimeout(() => {
-                        if (isMounted.current && parseFloat(inputValue) > 0) {
-                          estimateSwap();
+                      // Update price state with debounce
+                      priceUpdateTimer.current = setTimeout(() => {
+                        if (isMounted.current) {
+                          setCurrentTokenPrice(price);
                         }
-                      }, 300);
+                      }, PRICE_UPDATE_DEBOUNCE / 2);
                     }
-                  }, PRICE_UPDATE_DEBOUNCE / 2);
+                    return price;
+                  })
+                );
+              }
+              
+              // Also fetch output token price if we have an output token (for conversion rate)
+              if (outputToken) {
+                const cachedOutputPrice = swapDataCache.getTokenPrice(outputToken.address);
+                if (cachedOutputPrice === null) {
+                  pricePromises.push(
+                    getTokenPrice(outputToken).then(price => {
+                      if (price !== null && isMounted.current) {
+                        swapDataCache.cacheTokenData(outputToken.address, outputToken, price);
+                        console.log(`[SwapScreen] Cached output token price for conversion rate: ${outputToken.symbol} = $${price}`);
+                      }
+                      return price;
+                    })
+                  );
                 }
-              } else {
-                // If we have cached price, trigger output calculation immediately
+              }
+              
+              // Wait for all price fetches to complete
+              if (pricePromises.length > 0) {
+                await Promise.allSettled(pricePromises);
+              }
+              
+              // Trigger output calculation if we have input amount
+              if (parseFloat(inputValue) > 0) {
                 setTimeout(() => {
-                  if (isMounted.current && parseFloat(inputValue) > 0) {
+                  if (isMounted.current) {
                     estimateSwap();
                   }
                 }, 300);
@@ -846,21 +909,47 @@ export function useSwapLogic(
           outputPrice: null
         };
         
-        // Trigger new output estimate with error handling
+        // Fetch output token price immediately for conversion rate calculation
         setTimeout(async () => {
-          if (isMounted.current && inputToken && parseFloat(inputValue) > 0) {
+          if (isMounted.current) {
             try {
-              console.log('[SwapScreen] Triggering estimation for new output token:', completeToken.symbol);
-              await estimateSwap();
+              // Fetch prices for both tokens to ensure conversion rate works
+              const pricePromises = [
+                // Always fetch output token price
+                getTokenPrice(completeToken).then(price => {
+                  if (price !== null) {
+                    swapDataCache.cacheTokenData(completeToken.address, completeToken, price);
+                    console.log(`[SwapScreen] Cached output token price for ${completeToken.symbol}: $${price}`);
+                  }
+                  return price;
+                }),
+                // Also ensure input token price is available
+                inputToken ? getTokenPrice(inputToken).then(price => {
+                  if (price !== null && !swapDataCache.getTokenPrice(inputToken.address)) {
+                    swapDataCache.cacheTokenData(inputToken.address, inputToken, price);
+                    console.log(`[SwapScreen] Ensured input token price for ${inputToken.symbol}: $${price}`);
+                  }
+                  return price;
+                }) : Promise.resolve(null)
+              ];
+              
+              // Wait for both prices to be fetched
+              await Promise.allSettled(pricePromises);
+              
+              // Also trigger estimation if there's an input amount
+              if (inputToken && parseFloat(inputValue) > 0) {
+                console.log('[SwapScreen] Triggering estimation for new output token:', completeToken.symbol);
+                await estimateSwap();
+              }
             } catch (error) {
-              console.error('[SwapScreen] Error estimating swap for new output token:', error);
+              console.error('[SwapScreen] Error fetching token prices or estimating swap:', error);
               if (isMounted.current) {
                 setIsCalculatingOutput(false);
                 setIsInCooldown(false);
               }
             }
           }
-        }, 300);
+        }, 200); // Reduced delay for faster response
       }
     } catch (error) {
       console.error('[SwapScreen] Error selecting token:', error);
@@ -964,21 +1053,82 @@ export function useSwapLogic(
     }
   }, [fetchBalance, inputToken, userPublicKey, connected, analytics]);
 
-  // Calculate conversion rate
+  // Calculate conversion rate - always show market rate based on token prices
   const getConversionRate = useCallback(() => {
-    if (!inputToken || !outputToken || !estimatedOutputAmount || parseFloat(inputValue || '0') <= 0) {
+    if (!inputToken || !outputToken) {
       return `1 ${inputToken?.symbol || 'token'} = 0 ${outputToken?.symbol || 'token'}`;
     }
 
-    const inputAmt = parseFloat(inputValue);
-    const outputAmt = parseFloat(estimatedOutputAmount);
-    const rate = outputAmt / inputAmt;
+    // Try to get cached prices first for immediate display
+    const inputPrice = swapDataCache.getTokenPrice(inputToken.address) || currentPriceRef.current;
+    let outputPrice = swapDataCache.getTokenPrice(outputToken.address);
 
-    return `1 ${inputToken.symbol} = ${formatDisplayNumber(rate)} ${outputToken.symbol}`;
-  }, [inputToken, outputToken, inputValue, estimatedOutputAmount]);
+    // If we have both prices, calculate market conversion rate
+    if (inputPrice && outputPrice && inputPrice > 0 && outputPrice > 0) {
+      const marketRate = inputPrice / outputPrice;
+      return `1 ${inputToken.symbol} = ${formatDisplayNumber(marketRate)} ${outputToken.symbol}`;
+    }
+
+    // Fallback: if we have input amount and estimated output, use that for the rate
+    if (estimatedOutputAmount && parseFloat(inputValue || '0') > 0) {
+      const inputAmt = parseFloat(inputValue);
+      const outputAmt = parseFloat(estimatedOutputAmount);
+      if (inputAmt > 0 && outputAmt > 0) {
+        const rate = outputAmt / inputAmt;
+        return `1 ${inputToken.symbol} = ${formatDisplayNumber(rate)} ${outputToken.symbol}`;
+      }
+    }
+
+    // Trigger price fetch for missing prices (non-blocking)
+    if (!inputPrice || !outputPrice) {
+      setTimeout(() => {
+        if (!inputPrice && inputToken) {
+          console.log(`[SwapScreen] Fetching missing input token price for ${inputToken.symbol}`);
+          getTokenPrice(inputToken).catch(() => {});
+        }
+        if (!outputPrice && outputToken) {
+          console.log(`[SwapScreen] Fetching missing output token price for ${outputToken.symbol}`);
+          getTokenPrice(outputToken).catch(() => {});
+        }
+      }, 100);
+    }
+
+    // Final fallback: show loading state
+    return `1 ${inputToken.symbol} = ... ${outputToken.symbol}`;
+  }, [inputToken, outputToken, inputValue, estimatedOutputAmount, currentPriceRef, getTokenPrice]);
+
+  // State to trigger conversion rate updates when prices change
+  const [conversionRateVersion, setConversionRateVersion] = useState(0);
+
+  // Force conversion rate update when token prices are fetched
+  const triggerConversionRateUpdate = useCallback(() => {
+    setConversionRateVersion(prev => prev + 1);
+  }, []);
 
   // Memoize the conversion rate to prevent unnecessary calculations
-  const conversionRate = useMemo(() => getConversionRate(), [getConversionRate]);
+  const conversionRate = useMemo(() => getConversionRate(), [getConversionRate, conversionRateVersion]);
+
+  // Update conversion rate when token prices change
+  useEffect(() => {
+    const checkPrices = () => {
+      if (inputToken && outputToken) {
+        const inputPrice = swapDataCache.getTokenPrice(inputToken.address) || currentPriceRef.current;
+        const outputPrice = swapDataCache.getTokenPrice(outputToken.address);
+        
+        if (inputPrice && outputPrice) {
+          triggerConversionRateUpdate();
+        }
+      }
+    };
+
+    // Check immediately
+    checkPrices();
+    
+    // Set up an interval to check for price updates
+    const interval = setInterval(checkPrices, 1000);
+    
+    return () => clearInterval(interval);
+  }, [inputToken, outputToken, triggerConversionRateUpdate]);
 
   // ✅ Simple swap button validation - no arbitrary limits, just basic checks
   const isSwapButtonEnabled = useCallback(() => {
