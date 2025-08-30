@@ -63,6 +63,10 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 // Import max leverage caching service
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 
+// Import drift services for oracle price
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { getMarketIndexBySymbol } from '@/shared/config/markets';
+
 // Removed: DEPOSIT_TOKENS - deposit functionality moved to HomeScreen
 
 // Token image mapping - same as used in other components
@@ -99,6 +103,10 @@ const PerpsScreen = () => {
 
   // ✅ NEW: Ref for Chart to enable immediate position removal
   const chartRef = useRef<any>(null);
+
+  // ✅ NEW: Oracle price state for real-time data (replaces chart currentPrice)
+  const [oraclePrice, setOraclePrice] = useState<number | null>(null);
+  const lastOraclePriceRef = useRef<number | null>(null);
 
   // ✅ NEW: Price info card animation values - similar to BalanceSection
   const priceInfoCardOpacity = useRef(new Animated.Value(0)).current;
@@ -137,6 +145,8 @@ const PerpsScreen = () => {
       return 100; // Default fallback on error
     }
   }, [walletAddress]);
+
+
 
   // Toast state - removed local state, now using global context
 
@@ -182,7 +192,7 @@ const PerpsScreen = () => {
   const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
-  } = usePerpsOrders(selectedMarket, hasUserAccount, freeCollateral.toString(), currentPrice || undefined);
+  } = usePerpsOrders(selectedMarket, hasUserAccount, freeCollateral.toString(), oraclePrice || undefined);
 
   const {
     positions,
@@ -195,6 +205,48 @@ const PerpsScreen = () => {
     realPositionCount,
     isDriftServiceReady
   } = usePerpsPositions();
+
+  // ✅ NEW: Oracle price fetching function (same logic as PriceInfoModal)
+  const fetchOraclePriceFromSDK = useCallback(async () => {
+    if (!selectedMarket) {
+      if (oraclePrice !== null) {
+        setOraclePrice(null);
+        lastOraclePriceRef.current = null;
+      }
+      return;
+    }
+
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (!driftService) {
+        return;
+      }
+
+      // Get market index from symbol
+      const marketIndex = getMarketIndexBySymbol(selectedMarket.ticker_id);
+      if (marketIndex === undefined) {
+        return;
+      }
+
+      // Get oracle data from SDK
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      if (!oracleInfo?.price) {
+        return;
+      }
+
+      // Extract oracle price from SDK
+      const newOraclePrice = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
+
+      // Only update state if price has actually changed (avoid unnecessary re-renders)
+      if (lastOraclePriceRef.current === null || Math.abs(lastOraclePriceRef.current - newOraclePrice) > 0.0001) {
+        setOraclePrice(newOraclePrice);
+        lastOraclePriceRef.current = newOraclePrice;
+      }
+
+    } catch (error) {
+      console.error('❌ PerpsScreen: Error fetching oracle price from SDK:', error);
+    }
+  }, [selectedMarket, oraclePrice]);
 
   // ✅ FIXED: Wrapper function now properly passes forceRefresh parameter
   const fetchPositionsWrapper = async (forceRefresh: boolean): Promise<Position[] | undefined> => {
@@ -481,6 +533,16 @@ const PerpsScreen = () => {
     }
   }, [isPriceInfoCardVisible, shouldShowPriceInfoCard]);
 
+  // ✅ NEW: Oracle price polling effect (same interval as PriceInfoModal for consistency)
+  useEffect(() => {
+    // Initial fetch
+    fetchOraclePriceFromSDK();
+    
+    // Update price every 2 seconds (same as PriceInfoModal)
+    const interval = setInterval(fetchOraclePriceFromSDK, 2000);
+    return () => clearInterval(interval);
+  }, [fetchOraclePriceFromSDK]);
+
   // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
   // ✅ NEW: Redux-based modal close handler
@@ -589,70 +651,6 @@ const PerpsScreen = () => {
           [{ text: 'OK' }]
         );
       }
-    }
-  }, [selectedMarket, driftService]);
-
-  // DRY RUN: Test if minOrderSize is available in perpMarketAccount structure
-  useEffect(() => {
-    console.log('🧪 DRY RUN - Testing minOrderSize availability...');
-    console.log('🔍 Dependencies check:', {
-      hasSelectedMarket: !!selectedMarket,
-      selectedMarketId: selectedMarket?.ticker_id,
-      marketIndex: selectedMarket?.contract_index,
-      hasDriftService: !!driftService,
-      driftServiceType: typeof driftService
-    });
-
-    if (selectedMarket && driftService) {
-      try {
-        const marketIndex = selectedMarket.contract_index;
-        console.log(`🧪 DRY RUN - Getting perpMarketAccount for ${selectedMarket.ticker_id} (Index: ${marketIndex})`);
-
-        const perpMarketAccount = driftService.getPerpMarketAccount(marketIndex);
-
-        console.log(`🧪 DRY RUN - perpMarketAccount structure analysis:`, {
-          exists: !!perpMarketAccount,
-          accountType: typeof perpMarketAccount,
-          isObject: perpMarketAccount && typeof perpMarketAccount === 'object',
-          keys: perpMarketAccount ? Object.keys(perpMarketAccount).slice(0, 10) : [],
-          hasAmm: perpMarketAccount && 'amm' in perpMarketAccount,
-          ammType: perpMarketAccount?.amm ? typeof perpMarketAccount.amm : 'N/A',
-          ammKeys: perpMarketAccount?.amm ? Object.keys(perpMarketAccount.amm).slice(0, 10) : []
-        });
-
-        if (perpMarketAccount?.amm) {
-          const amm = perpMarketAccount.amm;
-          console.log(`🧪 DRY RUN - AMM structure:`, {
-            ammExists: !!amm,
-            ammType: typeof amm,
-            hasMinOrderSize: 'minOrderSize' in amm,
-            minOrderSizeType: amm.minOrderSize ? typeof amm.minOrderSize : 'undefined',
-            minOrderSizeValue: amm.minOrderSize ? amm.minOrderSize.toString() : 'N/A',
-            ammAllKeys: Object.keys(amm)
-          });
-
-          if (amm.minOrderSize) {
-            console.log(`✅ SUCCESS - minOrderSize found:`, {
-              raw: amm.minOrderSize.toString(),
-              humanReadable: amm.minOrderSize.toNumber() / 1e9,
-              type: typeof amm.minOrderSize,
-              marketSymbol: selectedMarket.base_currency
-            });
-          } else {
-            console.log(`❌ minOrderSize not found in AMM`);
-          }
-        } else {
-          console.log(`❌ AMM not found in perpMarketAccount`);
-        }
-      } catch (error) {
-        console.error(`🧪 DRY RUN ERROR:`, error);
-      }
-    } else {
-      console.log('🧪 DRY RUN - Prerequisites not met:', {
-        reason: !selectedMarket ? 'No selected market' : 'No drift service',
-        selectedMarket: !!selectedMarket,
-        driftService: !!driftService
-      });
     }
   }, [selectedMarket, driftService]);
 
@@ -919,10 +917,16 @@ const PerpsScreen = () => {
         timestamp: new Date().toISOString()
       });
 
+      // ✅ VALIDATION: Ensure we have oracle price before proceeding
+      if (!oraclePrice) {
+        console.error('❌ Cannot place order: Oracle price not available');
+        return { success: false, message: 'Market price not available. Please wait a moment and try again.' };
+      }
+
       // ✅ NEW: Create optimistic position immediately for ALL orders (including opposite direction)
       const orderAmount = freeCollateral;
       const positionSize = orderAmount * leverage;
-      const price = currentPrice || 154.54;
+      const price = oraclePrice;
       const fallbackEstimatedLiq = leverageDrawerIsLong
         ? (price * (1 - 1 / leverage))
         : (price * (1 + 1 / leverage));
@@ -1140,7 +1144,7 @@ const PerpsScreen = () => {
       <PerpsHeader
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
-        currentPrice={currentPrice}
+        currentPrice={oraclePrice}
         currentPriceChange={currentPriceChange}
         isPriceInfoModalOpen={isPriceInfoCardVisible}
         onMarketPress={() => setMarketModalVisible(true)}
@@ -1304,7 +1308,7 @@ const PerpsScreen = () => {
         orderAmount={freeCollateral}
         onPlaceOrder={handlePlaceOrderFromDrawer}
         isProcessingOrder={isProcessingOrder}
-        currentPrice={currentPrice || undefined}
+        currentPrice={oraclePrice || undefined}
         marketIndex={selectedMarket?.contract_index ?? 0}
         freeCollateral={freeCollateral}
         totalAccountBalance={balance} // Total collateral balance for liquidation calculation

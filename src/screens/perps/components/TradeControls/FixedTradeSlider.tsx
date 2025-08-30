@@ -768,18 +768,6 @@ const arePropsEqual = (prevProps: FixedTradeSliderProps, nextProps: FixedTradeSl
     prevProps.animatedBottom === nextProps.animatedBottom
   );
   
-  // Debug logging to verify our fix is working
-  if (__DEV__ && !isEqual) {
-    console.log('🔄 FixedTradeSlider: Props changed, re-rendering allowed', {
-      amountChanged: prevProps.amount !== nextProps.amount,
-      loadingChanged: prevProps.isLoadingBalance !== nextProps.isLoadingBalance,
-      disabledChanged: prevProps.disabled !== nextProps.disabled,
-      marketChanged: prevProps.marketSymbol !== nextProps.marketSymbol
-    });
-  } else if (__DEV__) {
-    console.log('✅ FixedTradeSlider: Props equal, blocking re-render (smooth sliding maintained)');
-  }
-  
   return isEqual;
   // Note: We intentionally ignore any position/polling-related props that might be added
   // This ensures the slider remains smooth during position updates

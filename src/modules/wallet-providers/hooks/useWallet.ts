@@ -281,8 +281,51 @@ export function useWallet() {
 
       return result.signedTransaction;
       
-    } catch (error) {
+    } catch (error: any) {
       console.error('[useWallet] Transaction signing error:', error);
+      
+      // ✅ ENHANCED: Auto-retry for Privy KeyQuorum session errors with fresh provider
+      const isKeyQuorumError = error.message && 
+                              (error.message.includes('No valid authorization signatures') ||
+                               error.message.includes('authorization signatures were provided') ||
+                               error.message.includes('KeyQuorum user session key is expired') ||
+                               error.message.includes('signing keys may be incorrect or expired'));
+      
+      if (isKeyQuorumError) {
+        console.log('[useWallet] 🔄 Detected KeyQuorum session error, retrying with fresh provider...');
+        
+        try {
+          // Get fresh provider to resolve KeyQuorum session issues
+          const freshProvider = await getPrivyProvider(solanaWallets);
+          
+          // Validate fresh provider
+          if (!freshProvider || !freshProvider.request) {
+            throw new Error('Fresh provider is invalid or missing request method');
+          }
+          
+          console.log('[useWallet] ✅ Fresh provider obtained, retrying transaction signature...');
+          
+          // Retry with fresh provider after brief delay
+          await new Promise(resolve => setTimeout(resolve, 800));
+          
+          const retryResult = await freshProvider.request({
+            method: 'signTransaction',
+            params: { transaction }
+          });
+
+          if (!retryResult?.signedTransaction) {
+            throw new Error('Invalid retry signing result - no signed transaction returned');
+          }
+
+          console.log('[useWallet] ✅ Transaction successfully signed with fresh provider');
+          return retryResult.signedTransaction;
+          
+        } catch (retryError) {
+          console.error('[useWallet] Fresh provider retry failed:', retryError);
+          // Fall through to throw original error
+        }
+      }
+      
       throw error;
     }
   };
@@ -318,8 +361,44 @@ export function useWallet() {
       });
 
       return result.signature;
-    } catch (error) {
+    } catch (error: any) {
       console.error('[useWallet] Message signing error:', error);
+      
+      // ✅ ENHANCED: Auto-retry for Privy KeyQuorum session errors with fresh provider
+      const isKeyQuorumError = error.message && 
+                              (error.message.includes('No valid authorization signatures') ||
+                               error.message.includes('authorization signatures were provided') ||
+                               error.message.includes('KeyQuorum user session key is expired') ||
+                               error.message.includes('signing keys may be incorrect or expired'));
+      
+      if (isKeyQuorumError) {
+        console.log('[useWallet] 🔄 Detected KeyQuorum session error in message signing, retrying with fresh provider...');
+        
+        try {
+          // Get fresh provider to resolve KeyQuorum session issues
+          const freshProvider = await getPrivyProvider(solanaWallets);
+          
+          console.log('[useWallet] ✅ Fresh provider obtained for message signing, retrying...');
+          
+          // Retry with fresh provider after brief delay
+          await new Promise(resolve => setTimeout(resolve, 800));
+          
+          const retryResult = await freshProvider.request({
+            method: 'signMessage',
+            params: {
+              message: Buffer.from(message).toString('base64'),
+            },
+          });
+
+          console.log('[useWallet] ✅ Message successfully signed with fresh provider');
+          return retryResult.signature;
+          
+        } catch (retryError) {
+          console.error('[useWallet] Fresh provider retry for message signing failed:', retryError);
+          // Fall through to throw original error
+        }
+      }
+      
       throw error;
     }
   };

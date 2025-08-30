@@ -321,8 +321,12 @@ export const usePerpsOrders = (
     const orderStartTime = Date.now();
     
     // ✅ CRITICAL OPERATION COORDINATION: Start critical operation mode to defer background processing
-    const { criticalOperationCoordinator } = await import('@/shared/services/criticalOperationCoordinator');
+    const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
     const operationId = `order_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    
+    if (!walletAddress) {
+      return { success: false, message: 'Wallet address not available.' };
+    }
     
     try {
       criticalOperationCoordinator.startCriticalOperation(
@@ -394,32 +398,11 @@ export const usePerpsOrders = (
       // Determine order direction based on explicitIsLong parameter or current state
       const isLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
       const direction = isLong ? PositionDirection.LONG : PositionDirection.SHORT;
-      
-      // Use real-time price from chart/WebSocket, fallback to market data if not available
-      const marketPrice = currentPrice || parseFloat(selectedMarket.last_price);
-      
-      console.log(`🚀 Placing ${isLong ? 'LONG' : 'SHORT'} order:`, {
-        marketIndex,
-        collateralAmount: orderAmount,
-        leverage: orderLeverage,
-        marketPrice,
-        isLong,
-        explicitIsLong,
-        currentIsLongOrder: isLongOrder
-      });
 
       // Calculate the notional value for perpetual futures
       // For perpetual futures: orderAmount is the margin/collateral
       // Total notional value = margin × leverage
       const notionalValue = orderAmount * orderLeverage;
-
-      console.log('📊 Order calculations:', {
-        collateralAmount: orderAmount,
-        leverage: orderLeverage,
-        notionalValueUsd: notionalValue,
-        marketPrice,
-        direction: direction.toString()
-      });
 
       // Place the order using Swift API with notional value in USD
       // Add retry logic for network failures
@@ -467,8 +450,7 @@ export const usePerpsOrders = (
 
           // ✅ NEW: Invalidate positions cache to ensure fresh data during verification
           dispatch(invalidatePositionsCache({ 
-            walletAddress, 
-            reason: 'Order placed - need fresh verification data' 
+            walletAddress
           }));
           
           // ✅ SIMPLIFIED: Invalidate TPSL cache after order placed

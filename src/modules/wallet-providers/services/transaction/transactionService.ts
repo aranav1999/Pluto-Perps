@@ -630,22 +630,53 @@ export class TransactionService {
       return signature;
       
     } catch (error: any) {
-      // ✅ FIX: Auto-retry for Privy authorization timing issues
+      // ✅ ENHANCED FIX: Auto-retry for Privy authorization timing issues with fresh provider
       const isPrivyAuthError = isPrivyProvider && 
                               !isRetry && 
                               error.message && 
                               (error.message.includes('No valid authorization signatures') ||
-                               error.message.includes('authorization signatures were provided'));
+                               error.message.includes('authorization signatures were provided') ||
+                               error.message.includes('KeyQuorum user session key is expired') ||
+                               error.message.includes('signing keys may be incorrect or expired'));
       
       if (isPrivyAuthError) {
-        this.log('🔄 Detected Privy authorization timing issue, retrying in 500ms...');
+        this.log('🔄 Detected Privy authorization/session error, attempting fresh provider retry...');
         
-        // Wait briefly for Privy to complete its authorization flow
-        await new Promise(resolve => setTimeout(resolve, 500));
+        // ✅ NEW: Try to get fresh provider to resolve KeyQuorum session issues
+        let freshProvider = provider;
         
-        // Retry once
-        this.log('🔄 Retrying transaction with Privy provider...');
-        return await this.signAndSendWithProvider(transaction, connection, provider, walletInfo, true);
+        // Check if we can get a fresh provider from the original wallet
+        if (walletInfo?.walletType === 'Privy') {
+          // Try to get fresh provider from StandardWallet if available
+          if (typeof provider?.getProvider === 'function') {
+            try {
+              this.log('🔄 Getting fresh Privy provider to resolve session expiry...');
+              freshProvider = await provider.getProvider();
+              this.log('✅ Fresh provider obtained successfully');
+            } catch (providerError) {
+              this.log('⚠️ Failed to get fresh provider, using original:', providerError);
+              // Continue with original provider as fallback
+            }
+          }
+          // Try alternative path if provider is a wallet object
+          else if (provider && typeof provider === 'object' && 'getProvider' in provider) {
+            try {
+              this.log('🔄 Getting fresh provider via alternative path...');
+              freshProvider = await (provider as any).getProvider();
+              this.log('✅ Fresh provider obtained via alternative path');
+            } catch (altError) {
+              this.log('⚠️ Alternative provider path failed:', altError);
+            }
+          }
+        }
+        
+        // Progressive backoff for better reliability
+        const retryDelay = 800; // Slightly longer delay for KeyQuorum session recovery
+        await new Promise(resolve => setTimeout(resolve, retryDelay));
+        
+        // Retry with fresh provider
+        this.log('🔄 Retrying transaction with fresh provider...');
+        return await this.signAndSendWithProvider(transaction, connection, freshProvider, walletInfo, true);
       }
       
       // Re-throw other errors
@@ -663,23 +694,6 @@ export class TransactionService {
   ): Promise<string> {
     return this.signAndSendWithProvider(transaction, connection, provider, undefined, false);
   }
-
-  /**
-   * Helper to check if a transaction has already been signed
-   */
-  private static isTransactionSigned(transaction: AnyTransaction): boolean {
-    if (transaction instanceof VersionedTransaction) {
-      // For versioned transactions, check if there are signatures
-      return transaction.signatures.length > 0 && 
-        transaction.signatures.some(sig => sig.length > 0);
-    } else {
-      // For legacy transactions, check the signatures array
-      return transaction.signatures.length > 0 && 
-        transaction.signatures.some(sig => sig.signature !== null);
-    }
-  }
-
-
 
   /**
    * Signs and sends a transaction using MWA (Mobile Wallet Adapter)

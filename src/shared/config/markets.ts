@@ -148,14 +148,6 @@ export function calculateLiquidationPrice(
       });
       return null;
     }
-
-    console.log("--------------------------------");
-    console.log("oraclePrice", oraclePrice);
-    console.log("netUsdBalance", netUsdBalance);
-    console.log("orderValue", orderValue);
-    console.log("isLong", isLong);
-    console.log("marketIndex", marketIndex);
-    console.log("--------------------------------");
     // Get maintenance margin ratio for this market
     const maintenanceMarginRatio = getMaintenanceMarginRatio(marketIndex);
 
@@ -183,41 +175,6 @@ export function calculateLiquidationPrice(
       // For short: Liquidation Price = Reference Price + (numerator / denominator)
       liquidationPrice = referencePrice + (numerator / denominator);
     }
-
-    console.log("--------------------------------");
-    console.log("liquidationPrice", liquidationPrice);
-    console.log("referencePrice", referencePrice);
-    console.log("numerator", numerator);
-    console.log("denominator", denominator);
-    console.log("maintenanceMarginRatio", maintenanceMarginRatio);
-    console.log("--------------------------------");
-    // Validate result
-    if (!isFinite(liquidationPrice) || liquidationPrice <= 0) {
-      console.warn('⚠️ Invalid liquidation price result:', {
-        liquidationPrice,
-        referencePrice,
-        numerator,
-        denominator,
-        maintenanceMarginRatio,
-        inputs: { oraclePrice, netUsdBalance, orderValue, isLong, marketIndex }
-      });
-      return null;
-    }
-
-    console.log('✅ Liquidation price calculated:', {
-      marketIndex,
-      oraclePrice,
-      referencePrice,
-      netUsdBalance,
-      orderValue,
-      maintenanceMarginRatio: `${(maintenanceMarginRatio * 100).toFixed(2)}%`,
-      maintenanceMarginRequirement,
-      isLong,
-      liquidationPrice,
-      formula: isLong 
-        ? `${referencePrice.toFixed(2)} - ((${netUsdBalance.toFixed(2)} - ${maintenanceMarginRequirement.toFixed(2)}) / ${denominator.toFixed(6)})`
-        : `${referencePrice.toFixed(2)} + ((${netUsdBalance.toFixed(2)} - ${maintenanceMarginRequirement.toFixed(2)}) / ${denominator.toFixed(6)})`
-    });
 
     return liquidationPrice;
 

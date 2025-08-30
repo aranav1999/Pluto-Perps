@@ -669,7 +669,10 @@ export const pollForClosedPosition = createAsyncThunk(
         if (closingState?.positionData) {
           dispatch(showPnLModal({
             walletAddress,
-            positionData: closingState.positionData,
+            positionData: {
+              ...closingState.positionData,
+              baseAssetAmountPrecise: closingState.positionData.baseAssetAmount.toString()
+            },
             successMessage: `${closingState.positionData.market} ${closingState.positionData.direction} position closed successfully!`,
             sourceComponent: 'PollingTimeout',
             displayMode: 'celebration',

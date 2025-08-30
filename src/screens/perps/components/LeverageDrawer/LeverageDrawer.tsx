@@ -359,7 +359,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Fast min order size fetching from cache
     useEffect(() => {
         if (!visible || !walletAddress || marketIndex === undefined) {
-            console.log(`🔍 MinOrderSize: Clearing values - missing dependencies`);
             setMinOrderSize(null);
             setMinOrderSizeUsd(null);
             return;
@@ -461,7 +460,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             if (calculatedLiquidationPrice && calculatedLiquidationPrice > 0 && isFinite(calculatedLiquidationPrice)) {
                 setLiquidationPrice(calculatedLiquidationPrice);
                 setLiquidationDisplayText(`$${calculatedLiquidationPrice.toFixed(2)}`);
-                console.log('✅ Custom liquidation price calculated successfully:', calculatedLiquidationPrice);
             } else {
                 // Fallback calculation if custom formula fails
                 const fallbackPrice = isLong
@@ -833,7 +831,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     const handlePlaceOrder = async () => {
-        console.log('🟢 LeverageDrawer: Starting order placement with leverage:', leverage);
         console.log('🟢 LeverageDrawer: isProcessingOrder at start:', isProcessingOrder);
 
         // Safety check: Prevent orders below minimum size
@@ -860,10 +857,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         try {
-            console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
             const result = await onPlaceOrder(leverage, liquidationPrice ?? null);
             console.log('🟢 LeverageDrawer: Order placement result:', result);
-            console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
                 console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');

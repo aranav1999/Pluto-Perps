@@ -2604,9 +2604,6 @@ export class DriftService {
 
       // Ensure liquidation price is positive and reasonable
       if (liquidationPrice <= 0 || !isFinite(liquidationPrice)) {
-        console.warn(
-          `Invalid liquidation price calculated: ${liquidationPrice}`,
-        );
         return null;
       }
 
@@ -5061,6 +5058,7 @@ export class DriftService {
         }
 
         const auctionParams = auctionParamsResponse.data.params;
+        console.log("/////////////", auctionParams);
         let baseAssetAmountBN: BN;
         if (isClosePosition && baseAssetAmount) {
           // Use exact position amount for closing to avoid leaving small remainders
