@@ -419,7 +419,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
                     if (oracleData?.price) {
                         oraclePrice = oracleData.price.toNumber() / 1e6; // Convert from price precision
-                        console.log('📊 Using fresh oracle price:', oraclePrice);
                     }
                 } catch (error) {
                     console.warn('⚠️ Could not get fresh oracle price, using currentPrice');

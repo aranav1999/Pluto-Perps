@@ -160,7 +160,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     orderStatus === 'confirmed'
   );
 
-  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states
+  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states and transaction confirmation
   const getStatusText = (): string => {
     if (isOptimistic) {
       switch (position.orderStatus) {
@@ -176,13 +176,12 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     // A position is considered "newly opened" if it's not optimistic and doesn't have a positionClosingState
     const isNewlyOpenedPosition = !isOptimistic && !positionClosingState;
 
-    // ✅ FIXED: Only show closing status if this position is actually being closed
-    // AND it's not a newly opened position
+    // ✅ ENHANCED: Better status messages for position closing with Swift API
     if (!isNewlyOpenedPosition && closingStatus) {
       switch (closingStatus) {
-        case 'closing': return 'Closing...';
-        case 'processing': return 'Processing...';
-        case 'finalizing': return 'Finalizing...';
+        case 'closing': return 'Closing via Swift...';
+        case 'processing': return 'Processing Close...';
+        case 'finalizing': return 'Finalizing Close...';
         // case 'updating': return 'Position Closed - Tap to Refresh';
         default: return 'Processing...';
       }
@@ -190,11 +189,16 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
     if (positionClosingState) {
       switch (positionClosingState.state) {
-        case PositionClosingState.INITIATING: return 'Closing...';
-        case PositionClosingState.PENDING: return 'Processing...';
-        case PositionClosingState.CONFIRMING: return 'Confirming...';
+        case PositionClosingState.INITIATING: return 'Initiating Close...';
+        case PositionClosingState.PENDING: return 'Processing Close...';
+        case PositionClosingState.CONFIRMING: return 'Finalizing Close...';
         default: return 'Processing...';
       }
+    }
+
+    // Show different status during API call to indicate Swift API processing
+    if (isApiCallInProgress) {
+      return 'Closing Position...';
     }
 
     // ✅ FIXED: For newly opened positions, show "Close Position" instead of "Closing..."

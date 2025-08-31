@@ -9,7 +9,6 @@ import {
 import { Buffer } from 'buffer';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { Platform } from 'react-native';
-import { CLUSTER, HELIUS_API_KEY } from '@env';
 import { parseTransactionError, getSuccessMessage } from '@/shared/services/transactions';
 import {
   StandardWallet,
@@ -31,8 +30,6 @@ export class TransactionService {
     }
   }
 
-  // ✅ CLEANUP: Notification methods removed - handled by components using CustomToast
-
   /**
    * Helper to filter error messages from status updates
    * This prevents raw error messages from showing in the UI
@@ -50,10 +47,7 @@ export class TransactionService {
 
   /**
    * Signs and sends a transaction using the provided wallet provider
-   * @param txFormat - The transaction format (transaction object, base64 encoded, or instructions)
-   * @param walletProvider - The wallet provider to use for signing
-   * @param options - Additional options for sending the transaction
-   * @returns A promise that resolves to the transaction signature
+   * Simplified version that uses Privy's direct signAndSendTransaction method
    */
   static async signAndSendTransaction(
     txFormat: TransactionFormat,
@@ -80,7 +74,6 @@ export class TransactionService {
 
     // 1. Normalize transaction format
     try {
-      // 1. Process transaction format
       if (txFormat.type === 'base64') {
         const txBuffer = Buffer.from(txFormat.data, 'base64');
         try {
@@ -113,7 +106,6 @@ export class TransactionService {
     // 2. Sign and send transaction
     let signature: string;
     try {
-      // 2. Process wallet provider and sign the transaction
       this.log('🎯 Processing wallet provider type:', normalizedProvider.type);
 
       switch (normalizedProvider.type) {
@@ -150,36 +142,37 @@ export class TransactionService {
               walletAddress
             );
           } else {
-            // Privy StandardWallet flow
+            // Privy StandardWallet flow - simplified
             this.log('🟣 StandardWallet is Privy type - getting provider...');
             const provider = await wallet.getProvider();
             if (!provider) {
               throw new Error(`No provider available for ${wallet.provider} wallet`);
             }
             
-            this.log('🟣 Calling signAndSendWithProvider for Privy StandardWallet');
+            this.log('🟣 Using Privy direct signAndSendTransaction');
             signature = await this.signAndSendWithProvider(
               transaction,
               connection,
               provider,
               wallet.getWalletInfo?.(),
-              false // Initial attempt, not a retry
+              false
             );
           }
           break;
 
         case 'privy':
           this.log('🟣 Using direct Privy flow');
-          signature = await this.signAndSendWithPrivy(
+          signature = await this.signAndSendWithProvider(
             transaction,
             connection,
-            normalizedProvider.provider
+            normalizedProvider.provider,
+            undefined,
+            false
           );
           break;
 
         case 'autodetect':
           this.log('🔍 Using autodetect flow');
-          // Auto-detect between Privy and MWA only
           if (normalizedProvider.currentProvider === 'mwa') {
             this.log('🔍 Autodetected MWA provider');
             filteredStatusCallback?.('Opening mobile wallet for transaction approval...');
@@ -198,11 +191,12 @@ export class TransactionService {
             );
           } else {
             this.log('🔍 Autodetected Privy provider');
-            // Default to Privy for all other cases
-            signature = await this.signAndSendWithPrivy(
+            signature = await this.signAndSendWithProvider(
               transaction,
               connection,
-              normalizedProvider.provider
+              normalizedProvider.provider,
+              undefined,
+              false
             );
           }
           break;
@@ -235,8 +229,6 @@ export class TransactionService {
           await new Promise(resolve => setTimeout(resolve, 2000));
         }
       }
-    } else {
-      // Success - no confirmation needed
     }
 
     const totalTime = performance.now() - startTime;
@@ -246,10 +238,9 @@ export class TransactionService {
   }
 
   /**
-   * Simplified wallet provider normalization for Privy and MWA only
+   * Simplified wallet provider normalization
    */
   private static normalizeWalletProvider(provider: WalletProvider | StandardWallet | UnifiedWallet): WalletProvider {
-    
     if (!provider || typeof provider !== 'object') {
       throw new Error('Invalid provider: must be an object');
     }
@@ -304,138 +295,8 @@ export class TransactionService {
   }
 
   /**
-   * Create a connection wrapper that redirects sendRawTransaction calls to Helius
-   * This allows us to use Helius with Privy's signAndSendTransaction method
-   */
-  private static createHeliusConnectionWrapper(originalConnection: Connection): Connection {
-    this.log('Creating Helius connection wrapper');
-    
-    // Create a proxy that intercepts method calls
-    const connectionWrapper = new Proxy(originalConnection, {
-      get: (target, prop, receiver) => {
-        // Intercept sendRawTransaction calls
-        if (prop === 'sendRawTransaction') {
-          return async (rawTransaction: Buffer | Uint8Array, options?: any) => {
-            this.log('🎯 Intercepted sendRawTransaction call - redirecting to Helius');
-            
-            // Convert raw transaction to our transaction format
-            let transaction: AnyTransaction;
-            try {
-              // Try versioned transaction first
-              transaction = VersionedTransaction.deserialize(rawTransaction);
-            } catch {
-              // Fall back to legacy transaction
-              transaction = Transaction.from(rawTransaction);
-            }
-            
-            // Send via our Helius implementation
-            return await this.sendTransactionWithHelius(transaction, originalConnection);
-          };
-        }
-        
-        // For all other methods, use the original connection
-        const value = Reflect.get(target, prop, receiver);
-        return typeof value === 'function' ? value.bind(target) : value;
-      }
-    });
-    
-    this.log('Helius connection wrapper created successfully');
-    return connectionWrapper;
-  }
-
-  /**
-   * Send a signed transaction using Helius RPC for improved reliability
-   */
-  private static async sendTransactionWithHelius(
-    signedTransaction: AnyTransaction,
-    connection: Connection
-  ): Promise<string> {
-    try {
-      // Get the Helius API key from environment
-      const heliusApiKey = HELIUS_API_KEY;
-      if (!heliusApiKey) {
-        console.warn('[TransactionService] No Helius API key found, falling back to regular RPC');
-        return await connection.sendRawTransaction(signedTransaction.serialize(), {
-          skipPreflight: false,
-          preflightCommitment: 'confirmed',
-          maxRetries: 3
-        });
-      }
-
-      // Determine the Helius endpoint based on cluster
-      const cluster = CLUSTER || 'mainnet-beta';
-      let heliusEndpoint: string;
-      
-      if (cluster === 'devnet') {
-        heliusEndpoint = `https://devnet.helius-rpc.com/?api-key=${heliusApiKey}`;
-      } else {
-        heliusEndpoint = `https://mainnet.helius-rpc.com/?api-key=${heliusApiKey}`;
-      }
-
-      this.log('Sending transaction via Helius:', heliusEndpoint);
-
-      // Serialize the signed transaction
-      const serializedTx = signedTransaction.serialize();
-      const base64Transaction = Buffer.from(serializedTx).toString('base64');
-
-      // Send transaction via Helius RPC
-      const response = await fetch(heliusEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: Date.now().toString(),
-          method: 'sendTransaction',
-          params: [
-            base64Transaction,
-            {
-              encoding: 'base64',
-              skipPreflight: false,
-              preflightCommitment: 'confirmed',
-              maxRetries: 3
-            }
-          ]
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Helius request failed: ${response.status} ${response.statusText}`);
-      }
-
-      const result = await response.json();
-      
-      if (result.error) {
-        console.error('[TransactionService] Helius error:', result.error);
-        throw new Error(`Helius transaction failed: ${result.error.message}`);
-      }
-
-      if (!result.result) {
-        throw new Error('No transaction signature returned from Helius');
-      }
-
-      this.log('Transaction sent via Helius with signature:', result.result);
-      return result.result;
-
-    } catch (error: any) {
-      console.error('[TransactionService] Helius transaction failed:', error);
-      
-      // Fallback to regular RPC if Helius fails
-      console.warn('[TransactionService] Falling back to regular RPC due to Helius failure');
-      return await connection.sendRawTransaction(signedTransaction.serialize(), {
-        skipPreflight: false,
-        preflightCommitment: 'processed',
-        maxRetries: 3
-      });
-    }
-  }
-
-  /**
-   * Generic method to sign and send a transaction using any provider
-   * This simplifies the code since most providers follow the same pattern
-   * ✅ ENHANCED: Forces Privy embedded wallets to use Helius integration
-   * ✅ FIX: Auto-retry for Privy authorization timing issues
+   * Simplified method to sign and send a transaction using Privy's direct signAndSendTransaction
+   * Removes Helius complexity and uses Privy's native method
    */
   private static async signAndSendWithProvider(
     transaction: AnyTransaction,
@@ -462,237 +323,104 @@ export class TransactionService {
       }
     }
 
-    // ✅ CRITICAL FIX: Force Privy embedded wallets to use manual sign+send with Helius
-    const isPivyEmbedded = walletInfo?.walletType === 'Privy' || 
-                          (provider.constructor?.name && provider.constructor.name.includes('Privy')) ||
-                          (provider.toString && provider.toString().includes('Privy'));
-    
-    if (isPivyEmbedded) {
-      this.log('🎯 Detected Privy embedded wallet - forcing manual sign+send with Helius integration');
+    // Check if provider has request method (Privy standard)
+    if (typeof provider.request === 'function') {
+      this.log('Using Privy provider request method for signAndSendTransaction');
       
-      if (typeof provider.signTransaction === 'function') {
-        this.log('Using Privy signTransaction with Helius sendTransaction');
-        
-        // 1. Sign transaction with Privy
-        const signedTx = await provider.signTransaction(transaction);
-        this.log('Transaction signed by Privy wallet');
-        
-        // 2. Send via Helius for better reliability and performance
-        const signature = await this.sendTransactionWithHelius(signedTx, connection);
-        this.log('Transaction sent via Helius with signature:', signature);
-        
-        return signature;
-      } else if (typeof provider.signAndSendTransaction === 'function') {
-        this.log('🔧 Privy provider only has signAndSendTransaction - creating Helius connection wrapper');
-        
-        // Create a custom connection wrapper that redirects sendRawTransaction to Helius
-        const heliusConnection = this.createHeliusConnectionWrapper(connection);
-        
-        this.log('Calling Privy signAndSendTransaction with Helius connection wrapper');
-        const result = await provider.signAndSendTransaction(transaction, heliusConnection);
-        const signature = result.signature || result;
-        this.log('Transaction completed via Privy with Helius backend, signature:', signature);
-        
-        return signature;
-      } else if (typeof provider.request === 'function') {
-        this.log('🔧 Privy provider has request method - using signAndSendTransaction with Helius connection wrapper');
-        
-        // Create a custom connection wrapper that redirects sendRawTransaction to Helius
-        const heliusConnection = this.createHeliusConnectionWrapper(connection);
-        
-        this.log('Calling Privy request method with signAndSendTransaction and Helius connection');
+      try {
         const response = await provider.request({
           method: 'signAndSendTransaction',
           params: {
             transaction,
-            connection: heliusConnection,
+            connection,
           },
         });
-        
-        const signature = response.signature || response;
-        this.log('Transaction completed via Privy request method with Helius backend, signature:', signature);
-        
-        return signature;
-      } else {
-        this.log('Privy provider has neither signTransaction nor signAndSendTransaction method, falling back to standard flow');
-      }
-    }
 
-    // If provider doesn't have a request method but has direct signing methods, create a wrapper
-    if (typeof provider.request !== 'function') {
-      this.log('Provider does not have request method, creating enhanced wrapper');
-      
-      // Standard provider enhancement logic - check if provider has direct signing capabilities
-      if (typeof provider.signAndSendTransaction === 'function' || typeof provider.signTransaction === 'function') {
-        // Create an enhanced provider with request method
-        const enhancedProvider = {
-          ...provider,
-          request: async ({ method, params }: any) => {
-            this.log('Enhanced provider request:', method);
-            
-            if (method === 'signAndSendTransaction') {
-              const { transaction, connection: paramConnection } = params;
-              const targetConnection = paramConnection || connection;
-              
-              // ✅ Check if this is a Privy provider that should use Helius
-              const isPrivyProvider = walletInfo?.walletType === 'Privy' ||
-                                    (provider.constructor?.name && provider.constructor.name.includes('Privy')) ||
-                                    (provider.toString && provider.toString().includes('Privy'));
-              
-              // ✅ ALWAYS prefer manual sign+send for better control and Helius integration
-              if (typeof provider.signTransaction === 'function') {
-                this.log('Using manual sign+send path with Helius integration');
-                
-                // 1. Sign transaction
-                const signedTx = await provider.signTransaction(transaction);
-                
-                // 2. Send transaction via Helius for better reliability
-                const signature = await this.sendTransactionWithHelius(signedTx, targetConnection);
-                return { signature };
-              }
-              // For Privy providers without signTransaction, use Helius connection wrapper
-              else if (isPrivyProvider && typeof provider.signAndSendTransaction === 'function') {
-                this.log('🔧 Using Privy signAndSendTransaction with Helius connection wrapper');
-                
-                // Create Helius connection wrapper for Privy
-                const heliusConnection = this.createHeliusConnectionWrapper(targetConnection);
-                const result = await provider.signAndSendTransaction(transaction, heliusConnection);
-                return { signature: result.signature || result };
-              }
-              // Only fallback to direct signAndSendTransaction if not Privy or manual path unavailable
-              else if (typeof provider.signAndSendTransaction === 'function') {
-                this.log('Falling back to direct signAndSendTransaction (bypasses Helius)');
-                const result = await provider.signAndSendTransaction(transaction, targetConnection);
-                return { signature: result.signature || result };
-              }
-            }
-            
-            throw new Error(`Method ${method} not supported by enhanced provider`);
-          }
-        };
-        provider = enhancedProvider;
-      } else {
-        this.log('Provider has no signing methods available');
-        throw new Error('Invalid provider: missing request method and no alternative signing methods');
-      }
-    }
-
-    this.log('Using provider request method for signAndSendTransaction');
-    
-    // ✅ For Privy providers, use Helius connection wrapper
-    let targetConnection = connection;
-    const isPrivyProvider = walletInfo?.walletType === 'Privy' ||
-                          (provider.constructor?.name && provider.constructor.name.includes('Privy')) ||
-                          (provider.toString && provider.toString().includes('Privy'));
-    
-    if (isPrivyProvider) {
-      this.log('🔧 Creating Helius connection wrapper for Privy provider request method');
-      targetConnection = this.createHeliusConnectionWrapper(connection);
-    }
-    
-    try {
-      // Now use the enhanced or original provider
-      const response = await provider.request({
-        method: 'signAndSendTransaction',
-        params: {
-          transaction,
-          connection: targetConnection,
-        },
-      });
-
-      // ✅ CRITICAL FIX: Validate response structure to prevent "Cannot read property" errors
-      if (!response) {
-        throw new Error('No response returned from provider');
-      }
-
-      let signature: string;
-      
-      // Handle different response formats
-      if (typeof response === 'string') {
-        signature = response;
-      } else if (response && typeof response === 'object') {
-        if (response.signature) {
-          signature = response.signature;
-        } else if (response.data && response.data.signature) {
-          signature = response.data.signature;
-        } else if (response.result) {
-          signature = response.result;
-        } else {
-          throw new Error('Invalid response format from provider - no signature found');
+        // Validate response structure
+        if (!response) {
+          throw new Error('No response returned from provider');
         }
-      } else {
-        throw new Error('Invalid response type from provider');
-      }
 
-      if (!signature || typeof signature !== 'string') {
-        throw new Error('No valid signature returned from provider');
-      }
-      return signature;
-      
-    } catch (error: any) {
-      // ✅ ENHANCED FIX: Auto-retry for Privy authorization timing issues with fresh provider
-      const isPrivyAuthError = isPrivyProvider && 
-                              !isRetry && 
-                              error.message && 
-                              (error.message.includes('No valid authorization signatures') ||
-                               error.message.includes('authorization signatures were provided') ||
-                               error.message.includes('KeyQuorum user session key is expired') ||
-                               error.message.includes('signing keys may be incorrect or expired'));
-      
-      if (isPrivyAuthError) {
-        this.log('🔄 Detected Privy authorization/session error, attempting fresh provider retry...');
+        let signature: string;
         
-        // ✅ NEW: Try to get fresh provider to resolve KeyQuorum session issues
-        let freshProvider = provider;
+        // Handle different response formats
+        if (typeof response === 'string') {
+          signature = response;
+        } else if (response && typeof response === 'object') {
+          if (response.signature) {
+            signature = response.signature;
+          } else if (response.data && response.data.signature) {
+            signature = response.data.signature;
+          } else if (response.result) {
+            signature = response.result;
+          } else {
+            throw new Error('Invalid response format from provider - no signature found');
+          }
+        } else {
+          throw new Error('Invalid response type from provider');
+        }
+
+        if (!signature || typeof signature !== 'string') {
+          throw new Error('No valid signature returned from provider');
+        }
         
-        // Check if we can get a fresh provider from the original wallet
-        if (walletInfo?.walletType === 'Privy') {
-          // Try to get fresh provider from StandardWallet if available
+        this.log('Transaction completed with signature:', signature);
+        return signature;
+        
+      } catch (error: any) {
+        // Auto-retry for Privy authorization timing issues
+        const isPrivyAuthError = !isRetry && 
+                                error.message && 
+                                (error.message.includes('No valid authorization signatures') ||
+                                 error.message.includes('authorization signatures were provided') ||
+                                 error.message.includes('KeyQuorum user session key is expired') ||
+                                 error.message.includes('signing keys may be incorrect or expired'));
+        
+        if (isPrivyAuthError) {
+          this.log('🔄 Detected Privy authorization/session error, attempting retry...');
+          
+          // Try to get fresh provider to resolve session issues
+          let freshProvider = provider;
+          
           if (typeof provider?.getProvider === 'function') {
             try {
-              this.log('🔄 Getting fresh Privy provider to resolve session expiry...');
+              this.log('🔄 Getting fresh Privy provider...');
               freshProvider = await provider.getProvider();
-              this.log('✅ Fresh provider obtained successfully');
+              this.log('✅ Fresh provider obtained');
             } catch (providerError) {
               this.log('⚠️ Failed to get fresh provider, using original:', providerError);
-              // Continue with original provider as fallback
             }
           }
-          // Try alternative path if provider is a wallet object
-          else if (provider && typeof provider === 'object' && 'getProvider' in provider) {
-            try {
-              this.log('🔄 Getting fresh provider via alternative path...');
-              freshProvider = await (provider as any).getProvider();
-              this.log('✅ Fresh provider obtained via alternative path');
-            } catch (altError) {
-              this.log('⚠️ Alternative provider path failed:', altError);
-            }
-          }
+          
+          // Reduced retry delay for better performance
+          const retryDelay = 200; // Reduced from 800ms to 200ms
+          await new Promise(resolve => setTimeout(resolve, retryDelay));
+          
+          this.log('🔄 Retrying transaction with fresh provider...');
+          return await this.signAndSendWithProvider(transaction, connection, freshProvider, walletInfo, true);
         }
         
-        // Progressive backoff for better reliability
-        const retryDelay = 800; // Slightly longer delay for KeyQuorum session recovery
-        await new Promise(resolve => setTimeout(resolve, retryDelay));
-        
-        // Retry with fresh provider
-        this.log('🔄 Retrying transaction with fresh provider...');
-        return await this.signAndSendWithProvider(transaction, connection, freshProvider, walletInfo, true);
+        // Re-throw other errors
+        throw error;
+      }
+    }
+    
+    // Fallback: if provider has direct signAndSendTransaction method
+    if (typeof provider.signAndSendTransaction === 'function') {
+      this.log('Using provider direct signAndSendTransaction method');
+      
+      const result = await provider.signAndSendTransaction(transaction, connection);
+      const signature = result.signature || result;
+      
+      if (!signature || typeof signature !== 'string') {
+        throw new Error('No valid signature returned from direct signAndSendTransaction');
       }
       
-      // Re-throw other errors
-      throw error;
+      this.log('Transaction completed via direct method with signature:', signature);
+      return signature;
     }
-  }
-
-  /**
-   * Private method to sign and send a transaction using Privy
-   */
-  private static async signAndSendWithPrivy(
-    transaction: AnyTransaction,
-    connection: Connection,
-    provider: any
-  ): Promise<string> {
-    return this.signAndSendWithProvider(transaction, connection, provider, undefined, false);
+    
+    throw new Error('Provider does not support signAndSendTransaction');
   }
 
   /**
@@ -732,7 +460,7 @@ export class TransactionService {
           
           // Authorize with the wallet
           const authResult = await wallet.authorize({
-            cluster: CLUSTER || 'mainnet-beta',
+            cluster: 'mainnet-beta',
             identity: {
               name: 'Solana App Kit',
               uri: 'https://solanaappkit.com',
@@ -800,10 +528,14 @@ export class TransactionService {
             throw new Error('No signed transactions returned from MWA');
           }
           
-          // Send the signed transaction via Helius for better reliability
+          // Send the signed transaction directly via connection
           const signedTx = signedTransactions[0];
-          this.log('Submitting signed transaction to network via Helius...');
-          const signature = await this.sendTransactionWithHelius(signedTx, connection);
+          this.log('Submitting signed transaction to network...');
+          const signature = await connection.sendRawTransaction(signedTx.serialize(), {
+            skipPreflight: false,
+            preflightCommitment: 'confirmed',
+            maxRetries: 3
+          });
           this.log('Transaction sent with signature:', signature);
           
           return signature;
@@ -909,4 +641,4 @@ export function useTransactionService() {
     currentProvider,
     walletAddress,
   };
-} 
+}

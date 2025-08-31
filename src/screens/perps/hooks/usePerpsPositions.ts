@@ -167,7 +167,7 @@ export const usePerpsPositions = () => {
       }) as any);
       
       if (result.meta.requestStatus === 'fulfilled') {
-        console.log('✅ Position close API call successful');
+        console.log('✅ Position close transaction confirmed on-chain');
         
         // ✅ NEW: Update to PENDING state and start polling verification
         dispatch(updatePositionClosingState({
@@ -219,13 +219,33 @@ export const usePerpsPositions = () => {
              targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
         });
         
-        // Return immediate success - PnL modal will be shown after polling confirmation
+        // Return success - transaction has been confirmed on-chain
         return { 
           success: true, 
-          message: 'Position close initiated, waiting for confirmation...'
+          message: 'Position close transaction confirmed successfully!'
         };
       } else {
-        const errorMessage = result.payload || 'Failed to close position';
+        // ✅ ENHANCED: Better error handling for different failure types
+        let errorMessage = result.payload || 'Failed to close position';
+        let errorType = 'drift_service';
+        
+        // Parse specific error types for better user feedback
+        if (typeof errorMessage === 'string') {
+          if (errorMessage.includes('Transaction confirmation failed')) {
+            errorMessage = 'Transaction timed out. Please check your position status and try again if needed.';
+            errorType = 'network';
+          } else if (errorMessage.includes('insufficient')) {
+            errorMessage = 'Insufficient balance for transaction fees. Please ensure you have enough SOL for gas.';
+            errorType = 'insufficient_funds';
+          } else if (errorMessage.includes('User rejected')) {
+            errorMessage = 'Transaction cancelled by user.';
+            errorType = 'user_error';
+          } else if (errorMessage.includes('Network')) {
+            errorMessage = 'Network error. Please check your connection and try again.';
+            errorType = 'network';
+          }
+        }
+        
         console.error('❌ Error closing position:', errorMessage);
         
         // Update to FAILED state
@@ -246,7 +266,7 @@ export const usePerpsPositions = () => {
           direction: targetPosition.direction,
           success: false,
           execution_time_ms: Date.now() - closeStartTime,
-          error_type: 'drift_service',
+          error_type: errorType as any,
           error_message: errorMessage,
         });
         

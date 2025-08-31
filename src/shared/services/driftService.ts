@@ -1799,15 +1799,17 @@ export class DriftService {
   }
 
   /**
-   * Place a Swift market order using Drift's auction params API for optimal execution
+   * Place a market order using Drift's Swift API for fast execution
+   * ✅ PRIMARILY USED FOR: Closing existing positions for optimal speed and reliability
+   * ✅ ALSO SUPPORTS: Opening positions when Swift API is preferred
    * @param marketIndex - The market index to trade
    * @param direction - Order direction (PositionDirection.LONG or PositionDirection.SHORT)
    * @param notionalValueUsd - The notional value of the order in USD (quote asset)
    * @param stopLossPrice - Optional stop loss trigger price
    * @param takeProfitPrice - Optional take profit trigger price
-   * @param isClosePosition - Whether this is a position closing order (uses base asset amount instead of notional)
+   * @param isClosePosition - Whether this is a position closing order
    * @param baseAssetAmount - For closing positions, the exact base asset amount to close
-   * @returns Promise with Swift API response
+   * @returns Promise with Swift API response data
    */
   public async placeSwiftMarketOrder(
     marketIndex: number,
@@ -2146,20 +2148,28 @@ export class DriftService {
         });
 
 
-        // ✅ NEW: Trigger balance refresh callback after successful order placement
-        // This ensures available collateral is updated immediately after the order
+        // ✅ ENHANCED: Trigger balance refresh callback for both opening and closing positions
+        // This ensures available collateral is updated immediately after the operation
         try {
-          if (this.onPerpOperationCompleted && !isClosePosition) {
+          if (this.onPerpOperationCompleted) {
+            const operationType = isClosePosition ? 'position_closed' : 'order_placed';
+            const transactionId = response.data?.orderId || 
+                                 response.data?.id || 
+                                 response.data?.txSignature || 
+                                 'swift-order-completed';
+            
             this.onPerpOperationCompleted(
-              'order_placed',
+              operationType,
               notionalValueUsd,
-              response.data?.orderId || response.data?.id || 'order-placed',
+              transactionId,
               marketIndex
             );
+            
+            console.log(`✅ Triggered ${operationType} callback for market ${marketIndex}`);
           }
         } catch (callbackError) {
-          console.warn('⚠️ Balance refresh callback error after order placement (non-critical):', callbackError);
-          // Don't fail order placement if balance refresh fails
+          console.warn('⚠️ Balance refresh callback error after Swift operation (non-critical):', callbackError);
+          // Don't fail operation if balance refresh fails
         }
 
         return response.data;
@@ -3198,8 +3208,8 @@ export class DriftService {
             console.log(`✅ Pre-cancelled ${tpslCancellation.cancelledCount} TPSL orders, now closing position...`);
           }
 
-          // Now close the position
-          positionResult = await this.placeMarketOrder(
+          // Now close the position using Swift API for faster execution
+          positionResult = await this.placeSwiftMarketOrder(
             marketIndex,
             oppositeDirection,
             notionalValueUsd,
@@ -3215,7 +3225,7 @@ export class DriftService {
           console.log(`⚡ PARALLEL MODE: Cancelling TPSL and closing position simultaneously...`);
 
           const [positionPromise, tpslPromise] = await Promise.allSettled([
-            this.placeMarketOrder(
+            this.placeSwiftMarketOrder(
               marketIndex,
               oppositeDirection,
               notionalValueUsd,
@@ -3251,7 +3261,7 @@ export class DriftService {
           // BACKGROUND MODE: Close position first, cancel TPSL in background (original behavior)
           console.log(`🚀 BACKGROUND MODE: Closing position first, TPSL cancellation in background...`);
 
-          positionResult = await this.placeMarketOrder(
+          positionResult = await this.placeSwiftMarketOrder(
             marketIndex,
             oppositeDirection,
             notionalValueUsd,
@@ -3273,10 +3283,17 @@ export class DriftService {
       try {
         if (this.onPerpOperationCompleted) {
           console.log(`💰 Triggering balance refresh for position closure on market ${marketIndex}`);
+          // ✅ ENHANCED: Handle Swift API response format (orderId, id, or txSignature)
+          const transactionId = positionResult?.orderId || 
+                               positionResult?.id || 
+                               positionResult?.txSignature || 
+                               positionResult?.signature || 
+                               'swift-position-closed';
+          
           this.onPerpOperationCompleted(
             'position_closed',
             notionalValueUsd,
-            positionResult.signature || positionResult.orderId || 'position-closed',
+            transactionId,
             marketIndex
           );
         } else {
@@ -4966,15 +4983,17 @@ export class DriftService {
 
 
   /**
-   * Place a Swift market order using Drift's auction params API for optimal execution
+   * Place a market order using on-chain transactions with confirmation
+   * ✅ PRIMARILY USED FOR: Opening new positions with robust confirmation
+   * ✅ POSITION CLOSING: Now handled by placeSwiftMarketOrder() for faster execution
    * @param marketIndex - The market index to trade
    * @param direction - Order direction (PositionDirection.LONG or PositionDirection.SHORT)
    * @param notionalValueUsd - The notional value of the order in USD (quote asset)
    * @param stopLossPrice - Optional stop loss trigger price
    * @param takeProfitPrice - Optional take profit trigger price
-   * @param isClosePosition - Whether this is a position closing order (uses base asset amount instead of notional)
+   * @param isClosePosition - Whether this is a position closing order (deprecated - use placeSwiftMarketOrder)
    * @param baseAssetAmount - For closing positions, the exact base asset amount to close
-   * @returns Promise with Swift API response
+   * @returns Promise with transaction signature after confirmation
    */
   public async placeMarketOrder(
     marketIndex: number,
@@ -5181,33 +5200,42 @@ export class DriftService {
 
 
       const tx = await this.driftClient.buildTransaction(placeOrderIx);
-      const signedTx = await this.wallet.signTransaction(tx);
 
-      let txSig: string;
-      if (signedTx instanceof VersionedTransaction) {
-        txSig = await this.connection.sendTransaction(signedTx);
-      } else {
-        txSig = await this.connection.sendEncodedTransaction(Buffer.from(signedTx.serialize()).toString('base64'));
-      }
+      // ✅ CRITICAL FIX: Use TransactionService with confirmation
+      console.log(`📊 Sending transaction with confirmation for ${isClosePosition ? 'position close' : 'position open'}...`);
+      
+      const txSig = await TransactionService.signAndSendTransaction(
+        {
+          type: 'transaction',
+          transaction: tx
+        },
+        this.standardWallet,
+        {
+          connection: this.connection,
+          confirmTransaction: true, // ✅ CRITICAL: Wait for confirmation
+          maxRetries: 3,
+          statusCallback: (status: string) => {
+            console.log(`📊 Transaction status: ${status}`);
+          }
+        }
+      );
 
-      console.log(`📊 Transaction signature: ${txSig}`);
+      console.log(`✅ Transaction confirmed with signature: ${txSig}`);
 
-
-
-      // ✅ NEW: Trigger balance refresh callback after successful order placement
-      // This ensures available collateral is updated immediately after the order
+      // ✅ NEW: Trigger balance refresh callback after CONFIRMED transaction
+      // This ensures balance is updated only after actual success
       try {
-        if (this.onPerpOperationCompleted && !isClosePosition) {
+        if (this.onPerpOperationCompleted) {
           this.onPerpOperationCompleted(
-            'order_placed',
+            isClosePosition ? 'position_closed' : 'order_placed',
             notionalValueUsd,
             txSig,
             marketIndex
           );
         }
       } catch (callbackError) {
-        console.warn('⚠️ Balance refresh callback error after order placement (non-critical):', callbackError);
-        // Don't fail order placement if balance refresh fails
+        console.warn('⚠️ Balance refresh callback error after confirmed transaction (non-critical):', callbackError);
+        // Don't fail after successful confirmation
       }
 
       return txSig;
