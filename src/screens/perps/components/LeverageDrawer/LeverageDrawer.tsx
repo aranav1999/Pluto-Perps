@@ -150,7 +150,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     },
                     animatedTextStyle,
                 ]}>
-                    {item === 1.0 ? '1.0' : `${item}`}
+                    {item === 1.0 ? '1.0' : `${Math.round(item)}`}
                 </ReanimatedAnimated.Text>
             )}
 
@@ -244,7 +244,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Ref for debouncing leverage updates to prevent stuck values
     const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
-    
+
     // Ref for tracking previous scroll position to detect center line crossings
     const previousScrollPosition = useRef<number>(0);
     const lastHapticLeverage = useRef<number>(1.0);
@@ -731,7 +731,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     borderColor: COLORS.brandBlueBg
                 }}>
                     <Text style={{ color: COLORS.brandBlue, fontSize: 14, fontWeight: '500' }}>
-                        ${freeCollateral.toFixed(2)} at {leverage === 1.0 ? '1.0' : leverage}x leverage
+                        ${freeCollateral.toFixed(2)} at {leverage === 1.0 ? '1.0' : Math.round(leverage)}x leverage
                     </Text>
                 </View>
             </View>
@@ -809,7 +809,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 fontWeight: 'bold'
                             }
                         ]}>
-                            {realtimeLeverage === 1.0 ? '1.0x' : `${realtimeLeverage}x`}
+                            {realtimeLeverage === 1.0 ? '1.0x' : `${Math.round(realtimeLeverage)}x`}
                         </Text>
                     </View>
                 </View>
