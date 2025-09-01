@@ -5,7 +5,7 @@ import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { BalanceSectionShimmer, Shimmer } from '@/shared/components';
 
-interface BalanceSectionProps {
+export interface BalanceSectionProps {
     activeTab: 'holdings' | 'perps';
     spotBalance: number;
     perpBalance: number;
@@ -20,6 +20,7 @@ interface BalanceSectionProps {
     accountCreationStep?: string;
     solBalance?: number;
     driftServiceReady?: boolean;
+    hasAccountMismatch?: boolean;
     // Cross margin modal handler
     onOpenCrossMarginModal?: () => void;
     // NEW: Gesture support props
@@ -47,6 +48,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
     accountCreationStep,
     solBalance = 0,
     driftServiceReady,
+    hasAccountMismatch = false,
     // Cross margin modal handler
     onOpenCrossMarginModal,
     // NEW: Gesture support props
@@ -148,8 +150,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
-        // Service not ready - show grayed disabled "Transfer to Spot" button (no container)
-        if (!driftServiceReady) {
+        // Service not ready or account mismatch - show disabled deposit
+        if (!driftServiceReady || hasAccountMismatch) {
             return (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Icons.arrowRIght
@@ -158,12 +160,14 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         color={COLORS.greyMid}
                         style={styles.rotatedArrow}
                     />
-                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Transfer to Spot</Text>
+                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                        Deposit to Perps
+                    </Text>
                 </View>
             );
         }
 
-        // Account exists - show transfer
+        // Account exists - show active transfer
         if (hasDriftUserAccount && onTransferToPerps) {
             return (
                 <TouchableOpacity style={styles.transferButton} onPress={onTransferToPerps}>
@@ -172,42 +176,20 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
             );
         }
 
-        // No account, insufficient SOL
-        if (solBalance < 0.035) {
-            return (
-                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
-                    <Text style={[styles.transferButtonText, styles.warningText]}>
-                        Need 0.035 SOL for Account
-                    </Text>
-                </TouchableOpacity>
-            );
-        }
-
-        // No account, sufficient SOL - show create account
-        if (onCreateAccount) {
-            return (
-                <TouchableOpacity
-                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
-                    onPress={onCreateAccount}
-                    disabled={isCreatingAccount}
-                >
-                    {isCreatingAccount ? (
-                        <>
-                            <ActivityIndicator size="small" color={COLORS.white} />
-                            <Text style={styles.transferButtonText}>
-                                {accountCreationStep || 'Creating Account...'}
-                            </Text>
-                        </>
-                    ) : (
-                        <>
-                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
-                        </>
-                    )}
-                </TouchableOpacity>
-            );
-        }
-
-        return null;
+        // No account (normal case) - show disabled deposit (not create account)
+        return (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Icons.arrowRIght
+                    width={12}
+                    height={12}
+                    color={COLORS.greyMid}
+                    style={styles.rotatedArrow}
+                />
+                <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                    Deposit to Perps
+                </Text>
+            </View>
+        );
     };
 
     if (showShimmer) {
@@ -255,8 +237,13 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                             </View>
 
                             {/* Holdings Button */}
-                            {!driftServiceReady ? (
-                                <Shimmer width={120} height={16} borderRadius={12} />
+                            {!driftServiceReady || hasAccountMismatch ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.greyMid} style={{ transform: [{ rotate: '180deg' }] }} />
+                                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                                        Deposit to Perps
+                                    </Text>
+                                </View>
                             ) : hasDriftUserAccount && onTransferToPerps ? (
                                 <TouchableOpacity
                                     style={styles.transferButton}
@@ -265,26 +252,14 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                     <Icons.arrow_holdings width={16} height={16} color={COLORS.neonGreen} style={{ transform: [{ rotate: '180deg' }] }} />
                                     <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                                 </TouchableOpacity>
-                            ) : onCreateAccount ? (
-                                <TouchableOpacity
-                                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
-                                    onPress={onCreateAccount}
-                                    disabled={isCreatingAccount}
-                                >
-                                    {isCreatingAccount ? (
-                                        <>
-                                            <ActivityIndicator size="small" color={COLORS.white} />
-                                            <Text style={styles.transferButtonText}>
-                                                {accountCreationStep || 'Creating Account...'}
-                                            </Text>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
-                                        </>
-                                    )}
-                                </TouchableOpacity>
-                            ) : null}
+                            ) : (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.greyMid} style={{ transform: [{ rotate: '180deg' }] }} />
+                                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                                        Deposit to Perps
+                                    </Text>
+                                </View>
+                            )}
                         </View>
                     </Animated.View>
 

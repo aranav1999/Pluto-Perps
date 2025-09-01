@@ -9,7 +9,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
-import { BalanceSection, BalanceSectionRef } from './BalanceSection';
+import { BalanceSection, BalanceSectionRef, BalanceSectionProps } from './BalanceSection';
 import { PerpPositionCard } from './PerpPositionCard';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
@@ -34,7 +34,7 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { balanceRefreshCoordinator } from '@/shared/utils/balanceRefreshCoordinator';
 // ✅ SIMPLIFIED: No complex polling states needed
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection, selectDriftServiceStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
 // TransactionNotification suppression removed - using CustomToast only
 
@@ -173,6 +173,18 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     isLoadingPositions,
     isPollingActive
   } = perpsState;
+
+  // Get drift service status for mismatch detection
+  const driftServiceStatus = useAppSelector(selectDriftServiceStatus);
+
+  // Enhanced mismatch detection for subtle handling
+  const hasAccountMismatch = useMemo(() => {
+    return showBalanceSection && ( 
+      (driftServiceReady && !hasDriftUserAccountFromService) || 
+      (driftServiceStatus === 'error') || 
+      (!driftServiceReady && !isDriftInitializing && driftServiceStatus !== 'initializing')
+    );
+  }, [showBalanceSection, driftServiceReady, hasDriftUserAccountFromService, driftServiceStatus, isDriftInitializing]);
 
   // Get balance refresh functions
   const { refreshPerpBalanceOnly } = useBalanceRefresh();
@@ -1062,7 +1074,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     });
 
     // Navigate to PerpsScreen with the specific market pre-selected
-    navigation.navigate('MainTabs', {
+    (navigation as any).navigate('MainTabs', {
       screen: 'Perps',
       params: {
         preSelectedMarket: market,
@@ -1247,35 +1259,52 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     </View>
                   </View>
                 ) : (
-                  // Show "No open positions" card when not loading and there are no positions
+                  // Show different content based on account mismatch
                   <View style={styles.noPositionsCard}>
                     <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
                       <Image source={meanPluto} style={styles.noPositionsImage} />
-                      <Text style={styles.noPositionsTitle}>
-                        {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
-                      </Text>
-                      {driftAvailableCollateral === 0 && (
-                        <Text style={{
-                          fontSize: TYPOGRAPHY.size.xs,
-                          color: COLORS.greyMid,
-                          fontFamily: TYPOGRAPHY.fontFamily,
-                          fontWeight: TYPOGRAPHY.weights.regular,
-                          textAlign: 'center',
-                          marginBottom: 8,
-                          lineHeight: TYPOGRAPHY.lineHeight.xs
-                        }}>
-                          Deposit funds to start trading
-                        </Text>
+                      {hasAccountMismatch ? (
+                        <>
+                          <Text style={styles.noPositionsTitle}>Account Connection Issue</Text>
+                          <Text style={[styles.createAccountDescription, { 
+                            color: COLORS.greyMid, 
+                            fontSize: TYPOGRAPHY.size.xs,
+                            textAlign: 'center',
+                            marginTop: 8,
+                            lineHeight: TYPOGRAPHY.lineHeight.xs
+                          }]}>
+                            We couldn't load your account. Please restart the app — don't worry, your funds are completely safe.
+                          </Text>
+                        </>
+                      ) : (
+                        <>
+                          <Text style={styles.noPositionsTitle}>
+                            {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+                          </Text>
+                          {driftAvailableCollateral === 0 && (
+                            <Text style={{
+                              fontSize: TYPOGRAPHY.size.xs,
+                              color: COLORS.greyMid,
+                              fontFamily: TYPOGRAPHY.fontFamily,
+                              fontWeight: TYPOGRAPHY.weights.regular,
+                              textAlign: 'center',
+                              marginBottom: 8,
+                              lineHeight: TYPOGRAPHY.lineHeight.xs
+                            }}>
+                              Deposit funds to start trading
+                            </Text>
+                          )}
+                          <UnifiedButton
+                            variant={ButtonVariant.PRIMARY}
+                            title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+                            onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+                            style={[
+                              driftAvailableCollateral === 0 && { marginTop: 8 }
+                            ]}
+                            hapticFeedback={true}
+                          />
+                        </>
                       )}
-                      <UnifiedButton
-                        variant={ButtonVariant.PRIMARY}
-                        title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
-                        onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
-                        style={[
-                          driftAvailableCollateral === 0 && { marginTop: 8 }
-                        ]}
-                        hapticFeedback={true}
-                      />
                     </BlurView>
                   </View>
                 )}
@@ -1400,6 +1429,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 accountCreationStep={accountCreationState.step}
                 solBalance={solBalance}
                 driftServiceReady={driftServiceReady}
+                hasAccountMismatch={hasAccountMismatch}
                 // NEW: Gesture support props
                 isGestureActive={isGestureActive}
                 gestureProgress={gestureProgress}
@@ -1448,6 +1478,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
+                    hasAccountMismatch={hasAccountMismatch}
                     isGestureActive={false}
                     gestureProgress={0}
                   />
@@ -1475,6 +1506,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
+                    hasAccountMismatch={hasAccountMismatch}
                     isGestureActive={false}
                     gestureProgress={0}
                   />

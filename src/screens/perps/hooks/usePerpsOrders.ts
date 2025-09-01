@@ -440,9 +440,6 @@ export const usePerpsOrders = (
       console.log('📊 Order placement result:', orderResult);
 
       if (orderResult) {
-        console.log('✅ Order placed successfully via Swift API');
-        
-        // ✅ NEW: Start order verification polling to detect when position is created
         if (walletAddress) {
           console.log('🔄 Starting order verification polling...');
                     
