@@ -9,6 +9,8 @@ import { DriftService } from '@/shared/services/driftService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
 import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
+import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
+import { marketImageService } from '@/shared/services/marketImageService';
 import axios from 'axios';
 
 export interface PrefetchedData {
@@ -113,7 +115,7 @@ class DataPrefetchService {
 
   private async prefetchMarkets(): Promise<void> {
     try {
-      console.log('📊 Prefetching markets data...');
+      console.log('📊 Prefetching ALL markets data (no filtering)...');
       console.time('prefetchMarkets');
       
       // Add timeout to the request
@@ -136,39 +138,34 @@ class DataPrefetchService {
         
         clearTimeout(timeoutId);
         
-        // Supported markets list that should always be included
-        const SUPPORTED_MARKETS = [
-          'BTC-PERP', 'SOL-PERP', 'ETH-PERP', 'SUI-PERP', 'WIF-PERP',
-          'TAO-PERP', 'XRP-PERP', 'BNB-PERP', '1MBONK-PERP', 'HYPE-PERP'
-        ];
-
-        // Transform and filter PERP markets
+        // ✅ REMOVED FILTERING: Support ALL PERP markets, not just hardcoded 10
+        console.log('🔓 Processing ALL available PERP markets without filtering...');
+        
+        // Transform ALL PERP markets (no filtering by hardcoded list)
         const allPerpMarkets = response.data.data
           .filter(m => m.marketType.perp) // Only PERP markets
-          .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+          .map(transformMarkets24hToDriftMarket) // Transform to DriftMarket format
+          .sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume)); // Sort by volume
 
-        // First, get all supported markets (regardless of volume)
-        const supportedMarkets = allPerpMarkets.filter(market => 
-          SUPPORTED_MARKETS.includes(market.ticker_id)
-        );
+        // Use ALL markets instead of filtering to 10-15
+        const perpMarkets = allPerpMarkets;
 
-        // Then, add top volume markets that aren't already in supported list
-        const remainingMarkets = allPerpMarkets
-          .filter(market => !SUPPORTED_MARKETS.includes(market.ticker_id))
-          .sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume));
-
-        // Combine supported markets with top remaining markets, limit to reasonable number
-        const perpMarkets = [
-          ...supportedMarkets.sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume)),
-          ...remainingMarkets.slice(0, Math.max(0, 15 - supportedMarkets.length))
-        ];
-
+        console.log(`✅ Processing ${perpMarkets.length} PERP markets (all available, no filtering)`);
         this.prefetchedData.markets = perpMarkets;
 
-        // Fetch token data for all markets
+        // Discover dynamic markets and cache them
+        console.time('discoverDynamicMarkets');
+        await dynamicMarketService.discoverAllMarkets(
+          this.driftService?.getDriftClient() || null, 
+          perpMarkets
+        );
+        console.timeEnd('discoverDynamicMarkets');
+
+        // Fetch token data for ALL markets
         console.time('fetchAllTokenAddresses');
         const symbols = perpMarkets.map(m => m.base_currency);
         const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
+        console.log(`🎯 Processing ${uniqueSymbols.length} unique market symbols`);
         
         const addresses: Record<string, string> = {};
         const imageUrls: Record<string, string> = {};
@@ -221,10 +218,28 @@ class DataPrefetchService {
 
         this.prefetchedData.tokenAddresses = addresses;
 
-        // Skip image loading for now to reduce network load - images can load on demand
-        this.prefetchedData.tokenImages = {};
+        // ✅ IMPLEMENT IMAGE PREFETCHING as requested by user
+        console.log('🖼️ Starting image prefetching for ALL markets...');
+        console.time('prefetchMarketImages');
+        
+        try {
+          // Prefetch images for all unique symbols using the S3 CDN service
+          await marketImageService.prefetchMarketImages(uniqueSymbols);
+          
+          // Get cache statistics
+          const imageStats = marketImageService.getCacheStats();
+          console.log(`📸 Image prefetch completed: ${imageStats.loadedImages}/${imageStats.totalEntries} images cached (${imageStats.cacheHitRate.toFixed(1)}% success rate)`);
+          
+          // Store empty object for backward compatibility (images are now cached in marketImageService)
+          this.prefetchedData.tokenImages = {};
+          
+        } catch (error) {
+          console.error('❌ Image prefetching failed:', error);
+          this.prefetchedData.tokenImages = {};
+        }
+        console.timeEnd('prefetchMarketImages');
 
-        console.log('✅ Markets data prefetched successfully');
+        console.log(`✅ ALL markets data prefetched successfully (${perpMarkets.length} markets, ${uniqueSymbols.length} symbols)`);
         console.timeEnd('prefetchMarkets');
       } catch (error) {
         clearTimeout(timeoutId);

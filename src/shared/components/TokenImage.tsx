@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { View, Image, Text } from 'react-native';
 import { SvgUri } from 'react-native-svg';
 import { getTokenImageUrl } from '@/shared/config/tokenMaps';
+import { marketImageService } from '@/shared/services/marketImageService';
 import { BIRDEYE_API_KEY } from '@env';
 
 // Cache for token images to avoid repeated API calls
@@ -50,7 +51,16 @@ const TokenImage: React.FC<TokenImageProps> = ({
         return;
       }
 
-      // Check if we have a static mapping for this token - if so, skip API call
+      // Check if we have market image or static mapping for this token - if so, skip API call
+      const marketImageUrl = marketImageService.getMarketImageUrl(cleanSymbol);
+      const isMarketImageAvailable = marketImageService.isImageAvailable(cleanSymbol);
+      
+      if (isMarketImageAvailable) {
+        // We have a market image, don't use Birdeye API
+        console.log(`✅ Using market image for ${symbol}: ${marketImageUrl}`);
+        return;
+      }
+      
       const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
       const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
       
@@ -109,9 +119,28 @@ const TokenImage: React.FC<TokenImageProps> = ({
     fetchTokenImage();
   }, [tokenAddress, symbol]);
 
-  // Determine final image URL - prioritize static mappings
+  // ✅ UPDATED: Determine final image URL - prioritize market images, then static mappings
   const imageUrl = useMemo(() => {
-    // Always try static mapping first
+    // 1. Try market image service first (for all Drift markets)
+    try {
+      const marketImageUrl = marketImageService.getMarketImageUrl(cleanSymbol);
+      const isMarketImageAvailable = marketImageService.isImageAvailable(cleanSymbol);
+      
+      // If market image is available and cached, use it
+      if (isMarketImageAvailable) {
+        return marketImageUrl;
+      }
+      
+      // If market image URL exists but not cached yet, try it anyway
+      const fallbackMarketUrl = marketImageService.getFallbackImageUrl(cleanSymbol);
+      if (marketImageUrl !== fallbackMarketUrl) {
+        return marketImageUrl;
+      }
+    } catch (error) {
+      // Continue to static mapping if market service fails
+    }
+    
+    // 2. Try static mapping from tokenMaps
     const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
     const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
     
@@ -120,14 +149,14 @@ const TokenImage: React.FC<TokenImageProps> = ({
       return staticImageUrl;
     }
     
-    // Otherwise, use dynamic URL if available
+    // 3. Use dynamic URL from Birdeye if available
     if (dynamicImageUrl) {
       return dynamicImageUrl;
     }
     
-    // Final fallback to static mapping (which will be SOL)
+    // 4. Final fallback to static mapping (which will be SOL)
     return staticImageUrl;
-  }, [dynamicImageUrl, symbol, tokenAddress]);
+  }, [cleanSymbol, dynamicImageUrl, symbol, tokenAddress]);
 
   // Loading state
   if (isLoading) {

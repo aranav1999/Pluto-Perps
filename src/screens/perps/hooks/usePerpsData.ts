@@ -4,14 +4,14 @@ import axios from 'axios';
 import { DriftMarket, Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { TOKEN_ADDRESSES, TOKEN_IMAGES } from '@/shared/config/tokenMaps';
-import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
+import { FALLBACK_MARKET_INDICES } from '@/shared/config/markets';
 
-// Extract just the symbols for easy reference
-const SUPPORTED_MARKETS = SUPPORTED_MARKET_INDICES.map(m => m.symbol);
+// ✅ REMOVED: No longer filtering to only supported markets - use ALL markets
+// const SUPPORTED_MARKETS = SUPPORTED_MARKET_INDICES.map(m => m.symbol);
 
 // Create placeholder markets with hardcoded names and basic data - memoized to prevent recreation
 // CRITICAL: Use actual market indices from Drift SDK, NOT array indices
-const PLACEHOLDER_MARKETS: DriftMarket[] = SUPPORTED_MARKET_INDICES.map((marketConfig) => {
+const PLACEHOLDER_MARKETS: DriftMarket[] = FALLBACK_MARKET_INDICES.map((marketConfig) => {
   const baseCurrency = marketConfig.baseAssetSymbol;
   return {
     ticker_id: marketConfig.symbol,
@@ -75,20 +75,18 @@ export const usePerpsData = () => {
         const prefetchedData = dataPrefetchService.getPrefetchedData();
         
         if (prefetchedData.isReady && prefetchedData.markets) {
-          console.log('✅ Using prefetched markets data, filtering for supported markets');
+          console.log('✅ Using prefetched markets data - ALL MARKETS (no filtering)');
           
-          // Filter prefetched data to only include our supported markets
-          const filteredMarkets = prefetchedData.markets.filter((market) => 
-            SUPPORTED_MARKETS.includes(market.ticker_id as any)
+          // ✅ UPDATED: Use ALL markets from prefetch, no filtering
+          const allMarkets = prefetchedData.markets as DriftMarket[];
+          
+          // Sort by volume (highest first) instead of hardcoded order
+          const sortedMarkets = allMarkets.sort((a, b) => 
+            parseFloat(b.quote_volume || '0') - parseFloat(a.quote_volume || '0')
           );
           
-          // Sort by our preferred order (BTC first, then SOL, etc.)
-          const sortedMarkets = SUPPORTED_MARKETS.map(tickerId => 
-            filteredMarkets.find(market => market.ticker_id === tickerId)
-          ).filter(Boolean) as DriftMarket[];
-          
           if (sortedMarkets.length > 0) {
-            console.log('📊 Updating markets with real price data');
+            console.log(`📊 Updating markets with real price data: ${sortedMarkets.length} markets`);
             setMarkets(prevMarkets => {
               // Only update if data actually changed
               const hasChanges = sortedMarkets.some((newMarket, index) => {
@@ -123,19 +121,15 @@ export const usePerpsData = () => {
           'https://mainnet-beta.api.drift.trade/markets24h',
         );
         
-        // Transform and filter to only include our supported PERP markets
+        // ✅ UPDATED: Transform ALL PERP markets (no filtering)
         const allPerpMarkets = response.data.data
           .filter(m => m.marketType.perp) // Only PERP markets
           .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
           
-        const filteredMarkets = allPerpMarkets.filter((market: DriftMarket) => 
-          SUPPORTED_MARKETS.includes(market.ticker_id as any)
+        // ✅ UPDATED: Use ALL markets, sorted by volume
+        const sortedMarkets = allPerpMarkets.sort((a, b) => 
+          parseFloat(b.quote_volume || '0') - parseFloat(a.quote_volume || '0')
         );
-        
-        // Sort by our preferred order
-        const sortedMarkets = SUPPORTED_MARKETS.map(tickerId => 
-          filteredMarkets.find((market: DriftMarket) => market.ticker_id === tickerId)
-        ).filter(Boolean) as DriftMarket[];
         
         if (sortedMarkets.length > 0) {
           console.log(`📊 Updated ${sortedMarkets.length} markets with real price data:`, sortedMarkets.map(m => `${m.ticker_id}: $${m.last_price}`));

@@ -1,6 +1,6 @@
 import { maxLeverageCache } from './maxLeverageCache';
 import { unifiedDriftManager } from './unifiedDriftManager';
-import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
+import { dynamicMarketService } from './dynamicMarketService';
 
 class MaxLeveragePrefetchService {
   private static instance: MaxLeveragePrefetchService;
@@ -85,9 +85,18 @@ class MaxLeveragePrefetchService {
         return;
       }
 
+      // Get all active markets from dynamic service
+      const allActiveMarkets = dynamicMarketService.getAllActiveMarkets();
+      if (allActiveMarkets.length === 0) {
+        console.warn('⚠️ No active markets found from dynamic market service');
+        return;
+      }
+
+      console.log(`📊 Fetching max leverage for ${allActiveMarkets.length} active markets...`);
+
       // Fetch max leverage for all markets in parallel with retry logic
       const leverageResults = await Promise.allSettled(
-        SUPPORTED_MARKET_INDICES.map(({ symbol, marketIndex }) =>
+        allActiveMarkets.map(({ symbol, marketIndex }) =>
           this.fetchMaxLeverageWithRetry(driftService, marketIndex, symbol)
         )
       );
@@ -98,7 +107,7 @@ class MaxLeveragePrefetchService {
       let failureCount = 0;
 
       leverageResults.forEach((result, index) => {
-        const { symbol, marketIndex } = SUPPORTED_MARKET_INDICES[index];
+        const { symbol, marketIndex } = allActiveMarkets[index];
         
         if (result.status === 'fulfilled') {
           successfulResults.push({
@@ -185,7 +194,7 @@ class MaxLeveragePrefetchService {
         throw new Error('Drift service not available');
       }
 
-      const marketSymbol = SUPPORTED_MARKET_INDICES.find(m => m.marketIndex === marketIndex)?.symbol || `Market-${marketIndex}`;
+      const marketSymbol = dynamicMarketService.getSymbolByMarketIndex(marketIndex) || `Market-${marketIndex}`;
       const maxLeverage = await this.fetchMaxLeverageWithRetry(driftService, marketIndex, marketSymbol);
       
       // Cache the result
@@ -210,7 +219,8 @@ class MaxLeveragePrefetchService {
     }
     
     // If we have cached data for less than half the markets, force refresh
-    if (cachedLeverages.size < SUPPORTED_MARKET_INDICES.length / 2) {
+    const allActiveMarkets = dynamicMarketService.getAllActiveMarkets();
+    if (cachedLeverages.size < allActiveMarkets.length / 2) {
       return true;
     }
     

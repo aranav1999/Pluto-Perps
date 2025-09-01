@@ -21,6 +21,7 @@ import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
+import { marketImageService } from '@/shared/services/marketImageService';
 // ✅ SIMPLIFIED: Simple poller is managed automatically by hooks
 
 import styles from './PerpsScreen.styles';
@@ -69,22 +70,9 @@ import { getMarketIndexBySymbol } from '@/shared/config/markets';
 
 // Removed: DEPOSIT_TOKENS - deposit functionality moved to HomeScreen
 
-// Token image mapping - same as used in other components
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return marketImageService.getMarketImageUrl(tokenSymbol);
 };
 
 const PerpsScreen = () => {
