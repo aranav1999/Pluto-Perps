@@ -44,7 +44,7 @@ const formatUsd = (value: number | string) => {
   if (isNaN(num)) return '$0';
   return `$${num.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   })}`;
 };
 
@@ -53,7 +53,7 @@ const formatPrice = (value: number | string) => {
   if (isNaN(num)) return '$0';
   return `$${num.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   })}`;
 };
 

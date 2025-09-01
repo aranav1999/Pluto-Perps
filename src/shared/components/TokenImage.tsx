@@ -1,8 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { View, Image, Text } from 'react-native';
 import { SvgUri } from 'react-native-svg';
+import FastImage from 'react-native-fast-image';
 import { getTokenImageUrl } from '@/shared/config/tokenMaps';
 import { marketImageService } from '@/shared/services/marketImageService';
+import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
+import { base64ImageCache } from '@/shared/services/base64ImageCache';
 import { BIRDEYE_API_KEY } from '@env';
 
 // Cache for token images to avoid repeated API calls
@@ -35,7 +38,7 @@ const TokenImage: React.FC<TokenImageProps> = ({
         .replace(/^(1M|1K|1000)/, '')
         .replace(/-PERP$/, '')
         .replace(/\s+/g, '');
-        
+
       if (!cleanedSymbol || cleanedSymbol.length === 0) {
         cleanedSymbol = 'SOL';
       }
@@ -51,19 +54,17 @@ const TokenImage: React.FC<TokenImageProps> = ({
         return;
       }
 
-      // Check if we have market image or static mapping for this token - if so, skip API call
-      const marketImageUrl = marketImageService.getMarketImageUrl(cleanSymbol);
-      const isMarketImageAvailable = marketImageService.isImageAvailable(cleanSymbol);
-      
+      // ✅ ENHANCED: Check enhanced cache first for immediate availability
+      const isMarketImageAvailable = enhancedImageCache.isImageAvailable(cleanSymbol);
+
       if (isMarketImageAvailable) {
-        // We have a market image, don't use Birdeye API
-        console.log(`✅ Using market image for ${symbol}: ${marketImageUrl}`);
+        // We have a cached market image, don't use Birdeye API
         return;
       }
-      
+
       const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
       const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
-      
+
       if (!isDefaultFallback) {
         // We have a specific static mapping, don't use Birdeye API
         console.log(`✅ Using static image mapping for ${symbol}: ${staticImageUrl}`);
@@ -119,42 +120,48 @@ const TokenImage: React.FC<TokenImageProps> = ({
     fetchTokenImage();
   }, [tokenAddress, symbol]);
 
-  // ✅ UPDATED: Determine final image URL - prioritize market images, then static mappings
+  // ✅ OPTIMIZED: Determine final image URL with Base64 cache priority
   const imageUrl = useMemo(() => {
-    // 1. Try market image service first (for all Drift markets)
-    try {
-      const marketImageUrl = marketImageService.getMarketImageUrl(cleanSymbol);
-      const isMarketImageAvailable = marketImageService.isImageAvailable(cleanSymbol);
-      
-      // If market image is available and cached, use it
-      if (isMarketImageAvailable) {
-        return marketImageUrl;
-      }
-      
-      // If market image URL exists but not cached yet, try it anyway
-      const fallbackMarketUrl = marketImageService.getFallbackImageUrl(cleanSymbol);
-      if (marketImageUrl !== fallbackMarketUrl) {
-        return marketImageUrl;
-      }
-    } catch (error) {
-      // Continue to static mapping if market service fails
+    // 1. HIGHEST PRIORITY: Base64 cache (instant loading)
+    const base64Data = base64ImageCache.getBase64Image(cleanSymbol);
+    if (base64Data) {
+      return base64Data;
     }
-    
-    // 2. Try static mapping from tokenMaps
+
+    // 2. Enhanced cache for URLs
+    if (enhancedImageCache.isImageAvailable(cleanSymbol)) {
+      const cacheUrl = enhancedImageCache.getImageUrl(cleanSymbol);
+      if (cacheUrl) {
+        // Background Base64 caching for non-SVGs
+        if (!cacheUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
+          base64ImageCache.cacheImageFromUrl(cleanSymbol, cacheUrl);
+        }
+        return cacheUrl;
+      }
+    }
+
+    // 3. Static mapping from tokenMaps
     const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
-    const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
-    
-    // If we have a specific static mapping, use it
+    const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL');
+
     if (!isDefaultFallback) {
+      // Background Base64 caching for non-SVGs
+      if (!staticImageUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
+        base64ImageCache.cacheImageFromUrl(cleanSymbol, staticImageUrl);
+      }
       return staticImageUrl;
     }
-    
-    // 3. Use dynamic URL from Birdeye if available
+
+    // 4. Dynamic URL from Birdeye if available
     if (dynamicImageUrl) {
+      // Background Base64 caching for non-SVGs
+      if (!dynamicImageUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
+        base64ImageCache.cacheImageFromUrl(cleanSymbol, dynamicImageUrl);
+      }
       return dynamicImageUrl;
     }
-    
-    // 4. Final fallback to static mapping (which will be SOL)
+
+    // 5. Final fallback to static mapping (SOL)
     return staticImageUrl;
   }, [cleanSymbol, dynamicImageUrl, symbol, tokenAddress]);
 
@@ -222,8 +229,9 @@ const TokenImage: React.FC<TokenImageProps> = ({
     );
   }
 
-  // Safe check for SVG extension
-  const isSvg = imageUrl && typeof imageUrl === 'string' && imageUrl.toLowerCase().endsWith('.svg');
+  // ✅ IMPROVED: Better SVG detection (handles both .svg extension and SVG data URLs)
+  const isSvg = imageUrl && typeof imageUrl === 'string' &&
+    (imageUrl.toLowerCase().includes('.svg') || imageUrl.startsWith('data:image/svg+xml'));
 
   return isSvg ? (
     <SvgUri
@@ -232,7 +240,10 @@ const TokenImage: React.FC<TokenImageProps> = ({
       height={size}
       style={style}
       onError={() => {
-        console.warn(`Failed to load SVG image for token ${cleanSymbol}:`, imageUrl);
+        // Reduced logging for betting markets to prevent spam
+        if (!cleanSymbol.includes('BET')) {
+          console.warn(`Failed to load SVG image for token ${cleanSymbol}:`, imageUrl);
+        }
         setHasError(true);
       }}
     />
@@ -248,7 +259,10 @@ const TokenImage: React.FC<TokenImageProps> = ({
         },
       ]}
       onError={() => {
-        console.warn(`Failed to load image for token ${cleanSymbol}:`, imageUrl);
+        // Reduced logging for betting markets to prevent spam
+        if (!cleanSymbol.includes('BET')) {
+          console.warn(`Failed to load image for token ${cleanSymbol}:`, imageUrl);
+        }
         setHasError(true);
       }}
     />

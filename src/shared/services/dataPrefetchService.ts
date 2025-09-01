@@ -11,6 +11,7 @@ import { Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/share
 import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
 import { marketImageService } from '@/shared/services/marketImageService';
+import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
 import axios from 'axios';
 
 export interface PrefetchedData {
@@ -28,6 +29,9 @@ class DataPrefetchService {
   private isPreloading = false;
   private store?: Store;
   private driftService?: DriftService;
+  
+  // ✅ ENHANCED: Track prefetch timing to prevent duplicates
+  private lastPrefetchTime = 0;
 
   private async retryOperation<T>(
     operation: () => Promise<T>,
@@ -70,12 +74,23 @@ class DataPrefetchService {
 
   public async startPrefetch(walletAddress?: string): Promise<void> {
     if (this.isPreloading) {
-      console.log('🔄 Data prefetch already in progress');
+      console.log('🔄 Data prefetch already in progress, skipping duplicate request');
+      return;
+    }
+
+    // ✅ OPTIMIZED: Reduced cooldown for faster development iteration
+    const now = Date.now();
+    const timeSinceLastPrefetch = now - (this.lastPrefetchTime || 0);
+    const PREFETCH_COOLDOWN = 20000; // ✅ REDUCED: 20 seconds for faster testing and development
+    
+    if (this.prefetchedData.isReady && timeSinceLastPrefetch < PREFETCH_COOLDOWN) {
+      console.log(`⏭️ Data prefetch skipped: Recent completion ${Math.round(timeSinceLastPrefetch/1000)}s ago`);
       return;
     }
 
     this.isPreloading = true;
-    console.log('🚀 Starting data prefetch...');
+    this.lastPrefetchTime = now;
+    console.log('🚀 Starting CONTROLLED data prefetch...');
 
     try {
       // ✅ OPTIMIZED: Reduce delay for faster Holdings section visibility
@@ -161,16 +176,25 @@ class DataPrefetchService {
         );
         console.timeEnd('discoverDynamicMarkets');
 
-        // Fetch token data for ALL markets
-        console.time('fetchAllTokenAddresses');
+        // ✅ OPTIMIZED: Start image prefetch EARLY in parallel while fetching other data
         const symbols = perpMarkets.map(m => m.base_currency);
         const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
         console.log(`🎯 Processing ${uniqueSymbols.length} unique market symbols`);
         
+        // Start image prefetch immediately (don't wait)
+        const imagePrefetchPromise = enhancedImageCache.prefetchAllMarkets(uniqueSymbols)
+          .then(results => {
+            const successful = results.filter(r => r.success).length;
+            console.log(`🖼️ EARLY prefetch completed: ${successful}/${uniqueSymbols.length} images cached in parallel`);
+          })
+          .catch(error => console.warn('⚠️ Early image prefetch failed:', error));
+        
+        // Fetch token addresses in parallel
+        console.time('fetchAllTokenAddresses');
         const addresses: Record<string, string> = {};
         const imageUrls: Record<string, string> = {};
 
-        // Known token addresses for perp markets
+        // ✅ EXPANDED: Comprehensive known token addresses to minimize API calls
         const knownTokenAddresses: Record<string, string> = {
           'SOL': 'So11111111111111111111111111111111111111112',
           'ETH': '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
@@ -182,62 +206,92 @@ class DataPrefetchService {
           'HYPE': 'HYP3HUP5PaQo2X6BagXgG5XK46Ckv6Pv6J4XPLj9rQoQ',
           'JUP': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
           'USDC': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          'TRUMP': 'CWX6t6pGJ1zsnuywnyd2ZMZJ7inB2sWuPdsteoT6pump',
+          'DRIFT': 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
+          'FARTCOIN': '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump',
+          'PYTH': 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
+          'PENGU': '2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv',
+          'PUMP': 'pumpkinsEq8xENVZE6QgTS93EN4r9iKvNxNALS1ooyp',
+          'JTO': 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+          'DOGE': '7ZCm8WBN9aLa3o47SoYctU6iLdj7wkGG5SV2hE5CgtD5',
+          'RENDER': 'rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof',
+          'W': 'cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij',
+          'SEI': '6pKHwNCpzgZuC9o5FzvCZkYSUGfQddhUYtMyDbEVpump',
+          'BNB': '9gP2kCy3wA1ctvYWQk75guqXuHfrEomqydHLtcTCqiLa',
+          'OP': '9JhFqCA21MoAXs2PTaeqNQp2XngPn1PgYr2rsEVCpump',
+          'HNT': 'hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux',
+          'FWOG': 'A8C3xuqscfmyLrte3VmTqrAq8kgMASius9AFNANwpump',
+          'MOODENG': 'ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY',
+          'GOAT': 'CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump',
+          'MOTHER': '3S8qX1MsMqRbiwKg2cQyx7nis1oHMgaCuc9c4VfvVdPN',
+          'CLOUD': 'CLoUDKc4Ane7HeQcPpE3YHnznRxhMimJ4MyaUqyHFzAu',
+          'PNUT': '2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump',
+          'ME': 'MEFNBXixkEbait3xn9bkm8WsJzXtVsaJEn4c8Sam21u',
+          'MICHI': '5mbK36SZ7J19An8jFochhQS4of8g6BwUjbeCSxBSoWdp',
           'TRUMP-WIN-2024-BET': 'HUxHaPfmVjppmmA3LNZgMJVgCLBhXbPCBqEaWbBLFYGn'
         };
 
-        // Fetch token addresses for all unique symbols with known addresses as fallback
-        const prioritySymbols = uniqueSymbols;
-
-        for (const symbol of prioritySymbols) {
-          // Check known addresses first
-          if (knownTokenAddresses[symbol]) {
-            addresses[symbol] = knownTokenAddresses[symbol];
-          } else {
-            // Search for unknown tokens
-            try {
-              console.time(`searchToken-${symbol}`);
-              await new Promise(resolve => setTimeout(resolve, 300)); // Slower, more conservative
-              const results = await this.retryOperation(async () => {
-                return await searchTokens({ keyword: symbol, limit: 1 });
-              });
-              
-              if (results.length > 0) {
-                addresses[symbol] = results[0].address;
-                console.log(`📍 Token Address (Search) - ${symbol}: ${results[0].address}`);
-              } else {
-                console.warn(`⚠️ No address found for ${symbol}`);
-              }
-              console.timeEnd(`searchToken-${symbol}`);
-            } catch (error) {
-              console.timeEnd(`searchToken-${symbol}`);
-              console.warn(`⚠️ Failed to get address for ${symbol}:`, error);
-            }
+        // ✅ OPTIMIZED: Parallel token address fetching with batching
+        const tokensToSearch = uniqueSymbols.filter(symbol => !knownTokenAddresses[symbol]);
+        const BATCH_SIZE = 10; // Process 10 tokens concurrently
+        
+        // Add known addresses immediately
+        Object.entries(knownTokenAddresses).forEach(([symbol, address]) => {
+          if (uniqueSymbols.includes(symbol)) {
+            addresses[symbol] = address;
           }
+        });
+        
+        console.log(`📊 Found ${Object.keys(addresses).length} known addresses, searching ${tokensToSearch.length} tokens in parallel`);
+        
+        // Process unknown tokens in parallel batches
+        const searchPromises = [];
+        for (let i = 0; i < tokensToSearch.length; i += BATCH_SIZE) {
+          const batch = tokensToSearch.slice(i, i + BATCH_SIZE);
+          const batchPromise = Promise.allSettled(
+            batch.map(async (symbol) => {
+              try {
+                const results = await this.retryOperation(async () => {
+                  return await searchTokens({ keyword: symbol, limit: 1 });
+                });
+                
+                if (results.length > 0) {
+                  addresses[symbol] = results[0].address;
+                  return { symbol, address: results[0].address, success: true };
+                } else {
+                  return { symbol, success: false, reason: 'not_found' };
+                }
+              } catch (error) {
+                return { symbol, success: false, reason: 'error', error };
+              }
+            })
+          );
+          searchPromises.push(batchPromise);
+        }
+        
+        // Wait for all batches to complete
+        if (searchPromises.length > 0) {
+          const allResults = await Promise.all(searchPromises);
+          let foundCount = 0;
+          
+          allResults.flat().forEach(result => {
+            if (result.status === 'fulfilled' && result.value.success) {
+              foundCount++;
+            }
+          });
+          
+          console.log(`📍 Parallel token search completed: ${foundCount}/${tokensToSearch.length} found`);
         }
         console.timeEnd('fetchAllTokenAddresses');
 
         this.prefetchedData.tokenAddresses = addresses;
 
-        // ✅ IMPLEMENT IMAGE PREFETCHING as requested by user
-        console.log('🖼️ Starting image prefetching for ALL markets...');
-        console.time('prefetchMarketImages');
+        // ✅ OPTIMIZED: Wait for the early image prefetch to complete instead of duplicate fetching
+        console.log('⏳ Waiting for parallel image prefetch to complete...');
+        await imagePrefetchPromise;
         
-        try {
-          // Prefetch images for all unique symbols using the S3 CDN service
-          await marketImageService.prefetchMarketImages(uniqueSymbols);
-          
-          // Get cache statistics
-          const imageStats = marketImageService.getCacheStats();
-          console.log(`📸 Image prefetch completed: ${imageStats.loadedImages}/${imageStats.totalEntries} images cached (${imageStats.cacheHitRate.toFixed(1)}% success rate)`);
-          
-          // Store empty object for backward compatibility (images are now cached in marketImageService)
-          this.prefetchedData.tokenImages = {};
-          
-        } catch (error) {
-          console.error('❌ Image prefetching failed:', error);
-          this.prefetchedData.tokenImages = {};
-        }
-        console.timeEnd('prefetchMarketImages');
+        // Store empty object for backward compatibility (images are now cached in enhancedImageCache)
+        this.prefetchedData.tokenImages = {};
 
         console.log(`✅ ALL markets data prefetched successfully (${perpMarkets.length} markets, ${uniqueSymbols.length} symbols)`);
         console.timeEnd('prefetchMarkets');

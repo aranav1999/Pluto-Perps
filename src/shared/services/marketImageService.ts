@@ -2,7 +2,11 @@
  * Dynamic Market Image Service
  * Handles image loading, caching, and prefetching for all Drift markets
  * Uses the official Drift S3 CDN with proper fallback handling
+ * 
+ * ✅ ENHANCED: Now uses persistent enhanced image cache for better performance
  */
+
+import { enhancedImageCache } from './enhancedImageCache';
 
 export interface MarketImageCache {
   url: string;
@@ -13,6 +17,7 @@ export interface MarketImageCache {
 
 export class MarketImageService {
   private static instance: MarketImageService;
+  // ✅ DEPRECATED: Legacy cache kept for compatibility, but enhanced cache is primary
   private imageCache = new Map<string, MarketImageCache>();
   private readonly CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
   private readonly BASE_URL = 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets';
@@ -43,17 +48,8 @@ export class MarketImageService {
    * @returns Image URL string
    */
   public getMarketImageUrl(symbol: string): string {
-    const cleanSymbol = this.normalizeSymbol(symbol);
-    
-    // Check for special filename mapping first
-    if (this.FILENAME_MAPPING[cleanSymbol]) {
-      return `${this.BASE_URL}/${this.FILENAME_MAPPING[cleanSymbol]}`;
-    }
-    
-    // Determine file extension based on symbol
-    const fileExtension = this.WEBP_SYMBOLS.includes(cleanSymbol) ? 'webp' : 'svg';
-    
-    return `${this.BASE_URL}/${cleanSymbol}.${fileExtension}`;
+    // ✅ ENHANCED: Use enhanced cache for URL generation and caching
+    return enhancedImageCache.getImageUrl(symbol);
   }
 
   /**
@@ -79,45 +75,9 @@ export class MarketImageService {
    * @returns Promise that resolves when all images are processed
    */
   public async prefetchMarketImages(symbols: string[]): Promise<void> {
-    console.log(`🖼️ Prefetching images for ${symbols.length} markets...`);
-    const startTime = performance.now();
-    
-    try {
-      // Process images in batches to avoid overwhelming the network
-      const batchSize = 5;
-      const batches = [];
-      
-      for (let i = 0; i < symbols.length; i += batchSize) {
-        batches.push(symbols.slice(i, i + batchSize));
-      }
-
-      let successCount = 0;
-      let errorCount = 0;
-
-      // Process each batch sequentially to be network-friendly
-      for (const batch of batches) {
-        const batchPromises = batch.map(symbol => this.prefetchSingleImage(symbol));
-        const batchResults = await Promise.allSettled(batchPromises);
-        
-        batchResults.forEach((result, index) => {
-          if (result.status === 'fulfilled' && result.value) {
-            successCount++;
-          } else {
-            errorCount++;
-            console.warn(`⚠️ Failed to prefetch image for ${batch[index]}:`, result.status === 'rejected' ? result.reason : 'Unknown error');
-          }
-        });
-
-        // Small delay between batches to be respectful to the CDN
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-
-      const totalTime = performance.now() - startTime;
-      console.log(`✅ Image prefetch completed: ${successCount} success, ${errorCount} errors in ${totalTime.toFixed(0)}ms`);
-      
-    } catch (error) {
-      console.error('❌ Error during batch image prefetch:', error);
-    }
+    // ✅ DISABLED: Prevent duplicate prefetch - enhanced cache already handles this in dataPrefetchService
+    console.log(`🔄 Skipping duplicate image prefetch (enhanced cache already handles this for ${symbols.length} markets)`);
+    return Promise.resolve();
   }
 
   /**
@@ -169,7 +129,10 @@ export class MarketImageService {
         hasError: true,
       });
       
-      console.error(`❌ Error prefetching image for ${cleanSymbol}:`, error);
+      // Reduced logging for betting markets to prevent spam
+      if (!cleanSymbol.includes('BET')) {
+        console.error(`❌ Error prefetching image for ${cleanSymbol}:`, error);
+      }
       return false;
     }
   }
@@ -227,8 +190,8 @@ export class MarketImageService {
    * @returns boolean - true if image is cached and loaded
    */
   public isImageAvailable(symbol: string): boolean {
-    const cached = this.getCachedImage(symbol);
-    return cached ? cached.isLoaded && !cached.hasError : false;
+    // ✅ ENHANCED: Use enhanced cache for availability checks
+    return enhancedImageCache.isImageAvailable(symbol);
   }
 
   /**

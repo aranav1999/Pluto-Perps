@@ -40,6 +40,8 @@ import { useSwapCacheManager } from './src/shared/hooks/useSwapCacheManager';
 import { swapDataCache } from './src/shared/services/swapDataCache';
 import { dataPrefetchService } from './src/shared/services/dataPrefetchService';
 import { DataPrefetchProvider } from './src/shared/components/DataPrefetchProvider';
+import { enhancedImageCache } from './src/shared/services/enhancedImageCache';
+import { base64ImageCache } from './src/shared/services/base64ImageCache';
 // Import drift monitor for development debugging
 import './src/shared/services/driftInitializationMonitor';
 import { DriftServiceProvider } from './src/modules/wallet-providers/components/DriftServiceProvider';
@@ -93,6 +95,14 @@ const ServiceInitializer = () => {
 
         // ✅ PHASE 1: Critical UI Services (immediate)
         dataPrefetchService.setStore(store);
+
+        // ✅ CRITICAL: Initialize enhanced image cache FIRST for immediate image availability
+        try {
+          await enhancedImageCache.initialize();
+          console.log('🖼️ Phase 1: Enhanced image cache ready');
+        } catch (error) {
+          console.warn('⚠️ Phase 1: Image cache initialization failed:', error);
+        }
 
         // Initialize authentication system - critical for API calls
         try {
