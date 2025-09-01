@@ -123,19 +123,6 @@ declare module 'untyped-module' {
 }
 ```
 
-### Global Augmentations
-
-Extend global types:
-
-```typescript
-// Extend the Window interface
-declare global {
-  interface Window {
-    walletProvider: WalletProvider;
-  }
-}
-```
-
 ## Maintaining Types
 
 1. Keep types in sync with API responses

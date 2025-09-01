@@ -160,7 +160,7 @@ export class DriftService {
   constructor(
     connection: Connection,
     wallet: DriftWallet,
-    standardWallet?: StandardWallet,
+    standardWallet: StandardWallet,
     dispatch?: any,
     getState?: () => any
   ) {
@@ -171,6 +171,9 @@ export class DriftService {
     if (!standardWallet) {
       throw new Error('StandardWallet is required for DriftService');
     }
+
+    console.log('DriftService constructor called with standardWallet', standardWallet);
+
     this.standardWallet = standardWallet;
 
     // ✅ NEW: Use dependency injection or fallback to require
@@ -897,6 +900,7 @@ export class DriftService {
       throw new Error('StandardWallet not provided to DriftService');
     }
 
+
     try {
       // Step 1: Prepare transaction
       const prepareStart = performance.now();
@@ -909,6 +913,8 @@ export class DriftService {
 
       // Step 2: Sign and send
       const signSendStart = performance.now();
+      console.log('DriftService signAndSendTransaction called with standardWallet - 0', this.standardWallet);
+
       const signature = await TransactionService.signAndSendTransaction(
         txFormat,
         this.standardWallet,
@@ -5204,6 +5210,7 @@ export class DriftService {
       // ✅ CRITICAL FIX: Use TransactionService with confirmation
       console.log(`📊 Sending transaction with confirmation for ${isClosePosition ? 'position close' : 'position open'}...`);
       
+      console.log('DriftService signAndSendTransaction called with standardWallet - 1', this.standardWallet);
       const txSig = await TransactionService.signAndSendTransaction(
         {
           type: 'transaction',

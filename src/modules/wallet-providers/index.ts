@@ -20,20 +20,15 @@ export {
 export type {
   // Wallet types
   StandardWallet,
-  UnifiedWallet,
   
   // Auth types
   WalletMonitorParams,
-  
-  // Transaction types
-  WalletProvider,
+
   TransactionFormat,
   SendTransactionOptions,
   
   // Provider types
   WalletProviderType,
   WalletProvidersConfig,
-  DynamicClientConfig,
-  TurnkeyClientConfig,
   PrivyClientConfig
 } from './types';

@@ -2,7 +2,7 @@
  * Transaction-related type definitions for the embeddedWalletProviders module
  */
 import { Connection, Transaction, VersionedTransaction, PublicKey, TransactionInstruction, Signer } from '@solana/web3.js';
-import { StandardWallet, UnifiedWallet } from './wallet';
+import { StandardWallet } from './wallet';
 
 /**
  * Transaction type that can be either a Transaction or VersionedTransaction
@@ -16,15 +16,6 @@ export type TransactionFormat =
   | { type: 'transaction', transaction: AnyTransaction }
   | { type: 'base64', data: string }
   | { type: 'instructions', instructions: TransactionInstruction[], feePayer: PublicKey, signers?: Signer[] };
-
-/**
- * Transaction provider options - simplified for Privy and MWA only
- */
-export type WalletProvider = 
-  | { type: 'privy', provider: any }
-  | { type: 'standard', wallet: StandardWallet }
-  | { type: 'mwa', walletAddress: string }
-  | { type: 'autodetect', provider: UnifiedWallet, currentProvider?: string };
 
 /**
  * Options for sending a transaction
