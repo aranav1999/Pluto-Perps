@@ -282,8 +282,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                         </TouchableOpacity>
                                     )}
                                 </View>
-                                {/* ✅ Show loading shimmer for balance text when drift service not ready, otherwise show cached balance */}
-                                {!driftServiceReady ? (
+                                {/* ✅ Show loading shimmer for balance text when drift service not ready, BUT if account mismatch show cached balance */}
+                                {!driftServiceReady && !hasAccountMismatch ? (
                                     <Shimmer width={80} height={18} borderRadius={12} />
                                 ) : (
                                     <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
@@ -292,7 +292,7 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
                             {/* Perps Button */}
                             {hasDriftUserAccount && onTransferToSpot ? (
-                                (!driftServiceReady || availableCollateral <= 0) ? (
+                                (!driftServiceReady || hasAccountMismatch || availableCollateral <= 0) ? (
                                     // Disabled state - no container
                                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                         <Icons.arrow_holdings

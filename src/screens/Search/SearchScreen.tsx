@@ -257,17 +257,6 @@ const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, h
   const price = item.price ?? 0;
   const priceChange = typeof item.priceChange24h === 'number' ? item.priceChange24h : 0;
   const isPriceUp = priceChange >= 0;
-
-  // ✅ DEBUG: Log price change data for first few items to debug 0.00% issue
-  if (index < 3 && typeof item.priceChange24h !== 'undefined') {
-    console.log(`🔍 TokenItem price change debug [${item.symbol}]:`, {
-      rawPriceChange24h: item.priceChange24h,
-      type: typeof item.priceChange24h,
-      calculatedChange: priceChange,
-      isPriceUp,
-      formattedPercentage: `${Math.abs(priceChange).toFixed(2)}%`
-    });
-  }
   const formattedPrice = formatPriceWithSubscript(price);
 
   // Ranking/medals removed per new design
@@ -483,8 +472,6 @@ export default function SearchScreen() {
   const dropdownOpacity = useRef(new Animated.Value(0)).current;
   const chevronRotation = useRef(new Animated.Value(0)).current;
 
-  // ✅ OPTIMIZED: Get live data from Redux state instead of local state
-  const watchlistTokenData = useAppSelector(state => state.watchlist.tokenData);
   const fetchedWatchlistForUserRef = useRef<string | null>(null);
 
   // ✅ NEW: Pull-to-refresh state
@@ -498,24 +485,13 @@ export default function SearchScreen() {
     }
 
     if (selectedFilter === 'watchlist') {
-      // ✅ OPTIMIZED: Use Redux state for live WebSocket data
-      return watchlistTokens.map(token => {
-        const liveData = watchlistTokenData[token.address];
-        if (!liveData) return token;
-
-        return {
-          ...token,
-          // Use live data with robust fallbacks to prevent N/A values
-          price: (typeof liveData.price === 'number' && liveData.price > 0) ? liveData.price : (token.price || 0),
-          priceChange24h: (typeof liveData.priceChange24h === 'number') ? liveData.priceChange24h : (token.priceChange24h || 0),
-          marketCap: (typeof liveData.marketCap === 'number' && liveData.marketCap > 0) ? liveData.marketCap : (token.marketCap || 0),
-          liquidity: (typeof liveData.liquidity === 'number' && liveData.liquidity > 0) ? liveData.liquidity : (token.liquidity || 0),
-        };
-      });
+      // ✅ SIMPLIFIED: watchlistTokens now already contains server-fetched data with live updates
+      // The selectWatchlistForSearch selector handles merging server data with real-time updates
+      return watchlistTokens;
     }
 
     return filteredTokens; // trending tokens
-  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery, watchlistTokenData]);
+  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery]);
 
   // ✅ OPTIMIZED: Unified WebSocket for both trending and watchlist with Redux integration
   const {
@@ -1241,7 +1217,6 @@ export default function SearchScreen() {
   }, [
     userPublicKeyString,
     dispatch,
-    isWatchlistEmpty,
     switchToTrending,
     switchToWatchlist,
     closeFilterDropdown,

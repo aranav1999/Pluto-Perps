@@ -1162,8 +1162,25 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
         {walletAddress && (
-          !driftServiceReady ? (
-            // Show shimmer while drift service is initializing
+          hasAccountMismatch ? (
+            // ✅ PRIORITY: Show account mismatch message when server/service disagree
+            <View style={styles.noPositionsCard}>
+              <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
+                <Image source={meanPluto} style={styles.noPositionsImage} />
+                <Text style={styles.noPositionsTitle}>Account Connection Issue</Text>
+                <Text style={[styles.createAccountDescription, { 
+                  color: COLORS.greyMid, 
+                  fontSize: TYPOGRAPHY.size.xs,
+                  textAlign: 'center',
+                  marginTop: 8,
+                  lineHeight: TYPOGRAPHY.lineHeight.xs
+                }]}>
+                  We couldn't load your account. Please restart the app — don't worry, your funds are completely safe.
+                </Text>
+              </BlurView>
+            </View>
+          ) : !driftServiceReady ? (
+            // Show shimmer while drift service is initializing (only when no account mismatch)
             <View style={[styles.noPositionsCard, { flex: 1 }]}>
               <BlurView intensity={20} tint="dark" style={[styles.noPositionsContainer, { flex: 1 }]}>
                 <View style={{
@@ -1259,52 +1276,35 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     </View>
                   </View>
                 ) : (
-                  // Show different content based on account mismatch
+                  // Show no positions content (account mismatch handled at top level)
                   <View style={styles.noPositionsCard}>
                     <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
                       <Image source={meanPluto} style={styles.noPositionsImage} />
-                      {hasAccountMismatch ? (
-                        <>
-                          <Text style={styles.noPositionsTitle}>Account Connection Issue</Text>
-                          <Text style={[styles.createAccountDescription, { 
-                            color: COLORS.greyMid, 
-                            fontSize: TYPOGRAPHY.size.xs,
-                            textAlign: 'center',
-                            marginTop: 8,
-                            lineHeight: TYPOGRAPHY.lineHeight.xs
-                          }]}>
-                            We couldn't load your account. Please restart the app — don't worry, your funds are completely safe.
-                          </Text>
-                        </>
-                      ) : (
-                        <>
-                          <Text style={styles.noPositionsTitle}>
-                            {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
-                          </Text>
-                          {driftAvailableCollateral === 0 && (
-                            <Text style={{
-                              fontSize: TYPOGRAPHY.size.xs,
-                              color: COLORS.greyMid,
-                              fontFamily: TYPOGRAPHY.fontFamily,
-                              fontWeight: TYPOGRAPHY.weights.regular,
-                              textAlign: 'center',
-                              marginBottom: 8,
-                              lineHeight: TYPOGRAPHY.lineHeight.xs
-                            }}>
-                              Deposit funds to start trading
-                            </Text>
-                          )}
-                          <UnifiedButton
-                            variant={ButtonVariant.PRIMARY}
-                            title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
-                            onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
-                            style={[
-                              driftAvailableCollateral === 0 && { marginTop: 8 }
-                            ]}
-                            hapticFeedback={true}
-                          />
-                        </>
+                      <Text style={styles.noPositionsTitle}>
+                        {driftAvailableCollateral === 0 ? "Perps Account Created" : "No open positions!"}
+                      </Text>
+                      {driftAvailableCollateral === 0 && (
+                        <Text style={{
+                          fontSize: TYPOGRAPHY.size.xs,
+                          color: COLORS.greyMid,
+                          fontFamily: TYPOGRAPHY.fontFamily,
+                          fontWeight: TYPOGRAPHY.weights.regular,
+                          textAlign: 'center',
+                          marginBottom: 8,
+                          lineHeight: TYPOGRAPHY.lineHeight.xs
+                        }}>
+                          Deposit funds to start trading
+                        </Text>
                       )}
+                      <UnifiedButton
+                        variant={ButtonVariant.PRIMARY}
+                        title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
+                        onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
+                        style={[
+                          driftAvailableCollateral === 0 && { marginTop: 8 }
+                        ]}
+                        hapticFeedback={true}
+                      />
                     </BlurView>
                   </View>
                 )}
@@ -1319,6 +1319,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     walletAddress,
     hasDriftUserAccount,
     driftServiceReady,
+    hasAccountMismatch, // ✅ NEW: Added for account mismatch detection
     positionMetrics.count, // Stable count only
     perpsPositionsContent, // Pre-optimized content
     driftAvailableCollateral,

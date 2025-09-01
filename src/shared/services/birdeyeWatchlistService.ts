@@ -202,7 +202,8 @@ export const fetchWatchlistTokenData = async (addresses: string[]): Promise<Watc
     return [];
   }
 
-  const cacheKey = addresses.sort().join(',');
+  // ✅ FIX: Create a copy of the array to avoid "Cannot assign to read-only property" error
+  const cacheKey = [...addresses].sort().join(',');
   const cached = watchlistTokenCache.get(cacheKey);
   
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
@@ -211,8 +212,6 @@ export const fetchWatchlistTokenData = async (addresses: string[]): Promise<Watc
   }
 
   try {
-    console.log('🔍 Fetching watchlist token data for', addresses.length, 'tokens');
-    
     // Fetch price and metadata in parallel
     const [priceData, metadataData] = await Promise.all([
       fetchMultiTokenPrices(addresses),
@@ -266,7 +265,6 @@ export const fetchWatchlistTokenData = async (addresses: string[]): Promise<Watc
       timestamp: Date.now(),
     });
 
-    console.log('✅ Successfully fetched watchlist data for', tokenData.length, 'tokens');
     return tokenData;
   } catch (error) {
     console.error('❌ Failed to fetch watchlist token data:', error);

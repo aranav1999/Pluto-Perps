@@ -143,6 +143,17 @@ class DriftBackgroundInitializer {
               resolve(void 0);
             } catch (error) {
               console.error('❌ Background drift initialization failed:', error);
+              
+              // ✅ FIX: Update Redux state to error so UI can show proper error message
+              try {
+                const { store } = require('@/shared/state/store');
+                const { setServiceStatus } = require('@/shared/state/driftService/reducer');
+                store.dispatch(setServiceStatus('error'));
+                console.log('🔄 Updated drift service status to error for UI handling');
+              } catch (reduxError) {
+                console.warn('⚠️ Failed to update drift service status:', reduxError);
+              }
+              
               resolve(void 0);
             }
           });
@@ -150,6 +161,16 @@ class DriftBackgroundInitializer {
       
     } catch (error) {
       console.error('❌ Background drift initialization failed:', error);
+      
+      // ✅ FIX: Update Redux state to error so UI can show proper error message
+      try {
+        const { store } = require('@/shared/state/store');
+        const { setServiceStatus } = require('@/shared/state/driftService/reducer');
+        store.dispatch(setServiceStatus('error'));
+        console.log('🔄 Updated drift service status to error for UI handling');
+      } catch (reduxError) {
+        console.warn('⚠️ Failed to update drift service status:', reduxError);
+      }
       
       // Retry after a short delay
       setTimeout(() => {
