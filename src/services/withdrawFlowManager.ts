@@ -5,6 +5,9 @@ import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
 import BN from 'bn.js';
 import { lamportsToUsdc, usdcToLamports, adjustWithdrawalAmount } from '@/shared/utils/precisionMath';
+import { driftTransactionService, DriftTransactionData } from '@/shared/services/driftTransactionService';
+import { store } from '@/shared/state/store';
+import { refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 
 // WithdrawFlowManager Types
 export type WithdrawFlowState = 
@@ -260,6 +263,9 @@ export class WithdrawFlowManager extends EventEmitter {
       // ✅ Start confirmation and balance refresh in background (don't await)
       this.handleConfirmationAndRefreshInBackground(this.context.withdrawSignature!);
       
+      // ✅ NEW: Store transaction data in database (don't await - fire and forget)
+      this.storeTransactionInBackground(this.context.withdrawSignature!);
+      
       return successResult;
       
     } catch (error) {
@@ -297,6 +303,82 @@ export class WithdrawFlowManager extends EventEmitter {
       console.warn('⚠️ WithdrawFlowManager: Background confirmation/refresh failed (but transaction was successful):', confirmationError);
       // Still mark as completed since the transaction succeeded
       await this.transition('completed', { progress: 100 });
+    }
+  }
+
+  /**
+   * Store successful withdraw transaction in database (background operation)
+   */
+  private async storeTransactionInBackground(signature: string): Promise<void> {
+    try {
+      console.log('📊 WithdrawFlowManager: Storing transaction data in background...');
+      
+      // Get drift account address from Redux state
+      const driftAccountAddress = this.getDriftAccountAddress();
+      if (!driftAccountAddress) {
+        console.warn('⚠️ WithdrawFlowManager: No drift account address available, skipping transaction storage');
+        return;
+      }
+
+      // Prepare transaction data
+      const transactionData: DriftTransactionData = {
+        walletAddress: this.context.walletAddress!,
+        driftAccountAddress: driftAccountAddress,
+        transactionType: 'withdraw',
+        amountUsdc: this.context.usdcWithdrawnAmount || (this.context.amountLamports ? parseFloat(lamportsToUsdc(this.context.amountLamports)) : this.context.amount!),
+        transactionSignature: signature,
+        sourceTokenSymbol: 'USDC', // Withdrawals are always USDC
+        sourceAmount: this.context.usdcWithdrawnAmount || (this.context.amountLamports ? parseFloat(lamportsToUsdc(this.context.amountLamports)) : this.context.amount!)
+      };
+
+      // Store transaction (non-blocking)
+      const result = await driftTransactionService.storeTransaction(transactionData);
+      
+      if (result.success) {
+        console.log('✅ WithdrawFlowManager: Transaction data stored successfully');
+      } else {
+        console.warn('⚠️ WithdrawFlowManager: Failed to store transaction data (non-critical):', result.error);
+      }
+      
+    } catch (error) {
+      console.warn('⚠️ WithdrawFlowManager: Error storing transaction data (non-critical):', error);
+      // Don't throw - this is a background operation and shouldn't affect the main flow
+    }
+  }
+  
+  /**
+   * Get drift account address from Redux state or DriftService
+   */
+  private getDriftAccountAddress(): string | null {
+    try {
+      // Import store dynamically to avoid circular dependencies
+      const { store } = require('@/shared/state/store');
+      const state = store.getState();
+      
+      // First try to get from Redux state
+      const driftAccountFromState = state?.perpsPositions?.driftAccountAddress ||
+                                   state?.auth?.driftAccountAddress ||
+                                   state?.portfolio?.driftAccountAddress;
+      
+      if (driftAccountFromState) {
+        return driftAccountFromState;
+      }
+
+      // Fallback: try to get from DriftService if available
+      if (this.services.driftService && 'getDriftAccountAddress' in this.services.driftService) {
+        const driftAccountFromService = (this.services.driftService as any).getDriftAccountAddress?.();
+        if (driftAccountFromService) {
+          return driftAccountFromService;
+        }
+      }
+
+      // Final fallback: use wallet address (this would need to be the actual drift account)
+      console.warn('⚠️ WithdrawFlowManager: Using wallet address as drift account address (fallback)');
+      return this.context.walletAddress || null;
+      
+    } catch (error) {
+      console.error('❌ WithdrawFlowManager: Failed to get drift account address:', error);
+      return null;
     }
   }
 
@@ -485,13 +567,7 @@ export class WithdrawFlowManager extends EventEmitter {
   
 
   
-  /**
-   * Wait for transaction confirmation
-   */
-  private async waitForConfirmation(signature: string): Promise<void> {
-    // Simple confirmation check - in a real implementation you might want more sophisticated confirmation
-    await new Promise(resolve => setTimeout(resolve, 2000));
-  }
+  // Note: waitForConfirmation is implemented below with full transaction confirmation logic
   
   /**
    * Execute operation with timeout
@@ -673,10 +749,6 @@ export class WithdrawFlowManager extends EventEmitter {
       
       // Add a small delay to ensure blockchain state is fully updated
       await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Import the Redux store and dispatch directly
-      const { store } = await import('@/shared/state/store');
-      const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
       
       // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
       await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));

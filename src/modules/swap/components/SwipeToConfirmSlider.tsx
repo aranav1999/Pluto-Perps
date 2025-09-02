@@ -214,14 +214,6 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
     // Rolling status animation effect - simplified and more reliable
     useEffect(() => {
-        console.log('[SwipeToConfirmSlider] Rolling status check:', {
-            loading,
-            rollingStatusesLength: rollingStatuses?.length || 0,
-            hasRollingStatuses,
-            hasInterval: !!rollingIntervalRef.current,
-            rollingStatuses
-        });
-
         // Start rolling animation when loading begins and we have multiple statuses
         if (loading && rollingStatuses && rollingStatuses.length > 1 && !rollingIntervalRef.current) {
             console.log('[SwipeToConfirmSlider] Starting rolling animation');

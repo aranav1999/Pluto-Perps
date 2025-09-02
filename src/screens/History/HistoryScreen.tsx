@@ -26,6 +26,7 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import Icons from '@/assets/svgs';
 import { styles } from './styles';
 import EmptyState from './components/EmptyState';
+import { driftAccountTransactionHistory } from '@/services/driftAccountTransactionHistory';
 
 // Animated skeleton item component
 const SkeletonItem = ({ index }: { index: number }) => {
@@ -253,6 +254,11 @@ export default function HistoryScreen() {
   const [perpLoading, setPerpLoading] = useState(false);
   const [perpError, setPerpError] = useState<string | null>(null);
 
+  // State for drift account transactions (deposits/withdrawals)
+  const [driftTransactions, setDriftTransactions] = useState<any[]>([]);
+  const [driftTransactionsLoading, setDriftTransactionsLoading] = useState(false);
+  const [driftTransactionsError, setDriftTransactionsError] = useState<string | null>(null);
+
   // Get accountId from drift service if available
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
 
@@ -371,6 +377,68 @@ export default function HistoryScreen() {
     }
   }, [walletAddress, getActiveDriftService, isDriftServiceReady]);
 
+  // --- Data Fetching for Drift Account Transactions (Deposits/Withdrawals) ---
+  const fetchDriftTransactions = useCallback(async () => {
+    console.log('📊 HistoryScreen: fetchDriftTransactions called', {
+      walletAddress: walletAddress?.substring(0, 8),
+      accountId: accountId?.substring(0, 8)
+    });
+
+    if (!walletAddress) {
+      console.log('⏭️ HistoryScreen: Skipping drift transactions fetch - no wallet address');
+      return;
+    }
+
+    console.log('🚀 HistoryScreen: Starting drift transactions fetch...');
+    setDriftTransactionsLoading(true);
+    setDriftTransactionsError(null);
+
+    try {
+      // Fetch drift account transactions from our API
+      // IMPORTANT: Filter by BOTH wallet address AND drift account address (AND condition)
+      // Only show transactions that match the current wallet AND current drift account
+      const result = await driftAccountTransactionHistory.fetchTransactionHistory(
+        walletAddress,
+        accountId, // Must match BOTH wallet address AND drift account address
+        {
+          limit: 50,
+          useCache: true
+        }
+      );
+
+      console.log('📊 HistoryScreen: Drift transactions result:', {
+        success: result.success,
+        transactionsCount: result.transactions?.length || 0,
+        error: result.error
+      });
+
+      if (result.success) {
+        console.log('📊 HistoryScreen: Processing transactions:', {
+          transactionsType: typeof result.transactions,
+          transactionsIsArray: Array.isArray(result.transactions),
+          transactionsLength: result.transactions?.length,
+          firstTransaction: result.transactions?.[0]
+        });
+
+        // Convert to Actions format
+        const transactionActions = driftAccountTransactionHistory.convertToActions(result.transactions);
+        console.log('✅ HistoryScreen: Successfully converted', transactionActions.length, 'drift transactions');
+        setDriftTransactions(transactionActions);
+      } else {
+        console.warn('⚠️ HistoryScreen: Drift transactions fetch failed:', result.error);
+        setDriftTransactionsError(result.error || 'Failed to fetch deposit/withdraw history');
+        setDriftTransactions([]);
+      }
+    } catch (error: any) {
+      console.error('❌ HistoryScreen: Error fetching drift transactions:', error);
+      setDriftTransactionsError(error.message || 'Failed to fetch deposit/withdraw history');
+      setDriftTransactions([]);
+    } finally {
+      setDriftTransactionsLoading(false);
+      console.log('🔄 HistoryScreen: Drift transactions fetch completed');
+    }
+  }, [walletAddress, accountId]);
+
   // --- Combined Data Fetching and Refreshing ---
   useEffect(() => {
     if (walletAddress) {
@@ -378,9 +446,10 @@ export default function HistoryScreen() {
       // Fetch perp orders when drift service is ready (same pattern as Holdings.tsx)
       if (isDriftServiceReady) {
         fetchPerpOrders();
+        fetchDriftTransactions();
       }
     }
-  }, [walletAddress, autoFetchWallet, isDriftServiceReady, fetchPerpOrders]);
+  }, [walletAddress, autoFetchWallet, isDriftServiceReady, fetchPerpOrders, fetchDriftTransactions]);
 
   // Fetch positions immediately when drift service becomes ready (same pattern as Holdings.tsx)
   useEffect(() => {
@@ -393,10 +462,11 @@ export default function HistoryScreen() {
     });
 
     if (walletAddress && isDriftServiceReady) {
-      console.log('🚀 HistoryScreen: Drift service ready - fetching perp orders immediately');
+      console.log('🚀 HistoryScreen: Drift service ready - fetching perp orders and transactions immediately');
       fetchPerpOrders();
+      fetchDriftTransactions();
     }
-  }, [isDriftServiceReady, walletAddress, fetchPerpOrders, isDriftInitializing, hasDriftUserAccount]);
+  }, [isDriftServiceReady, walletAddress, fetchPerpOrders, fetchDriftTransactions, isDriftInitializing, hasDriftUserAccount]);
 
   const onRefresh = useCallback(async () => {
     if (!walletAddress || refreshing) return;
@@ -408,9 +478,12 @@ export default function HistoryScreen() {
       // Always refresh wallet history
       await refreshWalletHistory();
       
-      // Fetch perp orders if drift service is ready
+      // Fetch perp orders and drift transactions if drift service is ready
       if (isDriftServiceReady) {
-        await fetchPerpOrders();
+        await Promise.all([
+          fetchPerpOrders(),
+          fetchDriftTransactions()
+        ]);
       }
       
       console.log('✅ HistoryScreen: Refresh completed successfully');
@@ -423,7 +496,7 @@ export default function HistoryScreen() {
         console.log('🔄 HistoryScreen: Refresh state cleared');
       }, 300);
     }
-  }, [refreshWalletHistory, walletAddress, isDriftServiceReady, fetchPerpOrders, refreshing]);
+  }, [refreshWalletHistory, walletAddress, isDriftServiceReady, fetchPerpOrders, fetchDriftTransactions, refreshing]);
 
   // --- Data Conversion ---
   const walletActions = useMemo(() => {
@@ -432,36 +505,64 @@ export default function HistoryScreen() {
   }, [transactions]);
 
   const perpActions = useMemo(() => {
-    if (!perpOrders || perpOrders.length === 0) return [];
+    // Combine perp positions and drift transactions
+    const allActions: any[] = [];
 
-    const actions = perpOrders.map((rawPosition: any, index: number) => {
-      // Use a more stable ID generation
-      const uniqueId = rawPosition.txSig || 
-                      rawPosition.fillRecordId || 
-                      `drift_${rawPosition.ts || Date.now()}_${index}`;
-      
-      const action: Action & { drift_data?: any } = {
-        id: uniqueId,
-        signature: rawPosition.txSig || '',
-        timestamp: rawPosition.ts ? rawPosition.ts * 1000 : Date.now(),
-        type: 'perp_position',
-        transactionType: 'perp_position',
-        description: `${rawPosition.action || 'Trade'} - ${rawPosition.symbol || 'Unknown'}`,
-        source: 'Drift Protocol',
-        // Store raw Drift API data directly - no enrichment
-        drift_data: rawPosition,
-      };
-
-      return action;
+    console.log('🔄 HistoryScreen: Building perp actions', {
+      perpOrdersCount: perpOrders?.length || 0,
+      driftTransactionsCount: driftTransactions?.length || 0,
+      perpError,
+      driftTransactionsError,
+      perpLoading,
+      driftTransactionsLoading
     });
 
-    // Sort actions by timestamp descending (latest first)
-    return actions.sort((a, b) => {
+    // Add perp positions (only if not in error state)
+    if (!perpError && perpOrders && perpOrders.length > 0) {
+      const positionActions = perpOrders.map((rawPosition: any, index: number) => {
+        // Use a more stable ID generation
+        const uniqueId = rawPosition.txSig || 
+                        rawPosition.fillRecordId || 
+                        `drift_${rawPosition.ts || Date.now()}_${index}`;
+        
+        const action: Action & { drift_data?: any } = {
+          id: uniqueId,
+          signature: rawPosition.txSig || '',
+          timestamp: rawPosition.ts ? rawPosition.ts * 1000 : Date.now(),
+          type: 'perp_position',
+          transactionType: 'perp_position',
+          description: `${rawPosition.action || 'Trade'} - ${rawPosition.symbol || 'Unknown'}`,
+          source: 'Drift Protocol',
+          // Store raw Drift API data directly - no enrichment
+          drift_data: rawPosition,
+        };
+
+        return action;
+      });
+      allActions.push(...positionActions);
+      console.log('✅ HistoryScreen: Added', positionActions.length, 'perp positions');
+    } else if (perpError) {
+      console.log('⚠️ HistoryScreen: Skipping perp positions due to error:', perpError);
+    }
+
+    // Add drift account transactions (only if not in error state)
+    if (!driftTransactionsError && driftTransactions && driftTransactions.length > 0) {
+      allActions.push(...driftTransactions);
+      console.log('✅ HistoryScreen: Added', driftTransactions.length, 'drift transactions');
+    } else if (driftTransactionsError) {
+      console.log('⚠️ HistoryScreen: Skipping drift transactions due to error:', driftTransactionsError);
+    }
+
+    // Sort all actions by timestamp descending (latest first)
+    const sortedActions = allActions.sort((a, b) => {
       const timestampA = a.timestamp || 0;
       const timestampB = b.timestamp || 0;
       return timestampB - timestampA;
     });
-  }, [perpOrders]);
+
+    console.log('✅ HistoryScreen: Combined', sortedActions.length, 'total perp actions');
+    return sortedActions;
+  }, [perpOrders, driftTransactions, perpError, driftTransactionsError, perpLoading, driftTransactionsLoading]);
 
   // Tab animation effect
   useEffect(() => {
@@ -799,8 +900,20 @@ export default function HistoryScreen() {
   const shouldShowDepositButton = hasDriftUserAccount && !hasPositions && !perpLoading && isDriftServiceReadyFromState && !isDriftInitializing;
 
   // --- Final Render Logic ---
-  const loading = activeTab === 'Wallet' ? loadingWallet : perpLoading;
-  const error = activeTab === 'Wallet' ? walletError : perpError;
+  // For wallet tab, use simple loading/error logic
+  const walletLoading = loadingWallet;
+  const walletErrorState = walletError;
+
+  // For perps tab, handle both perp orders and drift transactions
+  const perpOverallLoading = perpLoading || driftTransactionsLoading;
+  const bothPerpsDataFailed = perpError && driftTransactionsError;
+  const perpOverallError = bothPerpsDataFailed ? 
+    `Failed to load both position history and transaction history: ${perpError}; ${driftTransactionsError}` : 
+    null;
+
+  // Use appropriate loading/error states based on active tab
+  const loading = activeTab === 'Wallet' ? walletLoading : perpOverallLoading;
+  const error = activeTab === 'Wallet' ? walletErrorState : perpOverallError;
 
   // Show skeleton for wallet tab when loading and no data, or for perps tab during drift initialization
   const shouldShowSkeleton = loading && (activeTab === 'Wallet' ? walletActions.length === 0 : perpActions.length === 0) && !refreshing;
