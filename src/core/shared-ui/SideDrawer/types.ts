@@ -61,6 +61,7 @@ export interface MenuItemsProps {
   isBiometricTogglePending?: boolean;
   onOpenSettings?: () => void;
   onFAQ?: () => void;
+  onInviteFriend?: () => void;
 }
 
 export interface SocialLinksProps {
