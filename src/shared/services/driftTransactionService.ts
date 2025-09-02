@@ -6,6 +6,19 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { FinalAuthApiService } from './finalAuthApiService';
 
 export interface DriftTransactionData {
+  id: string;
+  wallet_address: string;
+  drift_account_address: string;
+  transaction_type: 'deposit' | 'withdraw';
+  amount_usdc: number;
+  transaction_signature: string;
+  source_token_symbol?: string;
+  source_amount?: number;
+  created_at: string;
+}
+
+// Interface for creating new transactions (camelCase for client convenience)
+export interface CreateDriftTransactionData {
   walletAddress: string;
   driftAccountAddress: string;
   transactionType: 'deposit' | 'withdraw';
@@ -48,7 +61,7 @@ class DriftTransactionService {
   /**
    * Store a successful deposit or withdraw transaction
    */
-  async storeTransaction(transactionData: DriftTransactionData): Promise<DriftTransactionResponse> {
+  async storeTransaction(transactionData: CreateDriftTransactionData): Promise<DriftTransactionResponse> {
     try {
       console.log('📊 DriftTransactionService: Storing transaction:', {
         type: transactionData.transactionType,
@@ -97,10 +110,25 @@ class DriftTransactionService {
     filters?: Omit<DriftTransactionFilters, 'walletAddress'>
   ): Promise<DriftTransactionResponse> {
     try {
+      console.log('📊 DriftTransactionService: Building API request', {
+        walletAddress: walletAddress.substring(0, 8) + '...',
+        driftAccountAddress: filters?.driftAccountAddress?.substring(0, 8) + '...' || 'NOT_PROVIDED',
+        hasDriftAccountAddress: !!filters?.driftAccountAddress,
+        filtersProvided: !!filters
+      });
+
       const params = new URLSearchParams();
       
       if (filters?.driftAccountAddress) {
         params.append('driftAccountAddress', filters.driftAccountAddress);
+        console.log('✅ DriftTransactionService: Added driftAccountAddress to query params');
+      } else {
+        console.warn('⚠️ DriftTransactionService: No driftAccountAddress provided - server will reject this request');
+        return {
+          success: false,
+          error: 'Drift account address is required for transaction history',
+          message: 'Cannot fetch transactions without drift account address'
+        };
       }
       if (filters?.transactionType) {
         params.append('transactionType', filters.transactionType);

@@ -122,10 +122,21 @@ export async function getTransactionHistory(req: Request, res: Response) {
     }
 
     console.log(`Fetching transaction history for wallet ${walletAddress}`, {
-      filterByDriftAccount: !!driftAccountAddress,
-      driftAccountFilter: driftAccountAddress ? String(driftAccountAddress).substring(0, 8) + '...' : 'WALLET_ONLY',
-      condition: driftAccountAddress ? 'AND (wallet + drift account)' : 'wallet only'
+      walletAddress: walletAddress.substring(0, 8) + '...',
+      driftAccountAddress: driftAccountAddress ? (driftAccountAddress as string).substring(0, 8) + '...' : 'NOT_PROVIDED',
+      hasDriftAccountFilter: !!driftAccountAddress
     });
+
+    // CRITICAL: Require drift account address for security
+    // Without this, we would return ALL transactions for a wallet across all drift accounts
+    if (!driftAccountAddress) {
+      console.warn('⚠️ driftAccountTransactionController: No drift account address provided, this would return all wallet transactions');
+      return res.status(400).json({
+        success: false,
+        error: 'driftAccountAddress parameter is required for transaction history',
+        message: 'To protect user privacy, drift account address must be specified'
+      });
+    }
 
     // Parse and validate parameters
     const limitNum = Math.min(parseInt(limit as string) || 50, 100); // Max 100 records

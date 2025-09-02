@@ -7,9 +7,10 @@ import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
 import { store } from '@/shared/state/store';
 import { selectHasUserAccountByWallet } from '@/shared/state/perpsPositions';
+import { refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 import BN from 'bn.js';
 import { lamportsToUsdc, usdcToLamports, toTokenBaseUnits, fromTokenBaseUnits } from '@/shared/utils/precisionMath';
-import { driftTransactionService, DriftTransactionData } from '@/shared/services/driftTransactionService';
+import { driftTransactionService, CreateDriftTransactionData } from '@/shared/services/driftTransactionService';
 
 // DepositFlowManager Types
 export type DepositFlowState = 
@@ -337,7 +338,7 @@ export class DepositFlowManager extends EventEmitter {
       }
 
       // Prepare transaction data
-      const transactionData: DriftTransactionData = {
+      const transactionData: CreateDriftTransactionData = {
         walletAddress: this.context.walletAddress!,
         driftAccountAddress: driftAccountAddress,
         transactionType: 'deposit',
@@ -365,31 +366,20 @@ export class DepositFlowManager extends EventEmitter {
   }
   
   /**
-   * Get drift account address from Redux state or DriftService
+   * Get drift account address from DriftService
    */
   private getDriftAccountAddress(): string | null {
     try {
-      // First try to get from Redux state
-      const state = store.getState();
-      const driftAccountFromState = state?.perpsPositions?.driftAccountAddress ||
-                                   state?.auth?.driftAccountAddress ||
-                                   state?.portfolio?.driftAccountAddress;
-      
-      if (driftAccountFromState) {
-        return driftAccountFromState;
-      }
-
-      // Fallback: try to get from DriftService if available
-      if (this.services.driftService && 'getDriftAccountAddress' in this.services.driftService) {
-        const driftAccountFromService = (this.services.driftService as any).getDriftAccountAddress?.();
-        if (driftAccountFromService) {
-          return driftAccountFromService;
+      // Get drift account address from the DriftService
+      if (this.services.driftService) {
+        const user = this.services.driftService.getUser();
+        if (user && user.userAccountPublicKey) {
+          return user.userAccountPublicKey.toBase58();
         }
       }
 
-      // Final fallback: use wallet address (this would need to be the actual drift account)
-      console.warn('⚠️ DepositFlowManager: Using wallet address as drift account address (fallback)');
-      return this.context.walletAddress || null;
+      console.warn('⚠️ DepositFlowManager: Could not get drift account address from DriftService');
+      return null;
       
     } catch (error) {
       console.error('❌ DepositFlowManager: Failed to get drift account address:', error);
@@ -894,11 +884,8 @@ export class DepositFlowManager extends EventEmitter {
       // Add a small delay to ensure blockchain state is fully updated
       await new Promise(resolve => setTimeout(resolve, 1000));
       
-      // Import the Redux store and dispatch directly
-      const { store } = await import('@/shared/state/store');
-      const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
-      
       // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
+      // Using statically imported store and action
       await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));
       
       console.log('✅ DepositFlowManager: Balance refresh completed after confirmation');
