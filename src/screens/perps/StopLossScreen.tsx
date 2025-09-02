@@ -48,7 +48,7 @@ import { BN } from '@drift-labs/sdk';
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 const CHART_HEIGHT = screenHeight * 0.55;
 const DEFAULT_PRICE_RANGE_FACTOR = 0.04; // 4% above and below current price
-const PRICE_SCALE_WIDTH = 80;
+// Dynamic width will be calculated based on price length
 // Ensure sliders remain visible above bottom section
 const BOTTOM_MARGIN = 40; // Space to keep sliders visible above bottom section
 const MAX_SLIDER_Y = CHART_HEIGHT - BOTTOM_MARGIN;
@@ -555,6 +555,15 @@ export default function StopLossScreen() {
     return prices;
   }, [maxPrice, minPrice]);
 
+  // Calculate dynamic width based on the longest price string
+  const priceScaleWidth = useMemo(() => {
+    const longestPrice = Math.max(...priceScale.map(price => 
+      `$${price.toFixed(2)}`.length
+    ));
+    // Base width + character width * number of characters + padding
+    return Math.max(60, longestPrice * 8 + 16);
+  }, [priceScale]);
+
   const renderHeader = () => (
     <AppHeader
       title='Set TP/SL'
@@ -650,7 +659,7 @@ export default function StopLossScreen() {
   const CurrentPriceLine = () => (
     <View style={[styles.minimalLineContainer, { top: currentPriceY }]}>
       <View style={[styles.minimalLine, { backgroundColor: COLORS.brandPrimary + '80' }]} />
-      <View style={styles.minimalLabel}>
+      <View style={[styles.minimalLabel, { right: priceScaleWidth + 8 }]}>
         <Text style={[styles.minimalLabelText, { color: COLORS.brandPrimary }]}>
           Current ${currentPrice.toFixed(2)}
         </Text>
@@ -664,7 +673,7 @@ export default function StopLossScreen() {
     return (
       <View style={[styles.minimalLineContainer, { top: liquidationPriceY }]}>
         <View style={[styles.minimalLine, { backgroundColor: COLORS.errorRed + '80' }]} />
-        <View style={styles.minimalLabel}>
+        <View style={[styles.minimalLabel, { right: priceScaleWidth + 8 }]}>
           <Text style={[styles.minimalLabelText, { color: COLORS.errorRed }]}>
             Liquidation ${liquidationPrice.toFixed(2)}
           </Text>
@@ -716,7 +725,7 @@ export default function StopLossScreen() {
       />
       {renderHeader()}
       <View style={styles.content}>
-        <View style={styles.priceScaleContainer}>
+        <View style={[styles.priceScaleContainer, { width: priceScaleWidth }]}>
           {priceScale.map((price, index) => (
             <Text key={index} style={styles.priceScaleLabel}>
               ${price.toFixed(2)}
@@ -724,7 +733,7 @@ export default function StopLossScreen() {
           ))}
         </View>
         <View style={styles.chartContainer}>
-          <View style={styles.gridContainer}>
+          <View style={[styles.gridContainer, { paddingRight: priceScaleWidth }]}>
             {priceScale.map((_, index) => (
               <View key={index} style={styles.gridLine} />
             ))}
@@ -901,7 +910,6 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'space-between',
     zIndex: -3,
-    paddingRight: PRICE_SCALE_WIDTH,
   },
   gridLine: {
     height: 1,
@@ -911,7 +919,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     right: 0,
-    width: PRICE_SCALE_WIDTH,
     height: CHART_HEIGHT,
     justifyContent: 'space-between',
     alignItems: 'flex-start',
@@ -1103,7 +1110,6 @@ const styles = StyleSheet.create({
   },
   minimalLabel: {
     position: 'absolute',
-    right: PRICE_SCALE_WIDTH + 8,
     top: -8,
     backgroundColor: COLORS.background + 'E6', // 90% opacity background
     paddingHorizontal: 6,

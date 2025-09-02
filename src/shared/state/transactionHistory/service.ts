@@ -237,13 +237,11 @@ const fetchHeliusTransferTransactions = async (
         const hasMultipleTokenTransfers = tx.tokenTransfers && tx.tokenTransfers.length > 1;
         const hasMultipleNativeTransfers = tx.nativeTransfers && tx.nativeTransfers.length > 1;
         if (hasMultipleTokenTransfers || hasMultipleNativeTransfers) {
-          console.log(`🚫 Filtering out multi-transfer transaction: ${tx.signature}`);
           return false;
         }
         
         // Exclude transactions with other complex events
         if (tx.events && Object.keys(tx.events).length > 0) {
-          console.log(`🚫 Filtering out transaction with events: ${Object.keys(tx.events).join(', ')}`);
           return false;
         }
         
@@ -295,7 +293,6 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
     
     // Additional strict filtering based on transaction type and description
     if (type && type !== 'TRANSFER' && type !== 'transfer') {
-      console.log(`🚫 Filtering out non-transfer type: ${type}`);
       return null;
     }
     
@@ -363,9 +360,7 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
         console.log(`🚫 Filtering out transfer to/from system account`);
         return null;
       }
-      
-      console.log(`✅ Direct SOL transfer: ${isSender ? 'SENT' : 'RECEIVED'} ${solAmount} SOL`);
-      
+            
       return {
         quote: {
           symbol: isSender ? 'Unknown' : 'SOL',
@@ -444,9 +439,7 @@ const convertHeliusToTransferTransaction = (heliusTransaction: any, walletAddres
         console.log(`🚫 Filtering out system token transfer: ${transfer.symbol}`);
         return null;
       }
-      
-      console.log(`✅ Direct token transfer: ${isSender ? 'SENT' : 'RECEIVED'} ${tokenAmount} ${transfer.symbol || 'Token'}`);
-      
+            
       return {
         quote: {
           symbol: transfer.symbol || 'Token',
@@ -1114,7 +1107,6 @@ function findNetUserIntent(swaps: any[], txHash: string): any | null {
   if (swaps.length === 0) return null;
   if (swaps.length === 1) return swaps[0];
 
-  console.log(`🔄 Grouping ${swaps.length} swaps for tx: ${txHash.slice(0, 8)}...`);
   swaps.forEach((swap, i) => {
     console.log(`  ${i + 1}. ${swap.base.symbol} → ${swap.quote.symbol}`);
   });
@@ -1183,8 +1175,6 @@ function findNetUserIntent(swaps: any[], txHash: string): any | null {
     console.log(`⚠️ Could not find input/output tokens, using first swap`);
     return swaps[0];
   }
-
-  console.log(`✅ Net intent: ${inputToken.symbol} → ${outputToken.symbol}`);
 
   // Create a synthetic transaction representing the net user intent
   const baseSwap = swaps[0]; // Use first swap as template

@@ -40,17 +40,27 @@ class DriftAccountTransactionHistory {
     try {
       console.log('📊 DriftAccountTransactionHistory: Fetching history for:', {
         wallet: walletAddress.substring(0, 8) + '...',
-        driftAccount: driftAccountAddress?.substring(0, 8) + '...' || 'UNSPECIFIED',
-        strategy: driftAccountAddress ? 'specific account (AND condition)' : 'wallet only (less precise)',
+        driftAccount: driftAccountAddress?.substring(0, 8) + '...' || 'MISSING_DRIFT_ACCOUNT',
+        isDriftAccountProvided: !!driftAccountAddress,
         limit: options?.limit || 50
       });
 
+      // CRITICAL: Don't fetch if drift account address is not provided
+      // This prevents fetching all transactions for a wallet when we should only show current drift account
+      if (!driftAccountAddress) {
+        console.warn('⚠️ DriftAccountTransactionHistory: No drift account address provided, returning empty result');
+        return {
+          success: true,
+          transactions: []
+        };
+      }
+
       // Check cache first
-      const cacheKey = `${walletAddress}_${driftAccountAddress || 'no_account'}`;
+      const cacheKey = `${walletAddress}_${driftAccountAddress || 'all'}`;
       if (options?.useCache !== false) {
         const cached = this.cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < this.CACHE_DURATION) {
-          console.log('✅ DriftAccountTransactionHistory: Using cached data for', driftAccountAddress || 'unspecified account');
+          console.log('✅ DriftAccountTransactionHistory: Using cached data');
           return { success: true, transactions: cached.data };
         }
       }
@@ -86,7 +96,7 @@ class DriftAccountTransactionHistory {
       const transactions = result.data?.transactions || [];
       console.log('✅ DriftAccountTransactionHistory: Fetched', transactions.length, 'transactions');
 
-      // Cache the result (API data structure matches our interface)
+      // Cache the result
       this.cache.set(cacheKey, {
         data: transactions as unknown as DriftAccountTransaction[],
         timestamp: Date.now()
