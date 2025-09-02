@@ -21,6 +21,14 @@ router.get('/codes', requireAuth, InviteCodeController.getAllInviteCodes as unkn
 // GET /api/invite/check-usage?walletAddress=xxx
 router.get('/check-usage', InviteCodeController.checkInviteCodeUsage as unknown as RequestHandler);
 
+// Get or generate all 5 invite codes for authenticated user
+// GET /api/invite/get-user-codes
+router.get('/get-user-codes', requireAuth, InviteCodeController.getUserCodes as unknown as RequestHandler);
+
+// Get authenticated user's invite code statistics
+// GET /api/invite/user-stats  
+router.get('/user-stats', requireAuth, InviteCodeController.getUserInviteStats as unknown as RequestHandler);
+
 // Generate new invite codes (admin endpoint)
 // POST /api/invite/generate
 // Body: { count?: number } (defaults to 100, max 1000)

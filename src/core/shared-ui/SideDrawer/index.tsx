@@ -319,6 +319,14 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
     animateDrawerClose(() => onClose());
   };
 
+  const handleInviteFriend = () => {
+    // Navigate to UserInviteCodeScreen
+    // @ts-ignore - generic navigation
+    navigation.navigate('UserInviteCodeScreen');
+    // Close the drawer for smooth UX
+    animateDrawerClose(() => onClose());
+  };
+
   const handleCloseManageWalletDrawer = () => {
     setShowManageWalletDrawer(false);
   };
@@ -469,6 +477,7 @@ const SideDrawer: React.FC<SideDrawerProps> = ({
               onOpenTokenOptionsDrawer={handleOpenTokenOptionsDrawer}
               onOpenSettings={handleOpenSettingsScreen}
               onFAQ={handleFAQ}
+              onInviteFriend={handleInviteFriend}
               onLanguageToggle={handleLanguageToggle}
               currentLanguage={i18n.language}
               onBiometricToggle={handleBiometricToggle}

@@ -25,6 +25,7 @@ export interface PrefetchedData {
   tokenImages?: Record<string, string>;
   driftBalance?: number;
   hasUserAccount?: boolean;
+  userInviteCodes?: any[];
   isReady: boolean;
 }
 
@@ -110,11 +111,12 @@ class DataPrefetchService {
           this.prefetchPortfolio(walletAddress),
           this.prefetchDriftBalance(walletAddress),
           this.prefetchWatchlist(walletAddress),
+          this.prefetchUserInviteCodes(walletAddress),
         ] : [])
       ]);
 
       // Log results for debugging
-      const operations = ['markets', 'portfolio', 'drift-balance', 'watchlist'];
+      const operations = ['markets', 'portfolio', 'drift-balance', 'watchlist', 'invite-codes'];
       results.forEach((result, index) => {
         const operation = operations[index] || `operation-${index}`;
         if (result.status === 'fulfilled') {
@@ -476,6 +478,30 @@ class DataPrefetchService {
       console.log('✅ Watchlist data prefetched successfully');
     } catch (error) {
       console.error('❌ Failed to prefetch watchlist:', error);
+      // Don't throw error to avoid failing the entire prefetch process
+    }
+  }
+
+  private async prefetchUserInviteCodes(walletAddress: string): Promise<void> {
+    try {
+      console.log('🎁 Prefetching user invite codes...');
+      
+      // Add delay to spread out network requests (lowest priority)
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      
+      // Import FinalAuthApiService dynamically to avoid circular dependencies
+      const { FinalAuthApiService } = await import('@/shared/services/finalAuthApiService');
+      
+      const response = await FinalAuthApiService.get('/api/invite/get-user-codes');
+      
+      if (response.data.success) {
+        this.prefetchedData.userInviteCodes = response.data.data.codes;
+        console.log(`✅ User invite codes prefetched: ${response.data.data.codes.length} codes`);
+      } else {
+        console.warn('⚠️ Failed to prefetch invite codes:', response.data.error);
+      }
+    } catch (error) {
+      console.error('❌ Failed to prefetch user invite codes:', error);
       // Don't throw error to avoid failing the entire prefetch process
     }
   }
