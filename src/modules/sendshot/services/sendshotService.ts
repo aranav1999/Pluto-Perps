@@ -2,7 +2,7 @@
 
 import { SENDSHOT_API_KEY } from '@env';
 
-const SENDSHOT_API_BASE_URL = 'https://sendhsot-minter-peand.ondigitalocean.app';
+const SENDSHOT_API_BASE_URL = 'https://api.sendshot.ag';
 
 export interface SendshotLaunchParams {
   userPublicKey: string;
