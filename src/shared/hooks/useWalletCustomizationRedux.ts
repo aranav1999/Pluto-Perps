@@ -17,21 +17,53 @@ export const useWalletCustomizationRedux = (walletAddress: string | null) => {
   const loading = walletAddress ? (walletCustomizationState.loading[walletAddress] || false) : false;
   const error = walletAddress ? (walletCustomizationState.error[walletAddress] || null) : null;
 
-  // Default values
+  // Default values with random image
+  const getRandomEmojiImage = (): string => {
+    const randomIndex = Math.floor(Math.random() * 15);
+    return `emoji_${randomIndex}`;
+  };
+
   const defaultCustomization: WalletCustomization = {
     walletName: 'My Wallet',
-    walletEmoji: '😀',
+    walletEmoji: getRandomEmojiImage(),
   };
 
   const walletCustomization = walletData || defaultCustomization;
   const isReady = !loading && walletData !== null;
 
-  // Fetch data when wallet address changes
+  // Fetch data when wallet address changes and auto-assign random image if needed
   useEffect(() => {
     if (walletAddress && !walletData && !loading) {
       dispatch(fetchWalletCustomization(walletAddress));
     }
   }, [walletAddress, walletData, loading, dispatch]);
+
+  // Auto-save random emoji if user has no emoji set or has old emoji characters
+  useEffect(() => {
+    const autoAssignRandomEmoji = async () => {
+      if (walletAddress && walletData) {
+        const { walletEmoji } = walletData;
+        
+        // Check if user needs a new image: no emoji, empty, or not from sendEmojis set
+        const needsNewImage = !walletEmoji || 
+                              walletEmoji === '' || 
+                              !walletEmoji.startsWith('emoji_');
+        
+        if (needsNewImage) {
+          const randomEmoji = getRandomEmojiImage();
+          console.log('Auto-assigning random emoji:', randomEmoji, 'for wallet:', walletAddress.substring(0, 8), 'replacing:', walletEmoji);
+          try {
+            await saveCustomization(walletData.walletName || 'My Wallet', randomEmoji);
+            console.log('Successfully auto-saved random emoji');
+          } catch (error) {
+            console.warn('Failed to auto-save random emoji:', error);
+          }
+        }
+      }
+    };
+
+    autoAssignRandomEmoji();
+  }, [walletAddress, walletData, saveCustomization]);
 
   // Save customization function
   const saveCustomization = useCallback(

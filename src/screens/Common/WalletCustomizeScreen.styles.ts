@@ -118,7 +118,7 @@ export const styles = StyleSheet.create({
     marginBottom: 22,
   },
   emojiSection: {
-    marginBottom: 20,
+    marginBottom: 8,
     flex: 1,
   },
   nameInput: {
@@ -174,23 +174,23 @@ export const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
-    height: 'auto', // Fixed height for consistent scrollable area - shows about 4 rows
+    height: 280, // Fixed height for 3 rows
   },
   emojiGrid: {
     padding: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    justifyContent: 'space-around',
+    alignItems: 'center',
   },
   emojiButton: {
-    width: '11.5%', // Slightly smaller to fit 8 per row with margins
+    width: '19%', // 5 images per row with equal spacing
     aspectRatio: 1,
     backgroundColor: 'transparent',
-    borderRadius: 12,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
-    marginRight: '1%', // Small margin between buttons
   },
   selectedEmojiButton: {
     backgroundColor: COLORS.brandPrimary,
@@ -201,10 +201,20 @@ export const styles = StyleSheet.create({
   emojiText: {
     fontSize: 24,
   },
+  emojiImage: {
+    width: 40,
+    height: 40,
+    resizeMode: 'contain',
+  },
+  walletEmojiImage: {
+    width: 60,
+    height: 60,
+    resizeMode: 'contain',
+  },
   saveButtonContainer: {
     paddingHorizontal: 20,
     paddingBottom: 20,
-    paddingTop: 20,
+    paddingTop: 10,
   },
   saveButton: {
     backgroundColor: COLORS.neonGreen,

@@ -88,6 +88,12 @@ export const styles = StyleSheet.create({
         fontSize: isSmallScreen ? 22 : 28,
         zIndex: 2,
     },
+    walletEmojiImage: {
+        width: isSmallScreen ? 42 : 44,
+        height: isSmallScreen ? 42 : 44,
+        resizeMode: 'contain',
+        zIndex: 2,
+    },
     walletInitials: {
         fontSize: isSmallScreen ? 16 : 18,
         fontWeight: '700',

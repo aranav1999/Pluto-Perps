@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,6 +21,25 @@ import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { Z_INDEX_LAYERS, getElevationFromZIndex } from '@/shared/config/zIndexLayers';
+
+// Emoji images from sendEmojis folder
+const SEND_EMOJI_IMAGES = [
+  require('@/assets/images/sendEmojis/Frame 1707480516.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480517.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480518.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480519.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480520.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480521.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480522.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480523.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480524.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480525.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480526.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480527.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480528.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480531.png'),
+  require('@/assets/images/sendEmojis/Frame 1707480532.png'),
+];
 
 interface AppHeaderProps {
   /**
@@ -239,7 +259,16 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
   // Get wallet display content
   const getWalletDisplay = () => {
-    return walletCustomization.walletEmoji;
+    const { walletEmoji } = walletCustomization;
+    
+    // If it's an image emoji (starts with 'emoji_'), return the image
+    if (walletEmoji && walletEmoji.startsWith('emoji_')) {
+      const emojiIndex = parseInt(walletEmoji.replace('emoji_', ''), 10);
+      return { type: 'image', index: emojiIndex };
+    }
+    
+    // Otherwise return the emoji text
+    return { type: 'emoji', emoji: walletEmoji || '😀' };
   };
 
   // Check if we have custom components to determine container styling
@@ -268,7 +297,19 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 style={styles.walletShineGradient}
               />
             </View>
-            <Text style={styles.walletEmoji}>{getWalletDisplay()}</Text>
+            {(() => {
+              const displayContent = getWalletDisplay();
+              if (displayContent.type === 'image') {
+                return (
+                  <Image 
+                    source={SEND_EMOJI_IMAGES[displayContent.index]} 
+                    style={styles.walletEmojiImage}
+                  />
+                );
+              } else {
+                return <Text style={styles.walletEmoji}>{displayContent.emoji}</Text>;
+              }
+            })()}
           </View>
         </TouchableOpacity>
       );
@@ -574,6 +615,11 @@ const styles = StyleSheet.create({
   },
   walletEmoji: {
     fontSize: 20,
+  },
+  walletEmojiImage: {
+    width: 35,
+    height: 35,
+    resizeMode: 'contain',
   },
   title: {
     fontSize: 18,
