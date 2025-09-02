@@ -29,10 +29,10 @@ export const walletCustomizationService = {
       }
     } catch (error) {
       console.error('Error fetching wallet customization:', error);
-      // Return default values on error
+      // Return default values on error, let hook handle emoji assignment
       return {
         walletName: 'My Wallet',
-        walletEmoji: '😀',
+        walletEmoji: '',
       };
     }
   },
