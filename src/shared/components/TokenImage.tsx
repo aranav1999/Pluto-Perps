@@ -1,9 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { View, Image, Text } from 'react-native';
 import { SvgUri } from 'react-native-svg';
-import FastImage from 'react-native-fast-image';
 import { getTokenImageUrl } from '@/shared/config/tokenMaps';
-import { marketImageService } from '@/shared/services/marketImageService';
 import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
 import { base64ImageCache } from '@/shared/services/base64ImageCache';
 import { BIRDEYE_API_KEY } from '@env';

@@ -1,10 +1,6 @@
 import { Store } from '@reduxjs/toolkit';
 import { fetchAllPortfolioData } from '@/shared/state/portfolio/reducer';
-import { setPerpBalance, setPerpBalanceLoading } from '@/shared/state/portfolio/reducer';
 import { searchTokens } from '@/modules/data-module/services/tokenService';
-import { getTokenImageFromBirdeye } from '@/shared/services/birdeyeBulkTokenService';
-import { Connection, PublicKey } from '@solana/web3.js';
-import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { 
@@ -15,7 +11,6 @@ import {
 } from '@/shared/types/drift';
 import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
-import { marketImageService } from '@/shared/services/marketImageService';
 import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
 import axios from 'axios';
 
