@@ -24,6 +24,7 @@ import inviteCodeRoutes from './routes/inviteCodeRoutes';
 import watchlistRoutes from './routes/watchlistRoutes';
 // Drift and Perps routes
 import driftAccountRoutes from './routes/driftAccountRoutes';
+import driftAccountTransactionRoutes from './routes/driftAccountTransactionRoutes';
 import positionHistoryRoutes from './routes/positionHistoryRoutes';
 // Authentication routes and middleware
 import authRoutes from './routes/authRoutes';
@@ -78,6 +79,7 @@ app.use('/api/invite', inviteCodeRoutes);
 
 // Financial data routes - Enhanced protection
 app.use('/api/drift', requireAuth, driftAccountRoutes);
+app.use('/api/drift/transactions', requireAuth, driftAccountTransactionRoutes);
 app.use('/api/perps', requireAuth, positionHistoryRoutes);
 // General catch-all route should be last
 

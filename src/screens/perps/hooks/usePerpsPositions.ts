@@ -200,12 +200,12 @@ export const usePerpsPositions = () => {
           }
         }, 200);
         
-        // ✅ ANALYTICS: Track successful position close initiation (re-render safe - only fires once per close)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track successful position close with enhanced volume and performance metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_closed',
           market_symbol: targetPosition.market,
           market_index: marketIndex,
-          amount_usd: targetPosition.collateral,
+          amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
           leverage: targetPosition.leverage,
           direction: targetPosition.direction,
           success: true,
@@ -213,10 +213,27 @@ export const usePerpsPositions = () => {
           realized_pnl: targetPosition.pnlValue, // Current unrealized PnL - will be updated when actually closed
           realized_pnl_percentage: targetPosition.pnlPercentage,
           position_duration_hours: positionDurationHours,
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: targetPosition.collateral,                              // Actual collateral that was invested
+          leveraged_volume_usd: targetPosition.notionalValue,                      // Total position size being closed
+          leverage_multiplier: targetPosition.leverage,                            // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
           liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
             (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
              targetPosition.liquidationRiskLevel === 'risky' ? 15 :
              targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+          liquidation_risk_level: targetPosition.liquidationRiskLevel,
+          portfolio_percentage_risked: targetPosition.collateral > 0 ? 
+            (targetPosition.collateral / (targetPosition.collateral * 10)) * 100 : undefined, // Rough estimate
+          order_fill_time_ms: Date.now() - closeStartTime,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: targetPosition.stopLossPrice !== null,
+          using_take_profit: targetPosition.takeProfitPrice !== null,
+          trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
         });
         
         // Return success - transaction has been confirmed on-chain
@@ -256,18 +273,37 @@ export const usePerpsPositions = () => {
           errorMessage
         }));
         
-        // ✅ ANALYTICS: Track failed position close (re-render safe - only fires once per error)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track failed position close with enhanced metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_closed',
           market_symbol: targetPosition.market,
           market_index: marketIndex,
-          amount_usd: targetPosition.collateral,
+          amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
           leverage: targetPosition.leverage,
           direction: targetPosition.direction,
           success: false,
           execution_time_ms: Date.now() - closeStartTime,
           error_type: errorType as any,
           error_message: errorMessage,
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: targetPosition.collateral,              // Actual collateral attempted to close
+          leveraged_volume_usd: targetPosition.notionalValue,      // Total position size attempted to close
+          leverage_multiplier: targetPosition.leverage,            // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
+          liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
+            (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
+             targetPosition.liquidationRiskLevel === 'risky' ? 15 :
+             targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+          liquidation_risk_level: targetPosition.liquidationRiskLevel,
+          order_fill_time_ms: Date.now() - closeStartTime,
+          
+          // ✅ NEW: User Behavior Metrics  
+          using_stop_loss: targetPosition.stopLossPrice !== null,
+          using_take_profit: targetPosition.takeProfitPrice !== null,
+          trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
         });
         
         return { success: false, message: errorMessage };
@@ -284,18 +320,37 @@ export const usePerpsPositions = () => {
         errorMessage
       }));
       
-      // ✅ ANALYTICS: Track error during position close (re-render safe - only fires once per error)
-      analytics.trackPerpsTradeAction({
+      // ✅ ANALYTICS: Track error during position close with enhanced metrics
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'position_closed',
         market_symbol: targetPosition.market,
         market_index: marketIndex,
-        amount_usd: targetPosition.collateral,
+        amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
         leverage: targetPosition.leverage,
         direction: targetPosition.direction,
         success: false,
         execution_time_ms: Date.now() - closeStartTime,
         error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'other',
         error_message: errorMessage,
+        
+        // ✅ NEW: Enhanced Volume Metrics
+        base_volume_usd: targetPosition.collateral,              // Actual collateral attempted to close
+        leveraged_volume_usd: targetPosition.notionalValue,      // Total position size attempted to close
+        leverage_multiplier: targetPosition.leverage,            // For easy filtering
+        
+        // ✅ NEW: Performance Metrics
+        position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
+        liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
+          (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
+           targetPosition.liquidationRiskLevel === 'risky' ? 15 :
+           targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+        liquidation_risk_level: targetPosition.liquidationRiskLevel,
+        order_fill_time_ms: Date.now() - closeStartTime,
+        
+        // ✅ NEW: User Behavior Metrics
+        using_stop_loss: targetPosition.stopLossPrice !== null,
+        using_take_profit: targetPosition.takeProfitPrice !== null,
+        trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
       });
       
       return { success: false, message: errorMessage };

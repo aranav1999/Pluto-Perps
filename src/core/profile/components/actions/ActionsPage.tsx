@@ -242,6 +242,19 @@ function getDisplayAmount(action: Action): {
     };
   }
 
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    const isDeposit = driftTxData.transactionType === 'deposit';
+
+    return {
+      amount: formatAmount(driftTxData.amountUsdc, 2),
+      symbol: 'USDC',
+      color: isDeposit ? COLORS.neonGreen : COLORS.neonRed,
+      usdValue: `$${formatAmount(driftTxData.amountUsdc, 2)}`,
+    };
+  }
+
   // Handle perp orders - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -336,6 +349,21 @@ function getActionDescription(action: Action, t: any): string {
     return t('history.groupedSwap', { intent: action.enrichedData.netIntent });
   }
 
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    const isDeposit = driftTxData.transactionType === 'deposit';
+    const sourceToken = driftTxData.sourceTokenSymbol;
+    
+    if (isDeposit) {
+      return sourceToken && sourceToken !== 'USDC' 
+        ? `Deposit ${sourceToken} → USDC` 
+        : 'Deposit USDC';
+    } else {
+      return 'Withdraw USDC';
+    }
+  }
+
   // Handle perp orders first - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -421,6 +449,20 @@ function getTokenInfo(action: Action): {
   inputToken?: { address: string; symbol: string };
   outputToken?: { address: string; symbol: string };
 } {
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    // Always show USDC for drift transactions since that's what's stored in perps account
+    const tokenAddress = getTokenAddressForSymbol('USDC');
+
+    return {
+      tokenAddress,
+      symbol: 'USDC',
+      showTokenImage: true,
+      isSwap: false,
+    };
+  }
+
   // Handle PERP orders - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -526,6 +568,78 @@ const ActionItem: React.FC<{
   const direction = action.enrichedData?.direction;
   const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
     !isGroupedTransaction && direction === 'OUT' ? '- ' : '';
+
+  // Special handling for drift account transactions (deposits/withdrawals)
+  const isDriftTransaction = !!(action as any).drift_transaction_data;
+  const driftTxData = isDriftTransaction ? (action as any).drift_transaction_data : null;
+
+  if (isDriftTransaction && driftTxData) {
+    // Enhanced design for deposit/withdraw transactions to match send/receive style
+    const isDeposit = driftTxData.transactionType === 'deposit';
+    const transactionColor = isDeposit ? COLORS.neonGreen : COLORS.neonRed;
+    const amountPrefix = isDeposit ? '+' : '-';
+    const amountDisplay = `${amountPrefix}$${parseFloat(driftTxData.amountUsdc).toFixed(2)}`;
+    const actionBadge = isDeposit ? 'Deposit' : 'Withdraw';
+
+    // Get appropriate icon
+    const ActionIcon = isDeposit ? Icons.ReceiveArrow : Icons.SendArrow;
+
+    // Source token info
+    const sourceToken = driftTxData.sourceTokenSymbol || 'USDC';
+    const hasSourceConversion = sourceToken && sourceToken !== 'USDC';
+
+    return (
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.newWalletCard}>
+        {/* Top Row: Action Badge + Time */}
+        <View style={styles.newWalletCardHeader}>
+          <View style={styles.newWalletActionBadge}>
+            <View style={styles.newWalletActionBadgeIcon}>
+              <ActionIcon width={20} height={20} color={COLORS.white} />
+            </View>
+            <Text style={styles.newWalletActionBadgeText}>{actionBadge}</Text>
+          </View>
+          <Text style={styles.newWalletTime}>{timeAgo}</Text>
+        </View>
+
+        {/* Main Content Row */}
+        <View style={styles.newWalletCardContent}>
+          {/* Left: Token Icon + Details */}
+          <View style={styles.newWalletLeftContent}>
+            {/* Token Display - Show USDC token */}
+            <View style={styles.newWalletTokenContainer}>
+              <TokenImage
+                symbol="USDC"
+                size={32}
+                style={styles.newWalletTokenImage}
+              />
+            </View>
+
+            {/* Transaction Info */}
+            <View style={styles.newWalletConversionContainer}>
+              <Text style={styles.newWalletConversion}>
+                {hasSourceConversion ? `${sourceToken} → USDC` : 'USDC'}
+              </Text>
+              {hasSourceConversion && driftTxData.sourceAmount && (
+                <Text style={styles.newWalletAmountDetails}>
+                  {parseFloat(driftTxData.sourceAmount).toFixed(4)} {sourceToken}
+                </Text>
+              )}
+            </View>
+          </View>
+
+          {/* Right: Amount */}
+          <View style={styles.newWalletAmountContainer}>
+            <Text style={[styles.newWalletAmount, { color: transactionColor }]}>
+              {amountDisplay}
+            </Text>
+            <Text style={styles.newWalletUsdValue}>
+              Drift Protocol
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  }
 
   // Special handling for PERP orders - use raw drift data
   const isPerpOrder = !!(action as any).drift_data;
