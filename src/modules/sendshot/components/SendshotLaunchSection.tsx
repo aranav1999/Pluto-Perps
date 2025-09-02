@@ -79,7 +79,7 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   // Remove solAmount state
   // const [solAmount, setSolAmount] = useState('1');
 
-  const SENDSHOT_API_BASE_URL = 'https://sendhsot-minter-peand.ondigitalocean.app';
+  const SENDSHOT_API_BASE_URL = 'https://api.sendshot.ag';
 
   // Custom upload state management for sendshot.ag
   const [progress, setProgress] = useState<number>(0);
