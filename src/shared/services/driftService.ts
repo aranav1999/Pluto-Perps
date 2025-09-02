@@ -48,6 +48,7 @@ import { TransactionService } from '@/modules/wallet-providers/services/transact
 import { TransactionRouter } from './transactions/methods/transactionRouter';
 import { StandardWallet } from '@/modules/wallet-providers/types';
 import { SUPPORTED_PERP_MARKET_INDICES } from '@/shared/config/markets';
+import { dynamicMarketService } from './dynamicMarketService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
 import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
 import {
@@ -196,13 +197,15 @@ export class DriftService {
       }
     }
 
+    // ✅ DYNAMIC MARKETS: Initialize DriftClient without hardcoded market restrictions
+    // Market indices will be discovered and loaded dynamically via the init() method
     this.driftClient = new DriftClient({
       connection: this.connection,
       wallet: this.wallet as IWallet,
       env: 'mainnet-beta',
       activeSubAccountId: 0,
-      perpMarketIndexes: SUPPORTED_PERP_MARKET_INDICES,
-      spotMarketIndexes: SUPPORTED_PERP_MARKET_INDICES,
+      // ✅ Remove hardcoded market restrictions - will be populated dynamically
+      // perpMarketIndexes and spotMarketIndexes will be set in initializeDynamicMarkets()
     });
   }
 
@@ -210,6 +213,38 @@ export class DriftService {
   // ✅ Add method to get the active subAccountId
   public getActiveSubAccountId(): number {
     return this.driftClient.activeSubAccountId;
+  }
+
+  // ✅ NEW: Verify dynamic markets are loaded after DriftClient subscription
+  private async verifyDynamicMarkets(): Promise<void> {
+    try {
+      console.log('🔍 Verifying dynamic markets after subscription...');
+      const startTime = performance.now();
+
+      // Get available perp markets from the DriftClient after subscription
+      const perpMarkets = this.driftClient.getPerpMarketAccounts();
+      const availableMarkets = Array.from(perpMarkets.keys());
+      
+      console.log(`📊 DriftClient loaded ${availableMarkets.length} perp markets: [${availableMarkets.join(', ')}]`);
+      
+      // Log some key markets to verify they're loaded
+      const keyMarkets = [0, 1, 2]; // SOL, BTC, ETH
+      for (const marketIndex of keyMarkets) {
+        const market = perpMarkets.get(marketIndex);
+        if (market) {
+          console.log(`✅ Market ${marketIndex} loaded successfully`);
+        } else {
+          console.warn(`⚠️ Market ${marketIndex} not found in DriftClient`);
+        }
+      }
+
+      const totalTime = performance.now() - startTime;
+      console.log(`✅ Dynamic market verification completed in ${totalTime.toFixed(0)}ms`);
+      
+    } catch (error) {
+      console.error('❌ Failed to verify dynamic markets:', error);
+      // Don't throw - this is just verification
+    }
   }
 
   // ✅ NEW: Track available subaccounts
@@ -660,6 +695,9 @@ export class DriftService {
     try {
 
       await this.driftClient.subscribe();
+
+      // ✅ Verify dynamic markets are loaded after subscription
+      await this.verifyDynamicMarkets();
 
       this.isInitialized = true;
 

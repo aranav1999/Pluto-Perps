@@ -3,6 +3,78 @@ export interface Markets24hApiResponse {
   data: Markets24hMarket[];
 }
 
+// Interface for the perpmarketaccounts API response
+export interface PerpMarketAccountsApiResponse {
+  result: PerpMarketAccount[];
+}
+
+export interface PerpMarketAccount {
+  pubkey: string;
+  amm: {
+    oracle: string;
+    // Add other AMM properties as needed
+  };
+  pnlPool: {
+    scaledBalance: string;
+    marketIndex: number;
+    padding: number[];
+  };
+  name: number[]; // Array of ASCII codes that form the market name
+  insuranceClaim: {
+    revenueWithdrawSinceLastSettle: string;
+    maxRevenueWithdrawPerPeriod: string;
+    quoteMaxInsurance: string;
+    quoteSettledInsurance: string;
+    lastRevenueWithdrawTs: string;
+  };
+  unrealizedPnlMaxImbalance: string;
+  expiryTs: string;
+  expiryPrice: string;
+  nextFillRecordId: string;
+  nextFundingRateRecordId: string;
+  nextCurveRecordId: string;
+  imfFactor: number;
+  unrealizedPnlImfFactor: number;
+  liquidatorFee: number;
+  ifLiquidationFee: number;
+  marginRatioInitial: number;
+  marginRatioMaintenance: number;
+  unrealizedPnlInitialAssetWeight: number;
+  unrealizedPnlMaintenanceAssetWeight: number;
+  numberOfUsersWithBase: number;
+  numberOfUsers: number;
+  marketIndex: number;
+  status: {
+    active?: {};
+    settlement?: {};
+    reduceOnly?: {};
+  };
+  contractType: {
+    perpetual?: {};
+    prediction?: {};
+  };
+  contractTier: {
+    a?: {};
+    b?: {};
+    c?: {};
+    speculative?: {};
+  };
+  pausedOperations: number;
+  quoteSpotMarketIndex: number;
+  feeAdjustment: number;
+  fuelBoostPosition: number;
+  fuelBoostTaker: number;
+  fuelBoostMaker: number;
+  poolId: number;
+  highLeverageMarginRatioInitial: number;
+  highLeverageMarginRatioMaintenance: number;
+  protectedMakerLimitPriceDivisor: number;
+  protectedMakerDynamicDivisor: number;
+  padding1: number;
+  lastFillPrice: string;
+  padding: number[];
+}
+
 export interface Markets24hMarket {
   marketType: {
     perp?: {};
@@ -51,6 +123,38 @@ export interface DriftMarket {
   price_change_percent_24h?: string;
   open?: string;
   close?: string;
+}
+
+// Utility functions for perpmarketaccounts filtering
+export function decodeMarketName(nameArray: number[]): string {
+  return String.fromCharCode(...nameArray).replace(/\0/g, '').trim();
+}
+
+export function isValidMarket(market: PerpMarketAccount): boolean {
+  // Filter out prediction markets
+  if (market.contractType.prediction) {
+    return false;
+  }
+  
+  // Filter out settlement status markets
+  if (market.status.settlement) {
+    return false;
+  }
+  
+  // Filter out reduce only markets
+  if (market.status.reduceOnly) {
+    return false;
+  }
+  
+  return true;
+}
+
+export function getValidMarketIndices(perpMarkets: PerpMarketAccount[]): Set<number> {
+  return new Set(
+    perpMarkets
+      .filter(isValidMarket)
+      .map(market => market.marketIndex)
+  );
 }
 
 // Utility function to transform markets24h API data to DriftMarket format

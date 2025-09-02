@@ -28,27 +28,15 @@ import styles from './styles';
 import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
+import { marketImageService } from '../../../../shared/services/marketImageService';
 import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
 import { calculateLiquidationPrice } from '../../../../shared/config/markets';
 
 // Removed SmartLiquidationService - using custom liquidation calculation
 
-// Token image mapping - same as PerpPositionCard
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-    const tokenImages: Record<string, string> = {
-        'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-        'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-        'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-        'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-        'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-        'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-        'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-        'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-        '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-        'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-    };
-
-    return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+    return marketImageService.getMarketImageUrl(tokenSymbol);
 };
 
 // Custom Header Component - Centered with arrows
@@ -162,7 +150,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     },
                     animatedTextStyle,
                 ]}>
-                    {item === 1.0 ? '1.0' : `${item}`}
+                    {item === 1.0 ? '1.0' : `${Math.round(item)}`}
                 </ReanimatedAnimated.Text>
             )}
 
@@ -256,7 +244,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Ref for debouncing leverage updates to prevent stuck values
     const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
-    
+
     // Ref for tracking previous scroll position to detect center line crossings
     const previousScrollPosition = useRef<number>(0);
     const lastHapticLeverage = useRef<number>(1.0);
@@ -743,7 +731,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     borderColor: COLORS.brandBlueBg
                 }}>
                     <Text style={{ color: COLORS.brandBlue, fontSize: 14, fontWeight: '500' }}>
-                        ${freeCollateral.toFixed(2)} at {leverage === 1.0 ? '1.0' : leverage}x leverage
+                        ${freeCollateral.toFixed(2)} at {leverage === 1.0 ? '1.0' : Math.round(leverage)}x leverage
                     </Text>
                 </View>
             </View>
@@ -821,7 +809,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 fontWeight: 'bold'
                             }
                         ]}>
-                            {realtimeLeverage === 1.0 ? '1.0x' : `${realtimeLeverage}x`}
+                            {realtimeLeverage === 1.0 ? '1.0x' : `${Math.round(realtimeLeverage)}x`}
                         </Text>
                     </View>
                 </View>

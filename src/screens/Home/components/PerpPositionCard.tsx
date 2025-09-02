@@ -17,6 +17,7 @@ import {
 } from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
+import { marketImageService } from '@/shared/services/marketImageService';
 
 interface Position {
   marketIndex: number;
@@ -69,22 +70,9 @@ interface PerpPositionCardProps {
   onCardPress?: (market: string, marketIndex: number) => void;
 }
 
-// Simple token image mapping - no API calls needed
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return marketImageService.getMarketImageUrl(tokenSymbol);
 };
 
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
@@ -288,7 +276,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle final confirmation');
 
-        // Show success toast
+        // Show success toast with dynamic image
         const closeMessage = `Closing ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
         const tokenImageUri = getTokenImageUrl(position.market);
         showToast(closeMessage, false, true, tokenImageUri);

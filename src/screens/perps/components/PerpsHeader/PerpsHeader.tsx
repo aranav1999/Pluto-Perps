@@ -28,7 +28,7 @@ const formatUsdNumber = (value: number | string) => {
   if (isNaN(num)) return '0';
   return num.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   });
 };
 
@@ -47,7 +47,7 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   const [maxLeverage, setMaxLeverage] = useState<number | null>(null);
   const [sdkOraclePrice, setSdkOraclePrice] = useState<number | null>(null);
   const lastOraclePriceRef = useRef<number | null>(null);
-  
+
   // Animation for chevron rotation
   const chevronRotationAnim = useRef(new Animated.Value(0)).current;
 
@@ -134,7 +134,7 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   useEffect(() => {
     // Initial fetch
     fetchOraclePriceFromSDK();
-    
+
     // Update price every 2 seconds (same as PriceInfoModal for consistency)
     const interval = setInterval(fetchOraclePriceFromSDK, 2000);
     return () => clearInterval(interval);
@@ -168,7 +168,9 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
         />
         <View style={styles.headerTextBlock}>
           <View style={styles.titleRow}>
-            <Text style={styles.headerTitle}>{selectedMarket.ticker_id}</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {selectedMarket.ticker_id}
+            </Text>
             <View style={styles.dropdownArrow}>
               <FontAwesome name="chevron-down" size={12} color={COLORS.white} />
             </View>
@@ -187,11 +189,11 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
     }
 
     // Priority: SDK oracle price > current price from chart > market data (US style, up to 2 decimals)
-    const rawPrice = sdkOraclePrice !== null 
+    const rawPrice = sdkOraclePrice !== null
       ? sdkOraclePrice  // Use SDK oracle price (highest priority)
       : currentPrice !== null && currentPrice !== undefined
-      ? currentPrice    // Fallback to chart price
-      : parseFloat(selectedMarket.last_price); // Final fallback to market data
+        ? currentPrice    // Fallback to chart price
+        : parseFloat(selectedMarket.last_price); // Final fallback to market data
     const displayPrice = formatUsdNumber(rawPrice);
 
     // Combine initial 24h percentage with real-time session change
@@ -227,10 +229,10 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
                   }],
                 }}
               >
-                <FontAwesome 
-                  name="chevron-down" 
-                  size={10} 
-                  color={COLORS.white} 
+                <FontAwesome
+                  name="chevron-down"
+                  size={10}
+                  color={COLORS.white}
                 />
               </Animated.View>
             </View>
