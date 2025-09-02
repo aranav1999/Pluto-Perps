@@ -276,10 +276,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle final confirmation');
 
-        // Show success toast with dynamic image
+        // Show success toast with market symbol for proper TokenImage rendering
         const closeMessage = `Closing ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
-        const tokenImageUri = getTokenImageUrl(position.market);
-        showToast(closeMessage, false, true, tokenImageUri);
+        showToast(closeMessage, false, true, position.market);
 
         // ✅ Keep optimistic state - polling manager will clean up when confirmed
       } else {

@@ -10,6 +10,7 @@ import {
   Image,
 } from 'react-native';
 import { SvgUri } from 'react-native-svg';
+import TokenImage from './TokenImage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -237,20 +238,15 @@ const CustomToast: React.FC<CustomToastProps> = ({
       }
     }
 
-    // If market logo is provided, show it
+    // If market logo is provided, show it using TokenImage component
     if (marketLogo) {
-      const isSvg = typeof marketLogo === 'string' && marketLogo.toLowerCase().endsWith('.svg');
       return (
         <View style={[styles.iconContainer, styles.tokenLogoContainer]}>
-          {isSvg ? (
-            <SvgUri uri={marketLogo} width={24} height={24} />
-          ) : (
-            <Image
-              source={{ uri: marketLogo }}
-              style={styles.marketLogo}
-              resizeMode="cover"
-            />
-          )}
+          <TokenImage
+            symbol={marketLogo}
+            size={24}
+            style={styles.marketLogo}
+          />
         </View>
       );
     }

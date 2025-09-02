@@ -866,8 +866,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
                     // Create the desired message format: "SOL-Perp Long Order Placed" or "SOL-Perp Short Order Placed"
                     const orderMessage = `${selectedMarketSymbol}-Perp ${isLong ? 'Long' : 'Short'} Order Placed`;
-                    const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
-                    showToast(orderMessage, false, true, tokenImageUri);
+                    showToast(orderMessage, false, true, selectedMarketSymbol);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
