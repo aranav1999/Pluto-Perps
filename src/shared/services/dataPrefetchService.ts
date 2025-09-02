@@ -11,13 +11,12 @@ import {
 } from '@/shared/types/drift';
 import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
-import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
+
 import axios from 'axios';
 
 export interface PrefetchedData {
   markets?: any[];
   tokenAddresses?: Record<string, string>;
-  tokenImages?: Record<string, string>;
   driftBalance?: number;
   hasUserAccount?: boolean;
   userInviteCodes?: any[];
@@ -194,18 +193,9 @@ class DataPrefetchService {
         );
         console.timeEnd('discoverDynamicMarkets');
 
-        // ✅ OPTIMIZED: Start image prefetch EARLY in parallel while fetching other data
+        // Local assets are bundled - no prefetching needed
         const symbols = perpMarkets.map(m => m.base_currency);
-        const uniqueSymbols = [...new Set(symbols)]; // Get all unique symbols
-        console.log(`🎯 Processing ${uniqueSymbols.length} unique market symbols`);
-        
-        // Start image prefetch immediately (don't wait)
-        const imagePrefetchPromise = enhancedImageCache.prefetchAllMarkets(uniqueSymbols)
-          .then(results => {
-            const successful = results.filter(r => r.success).length;
-            console.log(`🖼️ EARLY prefetch completed: ${successful}/${uniqueSymbols.length} images cached in parallel`);
-          })
-          .catch(error => console.warn('⚠️ Early image prefetch failed:', error));
+        const uniqueSymbols = [...new Set(symbols)];
         
         // Fetch token addresses in parallel
         console.time('fetchAllTokenAddresses');
@@ -304,11 +294,7 @@ class DataPrefetchService {
 
         this.prefetchedData.tokenAddresses = addresses;
 
-        // ✅ OPTIMIZED: Wait for the early image prefetch to complete instead of duplicate fetching
-        console.log('⏳ Waiting for parallel image prefetch to complete...');
-        await imagePrefetchPromise;
-        
-        // Store empty object for backward compatibility (images are now cached in enhancedImageCache)
+        // Local assets are bundled - no image prefetching needed
         this.prefetchedData.tokenImages = {};
 
         console.log(`✅ ALL markets data prefetched successfully (${perpMarkets.length} markets, ${uniqueSymbols.length} symbols)`);
@@ -345,12 +331,7 @@ class DataPrefetchService {
           const symbols = perpMarkets.map(m => m.base_currency);
           const uniqueSymbols = [...new Set(symbols)];
           
-          const imagePrefetchPromise = enhancedImageCache.prefetchAllMarkets(uniqueSymbols)
-            .then(results => {
-              const successful = results.filter(r => r.success).length;
-              console.log(`🖼️ Fallback prefetch completed: ${successful}/${uniqueSymbols.length} images cached`);
-            })
-            .catch(error => console.warn('⚠️ Fallback image prefetch failed:', error));
+          // Local assets are bundled - no fallback prefetching needed
           
           // Set minimal data for fallback
           this.prefetchedData.tokenAddresses = {};

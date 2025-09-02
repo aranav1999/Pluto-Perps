@@ -14,6 +14,7 @@ import COLORS from '@/assets/colors';
 import styles from './styles';
 import SVGS from '@/assets/svgs';
 import TokenImage from '@/shared/components/TokenImage';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 
 interface FixedTradeSliderProps {
   amount: string;
@@ -26,7 +27,6 @@ interface FixedTradeSliderProps {
   isKeyboardOpen?: boolean; // explicit keyboard state to snap instantly on close
   animatedBottom?: Animated.Value; // external animated bottom value to sync with global keyboard animation
   marketSymbol?: string; // symbol for perp market image in center
-  marketTokenAddress?: string; // optional token address to help resolve image
 }
 
 const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
@@ -40,7 +40,6 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   isKeyboardOpen,
   animatedBottom,
   marketSymbol,
-  marketTokenAddress,
 }) => {
   // Smoothly animate bottom offset to sync with keyboard
   const bottomAnim = useRef(new Animated.Value(0)).current;
@@ -694,7 +693,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                   </View>
                   <View style={(styles as any).centerTokenInnerRing}>
                     <Animated.View style={{ transform: [{ rotate: tokenRotation }] }}>
-                      <TokenImage symbol={marketSymbol} tokenAddress={marketTokenAddress} size={50} />
+                      <TokenImage symbol={marketSymbol} size={50} />
                     </Animated.View>
                   </View>
                 </View>
@@ -761,7 +760,6 @@ const arePropsEqual = (prevProps: FixedTradeSliderProps, nextProps: FixedTradeSl
     prevProps.animationDurationMs === nextProps.animationDurationMs &&
     prevProps.isKeyboardOpen === nextProps.isKeyboardOpen &&
     prevProps.marketSymbol === nextProps.marketSymbol &&
-    prevProps.marketTokenAddress === nextProps.marketTokenAddress &&
     // Compare callback functions by reference (they should be stable)
     prevProps.onLongPress === nextProps.onLongPress &&
     prevProps.onShortPress === nextProps.onShortPress &&

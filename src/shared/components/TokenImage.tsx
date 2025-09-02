@@ -2,8 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { View, Image, Text } from 'react-native';
 import { SvgUri } from 'react-native-svg';
 import { getTokenImageUrl } from '@/shared/config/tokenMaps';
-import { enhancedImageCache } from '@/shared/services/enhancedImageCache';
-import { base64ImageCache } from '@/shared/services/base64ImageCache';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
+
 import { BIRDEYE_API_KEY } from '@env';
 
 // Cache for token images to avoid repeated API calls
@@ -44,7 +44,7 @@ const TokenImage: React.FC<TokenImageProps> = ({
     return cleanedSymbol;
   }, [symbol]);
 
-  // Check if we should use Birdeye API - only for tokens NOT in static maps
+  // Check if we should use Birdeye API - only for tokens NOT in local markets or static maps
   useEffect(() => {
     const fetchTokenImage = async () => {
       // Skip if no token address
@@ -52,7 +52,13 @@ const TokenImage: React.FC<TokenImageProps> = ({
         return;
       }
 
-      // ✅ ENHANCED: Check enhanced cache first for immediate availability
+      // ✅ INSTANT: Skip Birdeye API entirely for local market images
+      if (hasMarketImage(cleanSymbol)) {
+        // We have a local market image (0ms loading), skip all network requests
+        return;
+      }
+
+      // ✅ ENHANCED: Check enhanced cache for immediate availability
       const isMarketImageAvailable = enhancedImageCache.isImageAvailable(cleanSymbol);
 
       if (isMarketImageAvailable) {
@@ -65,7 +71,6 @@ const TokenImage: React.FC<TokenImageProps> = ({
 
       if (!isDefaultFallback) {
         // We have a specific static mapping, don't use Birdeye API
-        console.log(`✅ Using static image mapping for ${symbol}: ${staticImageUrl}`);
         return;
       }
 
@@ -116,50 +121,29 @@ const TokenImage: React.FC<TokenImageProps> = ({
     };
 
     fetchTokenImage();
-  }, [tokenAddress, symbol]);
+  }, [tokenAddress, symbol, cleanSymbol]);
 
-  // ✅ OPTIMIZED: Determine final image URL with Base64 cache priority
+  // ✅ INSTANT: Prioritize local market images for 0ms loading
   const imageUrl = useMemo(() => {
-    // 1. HIGHEST PRIORITY: Base64 cache (instant loading)
-    const base64Data = base64ImageCache.getBase64Image(cleanSymbol);
-    if (base64Data) {
-      return base64Data;
+    // 1. HIGHEST PRIORITY: Local hardcoded market images (0-2ms loading)
+    if (hasMarketImage(cleanSymbol)) {
+      return getMarketImageUrl(cleanSymbol);
     }
 
-    // 2. Enhanced cache for URLs
-    if (enhancedImageCache.isImageAvailable(cleanSymbol)) {
-      const cacheUrl = enhancedImageCache.getImageUrl(cleanSymbol);
-      if (cacheUrl) {
-        // Background Base64 caching for non-SVGs
-        if (!cacheUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
-          base64ImageCache.cacheImageFromUrl(cleanSymbol, cacheUrl);
-        }
-        return cacheUrl;
-      }
-    }
-
-    // 3. Static mapping from tokenMaps
+    // 2. Static mapping from tokenMaps
     const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
     const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL');
 
     if (!isDefaultFallback) {
-      // Background Base64 caching for non-SVGs
-      if (!staticImageUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
-        base64ImageCache.cacheImageFromUrl(cleanSymbol, staticImageUrl);
-      }
       return staticImageUrl;
     }
 
-    // 4. Dynamic URL from Birdeye if available
+    // 3. Dynamic URL from Birdeye if available
     if (dynamicImageUrl) {
-      // Background Base64 caching for non-SVGs
-      if (!dynamicImageUrl.toLowerCase().includes('.svg') && !base64ImageCache.isImageAvailable(cleanSymbol)) {
-        base64ImageCache.cacheImageFromUrl(cleanSymbol, dynamicImageUrl);
-      }
       return dynamicImageUrl;
     }
 
-    // 5. Final fallback to static mapping (SOL)
+    // 4. Final fallback to static mapping (SOL)
     return staticImageUrl;
   }, [cleanSymbol, dynamicImageUrl, symbol, tokenAddress]);
 
@@ -231,40 +215,87 @@ const TokenImage: React.FC<TokenImageProps> = ({
   const isSvg = imageUrl && typeof imageUrl === 'string' &&
     (imageUrl.toLowerCase().includes('.svg') || imageUrl.startsWith('data:image/svg+xml'));
 
-  return isSvg ? (
-    <SvgUri
-      uri={imageUrl}
-      width={size}
-      height={size}
-      style={style}
-      onError={() => {
-        // Reduced logging for betting markets to prevent spam
-        if (!cleanSymbol.includes('BET')) {
-          console.warn(`Failed to load SVG image for token ${cleanSymbol}:`, imageUrl);
-        }
-        setHasError(true);
-      }}
-    />
-  ) : (
-    <Image
-      source={{ uri: imageUrl }}
-      style={[
-        style,
-        {
-          width: size,
-          height: size,
-          borderRadius: style?.borderRadius !== undefined ? style.borderRadius : size / 2,
-        },
-      ]}
-      onError={() => {
-        // Reduced logging for betting markets to prevent spam
-        if (!cleanSymbol.includes('BET')) {
-          console.warn(`Failed to load image for token ${cleanSymbol}:`, imageUrl);
-        }
-        setHasError(true);
-      }}
-    />
-  );
+  // ✅ INSTANT: Handle both local assets and remote URLs
+  const isLocalAsset = typeof imageUrl === 'number' || (typeof imageUrl === 'object' && imageUrl !== null);
+  const isRemoteSvg = !isLocalAsset && imageUrl && typeof imageUrl === 'string' &&
+    (imageUrl.toLowerCase().includes('.svg') || imageUrl.startsWith('data:image/svg+xml'));
+
+  if (isLocalAsset) {
+    // Check if it's an SVG component (object with default property)
+    if (typeof imageUrl === 'object' && imageUrl?.default) {
+      const SvgComponent = imageUrl.default;
+      return (
+        <SvgComponent
+          width={size}
+          height={size}
+          style={[
+            style,
+            {
+              borderRadius: style?.borderRadius !== undefined ? style.borderRadius : size / 2,
+            },
+          ]}
+        />
+      );
+    }
+    
+    // Regular local asset (WebP, PNG, etc.) - use Image component
+    return (
+      <Image
+        source={imageUrl}
+        style={[
+          style,
+          {
+            width: size,
+            height: size,
+            borderRadius: style?.borderRadius !== undefined ? style.borderRadius : size / 2,
+          },
+        ]}
+        onError={() => {
+          if (!cleanSymbol.includes('BET')) {
+            console.warn(`Failed to load local asset for token ${cleanSymbol}`);
+          }
+          setHasError(true);
+        }}
+      />
+    );
+  } else if (isRemoteSvg) {
+    // Remote SVG - use SvgUri
+    return (
+      <SvgUri
+        uri={imageUrl}
+        width={size}
+        height={size}
+        style={style}
+        onError={() => {
+          if (!cleanSymbol.includes('BET')) {
+            console.warn(`Failed to load SVG image for token ${cleanSymbol}:`, imageUrl);
+          }
+          setHasError(true);
+        }}
+      />
+    );
+  } else {
+    // Remote image - use Image with uri
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        style={[
+          style,
+          {
+            width: size,
+            height: size,
+            borderRadius: style?.borderRadius !== undefined ? style.borderRadius : size / 2,
+          },
+        ]}
+        onError={() => {
+          if (!cleanSymbol.includes('BET')) {
+            console.warn(`Failed to load image for token ${cleanSymbol}:`, imageUrl);
+          }
+          setHasError(true);
+        }}
+      />
+    );
+  }
 };
 
 export default TokenImage; 

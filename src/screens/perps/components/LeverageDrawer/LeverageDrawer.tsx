@@ -28,7 +28,7 @@ import styles from './styles';
 import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
-import { marketImageService } from '../../../../shared/services/marketImageService';
+import { getMarketImageUrl } from '../../../../shared/config/marketImages';
 import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
 import { calculateLiquidationPrice } from '../../../../shared/config/markets';
 
@@ -36,7 +36,7 @@ import { calculateLiquidationPrice } from '../../../../shared/config/markets';
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-    return marketImageService.getMarketImageUrl(tokenSymbol);
+    return getMarketImageUrl(tokenSymbol);
 };
 
 // Custom Header Component - Centered with arrows

@@ -21,7 +21,7 @@ import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
-import { marketImageService } from '@/shared/services/marketImageService';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 // ✅ SIMPLIFIED: Simple poller is managed automatically by hooks
 
 import styles from './PerpsScreen.styles';
@@ -72,7 +72,7 @@ import { getMarketIndexBySymbol } from '@/shared/config/markets';
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  return marketImageService.getMarketImageUrl(tokenSymbol);
+  return getMarketImageUrl(tokenSymbol);
 };
 
 const PerpsScreen = () => {

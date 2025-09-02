@@ -17,7 +17,7 @@ import {
 } from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
-import { marketImageService } from '@/shared/services/marketImageService';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 
 interface Position {
   marketIndex: number;
@@ -72,7 +72,7 @@ interface PerpPositionCardProps {
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  return marketImageService.getMarketImageUrl(tokenSymbol);
+  return getMarketImageUrl(tokenSymbol);
 };
 
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({

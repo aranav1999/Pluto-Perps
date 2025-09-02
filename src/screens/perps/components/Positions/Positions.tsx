@@ -15,7 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
-import { marketImageService } from '@/shared/services/marketImageService';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import meanPluto from '@/assets/images/mean_pluto.png';
 
 interface Position {
@@ -75,7 +75,7 @@ interface PositionsProps {
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  return marketImageService.getMarketImageUrl(tokenSymbol);
+  return getMarketImageUrl(tokenSymbol);
 };
 
 // ✅ REMOVED: PendingOrderCard component - optimistic positions now handled in PerpPositionCard

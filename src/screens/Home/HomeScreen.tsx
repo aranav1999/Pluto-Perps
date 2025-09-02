@@ -22,32 +22,24 @@ import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetail
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo/ui';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
-import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
-import { marketImageService } from '@/shared/services/marketImageService';
-import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, invalidatePortfolioCache } from '@/shared/state/portfolio/reducer';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
-import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, CashDetailsDrawer } from './components';
 import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import DepositModal from '@/screens/perps/components/DepositModal';
 import WithdrawModal from '@/screens/perps/components/WithdrawModal';
 import TokenSelectionModal from '@/screens/perps/components/TokenSelectionModal';
-import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsBalances } from '@/screens/perps/hooks/usePerpsBalances';
-import { PnLSummaryModal } from './components/PnLSummaryModal';
-import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
 import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
 import { browserSessionManager } from '@/shared/services/browserSessionManager';
-
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // Deposit tokens for modal
 const DEPOSIT_TOKENS: TokenInfo[] = [
@@ -79,7 +71,7 @@ type HomeScreenRouteProp = RouteProp<RootStackParamList, 'HomeScreen'>;
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  return marketImageService.getMarketImageUrl(tokenSymbol);
+  return getMarketImageUrl(tokenSymbol);
 };
 
 export default function HomeScreen() {

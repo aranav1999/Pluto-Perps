@@ -67,7 +67,6 @@ const TokenImageEnhanced: React.FC<TokenImageProps> = ({
 
             if (!isDefaultFallback) {
                 // We have a specific static mapping, don't use Birdeye API
-                console.log(`✅ Using static image mapping for ${symbol}: ${staticImageUrl}`);
                 return;
             }
 

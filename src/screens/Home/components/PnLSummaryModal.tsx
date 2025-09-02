@@ -19,7 +19,7 @@ import { captureRef } from 'react-native-view-shot';
 import Share from 'react-native-share';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
-import { marketImageService } from '@/shared/services/marketImageService';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import { styles } from './PnLSummaryModal.styles';
 
 interface Position {
@@ -52,7 +52,7 @@ const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  return marketImageService.getMarketImageUrl(tokenSymbol);
+  return getMarketImageUrl(tokenSymbol);
 };
 
 const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({

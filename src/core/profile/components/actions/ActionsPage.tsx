@@ -24,6 +24,7 @@ import COLORS from '@/assets/colors';
 import { styles } from './actions.style';
 import { format, isToday, isThisWeek, isThisMonth } from 'date-fns';
 import { TOKEN_ADDRESSES, getTokenImageUrl } from '@/shared/config/tokenMaps';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 import Icons from '@/assets/svgs';
 
 /**
@@ -698,22 +699,14 @@ const ActionItem: React.FC<{
         <View style={styles.newPerpCardHeader}>
           <View style={styles.newPerpCardLeft}>
             <View style={styles.newPerpDirectionContainer}>
-              {/* Token Image */}
-              <View style={styles.newPerpTokenImageContainer}>
-                {tokenImageUri ? (
+                              {/* Token Image */}
+                <View style={styles.newPerpTokenImageContainer}>
                   <TokenImage
                     symbol={baseSymbol}
                     size={24}
                     style={styles.newPerpTokenImage}
                   />
-                ) : (
-                  <View style={styles.newPerpTokenImagePlaceholder}>
-                    <Text style={styles.newPerpTokenImageText}>
-                      {baseSymbol.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </View>
+                </View>
 
               {/* Direction Text */}
               <Text style={styles.newPerpDirection}>
@@ -927,7 +920,6 @@ const ActionItem: React.FC<{
               <View style={styles.newWalletSwapTokens}>
                 <View style={styles.newWalletInputToken}>
                   <TokenImage
-                    tokenAddress={inputToken.address}
                     symbol={inputToken.symbol}
                     size={28}
                     style={styles.newWalletTokenImage}
@@ -935,7 +927,6 @@ const ActionItem: React.FC<{
                 </View>
                 <View style={styles.newWalletOutputToken}>
                   <TokenImage
-                    tokenAddress={outputToken.address}
                     symbol={outputToken.symbol}
                     size={28}
                     style={styles.newWalletTokenImage}
@@ -945,7 +936,6 @@ const ActionItem: React.FC<{
             ) : (
               // Single token for transfers
               <TokenImage
-                tokenAddress={tokenAddress}
                 symbol={displaySymbol}
                 size={32}
                 style={styles.newWalletTokenImage}

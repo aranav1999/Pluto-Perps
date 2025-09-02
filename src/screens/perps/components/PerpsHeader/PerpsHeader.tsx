@@ -11,10 +11,10 @@ import { useAppSelector } from '@/shared/hooks/useReduxHooks';
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { getMarketIndexBySymbol } from '@/shared/config/markets';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 
 interface PerpsHeaderProps {
   selectedMarket: DriftMarket | null;
-  tokenAddresses: Record<string, string>;
   currentPrice: number | null;
   currentPriceChange: number | null;
   isPriceInfoModalOpen?: boolean;
@@ -34,7 +34,6 @@ const formatUsdNumber = (value: number | string) => {
 
 const PerpsHeader: React.FC<PerpsHeaderProps> = ({
   selectedMarket,
-  tokenAddresses,
   currentPrice,
   currentPriceChange,
   isPriceInfoModalOpen = false,
@@ -153,7 +152,6 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
         </View>
       );
     }
-    const tokenAddress = tokenAddresses[selectedMarket.base_currency] || '';
     return (
       <TouchableOpacity
         onPress={onMarketPress}
@@ -161,7 +159,6 @@ const PerpsHeader: React.FC<PerpsHeaderProps> = ({
         activeOpacity={0.7}
       >
         <TokenImage
-          tokenAddress={tokenAddress}
           symbol={selectedMarket.base_currency}
           size={24}
           style={{ marginRight: 8 }}
