@@ -66,11 +66,21 @@ export interface PerpsTradeActionProperties {
   action: 'position_opened' | 'position_closed' | 'deposit' | 'withdraw';
   market_symbol: string;
   market_index?: number;
-  amount_usd: number;
+  amount_usd: number; // Legacy field - keep for backward compatibility
   leverage?: number;
   direction?: 'LONG' | 'SHORT';
   success: boolean;
   execution_time_ms: number;
+  
+  // ✅ NEW: Enhanced Volume Metrics (PRIORITY 1)
+  base_volume_usd: number;        // Actual money invested (collateral)
+  leveraged_volume_usd: number;   // Total position size (base_volume * leverage)
+  leverage_multiplier: number;    // For easy filtering and analysis
+  
+  // ✅ NEW: Session Aggregates
+  session_total_base_volume?: number;
+  session_total_leveraged_volume?: number;
+  session_trade_count?: number;
   
   // Context snapshot (not reactive)
   user_portfolio_value?: number;
@@ -78,12 +88,41 @@ export interface PerpsTradeActionProperties {
   error_type?: 'network' | 'insufficient_funds' | 'market_error' | 'user_error' | 'drift_service' | 'other';
   error_message?: string;
   
+  // ✅ NEW: Trading Performance Metrics (PRIORITY 1)
+  liquidation_risk_level?: 'safe' | 'moderate' | 'risky' | 'critical';
+  liquidation_distance_percentage?: number;
+  max_leverage_used?: number;
+  position_hold_time_minutes?: number;
+  fees_total_usd?: number;
+  portfolio_percentage_risked?: number; // This trade's impact on total portfolio
+  
   // Trade-specific details
   fees_paid?: number;
   realized_pnl?: number;
   realized_pnl_percentage?: number;
-  position_duration_hours?: number;
-  liquidation_distance_percentage?: number;
+  position_duration_hours?: number; // Keep for backward compatibility
+  
+  // ✅ NEW: Market & Timing Metrics (PRIORITY 2)
+  market_volatility_tier?: 'low' | 'medium' | 'high';
+  trade_size_tier?: 'small' | 'medium' | 'large' | 'whale';
+  hour_of_day?: number;
+  day_of_week?: string;
+  trade_frequency_score?: number; // Trades per hour/day
+  
+  // ✅ NEW: User Behavior Metrics (PRIORITY 2)
+  using_stop_loss?: boolean;
+  using_take_profit?: boolean;
+  trade_automation_level?: 'manual' | 'semi_auto' | 'full_auto';
+  user_experience_tier?: 'beginner' | 'intermediate' | 'advanced';
+  consecutive_wins?: number;
+  consecutive_losses?: number;
+  
+  // ✅ NEW: Technical Performance Metrics (PRIORITY 3)
+  order_fill_time_ms?: number;
+  price_slippage_percentage?: number;
+  network_latency_ms?: number;
+  retry_count?: number;
+  optimistic_update_used?: boolean;
 }
 
 export interface PerpsMilestoneProperties {
@@ -540,6 +579,145 @@ export class AnalyticsService {
     } catch (error) {
       console.error('[Analytics] Error tracking perps screen interaction:', error);
     }
+  }
+
+  // ============================================================================
+  // ENHANCED PERPS ANALYTICS WITH VOLUME TRACKING
+  // ============================================================================
+
+  /**
+   * Track enhanced perps trade action with comprehensive volume and performance metrics
+   */
+  trackEnhancedPerpsTradeAction(properties: PerpsTradeActionProperties) {
+    try {
+      // Calculate enhanced metrics if not provided
+      const enhancedProperties = this.enrichTradeProperties(properties);
+      
+      console.log('[Analytics] Tracking enhanced perps trade action:', enhancedProperties);
+      this.posthog?.capture('perps_trade_action_enhanced', enhancedProperties);
+      
+      // Also track volume-specific events for easier dashboard creation
+      if (properties.action === 'position_opened' || properties.action === 'position_closed') {
+        this.trackVolumeMetrics(enhancedProperties);
+      }
+    } catch (error) {
+      console.error('[Analytics] Error tracking enhanced perps trade action:', error);
+    }
+  }
+
+  /**
+   * Track volume metrics separately for easier aggregation in PostHog
+   */
+  private trackVolumeMetrics(properties: PerpsTradeActionProperties) {
+    try {
+      this.posthog?.capture('trading_volume_event', {
+        base_volume_usd: properties.base_volume_usd,
+        leveraged_volume_usd: properties.leveraged_volume_usd,
+        leverage_multiplier: properties.leverage_multiplier,
+        market_symbol: properties.market_symbol,
+        action: properties.action,
+        trade_size_tier: properties.trade_size_tier,
+        success: properties.success,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[Analytics] Error tracking volume metrics:', error);
+    }
+  }
+
+  /**
+   * Enrich trade properties with calculated metrics
+   */
+  private enrichTradeProperties(properties: PerpsTradeActionProperties): PerpsTradeActionProperties {
+    const enriched = { ...properties };
+    
+    // Calculate timing metrics
+    const now = new Date();
+    enriched.hour_of_day = now.getHours();
+    enriched.day_of_week = now.toLocaleDateString('en-US', { weekday: 'long' });
+    
+    // Calculate trade size tier based on volume
+    enriched.trade_size_tier = this.calculateTradeSizeTier(properties.base_volume_usd);
+    
+    // Calculate liquidation risk level if liquidation distance is provided
+    if (properties.liquidation_distance_percentage !== undefined) {
+      enriched.liquidation_risk_level = this.calculateLiquidationRiskLevel(properties.liquidation_distance_percentage);
+    }
+    
+    // Calculate user experience tier based on leverage and position size
+    enriched.user_experience_tier = this.calculateUserExperienceTier(
+      properties.leverage || 1,
+      properties.base_volume_usd,
+      properties.using_stop_loss,
+      properties.using_take_profit
+    );
+    
+    // Calculate market volatility tier (placeholder - would need real market data)
+    enriched.market_volatility_tier = this.calculateMarketVolatilityTier(properties.market_symbol);
+    
+    return enriched;
+  }
+
+  /**
+   * Calculate trade size tier based on USD volume
+   */
+  private calculateTradeSizeTier(baseVolumeUsd: number): 'small' | 'medium' | 'large' | 'whale' {
+    if (baseVolumeUsd < 100) return 'small';
+    if (baseVolumeUsd < 1000) return 'medium';
+    if (baseVolumeUsd < 10000) return 'large';
+    return 'whale';
+  }
+
+  /**
+   * Calculate liquidation risk level based on distance percentage
+   */
+  private calculateLiquidationRiskLevel(liquidationDistancePercent: number): 'safe' | 'moderate' | 'risky' | 'critical' {
+    if (liquidationDistancePercent > 30) return 'safe';
+    if (liquidationDistancePercent > 15) return 'moderate';
+    if (liquidationDistancePercent > 5) return 'risky';
+    return 'critical';
+  }
+
+  /**
+   * Calculate user experience tier based on trading behavior
+   */
+  private calculateUserExperienceTier(
+    leverage: number,
+    baseVolumeUsd: number,
+    usingStopLoss?: boolean,
+    usingTakeProfit?: boolean
+  ): 'beginner' | 'intermediate' | 'advanced' {
+    let score = 0;
+    
+    // Risk management usage
+    if (usingStopLoss) score += 2;
+    if (usingTakeProfit) score += 2;
+    
+    // Position sizing
+    if (baseVolumeUsd > 500) score += 2;
+    if (baseVolumeUsd > 2000) score += 2;
+    
+    // Leverage usage (moderate leverage shows experience)
+    if (leverage > 1 && leverage <= 10) score += 2;
+    if (leverage > 10 && leverage <= 20) score += 1;
+    if (leverage > 20) score -= 1; // High leverage might indicate inexperience
+    
+    if (score >= 6) return 'advanced';
+    if (score >= 3) return 'intermediate';
+    return 'beginner';
+  }
+
+  /**
+   * Calculate market volatility tier (placeholder - would integrate with real market data)
+   */
+  private calculateMarketVolatilityTier(marketSymbol: string): 'low' | 'medium' | 'high' {
+    // Placeholder logic - in production, this would use real volatility data
+    const highVolMarkets = ['DOGE', 'SHIB', 'PEPE'];
+    const lowVolMarkets = ['BTC', 'ETH', 'USDC'];
+    
+    if (highVolMarkets.some(symbol => marketSymbol.includes(symbol))) return 'high';
+    if (lowVolMarkets.some(symbol => marketSymbol.includes(symbol))) return 'low';
+    return 'medium';
   }
 
   // ============================================================================

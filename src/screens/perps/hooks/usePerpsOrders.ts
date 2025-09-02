@@ -407,7 +407,7 @@ export const usePerpsOrders = (
       // Place the order using Swift API with notional value in USD
       // Add retry logic for network failures
       let orderResult = null;
-      let retryAttempt = 0;
+      let retryAttempt = 0; // Declare retryAttempt here for broader scope
       const maxRetries = 2;
       
       while (retryAttempt <= maxRetries) {
@@ -460,18 +460,35 @@ export const usePerpsOrders = (
           console.warn('Failed to refresh orders after placement:', error);
         });
         
-        // ✅ ANALYTICS: Track successful order placement (re-render safe - only fires once per order)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track successful order placement with enhanced volume and performance metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_opened',
           market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
           market_index: marketIndex,
-          amount_usd: orderAmount,
+          amount_usd: orderAmount, // Legacy field for backward compatibility
           leverage: orderLeverage,
           direction: isLong ? 'LONG' : 'SHORT',
           success: true,
           execution_time_ms: Date.now() - orderStartTime,
-          user_portfolio_value: undefined, // Will be enriched later
-          positions_count: undefined, // Will be enriched later
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: orderAmount,              // Actual collateral invested
+          leveraged_volume_usd: notionalValue,       // Total position size
+          leverage_multiplier: orderLeverage,        // For easy filtering
+          
+          // ✅ NEW: Performance Metrics (calculated where possible)
+          order_fill_time_ms: Date.now() - orderStartTime,
+          optimistic_update_used: true, // Since this is using optimistic updates
+          retry_count: retryAttempt,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: false, // No TPSL on initial order placement
+          using_take_profit: false,
+          trade_automation_level: 'manual', // All orders placed manually in this flow
+          
+          // Legacy fields (will be enriched by analytics service)
+          user_portfolio_value: undefined,
+          positions_count: undefined,
         });
         
         // Swift orders are processed instantly - reset loading and return success
@@ -480,18 +497,33 @@ export const usePerpsOrders = (
       } else {
         console.error('❌ Order placement failed - no result returned');
         
-        // ✅ ANALYTICS: Track failed order placement (re-render safe - only fires once per attempt)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track failed order placement with enhanced metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_opened',
           market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
           market_index: marketIndex,
-          amount_usd: orderAmount,
+          amount_usd: orderAmount, // Legacy field for backward compatibility
           leverage: orderLeverage,
           direction: isLong ? 'LONG' : 'SHORT',
           success: false,
           execution_time_ms: Date.now() - orderStartTime,
           error_type: 'other',
           error_message: 'No result returned from order service',
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: orderAmount,              // Actual collateral attempted
+          leveraged_volume_usd: notionalValue,       // Total position size attempted
+          leverage_multiplier: orderLeverage,        // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          order_fill_time_ms: Date.now() - orderStartTime,
+          retry_count: retryAttempt,
+          optimistic_update_used: true,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: false,
+          using_take_profit: false,
+          trade_automation_level: 'manual',
         });
         
         setIsProcessingOrder(false); // Reset loading state on failure
@@ -543,17 +575,32 @@ export const usePerpsOrders = (
         }
       }
       
-      analytics.trackPerpsTradeAction({
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'position_opened',
         market_symbol: selectedMarket?.ticker_id || selectedMarket?.base_currency || 'unknown',
         market_index: selectedMarket?.contract_index,
-        amount_usd: orderAmount,
+        amount_usd: orderAmount, // Legacy field for backward compatibility
         leverage: orderLeverage,
         direction: isLong ? 'LONG' : 'SHORT',
         success: false,
         execution_time_ms: Date.now() - orderStartTime,
         error_type: errorType,
         error_message: error instanceof Error ? error.message : String(error),
+        
+        // ✅ NEW: Enhanced Volume Metrics
+        base_volume_usd: orderAmount,              // Actual collateral attempted
+        leveraged_volume_usd: orderAmount * orderLeverage, // Total position size attempted
+        leverage_multiplier: orderLeverage,        // For easy filtering
+        
+        // ✅ NEW: Performance Metrics
+        order_fill_time_ms: Date.now() - orderStartTime,
+        retry_count: 0, // Error occurred before retries could be attempted
+        optimistic_update_used: true,
+        
+        // ✅ NEW: User Behavior Metrics
+        using_stop_loss: false,
+        using_take_profit: false,
+        trade_automation_level: 'manual',
       });
       
       setIsProcessingOrder(false); // Reset loading state on error
