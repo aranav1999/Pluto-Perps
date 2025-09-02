@@ -7,7 +7,12 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { HELIUS_STAKED_URL } from '@env';
 import { DriftService } from '@/shared/services/driftService';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
+import { 
+  Markets24hApiResponse, 
+  transformMarkets24hToDriftMarket, 
+  PerpMarketAccountsApiResponse,
+  getValidMarketIndices 
+} from '@/shared/types/drift';
 import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
 import { marketImageService } from '@/shared/services/marketImageService';
@@ -130,17 +135,34 @@ class DataPrefetchService {
 
   private async prefetchMarkets(): Promise<void> {
     try {
-      console.log('📊 Prefetching ALL markets data (no filtering)...');
+      console.log('📊 Prefetching markets data with perpmarketaccounts filtering...');
       console.time('prefetchMarkets');
       
       // Add timeout to the request
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+      const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 second timeout for both requests
       
       try {
-        console.time('fetchDriftContracts');
-        // Fetch markets from Drift API with retry logic
-        const response = await this.retryOperation(async () => {
+        // Fetch valid market indices from perpmarketaccounts API first
+        console.time('fetchPerpMarketAccounts');
+        const perpMarketAccountsResponse = await this.retryOperation(async () => {
+          return await axios.get<PerpMarketAccountsApiResponse>(
+            'https://mainnet-beta.api.drift.trade/stats/perpmarketaccounts',
+            { 
+              signal: controller.signal,
+              timeout: 8000 // 8 second axios timeout
+            }
+          );
+        });
+        console.timeEnd('fetchPerpMarketAccounts');
+        
+        // Get valid market indices (filter out prediction, settlement, reduceOnly)
+        const validMarketIndices = getValidMarketIndices(perpMarketAccountsResponse.data.result);
+        console.log(`🔍 Found ${validMarketIndices.size} valid markets from perpmarketaccounts API`);
+        
+        // Fetch markets from markets24h API
+        console.time('fetchMarkets24h');
+        const marketsResponse = await this.retryOperation(async () => {
           return await axios.get<Markets24hApiResponse>(
             'https://mainnet-beta.api.drift.trade/markets24h',
             { 
@@ -149,23 +171,22 @@ class DataPrefetchService {
             }
           );
         });
-        console.timeEnd('fetchDriftContracts');
+        console.timeEnd('fetchMarkets24h');
         
         clearTimeout(timeoutId);
         
-        // ✅ REMOVED FILTERING: Support ALL PERP markets, not just hardcoded 10
-        console.log('🔓 Processing ALL available PERP markets without filtering...');
+        console.log('🔓 Processing markets with perpmarketaccounts filtering...');
         
-        // Transform ALL PERP markets (no filtering by hardcoded list)
-        const allPerpMarkets = response.data.data
+        // Transform and filter PERP markets based on valid market indices
+        const allPerpMarkets = marketsResponse.data.data
           .filter(m => m.marketType.perp) // Only PERP markets
+          .filter(m => validMarketIndices.has(m.marketIndex)) // Filter by valid market indices
           .map(transformMarkets24hToDriftMarket) // Transform to DriftMarket format
           .sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume)); // Sort by volume
 
-        // Use ALL markets instead of filtering to 10-15
         const perpMarkets = allPerpMarkets;
 
-        console.log(`✅ Processing ${perpMarkets.length} PERP markets (all available, no filtering)`);
+        console.log(`✅ Processing ${perpMarkets.length} filtered PERP markets (${validMarketIndices.size} valid from API)`);
         this.prefetchedData.markets = perpMarkets;
 
         // Discover dynamic markets and cache them
@@ -297,7 +318,53 @@ class DataPrefetchService {
         console.timeEnd('prefetchMarkets');
       } catch (error) {
         clearTimeout(timeoutId);
-        throw error;
+        console.error('❌ Failed to fetch from perpmarketaccounts API, falling back to unfiltered markets:', error);
+        
+        // Fallback: Fetch markets without filtering if perpmarketaccounts API fails
+        try {
+          console.log('🔄 Falling back to unfiltered markets from markets24h API...');
+          const fallbackResponse = await this.retryOperation(async () => {
+            return await axios.get<Markets24hApiResponse>(
+              'https://mainnet-beta.api.drift.trade/markets24h',
+              { timeout: 8000 }
+            );
+          });
+          
+          const allPerpMarkets = fallbackResponse.data.data
+            .filter(m => m.marketType.perp) // Only PERP markets
+            .map(transformMarkets24hToDriftMarket) // Transform to DriftMarket format
+            .sort((a, b) => parseFloat(b.quote_volume) - parseFloat(a.quote_volume)); // Sort by volume
+
+          const perpMarkets = allPerpMarkets;
+          console.log(`⚠️ Using fallback: ${perpMarkets.length} unfiltered PERP markets`);
+          this.prefetchedData.markets = perpMarkets;
+          
+          // Continue with the rest of the logic
+          await dynamicMarketService.discoverAllMarkets(
+            this.driftService?.getDriftClient() || null, 
+            perpMarkets
+          );
+          
+          const symbols = perpMarkets.map(m => m.base_currency);
+          const uniqueSymbols = [...new Set(symbols)];
+          
+          const imagePrefetchPromise = enhancedImageCache.prefetchAllMarkets(uniqueSymbols)
+            .then(results => {
+              const successful = results.filter(r => r.success).length;
+              console.log(`🖼️ Fallback prefetch completed: ${successful}/${uniqueSymbols.length} images cached`);
+            })
+            .catch(error => console.warn('⚠️ Fallback image prefetch failed:', error));
+          
+          // Set minimal data for fallback
+          this.prefetchedData.tokenAddresses = {};
+          this.prefetchedData.tokenImages = {};
+          
+          console.log(`⚠️ Fallback markets data prefetched (${perpMarkets.length} markets)`);
+          
+        } catch (fallbackError) {
+          console.error('❌ Fallback also failed:', fallbackError);
+          throw fallbackError;
+        }
       }
     } catch (error) {
       console.error('❌ Failed to prefetch markets:', error);
