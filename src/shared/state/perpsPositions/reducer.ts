@@ -260,10 +260,10 @@ export const fetchUserPositions = createAsyncThunk(
 
 
           // CRITICAL: Filter out positions with zero or very small base asset amounts
-          // ✅ FIX: Don't filter positions during closing process - they might have zero base but existing quote
+          // ✅ DUST FIX: More aggressive filtering to prevent polling loops from dust amounts
           if (Math.abs(baseAssetAmount) < 0.0001) {
-            // Check if this position is being closed - if so, keep it for proper close detection
-            const isBeingClosed = Math.abs(quoteAssetAmount) > 0.01; // Has remaining quote amount
+            // Check if this position is being closed - significantly higher threshold for dust filtering
+            const isBeingClosed = Math.abs(quoteAssetAmount) > 1.0; // Must have at least $1 remaining quote
             
             if (!isBeingClosed) {
               return null;
@@ -271,7 +271,8 @@ export const fetchUserPositions = createAsyncThunk(
           }
 
           // Also check for positions that are effectively closed (both base and quote are minimal)
-          if (Math.abs(baseAssetAmount) < 0.0001 && Math.abs(quoteAssetAmount) < 0.01) {
+          // ✅ DUST FIX: More aggressive threshold - anything under $1 is considered closed
+          if (Math.abs(baseAssetAmount) < 0.0001 && Math.abs(quoteAssetAmount) < 1.0) {
             return null;
           }
 

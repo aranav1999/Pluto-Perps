@@ -13,10 +13,12 @@ import { fetchWatchlistWithTokenData } from '@/shared/state/watchlist/actions';
 import { dynamicMarketService } from '@/shared/services/dynamicMarketService';
 
 import axios from 'axios';
+import { FinalAuthApiService } from '@/shared/services/finalAuthApiService';
 
 export interface PrefetchedData {
   markets?: any[];
   tokenAddresses?: Record<string, string>;
+  tokenImages?: Record<string, string>;
   driftBalance?: number;
   hasUserAccount?: boolean;
   userInviteCodes?: any[];
@@ -464,9 +466,6 @@ class DataPrefetchService {
       
       // Add delay to spread out network requests (lowest priority)
       await new Promise(resolve => setTimeout(resolve, 1200));
-      
-      // Import FinalAuthApiService dynamically to avoid circular dependencies
-      const { FinalAuthApiService } = await import('@/shared/services/finalAuthApiService');
       
       const response = await FinalAuthApiService.get('/api/invite/get-user-codes');
       

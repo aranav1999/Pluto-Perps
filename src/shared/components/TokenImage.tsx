@@ -58,14 +58,6 @@ const TokenImage: React.FC<TokenImageProps> = ({
         return;
       }
 
-      // ✅ ENHANCED: Check enhanced cache for immediate availability
-      const isMarketImageAvailable = enhancedImageCache.isImageAvailable(cleanSymbol);
-
-      if (isMarketImageAvailable) {
-        // We have a cached market image, don't use Birdeye API
-        return;
-      }
-
       const staticImageUrl = getTokenImageUrl(symbol, tokenAddress);
       const isDefaultFallback = staticImageUrl === getTokenImageUrl('SOL'); // Check if it fell back to SOL
 

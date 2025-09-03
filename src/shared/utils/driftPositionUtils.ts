@@ -172,7 +172,7 @@ export const findNewPositionEntries = (
     // ✅ FIX: Allow entries within a 5-second window (before or after) to account for API precision
     // This handles the case where the API entry is created slightly before our tracking timestamp
     const timeDiff = Math.abs(positionTimestamp - afterTimestamp);
-    const isWithinTimeWindow = timeDiff <= 5000; // 5 seconds window
+    const isWithinTimeWindow = timeDiff <= 20000; // 20 seconds window
     
     // If marketIndex is specified, filter by that market
     const isCorrectMarket = marketIndex === undefined || position.marketIndex === marketIndex;

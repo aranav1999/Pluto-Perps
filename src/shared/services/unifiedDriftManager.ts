@@ -1757,6 +1757,20 @@ class UnifiedDriftManager {
         console.log(`💰 Withdrawal completed: ${amount}, comprehensive refresh triggered (spot + perp)`);
       } else if (operationType === 'position_closed' && marketIndex !== undefined) {
         console.log(`💰 Position closed on market ${marketIndex}, comprehensive refresh triggered`);
+        
+        // ✅ FORCED SDK REFRESH: For position closures, force immediate SDK state sync
+        // This addresses the Swift API vs SDK timing discrepancy
+        try {
+          console.log(`🔄 Forcing immediate SDK refresh for position closure on market ${marketIndex}...`);
+          const driftClient = this.driftService?.getDriftClient();
+          if (driftClient && driftClient.userAccountSubscriptionConfig?.type === 'websocket') {
+            // Force refresh user account data immediately
+            await driftClient.fetchAccounts();
+            console.log(`✅ SDK forced refresh completed for market ${marketIndex}`);
+          }
+        } catch (sdkRefreshError) {
+          console.warn(`⚠️ SDK forced refresh failed (non-critical):`, sdkRefreshError);
+        }
       } else if (operationType === 'order_placed' && marketIndex !== undefined) {
         console.log(`💰 Order placed on market ${marketIndex}, comprehensive refresh triggered`);
       }

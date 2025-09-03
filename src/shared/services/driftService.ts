@@ -223,14 +223,14 @@ export class DriftService {
 
       // Get available perp markets from the DriftClient after subscription
       const perpMarkets = this.driftClient.getPerpMarketAccounts();
-      const availableMarkets = Array.from(perpMarkets.keys());
+      const availableMarkets = perpMarkets.map((_, index) => index);
       
       console.log(`📊 DriftClient loaded ${availableMarkets.length} perp markets: [${availableMarkets.join(', ')}]`);
       
       // Log some key markets to verify they're loaded
       const keyMarkets = [0, 1, 2]; // SOL, BTC, ETH
       for (const marketIndex of keyMarkets) {
-        const market = perpMarkets.get(marketIndex);
+        const market = this.driftClient.getPerpMarketAccount(marketIndex);
         if (market) {
           console.log(`✅ Market ${marketIndex} loaded successfully`);
         } else {
@@ -1852,7 +1852,7 @@ export class DriftService {
    * @param stopLossPrice - Optional stop loss trigger price
    * @param takeProfitPrice - Optional take profit trigger price
    * @param isClosePosition - Whether this is a position closing order
-   * @param baseAssetAmount - For closing positions, the exact base asset amount to close
+   * @param baseAssetAmount - For closing positions, the exact base asset amount to close (number or BN for precision)
    * @returns Promise with Swift API response data
    */
   public async placeSwiftMarketOrder(
@@ -1862,7 +1862,7 @@ export class DriftService {
     stopLossPrice?: number,
     takeProfitPrice?: number,
     isClosePosition: boolean = false,
-    baseAssetAmount?: number,
+    baseAssetAmount?: number | BN,
   ) {
     if (!this.isInitialized) {
       throw new Error('DriftService not initialized. Call init() first.');
@@ -1920,7 +1920,8 @@ export class DriftService {
         const oracleInfoPre = this.driftClient.getOracleDataForPerpMarket(marketIndex);
         const currentPriceUsdPre = oracleInfoPre.price.toNumber() / 1e6;
         if (isClosePosition && baseAssetAmount) {
-          notionalValueForAPI = baseAssetAmount * currentPriceUsdPre;
+          const baseAmount = BN.isBN(baseAssetAmount) ? baseAssetAmount.toNumber() / 1e9 : baseAssetAmount;
+          notionalValueForAPI = baseAmount * currentPriceUsdPre;
         } else {
           notionalValueForAPI = notionalValueUsd;
         }
@@ -1976,9 +1977,16 @@ export class DriftService {
         // For closing positions, use exact position amount instead of API amount to avoid small remainders
         let baseAssetAmountBN: BN;
         if (isClosePosition && baseAssetAmount) {
-          // Use exact position amount for closing to avoid leaving small remainders
-          baseAssetAmountBN = this.driftClient.convertToPerpPrecision(baseAssetAmount);
-          console.log(`📊 Using exact position amount for closing: ${baseAssetAmount} -> ${baseAssetAmountBN.toString()}`);
+          // ✅ PRECISION FIX: Handle both BN and number inputs for exact closure
+          if (BN.isBN(baseAssetAmount)) {
+            // Use the precise BN directly - no conversion loss
+            baseAssetAmountBN = baseAssetAmount;
+            console.log(`📊 Using exact position BN for closing (no precision loss): ${baseAssetAmountBN.toString()}`);
+          } else {
+            // Legacy path for number inputs
+            baseAssetAmountBN = this.driftClient.convertToPerpPrecision(baseAssetAmount);
+            console.log(`📊 Using exact position amount for closing: ${baseAssetAmount} -> ${baseAssetAmountBN.toString()}`);
+          }
         } else {
           // Use API amount for opening positions
           baseAssetAmountBN = new BN(auctionParams.baseAssetAmount);
@@ -2067,9 +2075,10 @@ export class DriftService {
 
         if (isClosePosition && baseAssetAmount) {
           // For closing positions, use the exact base asset amount
-          baseAssetAmountFallback = baseAssetAmount;
+          const baseAmount = BN.isBN(baseAssetAmount) ? baseAssetAmount.toNumber() / 1e9 : baseAssetAmount;
+          baseAssetAmountFallback = baseAmount;
           const currentPriceUsd = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
-          fallbackNotionalValue = baseAssetAmount * currentPriceUsd;
+          fallbackNotionalValue = baseAmount * currentPriceUsd;
           console.log(`📊 Fallback: Using exact base asset amount for closing: ${baseAssetAmountFallback} (notional: $${fallbackNotionalValue.toFixed(2)})`);
         } else {
           // For opening positions, convert notional USD value to base asset amount
@@ -2104,7 +2113,7 @@ export class DriftService {
 
       if (isClosePosition && baseAssetAmount) {
         // For closing positions, the baseAssetAmount is already in human readable format
-        baseAssetAmountForTriggers = baseAssetAmount;
+        baseAssetAmountForTriggers = BN.isBN(baseAssetAmount) ? baseAssetAmount.toNumber() / 1e9 : baseAssetAmount;
         console.log(`📊 Triggers: Using exact base asset amount for closing: ${baseAssetAmountForTriggers}`);
       } else {
         // For opening positions, convert notional USD value to base asset amount
@@ -3217,9 +3226,10 @@ export class DriftService {
         throw new Error(`Perp market account not found for index ${marketIndex}`);
       }
 
-      // Use the actual base asset amount directly from the position
+      // ✅ PRECISION FIX: Keep the exact BN for API to avoid precision loss
+      // Don't convert to number and back - this causes dust amounts
       const positionSizeNumber = positionSizeBase.toNumber() / 1e9;
-      const exactBaseAssetAmountForAPI = positionSizeNumber;
+      const exactBaseAssetAmountBN = positionSizeBase; // Keep the precise BN
 
       // Get current price for calculations
       const oracleInfo = this.driftClient.getOracleDataForPerpMarket(marketIndex);
@@ -3228,7 +3238,7 @@ export class DriftService {
 
       console.log(
         `⚡ Closing ${isLong ? 'LONG' : 'SHORT'
-        } position: ${exactBaseAssetAmountForAPI} units ($${notionalValueUsd.toFixed(2)}) on market ${marketIndex}`,
+        } position: ${positionSizeNumber} units ($${notionalValueUsd.toFixed(2)}) on market ${marketIndex}`,
       );
 
       // ✅ ENHANCED: Handle different TPSL cancellation strategies
@@ -3260,7 +3270,7 @@ export class DriftService {
             undefined, // stopLossPrice
             undefined, // takeProfitPrice
             true, // isClosePosition
-            exactBaseAssetAmountForAPI,
+            exactBaseAssetAmountBN, // ✅ PRECISION FIX: Use precise BN
           );
           break;
 
@@ -3276,7 +3286,7 @@ export class DriftService {
               undefined, // stopLossPrice
               undefined, // takeProfitPrice
               true, // isClosePosition
-              exactBaseAssetAmountForAPI,
+              exactBaseAssetAmountBN, // ✅ PRECISION FIX: Use precise BN
             ),
             this.cancelTPSLOrdersOptimized(marketIndex, true),
           ]);
@@ -3312,7 +3322,7 @@ export class DriftService {
             undefined, // stopLossPrice
             undefined, // takeProfitPrice
             true, // isClosePosition
-            exactBaseAssetAmountForAPI,
+            exactBaseAssetAmountBN, // ✅ PRECISION FIX: Use precise BN
           );
 
           // Start TPSL cancellation in background
@@ -5226,7 +5236,7 @@ export class DriftService {
 
       if (isClosePosition && baseAssetAmount) {
         // For closing positions, the baseAssetAmount is already in human readable format
-        baseAssetAmountForTriggers = baseAssetAmount;
+        baseAssetAmountForTriggers = BN.isBN(baseAssetAmount) ? baseAssetAmount.toNumber() / 1e9 : baseAssetAmount;
         console.log(`📊 Triggers: Using exact base asset amount for closing: ${baseAssetAmountForTriggers}`);
       } else {
         // For opening positions, convert notional USD value to base asset amount

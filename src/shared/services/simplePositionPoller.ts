@@ -29,12 +29,20 @@ interface PollingState {
     timestamp: number;
   }>;
   lastTPSLCheck: number;
+  // ✅ CIRCUIT BREAKER: Track restart attempts to prevent infinite loops
+  restartCount: number;
+  lastRestartTime: number;
 }
 
 export class SimplePositionPoller {
   private static instance: SimplePositionPoller;
   private pollingIntervals: Map<string, PollingState> = new Map();
   private readonly POLLING_INTERVAL = 500; // 100ms as requested
+  
+  // ✅ CIRCUIT BREAKER: Constants to prevent infinite restart loops
+  private readonly MAX_RESTART_ATTEMPTS = 5; // Max restarts within time window
+  private readonly RESTART_WINDOW_MS = 30000; // 30 seconds
+  private readonly CIRCUIT_BREAKER_COOLDOWN = 60000; // 60 seconds timeout
   
   // Singleton pattern
   public static getInstance(): SimplePositionPoller {
@@ -57,14 +65,43 @@ export class SimplePositionPoller {
       return;
     }
     
-    // Check if already polling for this wallet
+    // ✅ CIRCUIT BREAKER: Check for excessive restart attempts
     const existingState = this.pollingIntervals.get(walletAddress);
-    if (existingState && existingState.isActive) {
-      // Update position count but don't restart interval
-      console.log(`⚡ Already polling for ${walletAddress.substring(0, 8)}..., updating count from ${existingState.positionCount} to ${positionCount}`);
-      existingState.positionCount = positionCount;
-      store.dispatch(updatePositionCount({ walletAddress, count: positionCount }));
-      return;
+    if (existingState) {
+      const now = Date.now();
+      
+      // Check if we're in circuit breaker cooldown
+      if (existingState.restartCount >= this.MAX_RESTART_ATTEMPTS) {
+        const timeSinceLastRestart = now - existingState.lastRestartTime;
+        if (timeSinceLastRestart < this.CIRCUIT_BREAKER_COOLDOWN) {
+          console.warn(`🚨 CIRCUIT BREAKER: Too many restart attempts for ${walletAddress.substring(0, 8)}... (${existingState.restartCount}/${this.MAX_RESTART_ATTEMPTS}). Cooling down for ${Math.round((this.CIRCUIT_BREAKER_COOLDOWN - timeSinceLastRestart) / 1000)}s`);
+          return;
+        } else {
+          // Reset counter after cooldown
+          existingState.restartCount = 0;
+          console.log(`🔄 Circuit breaker reset for ${walletAddress.substring(0, 8)}... after cooldown`);
+        }
+      }
+      
+      // If already polling for this wallet
+      if (existingState.isActive) {
+        // Update position count but don't restart interval
+        console.log(`⚡ Already polling for ${walletAddress.substring(0, 8)}..., updating count from ${existingState.positionCount} to ${positionCount}`);
+        existingState.positionCount = positionCount;
+        store.dispatch(updatePositionCount({ walletAddress, count: positionCount }));
+        return;
+      }
+      
+      // Track restart attempt
+      const timeSinceLastRestart = now - existingState.lastRestartTime;
+      if (timeSinceLastRestart < this.RESTART_WINDOW_MS) {
+        existingState.restartCount += 1;
+        console.log(`⚠️ Restart attempt ${existingState.restartCount}/${this.MAX_RESTART_ATTEMPTS} for ${walletAddress.substring(0, 8)}... within ${Math.round(timeSinceLastRestart / 1000)}s`);
+      } else {
+        // Reset counter if enough time has passed
+        existingState.restartCount = 1;
+      }
+      existingState.lastRestartTime = now;
     }
     
     console.log(`🚀 SimplePositionPoller: Starting 100ms polling for ${positionCount} positions (${walletAddress.substring(0, 8)}...)`);
@@ -82,14 +119,19 @@ export class SimplePositionPoller {
     }, this.POLLING_INTERVAL);
     
     // Store polling state
-    this.pollingIntervals.set(walletAddress, {
+    const newState = {
       walletAddress,
       interval,
       isActive: true,
       positionCount,
       lastPositions: [],
       lastTPSLCheck: Date.now(),
-    });
+      // ✅ CIRCUIT BREAKER: Initialize circuit breaker fields
+      restartCount: existingState?.restartCount || 0,
+      lastRestartTime: existingState?.lastRestartTime || Date.now(),
+    };
+    
+    this.pollingIntervals.set(walletAddress, newState);
     
     // ✅ FIXED: Initialize event-driven orders service (no continuous polling)
     if (!ordersPollingService.isPollingActive(walletAddress)) {
