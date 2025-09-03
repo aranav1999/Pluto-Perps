@@ -913,7 +913,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
                         {selectedMarketSymbol} Price
                     </Text>
-                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
+                    <Text style={[styles.summaryValue, { fontSize: 17, fontWeight: 'bold' }]}>
                         ${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
@@ -928,7 +928,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
                         Liquidation Price
                     </Text>
-                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
+                    <Text style={[styles.summaryValue, { fontSize: 17, fontWeight: 'bold' }]}>
                         ${parseFloat(displayLiquidationPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
