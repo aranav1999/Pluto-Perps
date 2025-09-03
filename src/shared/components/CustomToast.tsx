@@ -401,12 +401,14 @@ const styles = StyleSheet.create({
   tokenLogoContainer: {
     backgroundColor: 'transparent', // No background for token logos
     borderWidth: 0,
+    overflow: 'hidden', // Ensure circular clipping
   },
   marketLogo: {
     width: 24, // Match reduced icon container size
     height: 24,
-    borderRadius: 12,
+    borderRadius: 12, // Make it circular
     backgroundColor: COLORS.background, // Fallback background
+    overflow: 'hidden', // Ensure circular clipping
   },
   tapIndicator: {
     backgroundColor: COLORS.white,
