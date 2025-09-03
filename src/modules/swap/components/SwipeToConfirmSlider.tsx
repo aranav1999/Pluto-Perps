@@ -39,6 +39,7 @@ interface SwipeToConfirmSliderProps {
     showLaunchText?: boolean; // Show text below slider for launch tokens
     launchBottomText?: string; // Custom text to show below slider for launch
     rollingStatuses?: string[]; // Array of statuses to show in rolling animation
+    customColor?: string; // Custom color for the slider (overrides default neon green)
 }
 
 export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
@@ -54,6 +55,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     showLaunchText = false,
     launchBottomText = 'Launching token...',
     rollingStatuses = [],
+    customColor,
 }) => {
     const { t } = useTranslation();
     const translateX = useRef(new Animated.Value(0)).current;
@@ -608,19 +610,30 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     };
 
     const getThumbColor = () => {
+        const activeColor = customColor || COLORS.neonGreen;
         if (disabled) return COLORS.greyMid;
-        if (loading || isCompleted) return COLORS.neonGreen;
-        return COLORS.neonGreen;
+        if (loading || isCompleted) return activeColor;
+        return activeColor;
     };
 
     const getTrackBackground = () => {
+        const activeColor = customColor || COLORS.neonGreen;
+        let activeBgColor = COLORS.neonGreenBg; // Default to neonGreenBg
+        
+        // Use specific background colors for known custom colors
+        if (customColor === COLORS.neonRed) {
+            activeBgColor = COLORS.neonRedBg;
+        } else if (customColor && customColor !== COLORS.neonGreen) {
+            activeBgColor = `${customColor}15`; // 15 = ~8% opacity in hex for other custom colors
+        }
+        
         if (loading || isCompleted) {
-            return COLORS.neonGreen; // Neon green for loading/completed state
+            return activeColor; // Active color for loading/completed state
         }
         if (disabled) {
             return COLORS.lighterBackground; // Grey when disabled
         }
-        return COLORS.neonGreenBg; // Neon green background when enabled
+        return activeBgColor; // Active background color when enabled
     };
 
     return (
@@ -639,7 +652,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                         colors={
                             (disabled && !loading && !isCompleted)
                                 ? [COLORS.greyMid, COLORS.greyDark]
-                                : [COLORS.neonGreen, COLORS.neonGreen]
+                                : [customColor || COLORS.neonGreen, customColor || COLORS.neonGreen]
                         }
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
@@ -702,7 +715,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                                         transform: [{ translateY: statusTranslateY }]
                                     }
                                 ]}>
-                                    <Text style={[styles.statusPrimaryText, styles.loadingText]} numberOfLines={1}>
+                                    <Text style={[
+                                        styles.statusPrimaryText, 
+                                        styles.loadingText,
+                                        customColor === COLORS.neonRed && { color: COLORS.white }
+                                    ]} numberOfLines={1}>
                                         {rollingStatuses[currentStatusIndex] || 'Getting best rate...'}
                                     </Text>
                                 </Animated.View>
@@ -714,7 +731,11 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                                             transform: [{ translateY: nextStatusTranslateY }]
                                         }
                                     ]}>
-                                        <Text style={[styles.statusPrimaryText, styles.loadingText]} numberOfLines={1}>
+                                        <Text style={[
+                                            styles.statusPrimaryText, 
+                                            styles.loadingText,
+                                            customColor === COLORS.neonRed && { color: COLORS.white }
+                                        ]} numberOfLines={1}>
                                             {rollingStatuses[(currentStatusIndex + 1) % rollingStatuses.length] || 'Getting best rate...'}
                                         </Text>
                                     </Animated.View>
@@ -722,19 +743,31 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                             </View>
                         ) : showLaunchText ? (
                             /* Launch token status */
-                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                            <Text style={[
+                                styles.statusPrimaryText, 
+                                loading && styles.loadingText,
+                                customColor === COLORS.neonRed && loading && { color: COLORS.white }
+                            ]} numberOfLines={1}>
                                 {loading ? launchBottomText : 'Launched successfully'}
                             </Text>
                         ) : (
                             /* Swap status */
-                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                            <Text style={[
+                                styles.statusPrimaryText, 
+                                loading && styles.loadingText,
+                                customColor === COLORS.neonRed && loading && { color: COLORS.white }
+                            ]} numberOfLines={1}>
                                 {loading ? 'Getting best rate...' : 'Sent successfully'}
                             </Text>
                         )}
                     </View>
                 ) : (
                     <Animated.View style={[styles.textContainer, { opacity: textOpacity }]}>
-                        <Text style={[styles.swipeText, disabled && styles.swipeTextDisabled]}>
+                        <Text style={[
+                            styles.swipeText, 
+                            { color: customColor || COLORS.neonGreen },
+                            disabled && styles.swipeTextDisabled
+                        ]}>
                             {text}
                         </Text>
                     </Animated.View>

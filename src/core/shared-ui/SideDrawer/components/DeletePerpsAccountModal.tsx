@@ -6,12 +6,15 @@ import {
   ActivityIndicator,
   Dimensions,
   Animated,
+  Image,
+  StyleSheet,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import { styles } from '../SideDrawer.styles';
 import { BaseDrawer } from '@/shared/components/drawers/BaseDrawer';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -213,167 +216,146 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
   };
 
   const renderConfirmationContent = () => (
-    <View style={styles.deleteModalContent}>
-      <View style={styles.deleteModalWarningContainer}>
-        <View style={[styles.deleteModalWarningIcon, { 
-          backgroundColor: 'rgba(251, 146, 60, 0.15)',
-          borderRadius: 8,
-          padding: 8,
-        }]}>
-          <Icons.TrashIcon width={24} height={24} color="#FB923C" />
-        </View>
-        <Text style={styles.deleteModalWarningText}>
-          {t('sideDrawer.deletePerpsModal.warning', 
-            'This will permanently delete your Drift perpetuals trading account. All your funds will be automatically withdrawn to your wallet before deletion.'
-          )}
-        </Text>
+    <View style={newStyles.confirmationContainer}>
+      {/* Pluto Image */}
+      <View style={newStyles.plutoImageContainer}>
+        <Image 
+          source={require('@/assets/images/mean_pluto_blue.png')}
+          style={newStyles.plutoImage}
+          resizeMode="contain"
+        />
       </View>
 
-      <Text style={styles.deleteModalSubtext}>
-        {t('sideDrawer.deletePerpsModal.subtext', 'This action cannot be undone.')}
+      {/* Information Cards */}
+      <View style={newStyles.infoCardsContainer}>
+        <View style={newStyles.infoCard}>
+          <View style={newStyles.iconContainer2}>
+            <Icons.DeleteAccountIcon width={24} height={24} color={COLORS.white} />
+          </View>
+          <Text style={newStyles.infoText}>
+            This will permanently delete your Drift perpetuals trading account.
+          </Text>
+        </View>
+
+        <View style={newStyles.infoCard}>
+          <View style={[newStyles.iconContainer, newStyles.dollarIconContainer]}>
+            <Text style={newStyles.dollarIcon}>$</Text>
+          </View>
+          <Text style={newStyles.infoText}>
+            Your funds will auto-withdraw before deletion.
+          </Text>
+        </View>
+      </View>
+
+      {/* Warning Text */}
+      <Text style={newStyles.warningText}>
+        This action cannot be undone
       </Text>
 
-      <View style={styles.deleteModalButtons}>
-        <TouchableOpacity
-          style={styles.deleteModalCancelButton}
-          onPress={onClose}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteModalCancelButtonText}>
-            {t('common.cancel', 'Cancel')}
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={styles.deleteModalDeleteButton}
-          onPress={handleConfirmDelete}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteModalDeleteButtonText}>
-            {t('sideDrawer.deletePerpsModal.deleteButton', 'Delete Account')}
-          </Text>
-        </TouchableOpacity>
+      {/* Swipe to Delete */}
+      <View style={newStyles.sliderContainer}>
+        <SwipeToConfirmSlider
+          onSwipeComplete={handleConfirmDelete}
+          disabled={false}
+          loading={modalState === 'progress'}
+          text="Swipe to Delete"
+          completedText="Deleting..."
+          style={newStyles.slider}
+          rollingStatuses={progressSteps}
+          customColor={COLORS.neonRed}
+        />
       </View>
     </View>
   );
 
-  const renderProgressContent = () => {
-    const currentStepIndex = progressSteps.indexOf(progressStep);
-    const completedSteps = currentStepIndex;
-    const totalSteps = progressSteps.length;
-    const progressPercentage = (completedSteps / totalSteps) * 100;
-    
-    return (
-      <View style={styles.deleteModalContent}>
-        {/* Overall progress indicator */}
-        <View style={{ marginBottom: 24, alignItems: 'center' }}>
-          <Text style={{
-            fontSize: 14,
-            color: COLORS.greyMid,
-            marginBottom: 16,
-            textAlign: 'center',
-            lineHeight: 20,
-          }}>
-            {t('sideDrawer.deletePerpsModal.progressSubtext', 'Please wait while we safely delete your account...')}
-          </Text>
-          
-          {/* Progress ring or bar */}
-          <View style={{
-            width: '100%',
-            height: 4,
-            backgroundColor: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: 2,
-            overflow: 'hidden',
-          }}>
-            <Animated.View
-              style={{
-                width: `${progressPercentage}%`,
-                height: '100%',
-                backgroundColor: COLORS.brandPrimary,
-                borderRadius: 2,
-              }}
-            />
-          </View>
-          
-          <Text style={{
-            fontSize: 12,
-            color: COLORS.brandPrimary,
-            marginTop: 8,
-            fontWeight: '600',
-          }}>
-            {Math.round(progressPercentage)}% Complete
-          </Text>
-        </View>
-
-        {/* Step list */}
-        <View style={[styles.progressStepsContainer, { paddingVertical: 8 }]}>
-          {progressSteps.map((step, index) => {
-            const isActive = step === progressStep;
-            const isCompleted = index < currentStepIndex;
-            
-            return (
-              <ProgressStep
-                key={index}
-                step={step}
-                isActive={isActive}
-                isCompleted={isCompleted}
-              />
-            );
-          })}
-        </View>
+  const renderProgressContent = () => (
+    <View style={newStyles.confirmationContainer}>
+      {/* Pluto Image */}
+      <View style={newStyles.plutoImageContainer}>
+        <Image 
+          source={require('@/assets/images/mean_pluto_blue.png')}
+          style={newStyles.plutoImage}
+          resizeMode="contain"
+        />
       </View>
-    );
-  };
+
+      {/* Progress Message */}
+      <Text style={newStyles.progressText}>
+        Please wait while we safely delete your account...
+      </Text>
+
+      {/* Swipe to Delete with Progress */}
+      <View style={newStyles.sliderContainer}>
+        <SwipeToConfirmSlider
+          onSwipeComplete={() => {}} // No action needed during progress
+          disabled={true}
+          loading={true}
+          text="Deleting Account..."
+          completedText="Deleting..."
+          style={newStyles.slider}
+          rollingStatuses={progressSteps}
+          customColor={COLORS.neonRed}
+        />
+      </View>
+    </View>
+  );
 
   const renderSuccessContent = () => (
-    <View style={styles.deleteModalContent}>
-      <View style={styles.deleteModalSuccessIcon}>
-        <Icons.CheckCircle width={48} height={48} color={COLORS.brandPrimary} />
+    <View style={newStyles.confirmationContainer}>
+      {/* Pluto Image */}
+      <View style={newStyles.plutoImageContainer}>
+        <Image 
+          source={require('@/assets/images/mean_pluto_blue.png')}
+          style={newStyles.plutoImage}
+          resizeMode="contain"
+        />
       </View>
-      
-      <Text style={styles.deleteModalSuccessText}>
-        {t('sideDrawer.deletePerpsModal.successMessage', 
-          'Your perps account has been successfully deleted. All funds have been withdrawn to your wallet.'
-        )}
-      </Text>
+
+      {/* Success Message */}
+      <View style={newStyles.successCard}>
+        <View style={newStyles.successIconContainer}>
+          <Icons.CheckCircle width={24} height={24} color={COLORS.neonGreen} />
+        </View>
+        <Text style={newStyles.successText}>
+          Your perps account has been successfully deleted. All funds have been withdrawn to your wallet.
+        </Text>
+      </View>
     </View>
   );
 
   const renderErrorContent = () => (
-    <View style={styles.deleteModalContent}>
-      <View style={styles.deleteModalErrorIcon}>
-        <Icons.CloseIcon size={48} color="#EF4444" />
+    <View style={newStyles.confirmationContainer}>
+      {/* Pluto Image */}
+      <View style={newStyles.plutoImageContainer}>
+        <Image 
+          source={require('@/assets/images/mean_pluto_blue.png')}
+          style={newStyles.plutoImage}
+          resizeMode="contain"
+        />
       </View>
-      
-      <Text style={styles.deleteModalErrorText}>
-        {errorMessage || t('sideDrawer.deletePerpsModal.defaultErrorMessage', 
-          'Failed to delete your perps account. Please try again.'
-        )}
-      </Text>
 
-      <View style={styles.deleteModalButtons}>
+      {/* Error Message */}
+      <View style={newStyles.errorCard}>
+        <View style={newStyles.errorIconContainer}>
+          <Icons.CloseIcon size={24} color={COLORS.neonRed} />
+        </View>
+        <Text style={newStyles.errorText}>
+          {errorMessage || 'Failed to delete your perps account. Please try again.'}
+        </Text>
+      </View>
+
+      {/* Retry Button */}
+      {onRetry && (
         <TouchableOpacity
-          style={styles.deleteModalCancelButton}
-          onPress={onClose}
+          style={newStyles.retryButton}
+          onPress={onRetry}
           activeOpacity={0.7}
         >
-          <Text style={styles.deleteModalCancelButtonText}>
-            {t('common.close', 'Close')}
+          <Text style={newStyles.retryButtonText}>
+            Try Again
           </Text>
         </TouchableOpacity>
-        
-        {onRetry && (
-          <TouchableOpacity
-            style={styles.deleteModalRetryButton}
-            onPress={onRetry}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.deleteModalRetryButtonText}>
-              {t('common.retry', 'Try Again')}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      )}
     </View>
   );
 
@@ -397,7 +379,7 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
       visible={isVisible}
       onClose={onClose}
       title={getTitle()}
-      height={SCREEN_HEIGHT * 0.8}
+      height={SCREEN_HEIGHT * 0.6}
       allowDragToClose={allowDragToClose}
       allowBackdropClose={allowBackdropClose}
       showHandle={allowDragToClose}
@@ -411,5 +393,160 @@ const DeletePerpsAccountModal: React.FC<DeletePerpsAccountModalProps> = ({
     </BaseDrawer>
   );
 };
+
+// New styles for the redesigned modal
+const newStyles = StyleSheet.create({
+  confirmationContainer: {
+    flex: 1,
+    paddingHorizontal: 0,
+    paddingTop: 16,
+    paddingBottom: 8,
+    alignItems: 'center',
+  },
+  plutoImageContainer: {
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  plutoImage: {
+    width: 80,
+    height: 80,
+  },
+  infoCardsContainer: {
+    width: '100%',
+    marginBottom: 16,
+  },
+  infoCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: COLORS.brandBlueBg,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 8,
+  },
+  iconContainer: {
+    width: 22,
+    height: 22,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+    flexShrink: 0,
+  },
+  iconContainer2: {
+    width: 32,
+    height: 32,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+    flexShrink: 0,
+  },
+  dollarIconContainer: {
+    backgroundColor: COLORS.white,
+  },
+  dollarIcon: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.background,
+  },
+  infoText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '400',
+    color: COLORS.white,
+    lineHeight: 22,
+  },
+  warningText: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: 'rgba(255, 255, 255, 0.6)',
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  sliderContainer: {
+    width: '100%',
+  },
+  slider: {
+    // Custom styling for the slider will be handled by the SwipeToConfirmSlider component
+  },
+  progressText: {
+    fontSize: 16,
+    fontWeight: '400',
+    color: 'rgba(255, 255, 255, 0.8)',
+    textAlign: 'center',
+    marginBottom: 16,
+    lineHeight: 22,
+  },
+  successCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(173, 255, 2, 0.1)',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(173, 255, 2, 0.2)',
+    width: '100%',
+  },
+  successIconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(173, 255, 2, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+    flexShrink: 0,
+  },
+  successText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '400',
+    color: COLORS.white,
+    lineHeight: 22,
+  },
+  errorCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 52, 31, 0.1)',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 52, 31, 0.2)',
+    width: '100%',
+    marginBottom: 24,
+  },
+  errorIconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 52, 31, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+    flexShrink: 0,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '400',
+    color: COLORS.white,
+    lineHeight: 22,
+  },
+  retryButton: {
+    backgroundColor: COLORS.neonRed,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    alignItems: 'center',
+  },
+  retryButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.white,
+  },
+});
 
 export default DeletePerpsAccountModal;

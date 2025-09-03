@@ -24,6 +24,30 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: TYPOGRAPHY.fontFamily,
   },
+  shareButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 4,
+  },
+  shareText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: TYPOGRAPHY.fontFamily,
+  },
+  usedButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 4,
+  },
+  usedButtonText: {
+    color: COLORS.textHint,
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: TYPOGRAPHY.fontFamily,
+  },
   content: { 
     paddingHorizontal: 16, 
     gap: 14, 
@@ -46,23 +70,16 @@ export const styles = StyleSheet.create({
     gap: 12 
   },
   rowText: { 
-    color: COLORS.white, 
+    color: COLORS.greyMid, 
     fontSize: 16, 
-    fontFamily: TYPOGRAPHY.fontFamily 
+    fontFamily: TYPOGRAPHY.fontFamily ,
+    paddingBottom: 6,
   },
   generateButtonDisabled: {
     opacity: 0.6,
   },
-  codeText: {
-    fontFamily: TYPOGRAPHY.fontFamily,
-    fontSize: TYPOGRAPHY.size.lg,
-    fontWeight: TYPOGRAPHY.weights.bold,
-    color: COLORS.brandPrimary,
-    letterSpacing: 2,
-    marginTop: 4,
-  },
   copyButton: {
-    padding: 8,
+    padding: 6,
   },
   copiedText: {
     fontFamily: TYPOGRAPHY.fontFamily,
@@ -105,18 +122,29 @@ export const styles = StyleSheet.create({
   instructionsRow: {
     paddingHorizontal: 16,
     paddingVertical: 16,
-    backgroundColor: COLORS.drawerBg,
+    backgroundColor: 'rgba(1, 42, 64, 0.6)',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
   },
-  instructionText: {
+  instructionsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 8,
+  },
+  instructionsTitle: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  instructionsDescription: {
     fontFamily: TYPOGRAPHY.fontFamily,
     fontSize: TYPOGRAPHY.size.sm,
-    fontWeight: TYPOGRAPHY.weights.regular,
-    color: COLORS.textHint,
+    fontWeight: TYPOGRAPHY.weights.medium,
+    color: COLORS.white,
     lineHeight: TYPOGRAPHY.lineHeight.sm,
-    marginTop: 4,
   },
   disabledRow: {
     opacity: 0.5,
@@ -134,5 +162,45 @@ export const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
     color: COLORS.textHint,
     marginTop: 2,
+  },
+  codeSection: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    width: '100%',
+    marginBottom: 4,
+  },
+  codeContainer: {
+    flexDirection: 'row',
+    gap: 4,
+    flexWrap: 'nowrap',
+    marginTop: 0,
+  },
+  codeBox: {
+    width: 20,
+    height: 28,
+    borderRadius: 5,
+    backgroundColor: COLORS.neonGreenBg,
+    borderWidth: 0.4,
+    borderColor: COLORS.neonGreen,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  codeChar: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: 16,
+    fontWeight: TYPOGRAPHY.weights.semiBold,
+    color: COLORS.white,
+  },
+  disabledCodeBox: {
+    backgroundColor: COLORS.lightBackground,
+    borderColor: COLORS.textHint,
+  },
+  disabledCodeChar: {
+    color: COLORS.textHint,
   },
 });

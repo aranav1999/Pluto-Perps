@@ -104,6 +104,9 @@ import new_send from './send_new.svg';
 import ExportIcon from './export.svg';
 import ClosePerpIcon from './close_perp.svg';
 import DeleteAccountIcon from './delete_account.svg';
+import WarningTriangle from './Warning-triangle.svg';
+import ShareBox from './Share-box.svg';
+import CheckedBox from './Checked-box.svg';
 
 export default {
   Google,
@@ -210,5 +213,8 @@ export default {
   IButton,
   ExportIcon,
   ClosePerpIcon,
-  DeleteAccountIcon
+  DeleteAccountIcon,
+  WarningTriangle,
+  ShareBox,
+  CheckedBox
 };

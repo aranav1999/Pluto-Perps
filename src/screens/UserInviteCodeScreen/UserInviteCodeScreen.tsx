@@ -4,8 +4,7 @@ import {
   Text,
   TouchableOpacity,
   ActivityIndicator,
-  Clipboard,
-  Platform,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -13,7 +12,6 @@ import { FinalAuthApiService } from '@/shared/services/finalAuthApiService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
-import TYPOGRAPHY from '@/assets/typography';
 import { styles } from './UserInviteCodeScreen.styles';
 
 interface InviteCode {
@@ -35,7 +33,6 @@ const UserInviteCodeScreen: React.FC = () => {
   const navigation = useNavigation();
   const [loading, setLoading] = useState(false);
   const [codes, setCodes] = useState<InviteCode[]>([]);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchUserCodes = useCallback(async () => {
@@ -66,15 +63,6 @@ const UserInviteCodeScreen: React.FC = () => {
     }
   }, []);
 
-  const handleCopyCode = useCallback(async (code: string) => {
-    try {
-      await Clipboard.setString(code);
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2000);
-    } catch (err) {
-      console.error('Error copying to clipboard:', err);
-    }
-  }, []);
 
   // Try to get codes from prefetch service first, fallback to API call
   React.useEffect(() => {
@@ -88,6 +76,32 @@ const UserInviteCodeScreen: React.FC = () => {
       fetchUserCodes();
     }
   }, [fetchUserCodes]);
+
+  const handleShareCode = useCallback(async (codeToShare: string) => {
+    const shareMessage = `The most degen way to trade on Solana is finally here — gated, private, and only for those with an invite.
+
+💸 With PlutoPerps, you can:
+Trade with insane leverage and Multiply your gains (or losses 👀)
+
+🎟️ Your invite code:
+
+**${codeToShare}**
+
+🔗 Download via TestFlight:
+
+https://testflight.apple.com/join/WgWYHQB9
+
+Only works once — be quick before someone else apes in.🙈`;
+    
+    try {
+      await Share.share({
+        message: shareMessage,
+        title: 'PlutoPerps Invite',
+      });
+    } catch (error) {
+      console.error('Error sharing code:', error);
+    }
+  }, []);
 
   const handleGoBack = () => {
     navigation.goBack();
@@ -133,60 +147,59 @@ const UserInviteCodeScreen: React.FC = () => {
           </View>
         )}
 
-        {/* Display All 5 Codes */}
-        {!loading && !error && codes.map((code, index) => (
-          <View key={code.code} style={[styles.row, code.is_used && styles.disabledRow]}>
-            <View style={styles.rowLeft}>
-              <Icons.GiftIcon 
-                width={18} 
-                height={18} 
-                color={code.is_used ? COLORS.textHint : COLORS.brandPrimary} 
-              />
-              <View>
-                <Text style={[styles.rowText, code.is_used && styles.disabledText]}>
-                  Invite Code {index + 1}
-                </Text>
-                <Text style={[styles.codeText, code.is_used && styles.disabledCodeText]}>
-                  {code.code}
-                </Text>
-                {code.is_used && (
-                  <Text style={styles.usedText}>Used</Text>
-                )}
-                {copiedCode === code.code && (
-                  <Text style={styles.copiedText}>Copied to clipboard!</Text>
-                )}
-              </View>
-            </View>
-            {!code.is_used && (
-              <TouchableOpacity
-                style={styles.copyButton}
-                onPress={() => handleCopyCode(code.code)}
-                activeOpacity={0.7}
-              >
-                {copiedCode === code.code ? (
-                  <Icons.CheckIcon width={20} height={20} color={COLORS.successGreen} />
-                ) : (
-                  <Icons.copyIcon width={20} height={20} color={COLORS.brandPrimary} />
-                )}
-              </TouchableOpacity>
-            )}
-          </View>
-        ))}
-
-        {/* Instructions */}
+        {/* Instructions - Moved to top */}
         {!loading && !error && (
           <View style={styles.instructionsRow}>
-            <View style={styles.rowLeft}>
-              <Icons.infoIcon width={18} height={18} color={COLORS.white} />
-              <View>
-                <Text style={styles.rowText}>How it works</Text>
-                <Text style={styles.instructionText}>Share your codes with friends</Text>
-                <Text style={styles.instructionText}>They enter it when signing up</Text>
-                <Text style={styles.instructionText}>Used codes cannot be shared again</Text>
+            <View style={styles.instructionsHeader}>
+              <Icons.GiftIcon width={24} height={24} color={COLORS.white} />
+              <Text style={styles.instructionsTitle}>How it Works</Text>
+            </View>
+            <Text style={styles.instructionsDescription}>Share a code with a friend, they enter it at signup, and each code can be used only once.</Text>
+          </View>
+        )}
+
+        {/* Display All 5 Codes */}
+        {!loading && !error && codes.map((code) => (
+          <View key={code.code} style={[styles.row, code.is_used && styles.disabledRow]}>
+            <View style={styles.codeSection}>
+              <View style={styles.headerRow}>
+                <Text style={[styles.rowText, code.is_used && styles.disabledText]}>
+                  Invite Code
+                </Text>
+                {!code.is_used ? (
+                  <TouchableOpacity
+                    style={styles.shareButton}
+                    onPress={() => handleShareCode(code.code)}
+                    activeOpacity={0.7}
+                  >
+                    <Icons.ShareBox width={18} height={18} color={COLORS.white} />
+                    <Text style={styles.shareText}>Share</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.usedButton}>
+                    <Icons.CheckedBox width={18} height={18} color={COLORS.textHint} />
+                    <Text style={styles.usedButtonText}>Used</Text>
+                  </View>
+                )}
+              </View>
+              <View style={styles.codeContainer}>
+                {code.code.split('').map((char, charIndex) => (
+                  <View
+                    key={charIndex}
+                    style={[
+                      styles.codeBox,
+                      code.is_used && styles.disabledCodeBox
+                    ]}
+                  >
+                    <Text style={[styles.codeChar, code.is_used && styles.disabledCodeChar]}>
+                      {char}
+                    </Text>
+                  </View>
+                ))}
               </View>
             </View>
           </View>
-        )}
+        ))}
       </View>
     </SafeAreaView>
   );
