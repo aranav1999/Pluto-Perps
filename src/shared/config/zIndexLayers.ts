@@ -39,7 +39,7 @@ export const Z_INDEX_LAYERS = {
   LEVERAGE_DRAWER: 3000,
   
   // System layers (10000+)
-  TOAST_NOTIFICATIONS: 9999,
+  TOAST_NOTIFICATIONS: 999999, // Must be above all modals and drawers
   SYSTEM_MODALS: 10000,
   DEBUG_OVERLAYS: 99999,
   DEPOSIT_MODAL_MAX: 99999, // Existing high value modals

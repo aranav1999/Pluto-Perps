@@ -216,8 +216,23 @@ export const SendshotLaunchSection: React.FC<SendshotLaunchSectionProps> = ({
   const effectiveImageUri = imageUrlInput.trim() || imageUri;
 
   const handleLaunch = async () => {
-    if (!tokenName.trim() || !tokenSymbol.trim() || !description.trim() || !effectiveImageUri) {
-      showToast('Please fill in all required fields and provide an image.', true);
+    const missingFields = [];
+    if (!tokenName.trim()) {
+      missingFields.push('name');
+    }
+    if (!tokenSymbol.trim()) {
+      missingFields.push('symbol');
+    }
+    if (!description.trim()) {
+      missingFields.push('description');
+    }
+    if (!effectiveImageUri) {
+      missingFields.push('image');
+    }
+
+    if (missingFields.length > 0) {
+      const fields = missingFields.join(', ');
+      showToast(`Please provide a token ${fields}.`, true);
       return;
     }
 
